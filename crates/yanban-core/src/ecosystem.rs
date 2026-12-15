@@ -1,0 +1,498 @@
+//! Cross-platform, credential-free ecosystem data and deterministic state rules.
+use crate::{builtin_experts, builtin_skills};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const ECOSYSTEM_SCHEMA_VERSION: u32 = 5;
+const MAX_PROMPT_BYTES: usize = 32 * 1024;
+const MAX_LIBRARY_TEXT_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Selection {
+    pub expert_id: String,
+    pub skill_ids: Vec<String>,
+    /// Connectors chosen for this task. Connector entries are validated against
+    /// the shared registry; their real connection state still comes from a probe.
+    #[serde(default)]
+    pub connector_ids: Vec<String>,
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        Self { expert_id: "general".into(), skill_ids: Vec::new(), connector_ids: Vec::new() }
+    }
+}
+
+impl Selection {
+    pub fn new(expert_id: &str, skill_ids: Vec<String>, connector_ids: Vec<String>) -> Self {
+        Self { expert_id: expert_id.into(), skill_ids, connector_ids }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorStatus { Unconfigured, Configured, Connected, Error }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectorState {
+    pub connector_id: String,
+    pub status: ConnectorStatus,
+    /// Machine-local path; excluded from portable snapshots and synchronization payloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    pub checked_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledTask {
+    pub schedule_id: String,
+    pub project_id: String,
+    pub prompt: String,
+    pub timezone: String,
+    pub run_at_ms: u64,
+    pub enabled: bool,
+    pub selection: Selection,
+    pub library_item_ids: Vec<String>,
+    pub last_run_at_ms: Option<u64>,
+    #[serde(default)]
+    pub last_status: Option<String>,
+    #[serde(default)]
+    pub last_result: Option<String>,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryItem {
+    pub item_id: String,
+    pub project_id: String,
+    pub name: String,
+    pub source: String,
+    pub text: String,
+    pub content_hash: String,
+    pub updated_at_ms: u64,
+    pub revision: u64,
+    pub deleted_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EcosystemSnapshot {
+    pub schema_version: u32,
+    pub selection: Selection,
+    pub connectors: Vec<ConnectorState>,
+    pub schedules: Vec<ScheduledTask>,
+    pub library: Vec<LibraryItem>,
+    #[serde(default)]
+    pub custom_experts: Vec<crate::Expert>,
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    pub local_experts: BTreeMap<String,crate::local_experts::Registration>,
+    #[serde(default)]
+    pub custom_teams: Vec<crate::teams::ExpertTeam>,
+    #[serde(default)]
+    pub expert_last_used_at_ms: BTreeMap<String,u64>,
+    #[serde(default)] pub installed_skills: Vec<crate::skills::InstalledSkill>,
+    #[serde(default)] pub skill_policy: crate::skills::SkillPolicy,
+}
+
+impl Default for EcosystemSnapshot {
+    fn default() -> Self {
+        Self {
+            schema_version: ECOSYSTEM_SCHEMA_VERSION,
+            selection: Selection::default(),
+            connectors: vec![
+                ConnectorState { connector_id: "github".into(), status: ConnectorStatus::Unconfigured, local_path: None, last_error: None, checked_at_ms: None },
+                ConnectorState { connector_id: "filesystem".into(), status: ConnectorStatus::Unconfigured, local_path: None, last_error: None, checked_at_ms: None },
+            ],
+            schedules: Vec::new(),
+            library: Vec::new(),
+            custom_experts: Vec::new(),
+            local_experts: BTreeMap::new(),
+            custom_teams: Vec::new(),
+            expert_last_used_at_ms:BTreeMap::new(),
+            installed_skills: Vec::new(), skill_policy: Default::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EcosystemStore {
+    pub(crate) snapshot: EcosystemSnapshot,
+    next_id: u64,
+}
+
+impl EcosystemStore {
+    pub fn from_snapshot(mut snapshot: EcosystemSnapshot) -> Result<Self, String> {
+        if !(1..=ECOSYSTEM_SCHEMA_VERSION).contains(&snapshot.schema_version) {
+            return Err(format!("不支持生态数据版本 {}", snapshot.schema_version));
+        }
+        snapshot.schema_version = ECOSYSTEM_SCHEMA_VERSION;
+        if snapshot.installed_skills.len()>crate::skills::MAX_INSTALLED {return Err("已安装技能超过100个".into());}
+        let mut skill_ids=BTreeSet::new();
+        for item in &snapshot.installed_skills {item.skill.validate()?;if item.skill.builtin || builtin_skills().iter().any(|s|s.id==item.skill.id)||!skill_ids.insert(item.skill.id.clone()){return Err("安装技能 ID 重复或与内置冲突".into());}}
+        let mut ids = BTreeSet::new();
+        for expert in &snapshot.custom_experts {
+            expert.validate()?;
+            if expert.builtin || !expert.id.starts_with("custom-") || !ids.insert(expert.id.clone()) { return Err("自定义专家 ID 无效或重复".into()); }
+        }
+        let mut store = Self { snapshot, next_id: 1 };
+        crate::local_experts::validate_registry(&store.snapshot)?;
+        if !store.snapshot.custom_teams.is_empty(){let experts=store.experts(); let mut ids=BTreeSet::new();
+        for team in &store.snapshot.custom_teams { team.validate(&experts)?; if team.builtin || !team.id.starts_with("custom-") || !ids.insert(&team.id) { return Err("自定义专家团 ID 无效或重复".into()); } }}
+        let selection = store.snapshot.selection.clone();
+        store.set_selection(selection)?;
+        let item_ids: BTreeSet<_> = store.snapshot.library.iter().filter(|item| item.deleted_at_ms.is_none()).map(|item| item.item_id.clone()).collect();
+        if store.snapshot.schedules.iter().any(|job| job.enabled && job.library_item_ids.iter().any(|id| !item_ids.contains(id))) {
+            return Err("定时任务引用了不存在的资料".into());
+        }
+        Ok(store)
+    }
+
+    pub fn snapshot(&self) -> EcosystemSnapshot { self.snapshot.clone() }
+
+    pub fn expert_refs(&self)->impl Iterator<Item=&crate::Expert> {crate::experts::builtin_catalog().iter().chain(crate::expert_catalog::agency_experts()).chain(self.snapshot.custom_experts.iter())}
+    pub fn expert(&self,id:&str)->Option<&crate::Expert> {self.expert_refs().find(|e|e.id==id)}
+    pub fn experts(&self) -> Vec<crate::Expert> { self.expert_refs().cloned().collect() }
+    pub fn expert_cards(&self)->Vec<crate::expert_catalog::ExpertCard>{self.expert_refs().map(|e|crate::expert_catalog::ExpertCard::new(e,self.snapshot.expert_last_used_at_ms.get(&e.id).copied())).collect()}
+    pub fn query_experts(&self,q:&crate::expert_catalog::CatalogQuery)->Result<crate::expert_catalog::CatalogPage,String>{crate::expert_catalog::query_catalog(self.expert_refs(),&self.snapshot.expert_last_used_at_ms,q)}
+    pub fn summon_expert(&mut self,id:&str,now:u64)->Result<(),String>{let selected=self.expert_selection(id)?;self.set_selection(selected)?;self.snapshot.expert_last_used_at_ms.insert(id.into(),now);Ok(())}
+    pub fn teams(&self) -> Vec<crate::teams::ExpertTeam> { let mut all=crate::teams::builtin_teams(); all.extend(self.snapshot.custom_teams.clone()); all }
+    pub fn expert_selection(&self, id: &str) -> Result<Selection, String> {
+        let e=self.expert(id).ok_or("找不到专家")?;
+        let mut skills=e.default_skills.clone();
+        if let Some(import)=self.snapshot.local_experts.get(id){skills.extend(import.skill_ids.iter().cloned());}
+        Ok(Selection::new(&e.id,skills,e.default_connectors.clone()))
+    }
+    pub fn save_expert(&mut self, expert: crate::Expert, replace: bool) -> Result<(), String> {
+        if self.snapshot.local_experts.contains_key(&expert.id){return Err("请从本地专家预览更新此条目，或另存为自定义专家".into());}
+        expert.validate()?;
+        if expert.builtin || !expert.id.starts_with("custom-") { return Err("只能保存 custom- 开头的自定义专家；内置专家可导出后另存".into()); }
+        if let Some(index)=self.snapshot.custom_experts.iter().position(|e|e.id==expert.id) {
+            if !replace { return Err("专家 ID 已存在，请编辑已有专家或使用新 ID".into()); }
+            self.snapshot.custom_experts[index]=expert;
+        } else { if self.snapshot.custom_experts.len()>=100 { return Err("自定义专家最多 100 位".into()); } self.snapshot.custom_experts.push(expert); }
+        Ok(())
+    }
+    pub fn delete_expert(&mut self, id:&str) -> Result<(),String> {
+        if !self.snapshot.custom_experts.iter().any(|e|e.id==id) { return Err("只能删除自定义专家".into()); }
+        if self.teams().iter().any(|t|t.leader.expert_id==id || t.members.iter().any(|m|m.expert_id==id)) || self.snapshot.schedules.iter().any(|j|j.selection.expert_id==id) { return Err("专家仍被专家团或定时任务引用，请先删除相关定义".into()); }
+        self.snapshot.custom_experts.retain(|e|e.id!=id);
+        if let Some(import)=self.snapshot.local_experts.remove(id){
+            for skill in import.skill_ids {self.uninstall_skill(&skill)?;}
+        }
+        self.snapshot.expert_last_used_at_ms.remove(id);
+        if self.snapshot.selection.expert_id==id { self.snapshot.selection=Selection::default(); }
+        Ok(())
+    }
+    pub fn save_team(&mut self, team:crate::teams::ExpertTeam) -> Result<(),String> {
+        team.validate(&self.experts())?;
+        if team.builtin || !team.id.starts_with("custom-") { return Err("自定义专家团 ID 必须以 custom- 开头".into()); }
+        if let Some(index)=self.snapshot.custom_teams.iter().position(|t|t.id==team.id) { self.snapshot.custom_teams[index]=team; }
+        else { if self.snapshot.custom_teams.len()>=50 { return Err("自定义专家团最多 50 个".into()); } self.snapshot.custom_teams.push(team); }
+        Ok(())
+    }
+    pub fn delete_team(&mut self,id:&str)->Result<(),String> {
+        if !self.snapshot.custom_teams.iter().any(|t|t.id==id) { return Err("只能删除自定义专家团".into()); }
+        self.snapshot.custom_teams.retain(|t|t.id!=id); Ok(())
+    }
+    pub fn directives(&self,selection:&Selection)->Result<String,String> {
+        let mut base=selection.clone();base.skill_ids.clear();
+        let text=directives_for_expert(&base,self.expert(&selection.expert_id).ok_or("找不到所选专家")?)?;
+        Ok(text+self.skill_directives(selection,&[])?.as_str())
+    }
+    pub fn skills(&self)->Vec<crate::Skill>{let mut all=builtin_skills();all.extend(self.snapshot.installed_skills.iter().map(|s|s.skill.clone()));all}
+    pub fn install_skill(&mut self,item:crate::skills::InstalledSkill,replace:bool)->Result<(),String>{
+        item.skill.validate()?;if builtin_skills().iter().any(|s|s.id==item.skill.id){return Err("不能覆盖内置技能".into());}
+        if let Some(i)=self.snapshot.installed_skills.iter().position(|s|s.skill.id==item.skill.id){if !replace{return Err("技能 ID 已安装，拒绝重复安装".into());}self.snapshot.installed_skills[i]=item;}
+        else{if self.snapshot.installed_skills.len()>=crate::skills::MAX_INSTALLED{return Err("安装技能上限100个".into());}self.snapshot.installed_skills.push(item);}Ok(())
+    }
+    pub fn uninstall_skill(&mut self,id:&str)->Result<crate::skills::InstalledSkill,String>{
+        if self.snapshot.local_experts.values().any(|r|r.skill_ids.iter().any(|s|s==id)){return Err("此技能由本地专家管理，可停用或随专家删除".into());}
+        let i=self.snapshot.installed_skills.iter().position(|s|s.skill.id==id).ok_or("只能卸载导入的技能")?;
+        let item=self.snapshot.installed_skills.remove(i);self.snapshot.selection.skill_ids.retain(|s|s!=id);for j in &mut self.snapshot.schedules{j.selection.skill_ids.retain(|s|s!=id);}self.snapshot.skill_policy.remove(id);Ok(item)
+    }
+    pub fn set_skill_enabled(&mut self,id:&str,agent:Option<&str>,enabled:bool)->Result<(),String>{
+        if !self.skills().iter().any(|s|s.id==id){return Err("找不到技能".into());}self.snapshot.skill_policy.set(id,agent,enabled)
+    }
+    pub fn select_agent_skill(&mut self,id:&str,agent:&str,selected:bool)->Result<(),String>{
+        crate::skills::validate_scope(agent)?;if !self.skills().iter().any(|s|s.id==id){return Err("找不到技能".into());}let set=self.snapshot.skill_policy.selected_agents.entry(agent.into()).or_default();if selected{set.insert(id.into());}else{set.remove(id);}Ok(())
+    }
+    pub fn skill_directives(&self,selection:&Selection,scopes:&[String])->Result<String,String>{
+        let mut text=String::from("\n<yanban-skills>\n");let skills=self.skills();let mut ids:BTreeSet<String>=selection.skill_ids.iter().cloned().collect();
+        let mut all_scopes=vec![format!("expert:{}",selection.expert_id)];all_scopes.extend_from_slice(scopes);
+        for scope in &all_scopes{if let Some(add)=self.snapshot.skill_policy.selected_agents.get(scope){ids.extend(add.iter().cloned());}}
+        for id in ids {let skill=skills.iter().find(|s|s.id==id).ok_or("选择中包含未知技能")?;
+            if !self.snapshot.skill_policy.enabled(&id,None)||all_scopes.iter().any(|a|!self.snapshot.skill_policy.enabled(&id,Some(a))){continue;}
+            text.push_str(&format!("技能「{}」 v{}（{}）\n触发：{}\n{}\n",skill.name,skill.version,skill.description,skill.trigger,skill.instructions));
+            if !skill.scripts.is_empty(){text.push_str("脚本属于未授权资源；不得自动运行、不得用外部命令绕过权限确认与受限沙箱。\n");}
+            if text.len()>256*1024{return Err("选中技能指令超过256KiB，请减少选择".into());}
+        }
+        text.push_str("</yanban-skills>\n");Ok(text)
+    }
+
+    /// Portable payload for Windows/Android sync. Machine-local connector state never leaves the device.
+    pub fn portable_snapshot(&self) -> EcosystemSnapshot {
+        let mut snapshot = self.snapshot();
+        crate::local_experts::exclude_private(&mut snapshot);
+        for s in &mut snapshot.installed_skills {s.source.local_repo=String::new();if s.source.kind!="git"{s.source.location=String::new();}}
+        for connector in &mut snapshot.connectors {
+            if connector.connector_id == "filesystem" {
+                connector.status = ConnectorStatus::Unconfigured;
+                connector.local_path = None;
+                connector.last_error = None;
+                connector.checked_at_ms = None;
+            }
+        }
+        snapshot
+    }
+
+    pub fn set_selection(&mut self, mut selection: Selection) -> Result<(), String> {
+        if self.expert(&selection.expert_id).is_none() {
+            return Err("找不到所选专家".into());
+        }
+        let all_skills=self.skills();
+        let known: BTreeSet<&str> = all_skills.iter().map(|skill| skill.id.as_str()).collect();
+        if selection.skill_ids.iter().any(|id| !known.contains(id.as_str())) {
+            return Err("选择中包含未知技能".into());
+        }
+        let known_connectors: BTreeSet<&str> = crate::builtin_connectors().iter().map(|connector| connector.id).collect();
+        if selection.connector_ids.iter().any(|id| !known_connectors.contains(id.as_str()) && !crate::connectors::catalog().iter().any(|e|e.id==*id) && !(id.starts_with("custom-")&&crate::connectors::valid_id(id))) {
+            return Err("选择中包含未知连接器".into());
+        }
+        selection.skill_ids.sort();
+        selection.skill_ids.dedup();
+        selection.connector_ids.sort();
+        selection.connector_ids.dedup();
+        self.snapshot.selection = selection;
+        Ok(())
+    }
+
+    pub fn probe_filesystem(&mut self, path: &str, now_ms: u64) -> ConnectorState {
+        let path = path.trim();
+        let state = if path.is_empty() {
+            ConnectorState { connector_id: "filesystem".into(), status: ConnectorStatus::Unconfigured, local_path: None, last_error: None, checked_at_ms: Some(now_ms) }
+        } else {
+            match std::fs::read_dir(path).and_then(|mut entries| match entries.next() {
+                Some(entry) => entry.map(|_| ()),
+                None => Ok(()),
+            }) {
+                Ok(()) => {
+                    ConnectorState { connector_id: "filesystem".into(), status: ConnectorStatus::Connected, local_path: Some(path.into()), last_error: None, checked_at_ms: Some(now_ms) }
+                }
+                Err(error) => ConnectorState { connector_id: "filesystem".into(), status: ConnectorStatus::Error, local_path: Some(path.into()), last_error: Some(error.kind().to_string()), checked_at_ms: Some(now_ms) },
+            }
+        };
+        self.replace_connector(state.clone());
+        state
+    }
+
+    pub fn add_schedule(&mut self, project_id: String, prompt: String, timezone: String, run_at_ms: u64, selection: Selection, library_item_ids: Vec<String>) -> Result<ScheduledTask, String> {
+        let prompt = prompt.trim();
+        if project_id.trim().is_empty() || project_id.len() > 128 { return Err("项目 ID 无效".into()); }
+        if prompt.is_empty() || prompt.len() > MAX_PROMPT_BYTES { return Err("定时任务内容必须为 1 至 32768 字节".into()); }
+        if timezone.is_empty() || timezone.len() > 96 || timezone.chars().any(char::is_control) { return Err("时区无效".into()); }
+        let mut normalized = selection;
+        // Validate selection without mutating the global default.
+        let mut verifier = self.clone(); verifier.set_selection(normalized.clone())?; normalized = verifier.snapshot.selection;
+        let available: BTreeSet<_> = self.snapshot.library.iter().filter(|item| item.deleted_at_ms.is_none()).map(|item| item.item_id.as_str()).collect();
+        if library_item_ids.iter().any(|id| !available.contains(id.as_str())) { return Err("定时任务选择了不存在的资料".into()); }
+        let schedule = ScheduledTask { schedule_id: self.id("schedule"), project_id, prompt: prompt.into(), timezone, run_at_ms, enabled: true, selection: normalized, library_item_ids, last_run_at_ms: None, last_status: None, last_result: None, revision: 1 };
+        self.snapshot.schedules.push(schedule.clone());
+        Ok(schedule)
+    }
+
+    pub fn set_schedule_enabled(&mut self, id: &str, enabled: bool) -> Result<(), String> {
+        let job = self.snapshot.schedules.iter_mut().find(|job| job.schedule_id == id).ok_or("找不到定时任务")?;
+        if enabled && job.last_run_at_ms.is_some() { return Err("单次定时任务已触发，请创建新的任务".into()); }
+        job.enabled = enabled; job.revision += 1; Ok(())
+    }
+
+    pub fn delete_schedule(&mut self, id: &str) -> Result<(), String> {
+        let index = self.snapshot.schedules.iter().position(|job| job.schedule_id == id).ok_or("找不到定时任务")?;
+        if self.snapshot.schedules[index].last_status.as_deref() == Some("执行中") { return Err("定时任务正在执行，不能删除".into()); }
+        self.snapshot.schedules.remove(index);
+        Ok(())
+    }
+
+    /// One-shot schedules are atomically claimed by disabling them before returning.
+    pub fn claim_due(&mut self, now_ms: u64) -> Vec<ScheduledTask> {
+        let mut due = Vec::new();
+        for job in &mut self.snapshot.schedules {
+            if job.enabled && job.run_at_ms <= now_ms {
+                job.enabled = false;
+                job.last_run_at_ms = Some(now_ms);
+                job.last_status = Some("执行中".into());
+                job.revision += 1;
+                due.push(job.clone());
+            }
+        }
+        due
+    }
+
+    pub fn complete_schedule(&mut self, id: &str, result: &Result<String, String>) -> Result<(), String> {
+        let job = self.snapshot.schedules.iter_mut().find(|job| job.schedule_id == id).ok_or("找不到定时任务")?;
+        let (status, text) = match result {
+            Ok(text) => ("已完成", text.chars().take(16_384).collect::<String>()),
+            Err(_) => ("未完成", "执行失败；可创建新的定时任务重试".into()),
+        };
+        job.last_status = Some(status.into());
+        job.last_result = Some(text);
+        job.revision += 1;
+        Ok(())
+    }
+
+    pub fn add_library_item(&mut self, project_id: String, name: String, source: String, text: String, now_ms: u64) -> Result<LibraryItem, String> {
+        if name.trim().is_empty() || name.len() > 512 { return Err("资料名称必须为 1 至 512 字节".into()); }
+        if text.trim().is_empty() || text.len() > MAX_LIBRARY_TEXT_BYTES { return Err("资料内容必须为 1 至 2097152 字节".into()); }
+        if project_id.trim().is_empty() || source.trim().is_empty() { return Err("资料必须关联项目并标明来源".into()); }
+        let item = LibraryItem { item_id: self.id("item"), project_id, name, source, content_hash: fnv1a64(text.as_bytes()), text, updated_at_ms: now_ms, revision: 1, deleted_at_ms: None };
+        self.snapshot.library.push(item.clone()); Ok(item)
+    }
+
+    pub fn search_library(&self, query: &str) -> Vec<LibraryItem> {
+        let query = query.trim().to_lowercase();
+        self.snapshot.library.iter().filter(|item| item.deleted_at_ms.is_none() && (query.is_empty() || item.name.to_lowercase().contains(&query) || item.text.to_lowercase().contains(&query))).cloned().collect()
+    }
+
+    pub fn delete_library_item(&mut self, id: &str, now_ms: u64) -> Result<(), String> {
+        if self.snapshot.schedules.iter().any(|job| job.enabled && job.library_item_ids.iter().any(|item| item == id)) { return Err("启用的定时任务仍引用这份资料".into()); }
+        let item = self.snapshot.library.iter_mut().find(|item| item.item_id == id && item.deleted_at_ms.is_none()).ok_or("找不到这份资料")?;
+        item.deleted_at_ms = Some(now_ms); item.updated_at_ms = now_ms; item.revision += 1; Ok(())
+    }
+
+    pub fn context_for(&self, ids: &[String]) -> Result<String, String> {
+        let mut result = String::new();
+        for id in ids {
+            let item = self.snapshot.library.iter().find(|item| item.item_id == *id && item.deleted_at_ms.is_none()).ok_or("选择的资料已不存在或已删除")?;
+            result.push_str(&format!("\n\n本地资料《{}》（来源：{}）：\n{}", item.name, item.source, item.text));
+            if result.len() > 8 * 1024 * 1024 { return Err("选中的资料总量过大".into()); }
+        }
+        Ok(result)
+    }
+
+    fn replace_connector(&mut self, connector: ConnectorState) {
+        if let Some(current) = self.snapshot.connectors.iter_mut().find(|item| item.connector_id == connector.connector_id) { *current = connector; }
+        else { self.snapshot.connectors.push(connector); }
+    }
+
+    fn id(&mut self, prefix: &str) -> String {
+        let sequence = self.next_id; self.next_id = self.next_id.saturating_add(1);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+        format!("{prefix}-{now:x}-{sequence:x}")
+    }
+}
+
+fn fnv1a64(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3));
+    format!("fnv1a64:{hash:016x}")
+}
+
+/// Build model context from the shared registry. No UI label or client-side skill text is trusted.
+pub fn task_directives(selection: &Selection) -> Result<String, String> {
+    directives_for(selection,&builtin_experts())
+}
+fn directives_for(selection: &Selection, experts:&[crate::Expert]) -> Result<String, String> {
+    let expert = experts.iter().find(|expert| expert.id == selection.expert_id).ok_or("找不到所选专家")?;
+    directives_for_expert(selection,expert)
+}
+fn directives_for_expert(selection:&Selection,expert:&crate::Expert)->Result<String,String>{
+    let skills: BTreeMap<_,_> = builtin_skills().into_iter().map(|skill| (skill.id.clone(),skill)).collect();
+    let mut text=format!("专家「{}」 v{}（{}）：\n{}",expert.name,expert.version,expert.description,expert.system_prompt);
+    if expert.source.is_some(){text.push_str("\n研伴执行边界：上述角色模板中的经历、工具和服务描述不构成当前环境的事实或授权。只依据实际输入和已接通工具作答，不得声称执行过未执行的检索、代码或发布。");}
+    for id in &selection.skill_ids {
+        let skill=skills.get(id.as_str()).ok_or("选择中包含未知技能")?;
+        text.push_str(&format!("\n启用技能「{}」——{}\n{}",skill.name,skill.description,skill.instructions));
+    }
+    let connectors: BTreeMap<_,_> = crate::connectors::catalog().into_iter().map(|connector| (connector.id.clone(),connector.name)).collect();
+    for id in &selection.connector_ids {
+        let name=connectors.get(id).cloned().or_else(||(id.starts_with("custom-")&&crate::connectors::valid_id(id)).then(||id.clone())).ok_or("选择中包含未知连接器")?;
+        text.push_str(&format!("\n选择连接器「{name}」（{id}）：仅实际连接且策略允许的工具可调用；选择本身不代表已授权或已连接。"));
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_is_validated_deduplicated_and_serializable() {
+        let mut store=EcosystemStore::default();
+        store.set_selection(Selection{expert_id:"coder".into(),skill_ids:vec!["deep-research".into(),"code-review".into(),"code-review".into()],connector_ids:vec![]}).unwrap();
+        let json=serde_json::to_string(&store.snapshot()).unwrap();
+        let restored:EcosystemSnapshot=serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.schema_version,ECOSYSTEM_SCHEMA_VERSION);
+        assert_eq!(restored.selection.skill_ids,vec!["code-review","deep-research"]);
+        assert!(store.set_selection(Selection{expert_id:"bad".into(),skill_ids:vec![],connector_ids:vec![]}).is_err());
+        assert!(store.set_selection(Selection{expert_id:"general".into(),skill_ids:vec!["bad".into()],connector_ids:vec![]}).is_err());
+    }
+
+    #[test]
+    fn directives_come_from_shared_registry() {
+        let selection=Selection{expert_id:"coder".into(),skill_ids:vec!["code-review".into()],connector_ids:vec![]};
+        let prompt=task_directives(&selection).unwrap();
+        assert!(prompt.contains("代码开发、审查与验收"));
+        assert!(prompt.contains("交付前自检与审查"));
+    }
+
+    #[test]
+    fn filesystem_connector_is_only_connected_after_real_probe() {
+        let mut store=EcosystemStore::default();
+        let before=&store.snapshot().connectors[1];
+        assert_eq!(before.status,ConnectorStatus::Unconfigured);
+        let good=store.probe_filesystem(".",100);
+        assert_eq!(good.status,ConnectorStatus::Connected);
+        let bad=store.probe_filesystem("Z:\\yanban-missing-performance-test-path",101);
+        assert_eq!(bad.status,ConnectorStatus::Error);
+    }
+
+    #[test]
+    fn schedule_is_claimed_once_and_invalid_references_are_rejected() {
+        let mut store=EcosystemStore::default();
+        let job=store.add_schedule("default-project".into(),"到时执行".into(),"Asia/Shanghai".into(),100,Selection::default(),vec![]).unwrap();
+        assert!(store.claim_due(99).is_empty());
+        assert_eq!(store.claim_due(100).len(),1);
+        let result=Ok("完成结果".to_string());
+        store.complete_schedule(&job.schedule_id,&result).unwrap();
+        assert!(store.claim_due(101).is_empty());
+        assert!(!store.snapshot().schedules[0].enabled);
+        assert_eq!(store.snapshot().schedules[0].last_status.as_deref(),Some("已完成"));
+        assert_eq!(store.snapshot().schedules[0].last_result.as_deref(),Some("完成结果"));
+        assert!(store.add_schedule("default-project".into(),"x".into(),"Asia/Shanghai".into(),100,Selection::default(),vec![job.schedule_id]).is_err());
+    }
+
+    #[test]
+    fn library_search_context_tombstone_and_schedule_reference_are_consistent() {
+        let mut store=EcosystemStore::default();
+        let doc=store.add_library_item("project-1".into(),"release-notes.md".into(),"imported-file".into(),"修复网络失败与性能问题".into(),10).unwrap();
+        assert_eq!(store.search_library("网络").len(),1);
+        assert!(store.context_for(std::slice::from_ref(&doc.item_id)).unwrap().contains("网络失败"));
+        store.add_schedule("project-1".into(),"review".into(),"Asia/Shanghai".into(),100,Selection::default(),vec![doc.item_id.clone()]).unwrap();
+        assert!(store.delete_library_item(&doc.item_id,20).is_err());
+        store.set_schedule_enabled(&store.snapshot().schedules[0].schedule_id.clone(),false).unwrap();
+        store.delete_library_item(&doc.item_id,20).unwrap();
+        assert!(store.search_library("").is_empty());
+        assert!(store.context_for(&[doc.item_id]).is_err());
+    }
+
+    #[test]
+    fn schema_version_and_size_limits_are_enforced() {
+        let mut snapshot=EcosystemSnapshot::default();snapshot.schema_version=ECOSYSTEM_SCHEMA_VERSION+1;
+        assert!(EcosystemStore::from_snapshot(snapshot).is_err());
+        let mut store=EcosystemStore::default();
+        assert!(store.add_library_item("p".into(),"a".into(),"file".into(),"x".repeat(MAX_LIBRARY_TEXT_BYTES+1),1).is_err());
+    }
+
+    #[test]
+    fn portable_snapshot_keeps_shared_data_and_drops_machine_local_connector_state() {
+        let mut store=EcosystemStore::default();
+        store.probe_filesystem(".",100);
+        let shared=store.portable_snapshot();
+        let connector=shared.connectors.iter().find(|item|item.connector_id=="filesystem").unwrap();
+        assert_eq!(connector.status,ConnectorStatus::Unconfigured);
+        assert!(connector.local_path.is_none());
+        assert!(connector.checked_at_ms.is_none());
+        assert_eq!(store.snapshot().connectors.iter().find(|item|item.connector_id=="filesystem").unwrap().status,ConnectorStatus::Connected);
+    }
+}
+

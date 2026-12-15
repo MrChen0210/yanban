@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/yanban-core", "apps/yanban-cli", "apps/yanban-desktop", "apps/yanban-mobile/src-tauri", "apps/yanban-setup"]
+
+[workspace.package]
+version = "1.0.2"
+edition = "2021"
+license = "MIT"
+
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

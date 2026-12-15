@@ -1,0 +1,159 @@
+/* Keep full-size controls and an independent scrolling surface per view. */
+.phone-only {display:none}
+@media (max-width:760px), (max-height:500px) and (pointer:coarse) {
+  :root {--top:env(safe-area-inset-top,0px);--bottom:env(safe-area-inset-bottom,0px);--left:env(safe-area-inset-left,0px);--right:env(safe-area-inset-right,0px)}
+  #app {padding:var(--top) var(--right) var(--bottom) var(--left)}
+  .phone-only {display:block}
+  .phone-header {flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 10px;border-bottom:1px solid var(--border)}
+  .phone-header button,.phone-icon {background:none;color:var(--accent);border:0;min-width:44px;min-height:44px;border-radius:12px}
+  .phone-icon {font-size:23px;line-height:1}
+  .phone-icon svg {vertical-align:middle}
+  .phone-header button:active,.phone-icon:active {background:var(--surface-hover)}
+  #phone-title {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px;font-weight:600}
+  #phone-return {flex:none;font-size:13px;padding-inline:8px}
+  #workspace:not(.is-panel) #phone-return,.is-panel #phone-new,#back-to-task,.composer-hint,.is-home .chat-header,.is-chat #task-title,.is-home #context-usage {display:none}
+  .chat-header {height:auto;padding:0 14px}
+  .chat-header>div {width:100%;min-width:0;justify-content:space-between}
+  .header-model {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+  #toggle-context {min-height:40px;font-size:13px;flex:none}
+  #phone-dim,#phone-shade {display:none;position:fixed;inset:0;background:rgba(22,42,70,.3);z-index:38}
+  .phone-sheet #phone-dim,.drawer-open #phone-shade {display:block}
+  #phone-shade {z-index:50}
+  #sidebar {display:none;position:fixed;inset:0 auto 0 0;z-index:51;width:min(87vw,350px);padding:calc(12px + var(--top)) 14px calc(10px + var(--bottom)) calc(14px + var(--left));overflow:auto;overscroll-behavior:contain;box-shadow:10px 0 40px #1c406721}
+  .drawer-open #sidebar {display:flex}
+  #sidebar>* {flex-shrink:0}
+  #sidebar .brand {margin-bottom:10px;padding-right:0}
+  #phone-close {margin-left:auto}
+  #new-task {margin-bottom:12px;min-height:45px;font-size:15px}
+  #sidebar nav,.sidebar-bottom {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  .nav-item {padding:8px 10px;min-height:42px;font-size:14px;touch-action:manipulation;user-select:none}
+  #nav-eco {font-size:0}
+  #nav-eco:after {content:'专家与专家团';font-size:14px}
+  .recent-label {padding:18px 9px 5px;font-size:13px}
+  .recent-toolbar button,.recent-toolbar select {font-size:13px;min-height:40px;padding-inline:8px}
+  #task-list {min-height:132px;flex:1 0 132px}
+  .recent-row {touch-action:pan-y;user-select:none}
+  .recent-row .task-item {font-size:14px;min-height:52px}
+  .task-more {width:44px;height:44px}
+  .context-menu {width:min(290px,92vw);padding:8px}
+  .context-menu kbd {display:none}
+  .context-menu button {min-height:44px;font-size:14px}
+  #context-panel {position:fixed;inset:0 0 0 auto;z-index:41;width:min(94vw,390px);padding:calc(16px + var(--top)) calc(16px + var(--right)) calc(24px + var(--bottom)) 18px}
+  #context-panel p,#context-panel h3,.action-note {font-size:13px}
+  #context-panel h2 {font-size:18px}
+  #close-context,#menu-close {width:44px;height:44px}
+  .main-stage {padding:0 14px 10px;min-width:0}
+  .is-home .main-stage {overflow:auto;padding-bottom:16px;justify-content:flex-start}
+  .is-home .home-intro {margin:auto 0 23px;padding-top:18px}
+  .is-home .composer-meta {margin-bottom:auto;padding-bottom:10vh}
+  .home-intro h1 {font-size:clamp(21px,6.1vw,27px);letter-spacing:0;font-weight:500}
+  .home-eyebrow {font-size:14px;margin-bottom:10px;color:var(--accent)}
+  .quick-actions {gap:6px;padding-top:15px}
+  .quick-actions button {font-size:13px;min-height:42px;padding:8px 10px}
+  .composer {padding:12px 10px 8px;border-radius:18px}
+  .composer textarea {font-size:16px;padding-inline:4px;min-height:66px}
+  .composer-controls {gap:4px;flex-wrap:nowrap;padding-top:4px}
+  .composer-controls-right {gap:4px;min-width:0}
+  .voice-icon-button,.voice-chevron {width:40px;height:44px}
+  .voice-chevron {width:32px}
+  .meta-trigger {min-height:44px;font-size:13px}
+  .composer-meta {margin-top:2px;flex:none}
+  #menu-toggle,#send {flex:none;width:44px;height:44px;border-radius:14px}
+  #menu-toggle {background:transparent;color:var(--accent)}
+  #stop-generation,#continue-generation {flex:none;min-height:36px;font-size:12px;padding-inline:5px}
+  .model-picker {min-width:0;flex:1}
+  .picker-trigger {max-width:100%;width:100%;justify-content:flex-end;gap:5px;padding:5px 0;min-height:44px;font-size:13px}
+  .picker-label {min-width:0;max-width:none}
+  .picker-popup,#composer-menu {position:fixed;z-index:42;left:var(--left);right:var(--right);bottom:0;width:auto;max-width:none;max-height:calc(100% - var(--top) - 16px);border-radius:21px 21px 0 0;margin:0;background:var(--surface);overscroll-behavior:contain}
+  #composer-menu {max-height:calc(100% - var(--top) - 16px);padding:0 16px calc(16px + var(--bottom));overflow-y:auto}
+  .menu-head {position:sticky;top:0;background:var(--surface);z-index:1;font-size:16px;font-weight:600;padding-block:5px;border-bottom:1px solid var(--border)}
+  .menu-group h3,.menu-action,.chip {font-size:13px}
+  .chip,.menu-action {min-height:41px;max-width:100%;overflow-wrap:anywhere}
+  .picker-popup {display:flex;flex-direction:column;height:min(76vh,600px);padding-bottom:var(--bottom)}
+  .picker-head,.picker-footer {padding:6px 15px;gap:12px;align-items:center;flex:none}
+  .picker-head strong {margin-right:auto}
+  .picker-head button,.picker-footer button {font-size:13px;min-height:42px;flex:none}
+  .picker-body {height:auto;min-height:0;flex:1}
+  .provider-rail {width:31%;padding:6px;gap:3px}
+  .provider-icon {flex-direction:column;gap:4px;flex:none;padding:8px 3px;min-height:55px;font-size:12px;overflow-wrap:anywhere}
+  .picker-detail {padding:14px 12px;overflow-wrap:anywhere}
+  .picker-model-item,.effort-option {font-size:13px;min-height:42px}
+  .picker-source,.channel-state,.effort-caption {font-size:12px}
+  #stream {width:100%;padding:14px 0;overscroll-behavior:contain}
+  .message>* {max-width:100%}
+  .message-body {font-size:var(--reading-size,15px)}
+  .message-actions {display:flex;opacity:1;visibility:visible}
+  .message-actions button,.p1-message-actions button {font-size:12px;min-height:36px}
+  #context-usage {margin:3px 0;line-height:1.5}
+  #context-usage button {flex:none}
+  #page-panel {padding:18px 15px 32px;overflow-wrap:anywhere;overscroll-behavior:contain}
+  .panel-content {margin:0 auto;width:100%;max-width:640px}
+  .panel-content h1,#panel-usage h1 {font-size:23px}
+  .panel-description,.panel-footnote,.sk-muted,.dir-hint,.dir-count {font-size:13px;line-height:1.65}
+  .dir-head {align-items:center;gap:5px;margin-bottom:12px;flex-direction:row;flex-wrap:wrap}
+  .dir-eyebrow {display:none}
+  .dir-head h1 {font-size:0;margin:0}
+  .dir-head h1:before {content:'专家库';font-size:22px}
+  .dir-head-actions {margin-left:auto}
+  .dir-controls {gap:7px}
+  .dir-controls input {padding-inline:10px;min-width:0}
+  .dir-controls label {gap:0;font-size:0}
+  .dir-controls select {max-width:98px;font-size:13px}
+  .dir-tabs {margin-bottom:14px}
+  .dir-category-row {margin:8px 0 0;gap:4px}
+  .dir-categories {padding-bottom:4px}
+  .dir-category-row>button {display:none}
+  .dir-count {margin:6px 0 10px;font-size:12px}
+  .dir-viewport {height:calc(100vh - 336px);height:calc(100dvh - 336px - var(--top) - var(--bottom));min-height:260px;max-height:none;overscroll-behavior-y:auto;scrollbar-gutter:auto}
+  .dir-card-open {padding:16px;gap:9px}
+  .dir-summon {opacity:1;min-height:41px;bottom:10px}
+  .dir-tags {max-width:100%;padding-right:86px}
+  .ex-grid,.ex-teams,.sk-grid,.usage-groups,.usage-session-stats,.usage-buckets,.wb-two {grid-template-columns:minmax(0,1fr)}
+  .ex-import,.cn-tabs,.cn-card-head,.library-toolbar,.form-footer,.sk-tools,.registry-card-head,.setting-row,.settings-card-head,.usage-overview {flex-wrap:wrap}
+  .sk-controls {display:grid;grid-template-columns:minmax(0,1fr);margin:12px 0}
+  .sk-card,.usage-channel,.ex-card,.sk-dialog,.ex-dialog,.ex-member,.usage-overview {padding:14px;min-width:0;overflow-wrap:anywhere}
+  .sk-card {gap:8px}
+  .sk-head {gap:5px;margin-top:0}
+  .sk-tools {gap:6px}
+  .sk-controls select,.ex-import input {max-width:100%}
+  .text-button,.sk-button,.ex-button,.dir-button,.usage-filters button,dialog button {min-height:40px;font-size:13px}
+  .dir-button {padding-inline:10px}
+  .usage-toolbar {gap:10px;margin:14px 0}
+  .usage-table,.usage-measured,.rich-text table {display:block;max-width:100%;overflow:auto}
+  .settings-overlay {padding:var(--top) var(--right) var(--bottom) var(--left);background:var(--background)}
+  .settings-window {width:100%;height:100%;max-height:none;border:0;border-radius:0;box-shadow:none}
+  .settings-navigation,#settings-title {display:none}
+  .settings-top {padding:7px 12px 7px 18px;gap:8px}
+  .settings-brand {display:flex;align-items:center;gap:5px;font-size:18px;font-weight:600;white-space:nowrap}
+  #phone-sections {min-width:0;max-width:54%;font-size:15px;border-radius:10px;padding:8px 14px;min-height:42px;border:1px solid var(--border);color:var(--text);background:var(--surface)}
+  .settings-close {width:44px;height:44px}
+  .settings-scroll {padding:18px 15px 28px;overflow-wrap:anywhere}
+  .settings-save-status {padding:10px 16px;font-size:12px}
+  .preferences-description,.preferences-page .setting-row small,.settings-entry small,.registry-meta,.registry-card details,.panel-footnote {font-size:13px}
+  .preferences-page .setting-row {gap:10px}
+  .registry-meta {grid-template-columns:68px minmax(0,1fr)}
+  .registry-path {flex-wrap:wrap}
+  .registry-card,.settings-card {padding:14px}
+  .settings-page,.settings-window,.settings-body,dialog input,dialog select,.ex-dialog label,dialog .wb-row>* {min-width:0}
+  input,select,textarea,dialog img,pre,.registry-meta dd,.form-footer>* {min-width:0;max-width:100%}
+  input:not([type=checkbox]),select {min-height:42px}
+  .p1-dialog,.wb-dialog,.ex-dialog,.sk-dialog {width:calc(100% - 16px - var(--left) - var(--right));margin:auto;max-height:calc(100% - 28px - var(--top) - var(--bottom));overscroll-behavior:contain}
+  .ex-dialog #expert-close,.sk-dialog>button {position:sticky;top:0;z-index:2;float:right;background:var(--surface)}
+  .wb-tabs,.p1-dialog nav {flex-wrap:nowrap;overflow-x:auto}
+  .wb-tabs button,.p1-dialog nav button {flex:none}
+  .sk-dialog-body,.ex-dialog-body {clear:both}
+}
+@media(max-height:550px) and (max-width:950px){
+  .is-home .quick-actions,.home-intro,.is-chat .chat-header,.is-chat #context-usage {display:none}
+  .is-home .main-stage {justify-content:flex-end}
+  .is-home .composer-meta {margin-bottom:0;padding-bottom:0}
+  .composer textarea {height:46px;min-height:40px}
+  .picker-popup {height:100%}
+  .phone-header {padding-block:0}
+  #workspace .task-statusbar {padding-top:0}
+  .composer {padding-block:5px}
+  .composer-controls {padding-top:0}
+}
+
+.settings-navigation h2 {display:flex;align-items:center;gap:9px}
+.settings-navigation .leaf,.settings-brand .leaf {width:1.22em;height:1.22em;flex:none;color:var(--accent)}

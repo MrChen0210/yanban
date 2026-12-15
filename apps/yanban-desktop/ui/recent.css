@@ -1,0 +1,36 @@
+#startup-splash { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; background: #eff6ff; color: #345a92; animation: startup-exit 1ms 900ms forwards; }
+.startup-brand { text-align: center; animation: startup-enter 420ms ease-out both; }
+.startup-mark { display: grid; place-items: center; margin: 0 auto 18px; width: 76px; height: 76px; border-radius: 26px 26px 26px 8px; border: 2px solid #8aafdd; background: #deedfc; color: #4c70ad; font-size: 42px; box-shadow: 0 12px 40px #4c70ad13; }
+.startup-brand strong { display: block; font-size: 26px; font-weight: 500; letter-spacing: 5px; }
+.startup-brand p { margin-top: 13px; color: #687f98; font-size: 12px; letter-spacing: 2px; }
+#startup-skip { position: absolute; bottom: 30px; right: 32px; border: 1px solid #c8daf1; border-radius: 9px; padding: 8px 14px; background: #ffffff90; color: #566b82; font-size: 12px; }
+@keyframes startup-enter { from { opacity: .35; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes startup-exit { to { visibility: hidden; pointer-events: none; } }
+@media (prefers-reduced-motion: reduce) { .startup-brand { animation: none; } }
+.recent-toolbar { display: flex; gap: 3px; align-items: center; padding: 0 3px 8px; }
+.recent-toolbar select { min-width: 0; flex: 1; padding: 5px 1px; background: transparent; border: 0; border-radius: 5px; color: var(--muted); font-size: 10px; }
+.recent-toolbar button { flex: none; padding: 5px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 10px; }
+.recent-toolbar button:hover, .recent-toolbar button[aria-expanded=true] { background: var(--surface-hover); }
+.recent-toolbar button.is-set { color: var(--accent); box-shadow: inset 0 -1px var(--accent); }
+.recent-summary { padding: 0 9px 7px; font-size: 10px; color: var(--accent); overflow-wrap: anywhere; }
+.recent-section { margin-bottom: 6px; }
+.recent-section h3 { font-weight: 400; color: var(--quiet); font-size: 10px; padding: 9px 10px 5px; overflow-wrap: anywhere; }
+.recent-row { display: flex; align-items: center; border-radius: 8px; position: relative; }
+.recent-row:hover, .recent-row.selected { background: var(--surface-hover); }
+.recent-row .task-item { flex: 1; min-width: 0; padding: 9px 6px 9px 9px; flex-wrap: wrap; gap: 3px 5px; }
+.recent-row .task-item .task-text { flex-basis: 100%; }
+.recent-row .task-item .task-badge { font-size: 9px; padding: 1px 4px; }
+.recent-row .task-item .task-location { font-size: 9px; max-width: 100%; color: var(--quiet); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.task-more { flex: none; align-self: flex-start; margin-top: 5px; border: 0; background: transparent; color: var(--muted); border-radius: 5px; width: 22px; height: 28px; font-size: 18px; }
+.task-more:hover { background: var(--surface); color: var(--accent); }
+.task-item.unread .task-text { font-weight: 600; color: var(--text); }
+.task-item.unread .task-text::before { content: '● '; color: var(--accent); font-size: 9px; }
+.context-menu { z-index: 230; width: 218px; max-height: min(450px, calc(100% - 20px)); overflow: auto; }
+.context-menu button { display: flex; gap: 12px; justify-content: space-between; align-items: center; width: 100%; text-align: left; }
+.context-menu button span { min-width: 0; overflow-wrap: anywhere; }
+.context-menu kbd { font: 10px 'Segoe UI', sans-serif; color: var(--quiet); white-space: nowrap; }
+.context-menu button.danger { color: #b3313a; }
+.context-menu button[aria-checked=true] { color: var(--accent); background: var(--user-bubble); }
+#modal-ok.danger { color: #fff; background: #b3313a; border-color: #b3313a; padding: 8px 16px; border-radius: 8px; }
+#modal-text { white-space: pre-wrap; }
+@media (max-width: 600px) { #sidebar { width: 164px; padding: 18px 8px 10px; } .brand { margin-bottom: 18px; } .recent-label { padding-top: 18px; } }

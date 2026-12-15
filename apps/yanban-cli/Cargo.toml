@@ -1,0 +1,9 @@
+[package]
+name = "yanban-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "研伴 1.0 简约 CLI 原型（Claude Code 式）"
+
+[dependencies]
+yanban-core = { path = "../../crates/yanban-core" }

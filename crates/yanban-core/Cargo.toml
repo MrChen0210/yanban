@@ -1,0 +1,38 @@
+[package]
+name = "yanban-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "研伴 1.0 共用 Rust 核心：任务/多Agent调度、简化生态、模型通道配置"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+flate2 = "1"
+getrandom = "0.3"
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
+data-encoding = "2.9"
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-chacha20poly1305", "use-curve25519", "use-getrandom", "use-sha2"] }
+semver = "1"
+ed25519-dalek = "2"
+sha2 = "0.10"
+fs2 = "0.4"
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+rhai = { version = "1", features = ["sync", "no_time"] }
+base64 = "0.22"
+quick-xml = "0.42"
+calamine = "0.40"
+lopdf = { version = "0.39", default-features = false }
+csv = "1.4"
+gix = { version = "0.73", default-features = false, features = ["blocking-http-transport-reqwest-rust-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "blocking"] }
+tokio = { version = "1", features = ["time", "rt", "macros", "sync", "process", "io-util", "net"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
+
+[build-dependencies]
+serde_json = "1"
+flate2 = "1"

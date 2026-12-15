@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+<title>研伴</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="experts.css"><link rel="stylesheet" href="skills.css">
+<link rel="stylesheet" href="connectors.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="preferences.css"><link rel="stylesheet" href="pairing.css"><link rel="stylesheet" href="recent.css"><link rel="stylesheet" href="vendor/katex.css"><link rel="stylesheet" href="vendor/highlight.css"><link rel="stylesheet" href="workbench.css"><link rel="stylesheet" href="productivity.css">
+<link rel="stylesheet" href="visual.css">
+<link rel="stylesheet" href="compact.css">
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="yanban-leaf" viewBox="0 0 52 52" fill="currentColor">
+    <path opacity=".25" d="M2 15c7.7-.6 15 1.5 22 7v23c-6-4-12-6-19.5-6A2.5 2.5 0 0 1 2 36.5Z"/>
+    <path d="M7 8c6 .2 12 3 17 8v25c-4-4-9-6.6-15-7.8a2.5 2.5 0 0 1-2-2.6Zm21 10c6-5.4 14-8.1 22-8.1v25.6a3 3 0 0 1-2.8 3C40 39 34 41 28 45Z"/>
+    <path fill="var(--ribbon)" d="M34.5 9.5 43 6v21l-4.3-2.1-4.2 5.1Z"/>
+  </symbol>
+  <symbol id="nav-usage-icon" viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M7 15l4-4 3 2 5-7"/></symbol>
+  <symbol id="nav-workbench-icon" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4V20H6zM14 3.5v4h4M9 12h6m-6 3h6"/></symbol>
+  <symbol id="nav-productivity-icon" viewBox="0 0 24 24"><path d="M9.2 4.2a3.4 3.4 0 0 0-5 3.1 3.6 3.6 0 0 0-.1 6.2 3.5 3.5 0 0 0 5.1 5.3M14.8 4.2a3.4 3.4 0 0 1 5 3.1 3.6 3.6 0 0 1 .1 6.2 3.5 3.5 0 0 1-5.1 5.3M12 3v18M8 9h3m2 6h3"/></symbol>
+  <symbol id="nav-tasks-icon" viewBox="0 0 24 24"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H20v15H7.5A2.5 2.5 0 0 0 5 20.5Zm0 0v15M9 8h7M9 11h7"/></symbol>
+  <symbol id="nav-projects-icon" viewBox="0 0 24 24"><path d="M3.5 6.5A2.5 2.5 0 0 1 6 4h4l2 2h6a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5Z"/></symbol>
+  <symbol id="nav-skills-icon" viewBox="0 0 24 24"><path d="m12 3 1.5 5.5L19 10l-5.5 1.5L12 17l-1.5-5.5L5 10l5.5-1.5Zm6 12 .7 2.3L21 18l-2.3.7L18 21l-.7-2.3L15 18l2.3-.7Z"/></symbol>
+  <symbol id="nav-connectors-icon" viewBox="0 0 24 24"><path d="M8.5 7.5 6.8 9.2a3.2 3.2 0 0 0 4.5 4.5l2-2m2.2-4.2 1.7-1.7a3.2 3.2 0 0 0-4.5-4.5l-2 2m-4 7 7-7m-8 12h3m7-14h3"/></symbol>
+  <symbol id="nav-experts-icon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 20v-1a5.5 5.5 0 0 1 11 0v1Zm12-9.5a3 3 0 1 0-1.2-5.8M17 14a4.5 4.5 0 0 1 3.5 4.4v1.1h-4"/></symbol>
+  <symbol id="nav-schedule-icon" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-10 4v3l2 1"/></symbol>
+  <symbol id="nav-library-icon" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22.5Zm0 0v17M8 7h8m-8 4h8"/></symbol>
+  <symbol id="nav-settings-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.5 1.2-1.5 2.6-1.8-.7a8 8 0 0 1-1.7 1l-.3 1.9h-3l-.3-1.9a8 8 0 0 1-1.7-1l-1.8.7-1.5-2.6L7 15a8 8 0 0 1 0-2l-.1-.1-1.5-1.2 1.5-2.6 1.8.7a8 8 0 0 1 1.7-1l.3-1.9h3l.3 1.9a8 8 0 0 1 1.7 1l1.8-.7 1.5 2.6-1.5 1.2a8 8 0 0 1-.1 2Z"/></symbol>
+  <symbol id="nav-plus-icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
+<section id="startup-splash" aria-label="研伴启动"><div class="startup-brand"><svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg><strong>研伴</strong><p>让想法，一起向前</p></div><button id="startup-skip">跳过动画 · Esc</button></section>
+<script src="startup.js"></script>
+<div id="app">
+  <div class="phone-only" id="phone-shade" aria-hidden="true"></div>
+  <div class="phone-only" id="phone-dim" aria-hidden="true"></div>
+  <aside id="sidebar" aria-label="研伴工作区">
+    <div class="brand"><svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg><span>研伴</span><span class="version">1.0</span><button class="phone-only phone-icon" id="phone-close" aria-label="收起导航">×</button></div>
+    <button id="new-task"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-plus-icon"/></svg><span>新建任务</span></button>
+    <nav aria-label="主要导航"><button class="nav-item" id="nav-usage" data-panel="usage"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-usage-icon"/></svg><span>用量</span></button>
+      <button class="nav-item active" id="nav-tasks" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-tasks-icon"/></svg><span>任务</span></button>
+      <button class="nav-item" data-panel="projects"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-projects-icon"/></svg><span>项目</span></button>
+      <button class="nav-item" id="nav-skills" data-panel="skills"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-skills-icon"/></svg><span>技能库</span></button><button class="nav-item" id="nav-connectors" data-panel="connectors"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-connectors-icon"/></svg><span>连接器</span></button><button class="nav-item" id="nav-eco" data-panel="ecosystem"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-experts-icon"/></svg><span>专家与专家团</span></button>
+      <button class="nav-item" data-panel="schedule"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-schedule-icon"/></svg><span>定时任务</span></button>
+      <button class="nav-item" data-panel="library"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-library-icon"/></svg><span>资料库</span></button>
+      <button id="phone-pair" class="phone-only nav-item">配对总控</button>
+    </nav>
+    <div class="recent-label"><span>最近对话</span><small id="recent-counts"></small></div>
+    <div class="recent-toolbar"><select id="recent-sort" aria-label="对话排序"><option value="updated">最近更新</option><option value="created">创建时间</option><option value="title">名称</option></select><button id="recent-filter" aria-label="筛选对话" aria-haspopup="menu" aria-expanded="false">筛选</button><button id="recent-group" aria-label="分组对话" aria-haspopup="menu" aria-expanded="false">分组</button></div>
+    <div id="recent-summary" class="recent-summary hidden"></div>
+    <div id="task-list" aria-label="最近对话列表"><p class="empty-tasks">还没有对话</p></div>
+    <button id="archived-toggle" class="archived-toggle hidden">显示已归档</button>
+    <div class="sidebar-bottom">
+      <button class="nav-item" data-panel="settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-settings-icon"/></svg><span>设置</span></button>
+      
+    </div>
+  </aside>
+  <main id="workspace" class="is-home">
+    <header class="phone-only phone-header">
+      <button class="phone-icon" id="phone-open" aria-controls="sidebar" aria-expanded="false" aria-label="打开导航"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h12M4 18h16"/></svg></button>
+      <strong id="phone-title">研伴</strong>
+      <button id="phone-return">返回任务</button><button id="phone-new" class="phone-icon" aria-label="新建任务">＋</button>
+    </header>
+    <header class="chat-header">
+      <span id="task-title">新任务</span>
+      <div><span id="header-model" class="header-model"></span><button id="toggle-context" aria-label="展开任务详情" aria-expanded="false" aria-controls="context-panel">任务详情</button></div>
+    </header>
+    <div class="main-stage">
+      <div id="statusbar" class="task-statusbar hidden" aria-label="任务并发状态">
+        <span id="status-counts" class="status-counts"></span>
+        <span class="statusbar-spacer"></span>
+        <span id="current-state" class="state-badge" data-state="idle">尚未开始</span>
+      </div>
+      <section class="home-intro" aria-label="研伴首页">
+        <svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg>
+        <h1>今天，想一起完成什么？</h1>
+      </section>
+      <section id="stream" aria-label="任务对话" aria-live="polite" aria-relevant="additions"></section>
+      <div class="composer-shell">
+        <div id="composer-menu" class="composer-menu hidden" role="group" aria-label="任务菜单">
+          <div class="menu-head"><span>任务菜单</span><button id="menu-close" aria-label="关闭菜单">×</button></div>
+          <section class="menu-group">
+            <button class="menu-action" id="menu-experts-toggle" aria-expanded="false" aria-controls="menu-experts">专家<small>单选</small></button>
+            <div id="menu-experts" class="chips" role="radiogroup" aria-label="专家单选" hidden></div>
+          </section>
+          <section class="menu-group">
+            <button class="menu-action" id="menu-skills-toggle" aria-expanded="false" aria-controls="menu-skills">技能<small>多选</small></button>
+            <div id="menu-skills" class="chips" aria-label="技能多选" hidden></div>
+          </section>
+          <section class="menu-group">
+            <button class="menu-action" id="menu-connectors-toggle" aria-expanded="false" aria-controls="menu-connectors">连接器<small>多选</small></button>
+            <div id="menu-connectors" class="chips" aria-label="连接器多选与真实状态" hidden></div>
+          </section>
+        </div>
+        <div class="composer">
+          <div id="attachments" aria-hidden="true" hidden></div>
+          <textarea id="input" rows="3" aria-label="输入任务" placeholder="写下问题、想法，或想完成的事…"></textarea>
+          <div class="composer-controls">
+            <button id="menu-toggle" aria-expanded="false" aria-controls="composer-menu" class="icon-button" title="选择专家、技能与连接器" aria-label="打开搭档菜单"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-plus-icon"/></svg></button>
+            <input type="file" id="file-input" accept=".txt,.md,.rs,.toml,.json,.csv,.log,.docx,.xlsx,.xls,.xlsb,.ods,.pptx,.pdf,.png,.jpg,.jpeg,.webp" multiple hidden>
+            <input type="file" id="folder-input" accept=".txt,.md,.rs,.toml,.json,.csv,.log,.docx,.xlsx,.xls,.xlsb,.ods,.pptx,.pdf,.png,.jpg,.jpeg,.webp" multiple webkitdirectory directory hidden>
+            <span class="composer-spacer"></span>
+            <div class="composer-controls-right">
+              <div id="voice-control" class="voice-control" role="group" aria-label="语音输入">
+                <button id="voice-microphone" class="voice-icon-button" type="button" aria-label="开始语音输入" title="语音输入"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8"/></svg></button>
+                <button id="voice-options" class="voice-chevron" type="button" aria-label="语音选项" aria-haspopup="menu" aria-controls="voice-menu" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+                <svg class="voice-waveform" viewBox="0 0 24 20" aria-hidden="true"><path d="M2 8v4m4-7v10m4-13v16m4-11v6m4-9v12m4-8v4"/></svg>
+              </div>
+              <button id="stop-generation" class="text-button hidden" type="button">■ 停止生成</button>
+              <button id="continue-generation" class="text-button hidden" type="button">继续生成</button>
+              <button id="send" class="hidden" aria-label="发送任务" title="发送任务"><span aria-hidden="true">→</span></button>
+            </div>
+          </div>
+        </div>
+        <div id="voice-menu" class="voice-menu hidden" role="menu" aria-label="语音选项"><button id="voice-menu-start" class="menu-action" role="menuitem">开始语音输入</button><button id="voice-menu-settings" class="menu-action" role="menuitem">语音设置</button></div>
+        <div id="generation-error" class="hidden" role="status"></div>
+        <p id="composer-notice" role="status"></p>
+      </div>
+      <div class="composer-meta">
+        <div id="project-picker" class="project-picker">
+          <button id="project-trigger" class="meta-trigger" type="button" aria-haspopup="menu" aria-controls="project-popup" aria-expanded="false"><span id="project-name">当前项目</span></button>
+          <div id="project-popup" class="project-popup hidden" role="menu" aria-label="当前项目"><p class="project-popup-heading">当前项目</p><strong id="project-popup-name">当前项目</strong><small id="project-popup-path">本地工作空间</small><button id="project-open" class="project-popup-action" role="menuitem" type="button">查看项目详情</button></div>
+        </div>
+        <div id="composer-model-picker" class="composer-model-picker"></div>
+        <label class="model-select-proxy sr-only" aria-hidden="true"><span class="sr-only">模型和思考等级</span><select id="model" aria-label="模型和思考等级" tabindex="-1"></select></label>
+      </div>
+    </div>
+    <section id="page-panel" class="page-panel hidden">
+      <button id="back-to-task" class="text-button">返回任务</button>
+      <section class="panel-content hidden" id="panel-usage" aria-label="模型额度与用量"></section><section class="panel-content hidden" id="panel-projects"><p class="panel-eyebrow">工作空间</p><h1>项目</h1><p class="panel-description">在当前工作文件夹中继续你的任务。</p><button id="open-project" class="project-entry"><span class="folder-symbol" aria-hidden="true">▸</span><span><strong>yanban-1.0</strong><small class="project-path">正在读取工作文件夹…</small></span><span aria-hidden="true">→</span></button></section>
+      <section class="panel-content hidden" id="panel-ecosystem"><p class="panel-eyebrow">为任务选择搭档。</p><h1>专家、技能与连接器</h1><p class="panel-description">选择一位专家，搭配你需要的技能与连接器。连接器“已连接”只来自真实探测。</p><div id="eco-panel"><div class="eco-group"><h2>专家 <span>单选</span></h2><div id="experts" class="chips" role="radiogroup" aria-label="专家单选"></div></div><div class="eco-group"><h2>技能 <span>多选</span></h2><div id="skills" class="chips" aria-label="技能多选"></div></div><div class="eco-group"><h2>连接器 <span>多选 · 真实状态</span></h2><div id="connectors" class="chips" aria-label="连接器多选与真实状态"></div><button id="probe-filesystem" class="text-button probe-button" type="button">检测当前工作文件夹</button></div></div></section>
+      <section class="panel-content hidden" id="panel-schedule"><p class="panel-eyebrow">安排下一步</p><h1>定时任务</h1><p class="panel-description">按本地时区创建单次任务；到期后进入同一执行队列，受 3 并发限制。</p><form id="schedule-form" class="eco-form"><label>任务内容<textarea id="schedule-prompt" rows="3" maxlength="32768" placeholder="到时完成什么？" required></textarea></label><label>执行时间<input id="schedule-at" type="datetime-local" step="1" required></label><div class="form-footer"><span id="schedule-timezone" class="schedule-zone"></span><button class="text-button" type="submit">创建定时任务</button></div></form><div id="schedule-list" class="record-list" aria-label="定时任务列表"></div></section>
+      <section class="panel-content hidden" id="panel-library"><p class="panel-eyebrow">资料与参考</p><h1>本地资料库</h1><p class="panel-description">导入文本资料，内容保存在本机；勾选后作为该任务的上下文。</p><div class="library-toolbar"><label class="text-button library-import">导入文本<input id="library-file-input" type="file" accept=".txt,.md,.rs,.toml,.json,.csv,.log" multiple hidden></label><input id="library-search" type="search" placeholder="搜索资料" aria-label="搜索资料"></div><div id="library-list" class="record-list" aria-label="本地资料列表"></div><p class="panel-footnote">每份资料最大 2 MiB；删除采用可恢复的数据墓碑，已启用的任务引用会阻止删除。</p></section>
+      <section class="panel-content hidden" id="panel-settings"><p class="panel-eyebrow">让工作更顺手</p><h1>设置</h1><button id="settings-usage" class="settings-usage-entry"><span>模型额度与用量<small>按通道查看额度、重置时间与真实会话统计</small></span><span aria-hidden="true">→</span></button><div class="setting-row"><span>外观</span><select id="appearance" aria-label="外观"><option value="light">浅色</option><option value="dark">深色</option></select></div><div class="setting-row"><span>模型与思考等级</span><span id="settings-model">gpt-6.3-astra · persistent（星驰直连）</span></div><div class="setting-row"><span>星驰通道</span><span id="conn-state">检测中</span></div>
+        <section class="settings-card" aria-label="Muse 接入"><div class="settings-card-head"><h2>Muse 接入</h2><span id="muse-badge" class="state-badge" data-state="idle">检测中</span></div><p id="muse-status" class="panel-description"></p><div class="setting-actions"><button id="muse-refresh" class="text-button">刷新状态</button><button id="muse-copy" class="text-button">复制配对令牌</button></div><p class="panel-footnote">仅监听本机回环地址，配对令牌只应交给信任的总控。所有 /v1 请求必须带 HMAC-SHA256 签名、时间窗与一次性 nonce；记录只保留操作元数据，不记正文与密钥。</p><div id="muse-audit" class="audit-list"></div></section>
+        <section class="settings-card" aria-label="Magpie 通道导入"><div class="settings-card-head"><h2>Magpie 通道导入</h2><span id="magpie-badge" class="state-badge" data-state="idle">未配置</span></div><p id="magpie-status" class="panel-description"></p><label class="settings-label">配置 JSON（地址 + 模型清单；密钥只填环境变量名，不写明文）<textarea id="magpie-config" rows="4" spellcheck="false"></textarea></label><div class="setting-actions"><button id="magpie-import" class="text-button">导入并验证</button><button id="magpie-verify" class="text-button">重新验证</button></div><p id="magpie-note" class="panel-footnote"></p><div id="magpie-models" class="chips"></div></section>
+        <section class="settings-card update-card" aria-label="在线更新"><h2>版本与更新</h2><p id="update-current"></p><p id="update-status" role="status">正在读取更新状态…</p><progress id="update-progress" max="100" value="0" hidden aria-label="更新下载进度"></progress><p id="update-error" role="alert"></p><div class="setting-actions"><button id="check-update" class="text-button">检查更新</button><button id="download-update" class="text-button" hidden>下载更新</button><button id="install-update" class="text-button primary" hidden>重启并更新</button></div><p id="update-notes"></p><p id="update-preview" class="panel-footnote"></p></section><p id="settings-notice" class="panel-description" role="status"></p></section>
+      <section class="panel-content hidden" id="panel-account"><p class="panel-eyebrow">你的工作空间</p><h1>本地账户</h1><p class="panel-description">任务记录与最近对话保存在本机，退出后可回看；账户登录与跨设备同步暂未启用。</p><button id="account-check-update" class="text-button">检查更新</button><p id="account-update-status" role="status"></p><p id="account-muse" class="panel-footnote"></p></section>
+    </section>
+  </main>
+  <aside id="context-panel" class="hidden" aria-label="任务详情">
+    <div class="context-header"><h2>任务详情</h2><button id="close-context" aria-label="收起任务详情">×</button></div>
+    <section><h3>当前进度</h3><p><span id="context-state" class="state-badge" data-state="idle">尚未开始</span></p><p id="progress-state">尚未开始</p><p id="context-counts" class="context-counts"></p></section>
+    <section><h3>任务操作</h3><div class="action-row"><button id="pause-task" class="text-button" type="button">暂停</button><button id="resume-task" class="text-button" type="button">恢复</button><button id="cancel-task" class="text-button danger" type="button">取消</button></div><p id="action-note" class="action-note"></p></section>
+    <section><h3>本轮模型</h3><label class="switch-label">切换到<select id="switch-model" aria-label="切换任务模型"></select></label><p id="switch-note" class="action-note">切换对下一轮生效，当前已发出的请求不会被替换。</p></section>
+    <section><h3>派发子任务</h3><form id="dispatch-form" class="dispatch-form"><label>专家<select id="dispatch-expert" aria-label="子任务专家"></select></label><label>模型<select id="dispatch-model" aria-label="子任务模型"></select></label><textarea id="dispatch-prompt" rows="2" placeholder="给另一模型的子任务…" aria-label="子任务内容"></textarea><button class="text-button" type="submit" id="dispatch-button">派发子任务</button></form><p id="dispatch-note" class="action-note"></p></section>
+    <section id="verdict-card" class="hidden"><h3>验收结论</h3><p id="verdict-result" class="verdict-result"></p><p id="verdict-reason"></p><p id="verdict-meta" class="action-note"></p></section>
+    <section><h3>工作文件夹</h3><p class="project-path">正在读取…</p></section>
+    <section><h3>上下文</h3><button id="compress-context" class="text-button" type="button">压缩上下文</button><p id="context-count">尚无对话</p><p id="context-expert">专家：通用助理</p><p id="context-skills">技能：未选择</p><p id="context-connectors">连接器：未选择</p><p id="context-channel">通道：星驰直连 · gpt-6.3-astra · persistent</p></section>
+  </aside>
+</div>
+<div id="task-menu" class="context-menu hidden" role="menu" aria-label="任务操作">
+</div>
+<div id="recent-popup" class="context-menu hidden" role="menu" aria-label="最近对话选项"></div>
+<div id="task-submenu" class="context-menu hidden" role="menu" aria-label="归属选项"></div>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal-card"><h2 id="modal-title"></h2><p id="modal-text"></p><input id="modal-input" class="hidden" aria-label="输入内容"><div class="modal-actions"><button id="modal-cancel" class="text-button">取消</button><button id="modal-ok" class="text-button primary">确定</button></div></div>
+</div>
+<script src="connectors.js"></script><script src="skills.js"></script><script src="expert-directory.js"></script><script src="experts.js"></script><script src="usage.js"></script><script src="vendor/marked.js"></script><script src="vendor/purify.js"></script><script src="vendor/katex.js"></script><script src="vendor/math-auto.js"></script><script src="vendor/highlight.js"></script><script src="richtext.js"></script><script src="app.js"></script><script src="recent.js"></script><script src="update.js"></script><script src="pairing.js"></script><script src="preferences.js"></script>
+<script src="workbench.js"></script><script src="productivity.js"></script><script src="compact.js"></script><script src="visual.js"></script></body>
+</html>

@@ -1,0 +1,13 @@
+# Local builds, acceptance profiles and private imports
+/target/
+/dist/
+/apps/yanban-mobile/src-tauri/gen/android/.gradle/
+/apps/yanban-mobile/src-tauri/gen/android/**/build/
+/apps/yanban-mobile/src-tauri/gen/android/app/src/main/jniLibs/
+**/.workbuddy/
+**/my-experts/
+**/ecosystem-v1/
+**/session-v1/
+**/skill-library-v1/
+**/muse-v1/
+**/local-experts/

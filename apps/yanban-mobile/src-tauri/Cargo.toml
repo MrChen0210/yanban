@@ -1,0 +1,26 @@
+[package]
+name = "yanban-mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "研伴 1.0 Android 壳（Tauri 2 + Rust 共用核心）"
+
+[lib]
+name = "yanban_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+yanban-core = { path = "../../../crates/yanban-core" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"], default-features = false }
+tokio = { version = "1", default-features = false, features = ["time", "macros", "rt", "sync", "io-util", "net"] }
+futures-util = "0.3"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[[bin]]
+name = "yanban-mobile"
+path = "src/main.rs"

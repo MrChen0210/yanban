@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "Main window core permissions: event listen for streaming deltas and background refresh.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
