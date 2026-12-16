@@ -30,6 +30,7 @@
   timer = setTimeout(() => finish('deadline'), 900);
   window.YanbanStartup = { trace, ready() {
     trace.ready = performance.now();
-    readyTimer = setTimeout(() => finish('ready'), Math.max(0, 360 - (performance.now() - started)));
+    // 就绪后尽快收起启动页；仅保留最短 160ms 以免闪烁（原 360ms 属人为延迟）。
+    readyTimer = setTimeout(() => finish('ready'), Math.max(0, 160 - (performance.now() - started)));
   } };
 })();

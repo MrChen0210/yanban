@@ -14,6 +14,11 @@ let modelChoice = null;
 let switchChoice = null;
 let modalResolve = null;
 let refreshTimer = null;
+// 增量渲染缓存：按 message.index 复用 DOM 节点，避免每次整表重建（长对话时整表重建会重复解析 RichText）。
+let streamCache = new Map();   // index -> {el, sig}
+let pendingEl = null;          // 当前“生成中”占位节点
+let pendingSig = '';           // 占位节点指纹
+let streamTaskId = null;       // 缓存归属的任务，切换任务时清空
 
 const STATE_LABEL = {
   idle: '尚未开始', queued: '排队中', running: '运行中', paused: '已暂停',
@@ -120,26 +125,55 @@ function buildMessage(message, taskId) {
   return row;
 }
 
+function messageSig(m) { return m.role + '\u0001' + m.text.length + '\u0001' + (m.reasoning ? m.reasoning.length : 0) + '\u0001' + ((m.attachments || []).join(',')) + (current?.generation?.message_index === m.index ? ('\u0001g:' + (current.generation.status || '')) : ''); }
+
+function buildPendingNode() {
+  const pending = document.createElement('article');
+  pending.className = 'message pending';
+  const generation = current.generation;
+  if (generation?.status === 'streaming') {
+    pending.id = 'live-generation';
+    const label = document.createElement('div'); label.className = 'assistant-label'; label.textContent = '研伴 · 生成中'; pending.append(label);
+    if (generation.reasoning) pending.append(reasoningDetails(generation.reasoning));
+  }
+  const body = document.createElement('div');
+  body.className = 'message-body';
+  body.textContent = current.state === 'running' ? generation?.text || '研伴正在思考…' : current.state === 'queued' ? '排队中，等待运行名额…' : '已停止，部分回复已保存，可继续生成';
+  pending.appendChild(body);
+  return pending;
+}
+
 function renderStream() {
   const stream = $('stream');
-  const fragment = document.createDocumentFragment();
-  (current?.messages || []).forEach(message => fragment.appendChild(buildMessage(message, current.current_task_id)));
-  if (current?.current_task_id && isActive(current.state)) {
-    const pending = document.createElement('article');
-    pending.className = 'message pending';
-    const generation=current.generation;
-    if(generation?.status==='streaming'){
-      pending.id='live-generation';
-      const label=document.createElement('div');label.className='assistant-label';label.textContent='研伴 · 生成中';pending.append(label);
-      if(generation.reasoning)pending.append(reasoningDetails(generation.reasoning));
-    }
-    const body = document.createElement('div');
-    body.className = 'message-body';
-    body.textContent = current.state === 'running' ? generation?.text || '研伴正在思考…' : current.state === 'queued' ? '排队中，等待运行名额…' : '已停止，部分回复已保存，可继续生成';
-    pending.appendChild(body);
-    fragment.appendChild(pending);
+  const taskId = current?.current_task_id;
+  // 切换任务：清空复用缓存，避免把上个任务的节点错挪过来。
+  if (taskId !== streamTaskId) { streamCache = new Map(); pendingEl = null; pendingSig = ''; streamTaskId = taskId; }
+  const msgs = current?.messages || [];
+  const desired = new Array(msgs.length);
+  const nextCache = new Map();
+  for (let i = 0; i < msgs.length; i++) {
+    const message = msgs[i];
+    const sig = messageSig(message);
+    const cached = streamCache.get(message.index);
+    let el = cached && cached.sig === sig ? cached.el : null;
+    if (!el) el = buildMessage(message, taskId); // 仅新建/变化的节点才重建（避免整表重建）
+    desired[i] = el;
+    nextCache.set(message.index, { el, sig });
   }
-  stream.replaceChildren(fragment);
+  streamCache = nextCache;
+  // 生成中占位节点（状态/结构不变则复用，文本增量由 task-stream 事件就地更新）
+  let pending = null;
+  if (current?.current_task_id && isActive(current.state)) {
+    const generation = current.generation;
+    const psig = 'p|' + current.state + '|' + (generation?.status || '') + '|' + (generation?.text?.length || 0) + '|' + (generation?.reasoning?.length || 0);
+    if (pendingEl && pendingSig === psig) pending = pendingEl;
+    else { pending = buildPendingNode(); pendingEl = pending; pendingSig = psig; }
+  } else { pendingEl = null; pendingSig = ''; }
+  const target = pending ? desired.concat([pending]) : desired;
+  // 快速路径：所需节点序列与现有子节点完全一致则不触碰 DOM。
+  let same = stream.childNodes.length === target.length;
+  if (same) { for (let i = 0; i < target.length; i++) { if (stream.childNodes[i] !== target[i]) { same = false; break; } } }
+  if (!same) stream.replaceChildren(...target); // 复用节点时仅重新挂载，不重新构建子树
   renderGenerationControls();
 }
 
@@ -282,6 +316,9 @@ function activePanel() {
 
 function renderSession(snapshot, preserveView = false) {
   const renderStart = performance.now();
+  // 渲染前记录是否贴近底部与当前任务，用于“近底部才跟随滚动”。
+  const wasNearBottom = (() => { const s = $('stream'); return (s.scrollHeight - s.scrollTop - s.clientHeight) < 200; })();
+  const prevTask = current?.current_task_id;
   current = snapshot;
   window.UsagePage?.task(snapshot.current_task_id);
   window.ExpertHub?.session(snapshot);
@@ -304,7 +341,9 @@ function renderSession(snapshot, preserveView = false) {
   $('new-task').disabled = false;
   $('settings-model').textContent = `${model}${snapshot.reasoning_effort ? ' · '+snapshot.reasoning_effort : ''}（${channel}）`;
   if (!preserveView) setView(activePanel());
-  $('stream').scrollTop = $('stream').scrollHeight;
+  // 仅当切换了任务或原本已贴近底部时才跟随到底；用户上翻阅读时保持阅读位置。
+  const taskChanged = prevTask !== snapshot.current_task_id;
+  if (taskChanged || wasNearBottom) $('stream').scrollTop = $('stream').scrollHeight;
   perfMeasure('render-session', renderStart);
 }
 
@@ -767,14 +806,20 @@ function listenBackendEvents() {
   if (!listen) return;
   listen('task-updated', () => scheduleSessionRefresh());
   listen('task-stream',event=>{
-    const value=event.payload,g=value?.generation;
-    if(!g||!current||value.task_id!==current.current_task_id||current.state!=='running')return;
-    if(g.attempt<current.generation?.attempt||(g.attempt===current.generation?.attempt&&g.sequence<current.generation?.sequence))return;
-    current.generation=g;
+    const v=event.payload;
+    if(!v||!current||v.task_id!==current.current_task_id||current.state!=='running')return;
+    const cur=current.generation||(current.generation={attempt:v.attempt||0,status:'streaming',text:'',reasoning:'',message_index:null,sequence:0});
+    const attempt=v.attempt||0;
+    if(attempt<(cur.attempt||0))return;                        // 旧轮次
+    if(attempt>(cur.attempt||0)){cur.attempt=attempt;cur.text='';cur.reasoning='';cur.sequence=0;} // 新一轮清空
+    if(typeof v.seq==='number'){ if(v.seq<=(cur.sequence||0))return; cur.sequence=v.seq; } // 过期/重复丢弃
+    cur.status='streaming';
+    cur.text=(cur.text||'')+(v.text||'');                       // 增量追加，而非整段替换
+    if(v.reasoning)cur.reasoning=(cur.reasoning||'')+v.reasoning;
     if(!document.getElementById('live-generation'))renderStream();
     const live=document.getElementById('live-generation');if(!live)return;
-    live.querySelector('.message-body').textContent=g.text||'研伴正在思考…';
-    if(g.reasoning){let details=live.querySelector('.reasoning');if(!details){details=reasoningDetails(g.reasoning);live.insertBefore(details,live.querySelector('.message-body'));}else details.querySelector('.reasoning-body').textContent=g.reasoning;}
+    live.querySelector('.message-body').textContent=cur.text||'研伴正在思考…';
+    if(cur.reasoning){let details=live.querySelector('.reasoning');if(!details){details=reasoningDetails(cur.reasoning);live.insertBefore(details,live.querySelector('.message-body'));}else details.querySelector('.reasoning-body').textContent=cur.reasoning;}
     const stream=$('stream');if(stream.scrollHeight-stream.scrollTop-stream.clientHeight<200)stream.scrollTop=stream.scrollHeight;
   });
   listen('magpie-updated', async () => { await refreshApp(); });
@@ -979,19 +1024,30 @@ async function init() {
       catch { notice('无法恢复本机凭据，请检查安全存储。'); }
     }
     let initTimeout;
+    const starch = { scriptStart: Math.round(perfStart), stages: {} };
+    window.__YANBAN_STARCH = starch;
+    const tA = performance.now();
+    const pApp = invoke('app_state').then(v => { starch.stages.appStateMs = Math.round(performance.now() - tA); return v; });
+    const tS = performance.now();
+    const pSess = invoke('session_state').then(v => { starch.stages.sessionStateMs = Math.round(performance.now() - tS); return v; });
     const [appState, snapshot] = await Promise.race([
-      Promise.all([invoke('app_state'), invoke('session_state')]).finally(() => clearTimeout(initTimeout)),
+      Promise.all([pApp, pSess]).finally(() => clearTimeout(initTimeout)),
       new Promise((_, reject) => { initTimeout = setTimeout(() => reject(new Error('初始化超时，请重新打开工作区')), 10000); }),
     ]);
+    starch.stages.dataReadyMs = Math.round(performance.now() - perfStart);
     app = appState;
     document.querySelectorAll('.project-path').forEach(item => { item.textContent = app.project_path; item.title = app.project_path; });
     $('conn-state').textContent = app.xingchi_configured ? '已配置' : '未配置';
+    const tRender = performance.now();
     renderEco();
     renderModelSelects();
     renderSession(snapshot);
+    starch.stages.renderMs = Math.round(performance.now() - tRender);
     window.YanbanStartup?.ready();
     renderMuse();
     renderMagpie();
+    starch.stages.interactiveMs = Math.round(performance.now() - perfStart);
+    try { console.log('[yanban] 冷启动分段(ms)：', JSON.stringify(starch.stages)); } catch (_) {}
     if (!matchMedia('(pointer: coarse)').matches) $('input').focus();
     listenBackendEvents();
     if (/Android/i.test(navigator.userAgent) && app.xingchi_configured) window.ModelUI?.discover();

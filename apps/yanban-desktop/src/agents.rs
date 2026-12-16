@@ -169,10 +169,13 @@ impl Executor {
                 if next.channel_id!="xingchi"&&!next.channel_id.starts_with("magpie"){let mut context=registry_context();context.magpie=self.magpie.config().ok().flatten();return self.models.execute(&next.channel_id,&next.model,next.reasoning_effort.as_deref(),&serde_json::Value::Array(input),context,id,&self.usage).await;}
                 selected_channel=next.channel_id;selected_model=next.model;selected_effort=next.reasoning_effort;
             }
+            let mut pending_text=String::new();let mut pending_reason=String::new();
             let publish=|delta:yanban_core::generation::Delta|->Result<(),String>{
-                self.session.stream_delta(id,attempt,&delta)?;
+                let seq=self.session.stream_delta(id,attempt,&delta)?;
+                pending_text.push_str(&delta.text);pending_reason.push_str(&delta.reasoning);
                 if checkpoint.elapsed()>=Duration::from_secs(2){self.session.checkpoint_generation()?;checkpoint=std::time::Instant::now();}
-                if emitted.elapsed()>=Duration::from_millis(40){let _=self.app.emit("task-stream",json!({"task_id":id,"generation":self.session.generation(id)?}));emitted=std::time::Instant::now();}Ok(())
+                // 增量推送：只发本轮新增文本（40ms 内累计块），避免每次整段重发（载荷 O(增量) 而非 O(全文)）。
+                if emitted.elapsed()>=Duration::from_millis(40){let _=self.app.emit("task-stream",json!({"task_id":id,"attempt":attempt,"seq":seq,"text":std::mem::take(&mut pending_text),"reasoning":std::mem::take(&mut pending_reason),"status":"streaming"}));emitted=std::time::Instant::now();}Ok(())
             };
             let responses=selected_channel=="xingchi";
             let body=if responses{request_xingchi_once(&self.usage,&protocol::responses_input(&Value::Array(input.clone()))?,&selected_model,Some("max"),id,protocol::definitions(&tools),publish).await?}
