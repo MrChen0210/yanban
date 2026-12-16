@@ -46,7 +46,38 @@ pub struct SummonedExpert {snapshot:Snapshot,ecosystem:EcosystemSnapshot}
 #[tauri::command]
 pub fn summon_expert(expert_id:String,services:tauri::State<'_,Services>)->Result<SummonedExpert,String>{
     services.eco.update(|s|s.summon_expert(&expert_id,ecosystem::now_ms()))?;
-    Ok(SummonedExpert{snapshot:services.session.new_task()?,ecosystem:services.eco.snapshot()?})
+    let mut snapshot=services.session.new_task()?;
+    // If the expert has a saved preferred model, prefill the fresh task with it.
+    // The effort is validated against the live catalogue; a stale binding is
+    // ignored rather than failing the summon.
+    if let Some(pref)=services.eco.snapshot()?.expert_models.get(&expert_id).cloned(){
+        if let Ok((ch,model,effort))=resolve_channel(&services,&pref.channel_id,Some(pref.model.clone()),pref.reasoning_effort.clone()){
+            if let Some(id)=snapshot.current_task_id{ snapshot=services.session.switch_configured(id,&ch,&model,effort)?; }
+        }
+    }
+    Ok(SummonedExpert{snapshot,ecosystem:services.eco.snapshot()?})
+}
+
+#[tauri::command]
+pub fn set_expert_model(expert_id:String,channel_id:String,model:String,reasoning_effort:Option<String>,services:tauri::State<'_,Services>)->Result<EcosystemSnapshot,String>{
+    // An empty channel/model clears the binding; otherwise resolve_channel enforces
+    // that the channel is usable and the thinking level is one the model's own
+    // source reports (never invented / cross-channel).
+    if channel_id.trim().is_empty() || model.trim().is_empty() {
+        services.eco.update(|s|s.set_expert_model(&expert_id,core::ecosystem::ExpertModelPref{channel_id:String::new(),model:String::new(),reasoning_effort:None}))?;
+    } else {
+        let requested_channel=channel_id.trim().to_string();
+        let requested_model=model.trim().to_string();
+        let (resolved_channel,resolved_model,effort)=resolve_channel(&services,&channel_id,Some(model),reasoning_effort)?;
+        // Do not silently persist a different channel/model than the user chose:
+        // resolve_channel falls back to a usable provider when the requested one is
+        // unavailable, which would otherwise store a binding the user never picked.
+        if resolved_channel!=requested_channel || resolved_model!=requested_model {
+            return Err(format!("所选通道或模型当前不可用（{requested_channel} / {requested_model}），请刷新目录后重选"));
+        }
+        services.eco.update(|s|s.set_expert_model(&expert_id,core::ecosystem::ExpertModelPref{channel_id:resolved_channel,model:resolved_model,reasoning_effort:effort}))?;
+    }
+    let _=services.app.emit("ecosystem-updated",()); services.eco.snapshot()
 }
 
 #[tauri::command]
@@ -103,7 +134,7 @@ pub fn delete_expert_team(team_id:String,services:tauri::State<'_,Services>)->Re
 #[tauri::command]
 pub fn start_expert_team(team:ExpertTeam,goal:String,services:tauri::State<'_,Services>)->Result<Snapshot,String> {
     for member in team.members.iter().chain(std::iter::once(&team.leader)) {
-        resolve_channel(&services,&member.channel_id,Some(member.model.clone()),None)?;
+        resolve_channel(&services,&member.channel_id,Some(member.model.clone()),member.reasoning_effort.clone())?;
     }
     let snapshot=services.session.start_team(team,goal,&catalog(&services)?)?;
     let _=services.app.emit("task-updated",()); Ok(snapshot)

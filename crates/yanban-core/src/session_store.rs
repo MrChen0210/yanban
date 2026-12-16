@@ -294,10 +294,12 @@ impl DesktopSession {
             let parent=session.scheduler.peek_next_id();
             // The leader waits without occupying a model slot, then enters the same queue once.
             session.scheduler.task_mut(parent).unwrap().state=TaskState::Done;
+            if let Some(t)=session.scheduler.task_mut(parent){t.reasoning_effort=team.leader.reasoning_effort.clone();}
             let mut ids=Vec::new();
             for (index,member) in team.members.iter().enumerate() {
                 session.dispatch(parent,request(member,team.member_prompt(&goal,index))?)?;
                 let id=session.scheduler.peek_next_id(); ids.push(id);
+                if let Some(t)=session.scheduler.task_mut(id){t.reasoning_effort=member.reasoning_effort.clone();}
                 if let Some(data)=session.data.iter_mut().find(|d|d.id==id) { data.title=format!("{} · {}",catalog.experts().iter().find(|e|e.id==member.expert_id).unwrap().name,member.assignment); }
             }
             let data=session.data.iter_mut().find(|d|d.id==parent).unwrap();

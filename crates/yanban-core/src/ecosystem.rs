@@ -3,9 +3,22 @@ use crate::{builtin_experts, builtin_skills};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const ECOSYSTEM_SCHEMA_VERSION: u32 = 5;
+pub const ECOSYSTEM_SCHEMA_VERSION: u32 = 6;
 const MAX_PROMPT_BYTES: usize = 32 * 1024;
 const MAX_LIBRARY_TEXT_BYTES: usize = 2 * 1024 * 1024;
+
+/// A per-expert preferred model binding. The expert still runs on *any* model
+/// chosen at send time; this only records the default the user picked for the
+/// expert so summoning it prefills that channel/model and its source-provided
+/// thinking level. The thinking level is validated against the real catalogue
+/// by the desktop IPC layer before it is ever stored here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpertModelPref {
+    pub channel_id: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Selection {
@@ -91,6 +104,9 @@ pub struct EcosystemSnapshot {
     pub custom_teams: Vec<crate::teams::ExpertTeam>,
     #[serde(default)]
     pub expert_last_used_at_ms: BTreeMap<String,u64>,
+    /// Per-expert preferred model binding (channel/model + source thinking level).
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    pub expert_models: BTreeMap<String, ExpertModelPref>,
     #[serde(default)] pub installed_skills: Vec<crate::skills::InstalledSkill>,
     #[serde(default)] pub skill_policy: crate::skills::SkillPolicy,
 }
@@ -110,6 +126,7 @@ impl Default for EcosystemSnapshot {
             local_experts: BTreeMap::new(),
             custom_teams: Vec::new(),
             expert_last_used_at_ms:BTreeMap::new(),
+            expert_models:BTreeMap::new(),
             installed_skills: Vec::new(), skill_policy: Default::default(),
         }
     }
@@ -134,6 +151,18 @@ impl EcosystemStore {
         for expert in &snapshot.custom_experts {
             expert.validate()?;
             if expert.builtin || !expert.id.starts_with("custom-") || !ids.insert(expert.id.clone()) { return Err("自定义专家 ID 无效或重复".into()); }
+        }
+        for (id, pref) in &snapshot.expert_models {
+            if id.trim().is_empty() || id.len() > 80 { return Err("专家模型绑定 id 无效".into()); }
+            if pref.channel_id.trim().is_empty() || pref.channel_id.len() > 80 || pref.channel_id.chars().any(char::is_control) {
+                return Err("专家模型绑定的通道无效".into());
+            }
+            if pref.model.trim().is_empty() || pref.model.len() > 200 || pref.model.chars().any(char::is_control) {
+                return Err("专家模型绑定的模型无效".into());
+            }
+            if pref.reasoning_effort.as_ref().is_some_and(|e| e.len() > 64 || e.chars().any(char::is_control)) {
+                return Err("专家模型绑定的思考等级无效".into());
+            }
         }
         let mut store = Self { snapshot, next_id: 1 };
         crate::local_experts::validate_registry(&store.snapshot)?;
@@ -163,6 +192,23 @@ impl EcosystemStore {
         if let Some(import)=self.snapshot.local_experts.get(id){skills.extend(import.skill_ids.iter().cloned());}
         Ok(Selection::new(&e.id,skills,e.default_connectors.clone()))
     }
+    /// Preferred model binding for an expert, if one was saved.
+    pub fn expert_model(&self, id: &str) -> Option<ExpertModelPref> { self.snapshot.expert_models.get(id).cloned() }
+    /// Save (or clear) the preferred model binding for an expert. The caller is
+    /// responsible for validating the channel/model/effort against the real
+    /// catalogue; here we only enforce structural bounds and existence rules.
+    pub fn set_expert_model(&mut self, id: &str, pref: ExpertModelPref) -> Result<(), String> {
+        if self.expert(id).is_none() { return Err("找不到专家".into()); }
+        if pref.channel_id.trim().is_empty() || pref.model.trim().is_empty() {
+            self.snapshot.expert_models.remove(id);
+            return Ok(());
+        }
+        if self.snapshot.expert_models.len() >= 500 && !self.snapshot.expert_models.contains_key(id) {
+            return Err("专家模型绑定最多 500 项".into());
+        }
+        self.snapshot.expert_models.insert(id.to_string(), pref);
+        Ok(())
+    }
     pub fn save_expert(&mut self, expert: crate::Expert, replace: bool) -> Result<(), String> {
         if self.snapshot.local_experts.contains_key(&expert.id){return Err("请从本地专家预览更新此条目，或另存为自定义专家".into());}
         expert.validate()?;
@@ -181,6 +227,7 @@ impl EcosystemStore {
             for skill in import.skill_ids {self.uninstall_skill(&skill)?;}
         }
         self.snapshot.expert_last_used_at_ms.remove(id);
+        self.snapshot.expert_models.remove(id);
         if self.snapshot.selection.expert_id==id { self.snapshot.selection=Selection::default(); }
         Ok(())
     }

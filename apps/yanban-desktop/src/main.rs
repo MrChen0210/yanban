@@ -25,7 +25,7 @@ mod updates;
 use updates::{update_status, check_update, download_update, install_update};
 
 mod experts_ipc;
-use experts_ipc::{query_experts, expert_detail, expert_sample, summon_expert, select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team};
+use experts_ipc::{query_experts, expert_detail, expert_sample, summon_expert, select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team, set_expert_model};
 mod skills_ipc;
 mod connectors_ipc;
 use connectors_ipc::*;
@@ -625,7 +625,7 @@ fn main() {
             query_experts, expert_detail, expert_sample, summon_expert,
             experts_ipc::scan_local_experts, experts_ipc::preview_local_expert, experts_ipc::import_local_expert,
             experts_ipc::review_local_script, experts_ipc::confirm_local_script,
-            select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team,
+            select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team, set_expert_model,
             update_status, check_update, download_update, install_update,
             session_state,
             recent_action,
