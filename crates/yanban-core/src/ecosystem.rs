@@ -3,9 +3,22 @@ use crate::{builtin_experts, builtin_skills};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const ECOSYSTEM_SCHEMA_VERSION: u32 = 5;
+pub const ECOSYSTEM_SCHEMA_VERSION: u32 = 6;
 const MAX_PROMPT_BYTES: usize = 32 * 1024;
 const MAX_LIBRARY_TEXT_BYTES: usize = 2 * 1024 * 1024;
+
+/// A per-expert preferred model binding. The expert still runs on *any* model
+/// chosen at send time; this only records the default the user picked for the
+/// expert so summoning it prefills that channel/model and its source-provided
+/// thinking level. The thinking level is validated against the real catalogue
+/// by the desktop IPC layer before it is ever stored here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpertModelPref {
+    pub channel_id: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Selection {
@@ -74,6 +87,16 @@ pub struct LibraryItem {
     pub updated_at_ms: u64,
     pub revision: u64,
     pub deleted_at_ms: Option<u64>,
+    /// Auto-assigned classification (文档/代码/配置/数据/日志/资料). Derived
+    /// deterministically from the file name/path on import; kept empty for
+    /// legacy rows so older snapshots still load.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    /// Relative path inside an imported folder, preserving the folder's internal
+    /// structure (a folder becomes one project without being flattened). Empty
+    /// for single-file imports.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +114,9 @@ pub struct EcosystemSnapshot {
     pub custom_teams: Vec<crate::teams::ExpertTeam>,
     #[serde(default)]
     pub expert_last_used_at_ms: BTreeMap<String,u64>,
+    /// Per-expert preferred model binding (channel/model + source thinking level).
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    pub expert_models: BTreeMap<String, ExpertModelPref>,
     #[serde(default)] pub installed_skills: Vec<crate::skills::InstalledSkill>,
     #[serde(default)] pub skill_policy: crate::skills::SkillPolicy,
 }
@@ -110,6 +136,7 @@ impl Default for EcosystemSnapshot {
             local_experts: BTreeMap::new(),
             custom_teams: Vec::new(),
             expert_last_used_at_ms:BTreeMap::new(),
+            expert_models:BTreeMap::new(),
             installed_skills: Vec::new(), skill_policy: Default::default(),
         }
     }
@@ -134,6 +161,18 @@ impl EcosystemStore {
         for expert in &snapshot.custom_experts {
             expert.validate()?;
             if expert.builtin || !expert.id.starts_with("custom-") || !ids.insert(expert.id.clone()) { return Err("自定义专家 ID 无效或重复".into()); }
+        }
+        for (id, pref) in &snapshot.expert_models {
+            if id.trim().is_empty() || id.len() > 80 { return Err("专家模型绑定 id 无效".into()); }
+            if pref.channel_id.trim().is_empty() || pref.channel_id.len() > 80 || pref.channel_id.chars().any(char::is_control) {
+                return Err("专家模型绑定的通道无效".into());
+            }
+            if pref.model.trim().is_empty() || pref.model.len() > 200 || pref.model.chars().any(char::is_control) {
+                return Err("专家模型绑定的模型无效".into());
+            }
+            if pref.reasoning_effort.as_ref().is_some_and(|e| e.len() > 64 || e.chars().any(char::is_control)) {
+                return Err("专家模型绑定的思考等级无效".into());
+            }
         }
         let mut store = Self { snapshot, next_id: 1 };
         crate::local_experts::validate_registry(&store.snapshot)?;
@@ -163,6 +202,23 @@ impl EcosystemStore {
         if let Some(import)=self.snapshot.local_experts.get(id){skills.extend(import.skill_ids.iter().cloned());}
         Ok(Selection::new(&e.id,skills,e.default_connectors.clone()))
     }
+    /// Preferred model binding for an expert, if one was saved.
+    pub fn expert_model(&self, id: &str) -> Option<ExpertModelPref> { self.snapshot.expert_models.get(id).cloned() }
+    /// Save (or clear) the preferred model binding for an expert. The caller is
+    /// responsible for validating the channel/model/effort against the real
+    /// catalogue; here we only enforce structural bounds and existence rules.
+    pub fn set_expert_model(&mut self, id: &str, pref: ExpertModelPref) -> Result<(), String> {
+        if self.expert(id).is_none() { return Err("找不到专家".into()); }
+        if pref.channel_id.trim().is_empty() || pref.model.trim().is_empty() {
+            self.snapshot.expert_models.remove(id);
+            return Ok(());
+        }
+        if self.snapshot.expert_models.len() >= 500 && !self.snapshot.expert_models.contains_key(id) {
+            return Err("专家模型绑定最多 500 项".into());
+        }
+        self.snapshot.expert_models.insert(id.to_string(), pref);
+        Ok(())
+    }
     pub fn save_expert(&mut self, expert: crate::Expert, replace: bool) -> Result<(), String> {
         if self.snapshot.local_experts.contains_key(&expert.id){return Err("请从本地专家预览更新此条目，或另存为自定义专家".into());}
         expert.validate()?;
@@ -181,6 +237,7 @@ impl EcosystemStore {
             for skill in import.skill_ids {self.uninstall_skill(&skill)?;}
         }
         self.snapshot.expert_last_used_at_ms.remove(id);
+        self.snapshot.expert_models.remove(id);
         if self.snapshot.selection.expert_id==id { self.snapshot.selection=Selection::default(); }
         Ok(())
     }
@@ -234,6 +291,9 @@ impl EcosystemStore {
     pub fn portable_snapshot(&self) -> EcosystemSnapshot {
         let mut snapshot = self.snapshot();
         crate::local_experts::exclude_private(&mut snapshot);
+        // Defense in depth: even if a credential slipped into a stored row, never
+        // let it leave the device inside a sync payload.
+        for item in &mut snapshot.library { item.text = redact_secrets(&item.text); }
         for s in &mut snapshot.installed_skills {s.source.local_repo=String::new();if s.source.kind!="git"{s.source.location=String::new();}}
         for connector in &mut snapshot.connectors {
             if connector.connector_id == "filesystem" {
@@ -341,11 +401,28 @@ impl EcosystemStore {
         Ok(())
     }
 
+    /// Legacy single-file import: derives the category automatically and leaves
+    /// the inner-folder path empty.
     pub fn add_library_item(&mut self, project_id: String, name: String, source: String, text: String, now_ms: u64) -> Result<LibraryItem, String> {
+        let category = classify_category(&name, "", &source);
+        self.add_library_document(project_id, name, source, String::new(), category, text, now_ms)
+    }
+
+    /// Import one document. `path` is the relative path inside an imported folder
+    /// (kept intact so a folder maps to a single project without being broken up);
+    /// `category` is the auto-classification. Content that looks like a credential
+    /// is rejected before it ever enters the snapshot, so secrets are never
+    /// indexed or synchronized.
+    pub fn add_library_document(&mut self, project_id: String, name: String, source: String, path: String, category: String, text: String, now_ms: u64) -> Result<LibraryItem, String> {
         if name.trim().is_empty() || name.len() > 512 { return Err("资料名称必须为 1 至 512 字节".into()); }
         if text.trim().is_empty() || text.len() > MAX_LIBRARY_TEXT_BYTES { return Err("资料内容必须为 1 至 2097152 字节".into()); }
         if project_id.trim().is_empty() || source.trim().is_empty() { return Err("资料必须关联项目并标明来源".into()); }
-        let item = LibraryItem { item_id: self.id("item"), project_id, name, source, content_hash: fnv1a64(text.as_bytes()), text, updated_at_ms: now_ms, revision: 1, deleted_at_ms: None };
+        if path.len() > 4096 { return Err("资料路径过长".into()); }
+        if let Some((line, kind)) = detect_secret(&text) {
+            return Err(format!("《{}》第{}行疑似{}，为避免密钥被索引或同步已拒绝导入；请移除后重试。", name, line, kind));
+        }
+        let category = if category.trim().is_empty() { classify_category(&name, &path, &source) } else { category };
+        let item = LibraryItem { item_id: self.id("item"), project_id, name, source, content_hash: fnv1a64(text.as_bytes()), text, updated_at_ms: now_ms, revision: 1, deleted_at_ms: None, category, path };
         self.snapshot.library.push(item.clone()); Ok(item)
     }
 
@@ -385,6 +462,129 @@ impl EcosystemStore {
 fn fnv1a64(bytes: &[u8]) -> String {
     let hash = bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3));
     format!("fnv1a64:{hash:016x}")
+}
+
+/// Deterministic, structure-based classification from the file name/path (never
+/// the semantic content). A folder import preserves each file's relative path, so
+/// the extension reflects the real document type.
+pub fn classify_category(name: &str, path: &str, _source: &str) -> String {
+    let lower = if path.is_empty() { name } else { path }.to_lowercase();
+    let ext = lower.rsplit('.').next().unwrap_or("").trim();
+    let cat = match ext {
+        "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "java" | "kt" | "kts" | "c" | "h"
+        | "cpp" | "cc" | "cxx" | "hpp" | "cs" | "rb" | "php" | "swift" | "scala" | "sh" | "bash"
+        | "bat" | "ps1" | "lua" | "sql" | "vue" | "svelte" | "html" | "htm" | "css" | "scss" | "less" => "代码",
+        "toml" | "yaml" | "yml" | "ini" | "conf" | "cfg" | "env" | "properties" | "json" | "jsonc" => "配置",
+        "csv" | "tsv" | "xls" | "xlsx" | "xlsb" | "ods" => "数据",
+        "md" | "markdown" | "txt" | "rst" | "doc" | "docx" | "pdf" | "rtf" => "文档",
+        "log" => "日志",
+        _ => "资料",
+    };
+    cat.to_string()
+}
+
+/// Credential prefixes that are unambiguously API tokens/keys.
+const SECRET_PREFIXES: &[(&str, &str)] = &[
+    ("ghp_", "GitHub 令牌"),
+    ("gho_", "GitHub 令牌"),
+    ("ghu_", "GitHub 令牌"),
+    ("ghs_", "GitHub 令牌"),
+    ("ghr_", "GitHub 令牌"),
+    ("github_pat_", "GitHub 令牌"),
+    ("AKIA", "AWS 访问密钥"),
+    ("ASIA", "AWS 临时访问密钥"),
+    ("xoxb-", "Slack 令牌"),
+    ("xoxp-", "Slack 令牌"),
+    ("xoxa-", "Slack 令牌"),
+    ("xoxr-", "Slack 令牌"),
+    ("xoxs-", "Slack 令牌"),
+];
+
+fn prefixed_secret(line: &str, prefix: &str, min_after: usize) -> bool {
+    let mut idx = 0usize;
+    while let Some(pos) = line[idx..].find(prefix) {
+        let at = idx + pos;
+        let prev_alnum = line[..at].chars().last().map(|c| c.is_alphanumeric()).unwrap_or(false);
+        let tail = &line[at + prefix.len()..];
+        let run = tail
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .count();
+        if !prev_alnum && run >= min_after {
+            return true;
+        }
+        idx = at + prefix.len();
+    }
+    false
+}
+
+fn assignment_secret(line: &str) -> bool {
+    let l = line.to_lowercase();
+    const KEY_NAMES: &[&str] = &[
+        "api_key", "apikey", "api-key", "secret", "password", "passwd", "access_token",
+        "access-token", "auth_token", "client_secret", "private_key", "private-key",
+    ];
+    if !KEY_NAMES.iter().any(|k| l.contains(k)) {
+        return false;
+    }
+    let Some(sep) = line.find('=').or_else(|| line.find(':')) else { return false };
+    let rhs = line[sep + 1..].trim().trim_matches(|c| c == '"' || c == '\'' || c == '`' || c == ' ');
+    if rhs.len() < 20 || rhs.contains(char::is_whitespace) {
+        return false;
+    }
+    let has_alpha = rhs.chars().any(|c| c.is_ascii_alphabetic());
+    let has_digit = rhs.chars().any(|c| c.is_ascii_digit());
+    let opaque = rhs.chars().all(|c| c.is_ascii_alphanumeric() || "+/_-=.".contains(c));
+    has_alpha && has_digit && opaque
+}
+
+/// Classify one line as a credential (returns the human-readable kind) if it
+/// matches a high-signal token prefix, a PEM private-key header, or a
+/// key-name=opaque-long-value assignment. Rule-based by design: this is a
+/// security guardrail, not semantic understanding.
+fn line_secret_kind(line: &str) -> Option<&'static str> {
+    if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
+        return Some("私钥文件");
+    }
+    for (prefix, kind) in SECRET_PREFIXES {
+        if prefixed_secret(line, prefix, 16) {
+            return Some(kind);
+        }
+    }
+    // Generic model-provider keys (sk-…). The 20-char floor avoids code tokens
+    // such as the `scikit`-style "sk-" fragment.
+    if prefixed_secret(line, "sk-", 20) {
+        return Some("大模型 API 密钥");
+    }
+    if assignment_secret(line) {
+        return Some("访问密钥/令牌");
+    }
+    None
+}
+
+/// Returns the first (1-based line number, credential kind) if any line looks like
+/// a secret. Used to reject imports before they can be indexed or synced.
+pub fn detect_secret(text: &str) -> Option<(usize, &'static str)> {
+    text.lines()
+        .enumerate()
+        .find_map(|(n, line)| line_secret_kind(line).map(|kind| (n + 1, kind)))
+}
+
+/// Replace any line that looks like a credential with a redaction marker, so a
+/// sync payload cannot carry secrets even if a row predates the import guard.
+pub fn redact_secrets(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.lines().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        if line_secret_kind(line).is_some() {
+            out.push_str("[已脱敏：疑似密钥已移除]");
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 /// Build model context from the shared registry. No UI label or client-side skill text is trusted.
@@ -494,5 +694,55 @@ mod tests {
         assert!(connector.checked_at_ms.is_none());
         assert_eq!(store.snapshot().connectors.iter().find(|item|item.connector_id=="filesystem").unwrap().status,ConnectorStatus::Connected);
     }
-}
 
+    #[test]
+    fn auto_category_is_derived_from_structure_not_content() {
+        assert_eq!(classify_category("main.rs", "", "imported-text-file"), "代码");
+        assert_eq!(classify_category("a.md", "", "x"), "文档");
+        assert_eq!(classify_category("x", "proj/data.csv", "imported-folder"), "数据");
+        assert_eq!(classify_category("c.toml", "", "x"), "配置");
+        assert_eq!(classify_category("run.log", "", "x"), "日志");
+        assert_eq!(classify_category("README", "", "x"), "资料");
+    }
+
+    #[test]
+    fn secret_detection_blocks_credentials_and_ignores_normal_text() {
+        assert!(detect_secret("普通文档，没有任何密钥。").is_none());
+        assert!(detect_secret("示例：使用 cargo build 构建").is_none());
+        assert_eq!(detect_secret("第一行\nconst TOKEN = \"ghp_FAKEFAKEFAKEFAKE1234567890ABCDEF\";\n"), Some((2, "GitHub 令牌")));
+        assert!(detect_secret("-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n").is_some());
+        assert!(detect_secret("client_secret = PLEASE_REPLACE_THIS_FAKE_SECRET_1234").is_some());
+        assert!(detect_secret("password: please_change_me").is_none());
+    }
+
+    #[test]
+    fn add_library_document_rejects_secret_and_keeps_folder_path_and_category() {
+        let mut store = EcosystemStore::default();
+        let err = store.add_library_document(
+            "proj".into(), "keys.env".into(), "imported-folder".into(),
+            "keys.env".into(), String::new(),
+            "AWS_KEY = AKIAFAKEFAKEFAKE1234".into(), 1,
+        ).unwrap_err();
+        assert!(err.contains("拒绝导入"), "err={err}");
+        assert!(store.search_library("").is_empty());
+        let ok = store.add_library_document(
+            "proj".into(), "notes.md".into(), "imported-folder".into(),
+            "docs/notes.md".into(), String::new(),
+            "这是一份普通的项目笔记，记录发布流程与检索命中测试。".into(), 2,
+        ).unwrap();
+        assert_eq!(ok.category, "文档");
+        assert_eq!(ok.path, "docs/notes.md");
+    }
+
+    #[test]
+    fn portable_snapshot_redacts_secrets_in_stored_rows() {
+        let mut store = EcosystemStore::default();
+        let mut item = store.add_library_item("p".into(), "a.txt".into(), "file".into(), "正常内容".into(), 1).unwrap();
+        item.text = "token = ghp_FAKEFAKEFAKEFAKE1234567890ABCDEF".into();
+        store.snapshot.library[0] = item;
+        let portable = store.portable_snapshot();
+        assert!(!portable.library[0].text.contains("ghp_"));
+        assert!(portable.library[0].text.contains("已脱敏"));
+        assert!(store.snapshot().library[0].text.contains("ghp_"));
+    }
+}

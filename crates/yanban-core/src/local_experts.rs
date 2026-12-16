@@ -792,6 +792,24 @@ fn version(s: &str) -> String {
         .map(|v| v.to_string())
         .unwrap_or_else(|_| "0.0.0-local".into())
 }
+/// Read a package-bundled LICENSE so the import is marked by the real license
+/// rather than a guess. Anything without an explicit permissive license stays
+/// personal-only and is never exported into a public pack.
+fn license_notice(dir: &Path) -> String {
+    for name in ["LICENSE", "LICENSE.md", "LICENSE.txt", "License", "license"] {
+        if !dir.join(name).is_file() {
+            continue;
+        }
+        if let Ok(bytes) = read(dir, name, DOC) {
+            let text = String::from_utf8_lossy(&bytes);
+            let short = text.trim().chars().take(2000).map(|c| if c.is_control() && c != '\n' && c != '\r' && c != '\t' { ' ' } else { c }).collect::<String>();
+            if !short.trim().is_empty() {
+                return format!("随包 LICENSE：\n{}", short.trim());
+            }
+        }
+    }
+    "仅限本机个人使用，权利归原作者所有；未随包声明开源许可，不进入公开专家包。".into()
+}
 pub fn preview(dir: &Path, persona: &str, s: &EcosystemSnapshot) -> Result<Preview, String> {
     clean_root(dir)?;
     let (manifest, m) = read_manifest(dir)?;
@@ -845,7 +863,7 @@ pub fn preview(dir: &Path, persona: &str, s: &EcosystemSnapshot) -> Result<Previ
             url: "local-only".into(),
             revision: sha256.clone(),
             path: format!("{}/{}", entry.plugin, persona),
-            license_notice: "仅限本机使用，权利归原作者所有。".into(),
+            license_notice: license_notice(dir),
         }),
     };
     expert.validate()?;
@@ -1000,6 +1018,7 @@ pub(crate) fn exclude_private(s: &mut EcosystemSnapshot) {
     s.custom_experts.retain(|e| !local.contains_key(&e.id));
     s.expert_last_used_at_ms
         .retain(|id, _| !local.contains_key(id));
+    s.expert_models.retain(|id, _| !local.contains_key(id));
     s.custom_teams.retain(|t| {
         !t.members
             .iter()

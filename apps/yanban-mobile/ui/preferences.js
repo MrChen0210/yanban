@@ -3,10 +3,14 @@
   const $=id=>document.getElementById(id),invoke=(c,p)=>window.__TAURI__.core.invoke(c,p);
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
   let registry={channels:[]},prefs=null,choice=null,focusedChannel='xingchi',focusedModel='',busy=false,saving=Promise.resolve();
+  let registrySel={channels:'',cli:''},registryAdd=null;
   const labels={unconfigured:'未配置',available:'可用',unavailable:'不可达',not_installed:'未安装',not_logged_in:'未登录',error:'异常',unsupported:'缺少接缝',platform_blocked:'平台限制',blocked:'阻塞'};
   const paths={star:'M12 2l2.8 6.2L22 11l-7.2 2.8L12 21l-2.8-7.2L2 11l7.2-2.8Z',gateway:'M4 5h16v5H4zM4 14h16v5H4zM8 8h.1M8 17h.1',codex:'M8 6L2 12l6 6M16 6l6 6-6 6M14 3l-4 18',orbit:'M20 4C9-1-1 14 5 20S26 10 20 4ZM5 4c-4 5 8 18 14 16M9 9l6 6',spark:'M12 2v20M2 12h20M5 5l14 14M5 19L19 5',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',cloud:'M7 18h11a4 4 0 0 0 1-8 7 7 0 0 0-13-1 4.5 4.5 0 0 0 1 9Z',local:'M3 4h18v13H3zM8 21h8M12 17v4'};
   function mark(c){const x=el('span','channel-mark');x.setAttribute('aria-hidden','true');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',paths[c?.icon]||paths.cloud);svg.append(p);x.append(svg);return x;}
   const usable=c=>c.enabled&&c.status==='available';
+  function favs(){return (prefs&&prefs.favorite_models)||[];}
+  function isFav(c,m){return favs().some(f=>f.channel_id===c.id&&f.model===m.id);}
+  function toggleFav(c,m){change(p=>{p.favorite_models=p.favorite_models||[];const i=p.favorite_models.findIndex(f=>f.channel_id===c.id&&f.model===m.id);if(i>=0)p.favorite_models.splice(i,1);else p.favorite_models.push({channel_id:c.id,model:m.id});}).then(()=>renderPicker()).catch(()=>{});}
   function channels(){return registry.channels||[];}
   function options(){return channels().flatMap(c=>c.models.length?c.models.flatMap(m=>(m.efforts.length?m.efforts:[{value:null}]).map(e=>({channel:c.id,model:m.id,effort:e.value,label:`${m.name} · ${e.value||'未提供等级'} · ${c.name}`,disabled:!usable(c)}))):[{channel:c.id,model:'',label:`${c.name} · ${labels[c.status]||c.status}`,disabled:true}]);}
   function value(x){return `${x.channel}|${x.model}|${x.effort||''}`;}
@@ -19,7 +23,7 @@
     $('model').value=value(x);modelChoice=value(x);
     $('picker-trigger').title=`${c?.name||x.channel} · ${x.model} · ${x.effort||'来源未提供等级'}`;
   }
-  function applyPrefs(){if(!prefs)return;let theme=prefs.appearance;if(theme==='system')theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=theme;document.documentElement.style.setProperty('--reading-size',prefs.text_size==='large'?'16px':'14px');$('appearance').value=prefs.appearance;$('preference-size').value=prefs.text_size;$('preference-shortcut').value=prefs.send_shortcut;$('preference-timeout').value=prefs.timeout_seconds;}
+  function applyPrefs(){if(!prefs)return;let theme=prefs.appearance;if(theme==='system')theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=theme;document.documentElement.style.setProperty('--reading-size',prefs.text_size==='large'?'16px':'14px');$('appearance').value=prefs.appearance;$('preference-size').value=prefs.text_size;$('preference-shortcut').value=prefs.send_shortcut;$('preference-timeout').value=prefs.timeout_seconds;const sm=$('preference-simple');if(sm)sm.checked=!!prefs.simple_mode;document.body.classList.toggle('simple-mode',!!prefs.simple_mode);}
   function change(mutator){saving=saving.catch(()=>{}).then(async()=>{const next=JSON.parse(JSON.stringify(prefs));mutator(next);try{prefs=await invoke('save_preferences',{value:next});applyPrefs();$('settings-save-status').textContent='已保存到本机 · 重启后生效保持';}catch(e){$('settings-save-status').textContent=String(e);throw e;}});return saving;}
   async function choose(c,m,e){if(!usable(c))return;const prev=choice;const next={channel:c.id,model:m.id,effort:e};try{
     if(current?.current_task_id&&['running','queued','paused'].includes(current.state)){
@@ -38,11 +42,15 @@
     d.append(el('h3',null,c.name),el('p','channel-state',`${c.enabled?'':'已停用 · '}${labels[c.status]||c.status} · ${c.detail}`));
     const list=el('div','picker-model-list');d.append(list);
     let selected=c.models.find(m=>m.id===focusedModel)||c.models.find(m=>m.id===currentChoice()?.model)||c.models[0];
-    for(const m of c.models){const b=el('button','picker-model-item'+(selected?.id===m.id?' selected':''));b.disabled=!usable(c);b.append(el('span',null,m.name),el('small',null,selected?.id===m.id?'✓':''));b.title=m.id;b.onclick=()=>{focusedModel=m.id;const e=currentChoice()?.model===m.id&&currentChoice()?.channel===c.id?currentChoice().effort:m.efforts.find(e=>e.value==='persistent')?.value||m.default_effort||m.efforts[0]?.value||null;choose(c,m,e);};list.append(b);}
+    const ordered=[...c.models].sort((a,b)=>(isFav(c,b)?1:0)-(isFav(c,a)?1:0));
+    for(const m of ordered){const b=el('button','picker-model-item'+(selected?.id===m.id?' selected':''));b.disabled=!usable(c);const lbl=el('span','picker-model-label');lbl.append(el('span','picker-model-name',m.name||m.id));if((m.name||m.id)!==m.id)lbl.append(el('small','picker-model-id',m.id));const lv=el('small','picker-model-level',m.efforts.length?m.efforts.map(e=>e.value).join(' / '):'未提供等级');const star=el('span','fav-star'+(isFav(c,m)?' on':''),isFav(c,m)?'★':'☆');star.title=isFav(c,m)?'取消收藏':'收藏此模型';star.setAttribute('role','button');star.onclick=(ev)=>{ev.stopPropagation();ev.preventDefault();toggleFav(c,m);};b.append(star,mark(c),lbl,lv,el('small','picker-model-check',selected?.id===m.id?'✓':''));b.title=`${m.id}${m.effort_source?' · '+m.effort_source:''}`;b.onclick=()=>{focusedModel=m.id;const e=currentChoice()?.model===m.id&&currentChoice()?.channel===c.id?currentChoice().effort:m.efforts.find(x=>x.value==='persistent')?.value||m.default_effort||m.efforts[0]?.value||null;choose(c,m,e);};list.append(b);}
+    if(prefs&&prefs.simple_mode){d.append(el('p','effort-caption','简单模式：直接使用所选模型的默认思考等级'));}
+    else{
     d.append(el('p','effort-caption','思考等级 · 来源原值'));
     const levels=el('div','effort-list');levels.id='picker-levels';d.append(levels);
     if(selected?.efforts.length){for(const e of selected.efforts){const b=el('button','effort-option'+(currentChoice()?.channel===c.id&&currentChoice()?.model===selected.id&&currentChoice()?.effort===e.value?' selected':''),e.value);b.disabled=!usable(c);b.title=e.description;b.onclick=()=>choose(c,selected,e.value);levels.append(b);}d.append(el('p','picker-source',selected.effort_source));}
     else levels.append(el('p','empty-levels',selected?'来源未提供等级 · 此通道发送时不附加思考参数':'无模型目录，无法读取等级；安装/登录并探测后显示来源原值'));
+    }
     d.append(el('p','picker-source',c.catalogue_source||c.guidance));if(!usable(c)){const b=el('button','text-button','前往配置 / 安装指引');b.onclick=()=>openSettings(c.kind==='cli'?'cli':'channels');d.append(b);}
     $('picker-switch-note').textContent=current?.pending_model?`下一轮：${current.pending_model} · ${current.pending_effort||'无等级'}`:['running','queued','paused'].includes(current?.state)?'切换应用于当前任务下一轮；已发出的请求继续完成':'选择本次任务的模型与等级';
   }
@@ -56,13 +64,13 @@
   for(const [id,name]of sections){const b=el('button','settings-nav-button',name);b.id='settings-nav-'+id;b.onclick=()=>showSettings(id);$('settings-navigation').append(b);const p=el('section','preferences-page hidden');p.id='preferences-'+id;p.setAttribute('aria-label',name);pages[id]=p;$('settings-scroll').append(p);}
   const describe=(id,text)=>pages[id].append(el('p','preferences-description',text));
   describe('general','按照你的习惯发送任务。每次请求都有超时；CLI、直连与网关共用三任务并发队列。');
-  pages.general.insertAdjacentHTML('beforeend','<div class="setting-row"><span>发送快捷键<small>输入框即时生效；Shift+Enter 始终换行</small></span><select id="preference-shortcut"><option value="enter">Enter 发送</option><option value="ctrl_enter">Ctrl+Enter 发送</option></select></div><div class="setting-row"><span>模型任务超时<small>10–300 秒；到期中止请求或 CLI 进程</small></span><label><input id="preference-timeout" type="number" min="10" max="300" step="1" aria-label="模型任务超时秒数"> 秒</label></div>');
+  pages.general.insertAdjacentHTML('beforeend','<div class="setting-row"><span>发送快捷键<small>输入框即时生效；Shift+Enter 始终换行</small></span><select id="preference-shortcut"><option value="enter">Enter 发送</option><option value="ctrl_enter">Ctrl+Enter 发送</option></select></div><div class="setting-row"><span>模型任务超时<small>10–300 秒；到期中止请求或 CLI 进程</small></span><label><input id="preference-timeout" type="number" min="10" max="300" step="1" aria-label="模型任务超时秒数"> 秒</label></div><div class="setting-row"><span>简单模式<small>隐藏思考等级与快捷操作，直接使用各模型默认等级</small></span><label><input id="preference-simple" type="checkbox"> 开启</label></div>');
   describe('appearance','淡蓝桌面布局与研伴蓝。外观和对话文字大小会保存到本机。');
   const appearance=$('appearance');appearance.append(new Option('跟随系统','system'));pages.appearance.append(appearance.closest('.setting-row'));
   pages.appearance.insertAdjacentHTML('beforeend','<div class="setting-row"><span>对话文字<small>调整对话正文与输入框</small></span><select id="preference-size"><option value="normal">标准</option><option value="large">较大</option></select></div>');
   describe('channels','模型来自各自真实目录；提供方与模型分层。没有报告思考等级时明确显示“未提供等级”。启停仅影响此通道。');
   describe('cli','自动发现 PATH 与已知安装路径，也可以指定可执行文件。版本、授权和模型目录分别探测；测试连接会真实运行一轮任务。');
-  for(const id of ['channels','cli']){const tools=el('div','settings-actions');const b=el('button','text-button','重新探测全部');b.id='registry-refresh-'+id;b.onclick=()=>discover();tools.append(b);pages[id].append(tools);const root=el('div');root.id='registry-'+id;pages[id].append(root);}
+  for(const id of ['channels','cli']){const root=el('div');root.id='registry-'+id;pages[id].append(root);}
   pages.channels.append($('magpie-config').closest('.settings-card'));
   describe('ecosystem','保留专家单选、技能多选及连接器真实状态；从这里进入已验收的管理页面。');
   function entry(root,title,desc,click,id){const b=el('button','settings-entry');if(id)b.id=id;const text=el('span');text.append(el('strong',null,title),el('small',null,desc));b.append(text,el('span',null,'→'));b.onclick=click;root.append(b);return b;}
@@ -78,7 +86,13 @@
     if(payload.includes('skill')||payload.includes('expert')||payload.includes('connector'))await refreshApp();
   });
   describe('updates','仅接收通过 Muse 验证的版本。配置通道后，启动时和每小时自动检查并下载。');pages.updates.append($('update-status').closest('.settings-card'));
-  describe('sync','任务、生态、通道选择和偏好使用同一 Rust 数据契约。跨设备同步传输及冲突处理尚未实现。');pages.sync.append(el('p','exception-note','本机持久化已启用；Windows/Android 使用相同 schema。CLI 路径、凭据环境变量及本机地址不进入便携设置。当前没有可启用的云同步服务，因此这里不提供无效开关。'));
+  describe('sync','微信云同步：账号隔离命名空间与加密信封已在 Rust 核心落地并通过测试；真实微信登录 / 云托管部署 / 真机验证仍待接入，页面绝不显示虚假的“已登录”。');
+  const syncWechat=el('div','settings-card');syncWechat.append(el('strong',null,'微信账号登录'),el('p','exception-note','状态：待接入。需配置微信小程序 AppID 并在云开发控制台部署；AppSecret 由你在本机安全填写，不经聊天传递。'));const wxLogin=el('button','text-button','扫码登录（待接入）');wxLogin.disabled=true;wxLogin.title='需先配置 AppID 与云开发，暂不可用';syncWechat.append(wxLogin);pages.sync.append(syncWechat);
+  const syncIso=el('div','settings-card');syncIso.append(el('strong',null,'本地账号隔离'),el('p','exception-note','同步按微信 openid/unionid 派生的哈希隔离命名空间；不同账号绝不合并，跨账号解密与合并都会被拒绝。密钥只在内存派生，绝不明文落盘或写日志。'));pages.sync.append(syncIso);
+  const syncRecent=el('div','settings-card');syncRecent.append(el('strong',null,'最近同步'),el('p','exception-note','云同步未启用：本机持久化正常，云端通道待接入（见跳过清单）。'));pages.sync.append(syncRecent);
+  const syncDevice=el('div','settings-card');syncDevice.append(el('strong',null,'设备同步状态'));const syncBody=el('div');syncBody.id='sync-device-body';syncBody.append(el('p','exception-note','读取中…'));syncDevice.append(syncBody);pages.sync.append(syncDevice);
+  async function refreshSyncDevice(){const body=$('sync-device-body');if(!body)return;body.replaceChildren();const row=(l,v)=>body.append(el('p','exception-note',l+'：'+v));try{const muse=await invoke('muse_status').catch(()=>null);const pairing=await invoke('pairing_status').catch(()=>null);if(muse){row('本机 Muse（电脑总控）',muse.enabled?(muse.listening?('在线 · 端口 '+muse.port):'已启用未监听'):'未启用');if(muse.last_auth_at_ms)row('最近鉴权',new Date(muse.last_auth_at_ms).toLocaleString());}else row('本机 Muse','不可用（IPC 未返回）');if(pairing){const b=pairing.bound;row('配对设备',b?('已绑定 '+b.assistant+(b.ready?' · 在线':' · 离线')):'未绑定');if(pairing.last_seen_ms)row('最近心跳',new Date(pairing.last_seen_ms).toLocaleString());row('本地配对端口',pairing.local_ready?('可用 · '+pairing.local_port):'不可用');row('配对中继',pairing.default_relay||'本机直连（无中继）');}else row('配对状态','不可用（IPC 未返回）');row('可执行指令','send / pause / cancel / switch_model（手机下发，电脑执行，只读状态）');}catch(e){body.append(el('p','exception-note','读取设备状态失败：'+String(e)));}}
+  window.__YanbanSync={refresh:refreshSyncDevice};
   const aboutBrand=el('div','about-brand');
   aboutBrand.innerHTML='<svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg>';
   const aboutVersion=el('p','preferences-description','研伴 · Rust 共用核心');
@@ -89,29 +103,161 @@
   function releasePortal(){if(!portal)return;portal.parent.insertBefore(portal.node,portal.next);portal.node.classList.toggle('hidden',portal.hidden);portal=null;window.UsagePage?.leave();}
   async function showSettings(id){releasePortal();activeSettings=id;for(const [key,p]of Object.entries(pages))p.classList.toggle('hidden',key!==id);for(const [key]of sections)$('settings-nav-'+key).classList.toggle('selected',key===id);$('settings-title').textContent=sections.find(x=>x[0]===id)[1];$('settings-scroll').scrollTop=0;
     if(['schedule','library','usage'].includes(id)){const node=$('panel-'+id);portal={node,parent:node.parentNode,next:node.nextSibling,hidden:node.classList.contains('hidden')};pages[id].classList.add('settings-portal');pages[id].append(node);node.classList.remove('hidden');if(id==='schedule')await loadSchedules();if(id==='library')await loadLibrary($('library-search').value);if(id==='usage')await window.UsagePage.enter();}
-    if(id==='channels'||id==='cli')renderRegistry();if(id==='pairing'){window.PairingPage.open();await refreshApp();renderMuse();}applyPrefs();
+    if(id==='channels'||id==='cli')renderRegistry();if(id==='pairing'){window.PairingPage.open();await refreshApp();renderMuse();}if(id==='sync'&&window.__YanbanSync)window.__YanbanSync.refresh();applyPrefs();
   }
   async function openSettings(id=activeSettings){togglePicker(false);if(overlay.classList.contains('hidden')){previousFocus=document.activeElement;previousScrolls=[...$('app').querySelectorAll('#sidebar,#task-list,#stream,#page-panel,#expert-viewport,#expert-categories,#context-panel,.dir-categories,.reasoning-body,.rich-text pre,.rich-text table')].filter(x=>x.scrollTop||x.scrollLeft).map(node=>({node,top:node.scrollTop,left:node.scrollLeft}));$('app').inert=true;overlay.classList.remove('hidden');document.body.classList.add('settings-dialog-open');}await showSettings(id);$('settings-close').focus();}
   function closeSettings(){releasePortal();overlay.classList.add('hidden');document.body.classList.remove('settings-dialog-open');$('app').inert=false;previousFocus?.focus({preventScroll:true});for(const {node,top,left}of previousScrolls){node.scrollTop=top;node.scrollLeft=left;}}
   $('settings-close').onclick=closeSettings;overlay.onclick=e=>{if(e.target===overlay)closeSettings();};
   document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.shiftKey&&(e.code==='Comma'||e.key===',')){e.preventDefault();openSettings();}else if(e.key==='Escape'){if(!overlay.classList.contains('hidden')){e.preventDefault();closeSettings();}else togglePicker(false);}else if(e.key==='Tab'&&!overlay.classList.contains('hidden')){const a=[...overlay.querySelectorAll('button,input,select,textarea,a[href]')].filter(x=>!x.disabled&&x.getClientRects().length);if(e.shiftKey&&document.activeElement===a[0]){e.preventDefault();a[a.length-1]?.focus();}else if(!e.shiftKey&&document.activeElement===a[a.length-1]){e.preventDefault();a[0]?.focus();}}});
-  $('appearance').onchange=()=>change(p=>{p.appearance=$('appearance').value;});$('preference-size').onchange=()=>change(p=>{p.text_size=$('preference-size').value;});$('preference-shortcut').onchange=()=>change(p=>{p.send_shortcut=$('preference-shortcut').value;});$('preference-timeout').onchange=()=>change(p=>{p.timeout_seconds=Number($('preference-timeout').value);});
-  async function renderRegistry(){
-    for(const id of ['channels','cli'])$('registry-'+id).replaceChildren();
-    for(const c of channels()){
-      const card=el('section','registry-card');card.id='registry-card-'+c.id.split(':').join('-');const head=el('div','registry-card-head');const strong=el('strong',null,c.name);const label=el('label');const enabled=el('input');enabled.type='checkbox';enabled.checked=c.enabled;enabled.id='channel-enabled-'+c.id.split(':').join('-');enabled.setAttribute('aria-label','启用 '+c.name);enabled.onchange=()=>change(p=>{p.channels[c.id]={enabled:enabled.checked,executable:'',endpoint:'',key_env:'',...p.channels[c.id],enabled:enabled.checked};}).then(()=>{c.enabled=enabled.checked;renderModelSelects();sync();renderPicker();});label.append(enabled,document.createTextNode('启用'));head.append(mark(c),strong,label);card.append(head);
-      const dl=el('dl','registry-meta');for(const [k,v]of [['状态',`${labels[c.status]||c.status} · ${c.detail}`],['可执行路径',c.executable|| (c.kind==='cli'?'未找到':'网络服务，无需本地可执行文件')],['路径来源',c.path_source],['版本',c.version||'来源未报告'],['目录来源',c.catalogue_source||'尚无可用目录']])dl.append(el('dt',null,k),el('dd',null,v));card.append(dl);
+  $('appearance').onchange=()=>change(p=>{p.appearance=$('appearance').value;});$('preference-size').onchange=()=>change(p=>{p.text_size=$('preference-size').value;});$('preference-shortcut').onchange=()=>change(p=>{p.send_shortcut=$('preference-shortcut').value;});$('preference-timeout').onchange=()=>change(p=>{p.timeout_seconds=Number($('preference-timeout').value);});{const simple=$('preference-simple');if(simple)simple.onchange=()=>change(p=>{p.simple_mode=simple.checked;});}
+  function pageOf(c){return c.kind==='cli'?'cli':'channels';}
+  function channelById(id){return channels().find(c=>c.id===id)||null;}
+  function isCustomChannel(id){return (prefs?.custom_channels||[]).some(x=>x.id===id);}
+  function customOf(id){return (prefs?.custom_channels||[]).find(x=>x.id===id)||null;}
+  function statusBadge(c){const b=el('span','provider-status');b.dataset.status=c.status||'unknown';const dot=el('span','status-dot');dot.setAttribute('aria-hidden','true');b.append(dot,el('span',null,labels[c.status]||c.status));return b;}
+  function checkedAgo(ms){if(!ms)return '尚未探测';const s=Math.max(0,Math.round((Date.now()-ms)/1000));return s<60?`已检查 ${s} 秒前`:s<3600?`已检查 ${Math.round(s/60)} 分钟前`:`已检查 ${Math.round(s/3600)} 小时前`;}
+  function providerList(page){
+    const wrap=el('div','provider-list');wrap.setAttribute('role','list');
+    const list=channels().filter(c=>pageOf(c)===page);
+    if(!list.some(c=>c.id===registrySel[page]))registrySel[page]=list[0]?.id||'';
+    for(const c of list){
+      const row=el('div','provider-row'+(c.id===registrySel[page]?' selected':'')+(!c.enabled?' disabled':''));row.setAttribute('role','listitem');row.dataset.channel=c.id;
+      const btn=el('button','provider-row-main');btn.type='button';btn.setAttribute('aria-pressed',String(c.id===registrySel[page]));
+      btn.append(mark(c));
+      const info=el('span','provider-row-info');
+      const top=el('span','provider-row-name');top.append(el('span','provider-row-label',c.name));if(c.version)top.append(el('code','provider-version',c.version));
+      const sub=el('span','provider-row-sub');sub.append(statusBadge(c),el('span','provider-count',`· ${c.models.length} 模型`));
+      info.append(top,sub);btn.append(info);
+      btn.onclick=()=>{registrySel[page]=c.id;registryAdd=null;renderRegistry();};
+      const sw=el('input','provider-toggle');sw.type='checkbox';sw.setAttribute('role','switch');sw.checked=c.enabled;sw.setAttribute('aria-label','启用 '+c.name);
+      sw.onchange=()=>change(p=>{p.channels[c.id]=Object.assign({enabled:sw.checked,executable:'',endpoint:'',key_env:''},p.channels[c.id]||{},{enabled:sw.checked});}).then(()=>{c.enabled=sw.checked;renderModelSelects();sync();renderPicker();});
+      row.append(btn,sw);wrap.append(row);
+    }
+    if(page==='channels'){const add=el('button','provider-add');add.type='button';add.append(el('span','plus','＋'),el('span',null,'添加提供方'));add.onclick=()=>{registrySel.channels='';registryAdd={id:'',name:'',endpoint:'',key_env:'',icon:'cloud',kind:'chat'};renderRegistry();};wrap.append(add);}
+    return wrap;
+  }
+  function providerStatusSection(c){
+    const sec=el('section','provider-section');sec.append(el('h4',null,'状态'));
+    const box=el('div','provider-status-line');box.append(statusBadge(c));if(c.version)box.append(el('code','provider-version',c.version));sec.append(box);
+    if(c.detail)sec.append(el('p','provider-status-detail',c.detail));
+    const meta=[];if(c.catalogue_source)meta.push('目录：'+c.catalogue_source);if(c.path_source&&c.kind==='cli')meta.push('路径来源：'+c.path_source);
+    if(meta.length)sec.append(el('p','provider-source',meta.join(' · ')));
+    return sec;
+  }
+  function providerConnectionSection(c){
+    const sec=el('section','provider-section');sec.append(el('h4',null,'连接配置'));
+    if(c.kind==='cli'){
       const pref=prefs?.channels[c.id]||{};
-      if(c.kind==='cli') {const row=el('div','registry-path');const input=el('input');input.id='cli-path-'+c.id;input.placeholder='自动发现；或填写绝对 .exe 路径';input.value=pref.executable||'';input.setAttribute('aria-label',c.name+' 手动路径');const save=el('button','text-button','保存路径并探测');save.onclick=async()=>{await change(p=>{p.channels[c.id]={enabled:c.enabled,endpoint:'',key_env:'',...p.channels[c.id],executable:input.value.trim()};});await discover();};row.append(input,save);card.append(row);}
-      else if(!c.id.startsWith('magpie')&&c.id!=='xingchi'){const row=el('div','registry-path');const url=el('input');url.value=pref.endpoint||'';url.placeholder=c.id==='ollama'?'http://127.0.0.1:11434':c.id==='lmstudio'?'http://127.0.0.1:1234/v1':'https://…/v1';url.setAttribute('aria-label',c.name+' API地址');const env=el('input');env.value=pref.key_env||'';env.placeholder='凭据环境变量名';env.setAttribute('aria-label',c.name+' 凭据环境变量名');const b=el('button','text-button','保存');b.onclick=async()=>{await change(p=>{p.channels[c.id]={enabled:c.enabled,executable:'',...p.channels[c.id],endpoint:url.value.trim(),key_env:env.value.trim()};});await discover();};row.append(url,env,b);card.append(row);}
-      const details=el('details');details.append(el('summary',null,`模型与等级（${c.models.length}）`));for(const m of c.models){const x=el('div','registry-model-line');x.append(el('strong',null,m.id),el('span',null,m.efforts.length?m.efforts.map(e=>e.value).join(' / '):'来源未提供等级'),el('br'),el('small',null,m.effort_source));details.append(x);}card.append(details);
-      const test=el('div','registry-test'),b=el('button','text-button','测试连接 · 真实一轮');b.id='test-'+c.id.split(':').join('-');b.disabled=!usable(c);b.title=usable(c)?'使用下方模型运行真实任务':c.guidance;const select=el('select');select.setAttribute('aria-label',c.name+' 测试模型');for(const m of c.models){for(const e of m.efforts.length?m.efforts:[{value:null}]){const o=new Option(`${m.id} · ${e.value||'未提供等级'}`,JSON.stringify({model:m.id,effort:e.value}));if(e.value==='persistent')o.selected=true;select.append(o);}}select.disabled=!usable(c);const result=el('p','registry-test-result');result.id='test-result-'+c.id.split(':').join('-');
-      b.onclick=async()=>{b.disabled=true;try{const m=JSON.parse(select.value);const s=await invoke('test_model_connection',{channelId:c.id,model:m.model,reasoningEffort:m.effort});result.textContent=`任务 #${s.current_task_id} 已进入队列，等待真实回复…`;let elapsed=0;const timer=setInterval(async()=>{elapsed+=500;try{const state=await invoke('session_state'),t=state.tasks.find(t=>t.id===s.current_task_id);if(t&&['done','failed','interrupted'].includes(t.state)){clearInterval(timer);const view=await invoke('select_task',{taskId:t.id});result.textContent=`${t.state_label} · ${view.messages.filter(m=>['assistant','error'].includes(m.role)).slice(-1)[0]?.text||'无文本'}`;b.disabled=false;renderSession(view,true);}else if(elapsed>(prefs.timeout_seconds+8)*1000){clearInterval(timer);result.textContent='等待已超时，请到任务查看';b.disabled=false;}}catch(e){clearInterval(timer);result.textContent=String(e);b.disabled=false;}},500);}catch(e){result.textContent=String(e);b.disabled=false;}};
-      test.append(select,b);card.append(test,result,el('p','picker-source',c.guidance));$('registry-'+(c.kind==='cli'?'cli':'channels')).append(card);
+      const input=el('input');input.value=pref.executable||'';input.placeholder='自动发现；或填写绝对 .exe 路径';input.setAttribute('aria-label',c.name+' 手动路径');
+      const save=el('button','text-button','保存路径并探测');save.onclick=async()=>{await change(p=>{p.channels[c.id]=Object.assign({enabled:c.enabled,endpoint:'',key_env:''},p.channels[c.id]||{},{executable:input.value.trim()});});await discover();};
+      const row=el('div','provider-form-row');row.append(input,save);sec.append(row);
+    } else if(!c.id.startsWith('magpie')&&c.id!=='xingchi'){
+      const custom=isCustomChannel(c.id);const cp=custom?customOf(c.id):null;const pref=prefs?.channels[c.id]||{};
+      const url=el('input');url.value=(custom?cp.endpoint:pref.endpoint)||'';url.placeholder=c.id==='ollama'?'http://127.0.0.1:11434':c.id==='lmstudio'?'http://127.0.0.1:1234/v1':'https://…/v1';url.setAttribute('aria-label',c.name+' API地址');
+      const env=el('input');env.value=(custom?cp.key_env:pref.key_env)||'';env.placeholder='凭据环境变量名';env.setAttribute('aria-label',c.name+' 凭据环境变量名');
+      const row=el('div','provider-form-row');let nameInp=null;
+      if(custom){nameInp=el('input');nameInp.value=cp.name||'';nameInp.placeholder='显示名';nameInp.setAttribute('aria-label','显示名');row.append(nameInp);}
+      const save=el('button','text-button','保存并探测');
+      save.onclick=async()=>{
+        if(custom){const name=(nameInp&&nameInp.value.trim())||cp.name;await change(p=>{const i=(p.custom_channels||[]).findIndex(x=>x.id===c.id);if(i>=0)p.custom_channels[i]=Object.assign({},p.custom_channels[i],{name,endpoint:url.value.trim(),key_env:env.value.trim()});});}
+        else{await change(p=>{p.channels[c.id]=Object.assign({enabled:c.enabled,executable:''},p.channels[c.id]||{},{endpoint:url.value.trim(),key_env:env.value.trim()});});}
+        await discover();
+      };
+      row.append(url,env,save);sec.append(row);
+      sec.append(el('p','provider-source','只保存凭据环境变量名，密钥不进配置文件。'));
+    } else {
+      sec.append(el('p','provider-source',c.id==='xingchi'?'星驰直连由本机星驰配置提供，无需在此填写地址。':'Magpie 通道通过设置页顶部的导入配置接入；模型与等级随网关目录。'));
+    }
+    return sec;
+  }
+  function providerModelsSection(c){
+    const sec=el('section','provider-section');sec.append(el('h4',null,`模型与等级（${c.models.length}）`));
+    if(!c.models.length){sec.append(el('p','empty-levels','尚无模型目录；安装/登录后点“刷新目录”重新探测。'));return sec;}
+    for(const m of c.models){
+      const line=el('div','provider-model');
+      const nm=el('div','provider-model-name');nm.append(el('strong',null,m.name||m.id));if((m.name||m.id)!==m.id)nm.append(el('code','provider-model-id',m.id));
+      const lv=el('div','provider-levels');
+      if(m.efforts.length){for(const e of m.efforts){const chip=el('span','level-chip',e.value);if(e.description)chip.title=e.description;lv.append(chip);}}
+      else lv.append(el('span','level-none','来源未提供等级'));
+      line.append(nm,lv);if(m.effort_source)line.append(el('small','provider-source',m.effort_source));
+      sec.append(line);
+    }
+    return sec;
+  }
+  function providerTestSection(c){
+    const sec=el('section','provider-section');sec.append(el('h4',null,'测试连接'));
+    const row=el('div','registry-test');
+    const select=el('select');select.setAttribute('aria-label',c.name+' 测试模型');
+    for(const m of c.models){for(const e of (m.efforts.length?m.efforts:[{value:null}])){const o=new Option(`${m.id} · ${e.value||'未提供等级'}`,JSON.stringify({model:m.id,effort:e.value}));if(e.value==='persistent')o.selected=true;select.append(o);}}
+    if(!c.models.length)select.disabled=true;
+    const b=el('button','text-button','测试连接 · 真实一轮');b.disabled=!usable(c);b.title=usable(c)?'使用所选模型运行真实任务并回显结果':c.guidance;
+    const result=el('p','registry-test-result');
+    b.onclick=async()=>{if(!select.value)return;b.disabled=true;try{const m=JSON.parse(select.value);const s=await invoke('test_model_connection',{channelId:c.id,model:m.model,reasoningEffort:m.effort});result.textContent=`任务 #${s.current_task_id} 已进入队列，等待真实回复…`;let elapsed=0;const timer=setInterval(async()=>{elapsed+=500;try{const state=await invoke('session_state'),t=state.tasks.find(t=>t.id===s.current_task_id);if(t&&['done','failed','interrupted'].includes(t.state)){clearInterval(timer);const view=await invoke('select_task',{taskId:t.id});result.textContent=`${t.state_label} · ${view.messages.filter(x=>['assistant','error'].includes(x.role)).slice(-1)[0]?.text||'无文本'}`;b.disabled=false;renderSession(view,true);}else if(elapsed>(prefs.timeout_seconds+8)*1000){clearInterval(timer);result.textContent='等待已超时，请到任务查看';b.disabled=false;}}catch(e){clearInterval(timer);result.textContent=String(e);b.disabled=false;}},500);}catch(e){result.textContent=String(e);b.disabled=false;}};
+    row.append(select,b);sec.append(row,result);return sec;
+  }
+  function providerCustomForm(draft){
+    const isEdit=(prefs?.custom_channels||[]).some(x=>x.id===draft.id);
+    const detail=el('div','provider-detail');
+    const head=el('header','provider-detail-head');head.append(el('h3',null,isEdit?'编辑自定义提供方':'添加自定义提供方'));detail.append(head);
+    const form=el('div','provider-form');
+    const field=(label,node)=>{const l=el('label','provider-field');l.append(el('span','provider-field-label',label),node);return l;};
+    const name=el('input');name.value=draft.name||'';name.placeholder='例如：我的 OpenAI 兼容端点';
+    const id=el('input');id.value=draft.id||'';id.placeholder='标识（字母数字-_，不以数字开头），如 my-endpoint';id.disabled=isEdit;
+    const endpoint=el('input');endpoint.value=draft.endpoint||'';endpoint.placeholder='https://api.example.com/v1';
+    const keyenv=el('input');keyenv.value=draft.key_env||'';keyenv.placeholder='凭据环境变量名（不填明文密钥）';
+    const iconSel=el('select');for(const k of ['cloud','star','gateway','spark','grid','local','orbit','codex']){iconSel.append(new Option(k,k));}iconSel.value=draft.icon||'cloud';
+    form.append(field('名称',name),field('标识',id),field('API 地址',endpoint),field('凭据环境变量名',keyenv),field('图标',iconSel));
+    const note=el('p','picker-source','自定义提供方按 OpenAI 兼容接口（GET /models + /chat/completions）真实探测与对话；只保存凭据环境变量名，密钥不进配置文件。');
+    const bar=el('div','provider-form-actions');
+    const save=el('button','text-button primary','保存并探测');
+    save.onclick=async()=>{
+      const v={id:id.value.trim(),name:name.value.trim(),kind:'chat',endpoint:endpoint.value.trim(),key_env:keyenv.value.trim(),icon:iconSel.value||'cloud'};
+      if(!v.name||!v.id||!v.endpoint){note.textContent='名称、标识、API 地址均需填写';return;}
+      await change(p=>{p.custom_channels=p.custom_channels||[];const i=p.custom_channels.findIndex(x=>x.id===v.id);if(i>=0)p.custom_channels[i]=v;else p.custom_channels.push(v);p.channels[v.id]=Object.assign({enabled:true,executable:'',endpoint:'',key_env:''},p.channels[v.id]||{},{enabled:true});});
+      registryAdd=null;registrySel.channels=v.id;await discover();
+    };
+    const cancel=el('button','text-button','取消');cancel.onclick=()=>{registryAdd=null;renderRegistry();};
+    bar.append(save,cancel);form.append(note,bar);detail.append(form);return detail;
+  }
+  async function removeCustomProvider(id){
+    const cp=customOf(id);if(!cp)return;
+    let ok=true;
+    if(window.showModal){ok=await window.showModal({title:'删除自定义提供方',text:`删除「${cp.name}」？其地址与配置将被移除。`,okText:'删除',danger:true});}
+    else if(window.confirm){ok=window.confirm(`删除自定义提供方「${cp.name}」？其地址与配置将被移除。`);}
+    if(!ok)return;
+    await change(p=>{p.custom_channels=(p.custom_channels||[]).filter(x=>x.id!==id);delete p.channels[id];});
+    if(registrySel.channels===id)registrySel.channels='';
+    registry=await invoke('model_registry');renderModelSelects();sync();renderPicker();renderRegistry();
+  }
+  function providerDetail(page){
+    if(page==='channels'&&registryAdd)return providerCustomForm(registryAdd);
+    const c=channelById(registrySel[page])||channels().filter(x=>pageOf(x)===page)[0];
+    const detail=el('div','provider-detail');
+    if(!c){detail.append(el('p','empty-levels','选择左侧提供方查看详情'));return detail;}
+    registrySel[page]=c.id;
+    const head=el('header','provider-detail-head');
+    const title=el('div','provider-detail-title');title.append(mark(c),el('h3',null,c.name));head.append(title);
+    const actions=el('div','provider-detail-actions');
+    if(isCustomChannel(c.id)){const del=el('button','text-button danger','删除');del.onclick=()=>removeCustomProvider(c.id);actions.append(del);}
+    head.append(actions);detail.append(head);
+    detail.append(providerStatusSection(c),providerConnectionSection(c),providerModelsSection(c),providerTestSection(c));
+    if(c.guidance)detail.append(el('p','picker-source',c.guidance));
+    return detail;
+  }
+  async function renderRegistry(){
+    for(const id of ['channels','cli']){
+      const root=$('registry-'+id);if(!root)continue;root.replaceChildren();
+      const bar=el('div','provider-toolbar');
+      const refresh=el('button','text-button');refresh.id='registry-refresh-'+id;refresh.textContent='刷新目录';refresh.onclick=()=>discover();
+      const checked=el('span','provider-checked',checkedAgo(registry.checked_at_ms));checked.id='registry-checked-'+id;
+      bar.append(refresh,checked);root.append(bar);
+      const layout=el('div','provider-layout');
+      layout.append(providerList(id),providerDetail(id));
+      root.append(layout);
     }
   }
-  async function discover(){if(busy)return;busy=true;sync();for(const id of ['registry-refresh-cli','registry-refresh-channels','picker-refresh'])$(id).disabled=true;try{registry=await invoke('discover_models');renderModelSelects();sync();renderPicker();renderRegistry();$('settings-save-status').textContent=`已探测 ${channels().length} 个智能体/通道 · ${channels().filter(usable).length} 个可用`;}catch(e){notice(String(e));$('settings-save-status').textContent=String(e);}finally{busy=false;sync();for(const id of ['registry-refresh-cli','registry-refresh-channels','picker-refresh'])$(id).disabled=false;}}
-  window.ModelUI={async syncRegistry(){registry=await invoke('model_registry');prefs=await invoke('preferences');renderModelSelects();sync();renderPicker();renderRegistry();},options,parse,value,selected:currentChoice,sync,openSettings,closeSettings,discover,preferences:()=>prefs,registry:()=>registry,session(s){if(s.current_task_id){choice={channel:s.pending_channel_id||s.channel_id,model:s.pending_model||s.model,effort:s.pending_model?s.pending_effort:s.reasoning_effort};}sync();if(!$('picker-popup').classList.contains('hidden'))renderPicker();},sendOn(e){return !prefs||prefs.send_shortcut==='enter'?!e.ctrlKey:e.ctrlKey;}};
+  async function discover(){if(busy)return;busy=true;sync();const btns=['registry-refresh-cli','registry-refresh-channels','picker-refresh'].map(id=>$(id)).filter(Boolean);btns.forEach(b=>b.disabled=true);try{registry=await invoke('discover_models');renderModelSelects();sync();renderPicker();renderRegistry();$('settings-save-status').textContent=`已探测 ${channels().length} 个智能体/通道 · ${channels().filter(usable).length} 个可用`;}catch(e){notice(String(e));$('settings-save-status').textContent=String(e);}finally{busy=false;sync();btns.forEach(b=>b.disabled=false);}}
+  window.ModelUI={async syncRegistry(){registry=await invoke('model_registry');prefs=await invoke('preferences');renderModelSelects();sync();renderPicker();renderRegistry();},options,parse,value,selected:currentChoice,sync,openSettings,closeSettings,discover,preferences:()=>prefs,registry:()=>registry,channel:channelById,mark(id){return mark(channelById(id)||{icon:'cloud'});},session(s){if(s.current_task_id){choice={channel:s.pending_channel_id||s.channel_id,model:s.pending_model||s.model,effort:s.pending_model?s.pending_effort:s.reasoning_effort};}sync();if(!$('picker-popup').classList.contains('hidden'))renderPicker();},sendOn(e){return !prefs||prefs.send_shortcut==='enter'?!e.ctrlKey:e.ctrlKey;}};
   $('settings-usage').onclick=()=>showSettings('usage');
   (async()=>{try{prefs=await invoke('preferences');choice={channel:prefs.default_channel,model:prefs.default_model,effort:prefs.default_effort};applyPrefs();registry=await invoke('model_registry');renderModelSelects();sync();renderRegistry();if(!registry.checked_at_ms)await discover();else{renderPicker();}}catch(e){notice(String(e));}})();
 })();

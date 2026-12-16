@@ -16,7 +16,6 @@ impl SkillLibrary {
     pub fn open(root:PathBuf)->Result<Self,String>{
         fs::create_dir_all(&root).map_err(|_|"创建技能库失败")?;
         let root=root.canonicalize().map_err(|_|"技能库路径无效")?;
-        #[cfg(windows)] if !root.to_string_lossy().replace(char::from(92),"/").trim_start_matches("//?/").to_ascii_lowercase().starts_with("d:") {return Err("Windows 技能库须位于 D 盘".into());}
         fs::create_dir_all(root.join("packages")).map_err(|_|"创建技能包目录失败")?;
         fs::create_dir_all(root.join("repos")).map_err(|_|"创建 Git 目录失败")?;
         Ok(Self{root,operation:Mutex::new(()),grants:Mutex::new(BTreeMap::new())})
@@ -53,6 +52,37 @@ impl SkillLibrary {
         else {let bytes=read_limit(&canonical,MAX_PACKAGE_BYTES)?;self.import_bytes_locked(path.file_name().and_then(|p|p.to_str()).ok_or("文件名无效")?,&bytes,now)}
     }
     pub fn import_bytes(&self,name:&str,bytes:&[u8],now:u64)->Result<InstalledSkill,String>{let _lock=self.operation.lock().map_err(|_|"技能库忙")?;self.import_bytes_locked(name,bytes,now)}
+    /// Install a skill from an uploaded folder (e.g. a browser `webkitdirectory` selection).
+    /// Relative paths are preserved so the package structure is not dismantled; a single
+    /// top-level wrapper directory is stripped so that the package root holds SKILL.md.
+    pub fn import_folder(&self,files:&[(String,Vec<u8>)],now:u64)->Result<InstalledSkill,String>{
+        let _lock=self.operation.lock().map_err(|_|"技能库忙")?;
+        if files.is_empty(){return Err("所选文件夹为空，未找到 SKILL.md".into());}
+        let mut raw:Vec<(String,Vec<u8>)>=Vec::new();let mut case=BTreeSet::new();
+        for (path,bytes) in files {
+            let p=path.replace('\\',"/");let p=p.trim_start_matches('/').to_string();
+            if p.is_empty(){continue;}
+            if !case.insert(p.to_ascii_lowercase()){return Err("文件夹内存在重复或大小写冲突的文件路径".into());}
+            raw.push((p,bytes.clone()));
+        }
+        if raw.len()>MAX_FILES{return Err("技能文件夹文件数超过 256".into());}
+        let prefix=if raw.iter().any(|(p,_)|p=="SKILL.md"){None}else{
+            let roots:Vec<&String>=raw.iter().map(|(p,_)|p).filter(|p|p.ends_with("/SKILL.md")).collect();
+            let root=if roots.len()==1{roots[0]}else{return Err("技能文件夹需包含唯一根 SKILL.md".into());};
+            let prefix=root.strip_suffix("SKILL.md").unwrap().to_string();
+            if !raw.iter().all(|(p,_)|p.starts_with(prefix.as_str())){return Err("技能文件夹结构不完整：存在顶层目录之外的文件".into());}
+            Some(prefix)
+        };
+        let mut map=Files::new();
+        for (p,b) in raw {
+            let rel=match &prefix{Some(pre)=>p[pre.len()..].to_string(),None=>p};
+            if rel.is_empty(){continue;}
+            safe_path(&rel)?;
+            map.insert(rel,b);
+        }
+        if !map.contains_key("SKILL.md"){return Err("技能文件夹缺少根 SKILL.md".into());}
+        self.put(&map,SkillSource{kind:"directory".into(),location:"已选择文件夹（结构保留）".into(),revision:String::new(),subdirectory:String::new(),local_repo:String::new()},now)
+    }
     fn import_bytes_locked(&self,name:&str,bytes:&[u8],now:u64)->Result<InstalledSkill,String>{
         let kind=if name.to_ascii_lowercase().ends_with(".zip"){ "zip" }else if name.to_ascii_lowercase().ends_with(".md"){ "file" }else{return Err("请选择 .md、ZIP 或技能目录".into());};
         let files=if kind=="zip"{unzip(bytes)?}else{Files::from([("SKILL.md".into(),bytes.to_vec())])};

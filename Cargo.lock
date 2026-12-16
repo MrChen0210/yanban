@@ -4565,6 +4565,7 @@ version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
+ "log",
  "once_cell",
  "ring",
  "rustls-pki-types",
@@ -6734,17 +6735,18 @@ dependencies = [
 
 [[package]]
 name = "yanban-cli"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "yanban-core",
 ]
 
 [[package]]
 name = "yanban-core"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "calamine",
+ "chacha20poly1305",
  "chrono",
  "csv",
  "data-encoding",
@@ -6758,12 +6760,16 @@ dependencies = [
  "quick-xml",
  "reqwest 0.12.28",
  "rhai",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "snow",
  "tokio",
+ "tokio-rustls",
+ "webpki-roots",
  "windows-sys 0.61.2",
  "winreg",
  "zip 2.6.1",
@@ -6771,7 +6777,7 @@ dependencies = [
 
 [[package]]
 name = "yanban-desktop"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -6784,7 +6790,7 @@ dependencies = [
 
 [[package]]
 name = "yanban-mobile"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "futures-util",
  "reqwest 0.12.28",
@@ -6798,7 +6804,7 @@ dependencies = [
 
 [[package]]
 name = "yanban-setup"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",

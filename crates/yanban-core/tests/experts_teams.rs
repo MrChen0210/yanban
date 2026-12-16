@@ -44,3 +44,54 @@ fn history_limit_never_evicts_part_of_a_team(){
     assert!(s.submit(SubmitRequest{text:"新任务".into(),attachments:vec![],selection:Selection::default(),library_item_ids:vec![],channel_id:"xingchi".into(),model:"gpt-6.1-sol".into(),extra_context:String::new(),start_new:true,background:false,schedule_id:None,task_id:None}).is_err());
     assert_eq!(s.snapshot().unwrap().tasks.len(),100);drop(s);let restored=SessionStore::open(p.clone()).unwrap();assert_eq!(restored.snapshot().unwrap().tasks.len(),100);drop(restored);std::fs::remove_dir_all(p).unwrap();
 }
+
+#[test]
+fn expert_model_binding_persists_across_reload_and_clears_on_empty(){
+    use yanban_core::ecosystem::ExpertModelPref;
+    let mut catalog=EcosystemStore::default();
+    catalog.set_expert_model("coder",ExpertModelPref{channel_id:"magpie".into(),model:"codearts/deepseek-v4.1-flash-1017".into(),reasoning_effort:Some("max".into())}).unwrap();
+    assert_eq!(catalog.expert_model("coder").unwrap().model,"codearts/deepseek-v4.1-flash-1017");
+    // An empty channel/model clears the binding instead of erroring.
+    catalog.set_expert_model("general",ExpertModelPref{channel_id:String::new(),model:String::new(),reasoning_effort:None}).unwrap();
+    assert!(catalog.expert_model("general").is_none());
+    // Unknown expert is rejected.
+    assert!(catalog.set_expert_model("does-not-exist",ExpertModelPref{channel_id:"xingchi".into(),model:"gpt".into(),reasoning_effort:None}).is_err());
+    // Survives a serialize/reload round-trip (跨更新保留).
+    let json=serde_json::to_string(&catalog.snapshot()).unwrap();
+    let back=EcosystemStore::from_snapshot(serde_json::from_str(&json).unwrap()).unwrap();
+    let pref=back.expert_model("coder").unwrap();
+    assert_eq!(pref.reasoning_effort.as_deref(),Some("max"));
+    // Deleting a custom expert drops its binding with it.
+    let mut custom=experts::builtin_experts().remove(0);custom.id="custom-bindme".into();custom.builtin=false;
+    catalog.save_expert(custom.clone(),false).unwrap();
+    catalog.set_expert_model("custom-bindme",ExpertModelPref{channel_id:"magpie".into(),model:"m".into(),reasoning_effort:None}).unwrap();
+    catalog.delete_expert("custom-bindme").unwrap();
+    assert!(catalog.expert_model("custom-bindme").is_none());
+}
+
+#[test]
+fn team_member_thinking_level_reaches_the_member_task(){
+    let catalog=EcosystemStore::default();
+    let mut team=teams::builtin_teams().remove(0);
+    team.members[0].reasoning_effort=Some("max".into());
+    let (s,p)=session();
+    let r=s.start_team(team,"目标".into(),&catalog).unwrap();
+    let ids=r.team_run.unwrap().member_task_ids;
+    let plan=s.begin_round(ids[0]).unwrap();
+    assert_eq!(plan.reasoning_effort.as_deref(),Some("max"));
+    drop(s);std::fs::remove_dir_all(p).unwrap();
+}
+
+#[test]
+fn team_rejects_control_characters_in_model_or_effort_but_allows_custom_channels(){
+    let catalog=EcosystemStore::default();
+    let mut team=teams::builtin_teams().remove(0);
+    // Custom provider channels are allowed now (any non-empty, bounded id).
+    team.members[0].channel_id="magpie:my-provider".into();
+    team.members[0].reasoning_effort=Some("high".into());
+    team.validate(&catalog.experts()).unwrap();
+    let mut bad=team.clone();bad.members[1].reasoning_effort=Some("bad\nlevel".into());
+    assert!(bad.validate(&catalog.experts()).is_err());
+    let mut bad2=team.clone();bad2.members[1].channel_id=String::new();
+    assert!(bad2.validate(&catalog.experts()).is_err());
+}
