@@ -193,8 +193,13 @@ fn list_library(query: String, services: tauri::State<'_, Services>) -> Result<V
 }
 
 #[tauri::command]
-fn import_library_item(name: String, text: String, services: tauri::State<'_, Services>) -> Result<LibraryItem, String> {
-    services.eco.add_library(name, text, ecosystem::now_ms())
+fn import_library_item(name: String, text: String, path: Option<String>, project_id: Option<String>, services: tauri::State<'_, Services>) -> Result<LibraryItem, String> {
+    services.eco.add_library(name, text, path, project_id, ecosystem::now_ms())
+}
+
+#[tauri::command]
+fn search_library_hits(query: String, limit: Option<usize>, services: tauri::State<'_, Services>) -> Result<Vec<yanban_core::knowledge::LibraryHit>, String> {
+    services.eco.library_search_hits(&query, limit.unwrap_or(20))
 }
 
 #[tauri::command]
@@ -293,7 +298,7 @@ fn submit_task(
         connector_ids: connector_ids.unwrap_or(saved.connector_ids),
     };
     let library_item_ids = library_item_ids.unwrap_or_default();
-    let extra_context = services.eco.task_context(&selection, &library_item_ids)?;
+    let extra_context = services.eco.auto_context(&selection, &library_item_ids, &message)?;
     let snapshot = services.session.submit_configured(SubmitRequest {
         text: message,
         attachments: attachments.unwrap_or_default(),
@@ -361,7 +366,7 @@ fn dispatch_subtask(
         connector_ids: connector_ids.unwrap_or(saved.connector_ids),
     };
     let library_item_ids = library_item_ids.unwrap_or_default();
-    let extra_context = services.eco.task_context(&selection, &library_item_ids)?;
+    let extra_context = services.eco.auto_context(&selection, &library_item_ids, &prompt)?;
     services.session.dispatch_configured(
         parent_task_id,
         SubmitRequest {
@@ -653,6 +658,7 @@ fn main() {
             probe_filesystem,
             list_library,
             import_library_item,
+            search_library_hits,
             delete_library_item,
             add_scheduled_task,
             set_scheduled_task_enabled,

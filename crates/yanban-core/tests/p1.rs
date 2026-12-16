@@ -216,6 +216,8 @@ fn item(text: &str) -> yanban_core::ecosystem::LibraryItem {
         updated_at_ms: 0,
         revision: 1,
         deleted_at_ms: None,
+        category: String::new(),
+        path: String::new(),
     }
 }
 #[test]

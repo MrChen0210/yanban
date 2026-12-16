@@ -552,12 +552,40 @@ async function openPanel(panel) {
 }
 
 async function loadLibrary(query = '') {
+  const hitsRoot = $('library-hits'), listRoot = $('library-list');
   try {
-    const items = await invoke('list_library', { query });
-    const root = $('library-list'); root.replaceChildren();
+    if (query.trim()) {
+      // Search mode: show provenance-tagged snippets (标出处).
+      listRoot.classList.add('hidden'); hitsRoot.classList.remove('hidden');
+      const hits = await invoke('search_library_hits', { query, limit: 20 });
+      hitsRoot.replaceChildren();
+      if (!hits.length) {
+        const empty = document.createElement('p'); empty.className = 'empty-tasks';
+        empty.textContent = '没有匹配的资料'; hitsRoot.appendChild(empty); return;
+      }
+      hits.forEach(hit => {
+        const row = document.createElement('div'); row.className = 'record-row';
+        const include = document.createElement('input'); include.type = 'checkbox';
+        include.checked = selectedLibraryIds.has(hit.item_id);
+        include.setAttribute('aria-label', '将资料加入任务上下文：' + hit.name);
+        include.onchange = () => { if (include.checked) selectedLibraryIds.add(hit.item_id); else selectedLibraryIds.delete(hit.item_id); };
+        const main = document.createElement('div'); main.className = 'record-main';
+        const title = document.createElement('strong'); title.textContent = hit.name;
+        const meta = document.createElement('small');
+        meta.textContent = `出处：${hit.source || '未知来源'} · ${hit.category || '未分类'} · 相关度 ${Number(hit.score || 0).toFixed(2)}`;
+        const snip = document.createElement('small'); snip.className = 'library-snippet'; snip.textContent = hit.snippet;
+        main.append(title, meta, snip);
+        row.append(include, main); hitsRoot.appendChild(row);
+      });
+      return;
+    }
+    // Browse mode: full list.
+    hitsRoot.classList.add('hidden'); listRoot.classList.remove('hidden');
+    const items = await invoke('list_library', { query: '' });
+    listRoot.replaceChildren();
     if (!items.length) {
       const empty = document.createElement('p'); empty.className = 'empty-tasks';
-      empty.textContent = query ? '没有匹配的资料' : '还没有资料'; root.appendChild(empty); return;
+      empty.textContent = '还没有资料'; listRoot.appendChild(empty); return;
     }
     items.forEach(item => {
       const row = document.createElement('div'); row.className = 'record-row';
@@ -568,14 +596,17 @@ async function loadLibrary(query = '') {
       const main = document.createElement('div'); main.className = 'record-main';
       const title = document.createElement('strong'); title.textContent = item.name;
       const details = document.createElement('small');
-      details.textContent = `${item.project_id} · ${new Date(item.updated_at_ms).toLocaleString()} · ${item.content_hash}`;
+      const bits = [item.project_id, item.category || '未分类'];
+      if (item.path) bits.push(item.path);
+      bits.push(new Date(item.updated_at_ms).toLocaleString());
+      details.textContent = bits.join(' · ');
       main.append(title, details);
       const remove = document.createElement('button'); remove.className = 'record-action'; remove.textContent = '删除';
       remove.onclick = async () => {
         try { await invoke('delete_library_item', { itemId: item.item_id }); selectedLibraryIds.delete(item.item_id); await loadLibrary($('library-search').value); }
         catch (error) { notice(String(error)); }
       };
-      row.append(include, main, remove); root.appendChild(row);
+      row.append(include, main, remove); listRoot.appendChild(row);
     });
   } catch (error) { notice(String(error)); }
 }
@@ -795,18 +826,100 @@ $('probe-filesystem').onclick = async () => {
   catch (error) { notice(String(error)); }
 };
 $('library-search').oninput = () => loadLibrary($('library-search').value);
+
+const LIBRARY_MAX_BYTES = 2 * 1024 * 1024;
+const LIBRARY_TEXT_EXT = ['txt', 'md', 'rs', 'toml', 'json', 'csv', 'log'];
+function isLibraryTextFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  return LIBRARY_TEXT_EXT.includes(ext);
+}
+
 $('library-file-input').onchange = async () => {
+  const input = $('library-file-input');
   try {
-    for (const file of [...$('library-file-input').files]) {
-      if (file.size > 2 * 1024 * 1024 || !/\.(txt|md|rs|toml|json|csv|log)$/i.test(file.name)) throw new Error('资料库只接收 txt、md、rs、toml、json、csv 或 log 文本文件，每份不超过 2 MiB。');
+    for (const file of [...input.files]) {
+      if (file.size > LIBRARY_MAX_BYTES || !isLibraryTextFile(file)) throw new Error('资料库只接收 txt、md、rs、toml、json、csv 或 log 文本文件，每份不超过 2 MiB。');
       const text = await file.text();
-      if (text.includes('\u0000')) throw new Error('请选择文本文件。');
-      await invoke('import_library_item', { name: file.name, text });
+      if (text.indexOf(String.fromCharCode(0)) !== -1) throw new Error('请选择文本文件。');
+      await invoke('import_library_item', { name: file.name, text, path: null, projectId: null });
     }
     await loadLibrary($('library-search').value);
   } catch (error) { notice(String(error)); }
-  $('library-file-input').value = '';
+  input.value = '';
 };
+
+// 导入整个文件夹：一个文件夹=一个项目，保留内部相对路径，按类型自动分类（后端完成）。
+$('library-folder-input').onchange = async () => {
+  const input = $('library-folder-input');
+  try {
+    const files = [...input.files];
+    let ok = 0, skipped = 0;
+    for (const file of files) {
+      const rel = (file.webkitRelativePath || file.name).split(String.fromCharCode(92)).join('/');
+      const project = rel.includes('/') ? rel.split('/')[0] : 'default-project';
+      if (file.size > LIBRARY_MAX_BYTES || !isLibraryTextFile(file)) { skipped++; continue; }
+      const text = await file.text();
+      if (text.indexOf(String.fromCharCode(0)) !== -1) { skipped++; continue; }
+      try { await invoke('import_library_item', { name: file.name, text, path: rel, projectId: project }); ok++; }
+      catch (error) { notice(file.name + '：' + error); }
+    }
+    notice('已导入 ' + ok + ' 份资料' + (skipped ? ('，跳过 ' + skipped + ' 份不支持/非文本文件') : ''));
+    await loadLibrary($('library-search').value);
+  } catch (error) { notice(String(error)); }
+  input.value = '';
+};
+
+// --- @ 引用本地资料 ---
+let libraryMention = null;
+function ensureLibraryMention() {
+  if (libraryMention) return libraryMention;
+  const composer = document.querySelector('.composer');
+  if (composer) composer.style.position = 'relative';
+  libraryMention = document.createElement('div');
+  libraryMention.id = 'library-mention';
+  libraryMention.className = 'library-mention hidden';
+  libraryMention.setAttribute('role', 'listbox');
+  libraryMention.setAttribute('aria-label', '引用本地资料');
+  Object.assign(libraryMention.style, { position: 'absolute', left: '10px', right: '10px', bottom: '100%', marginBottom: '8px', maxHeight: '240px', overflowY: 'auto', background: '#fff', border: '1px solid #cdd9ee', borderRadius: '12px', boxShadow: '0 10px 30px rgba(30,64,120,.18)', zIndex: '60', padding: '6px' });
+  (composer || document.body).appendChild(libraryMention);
+  return libraryMention;
+}
+function closeLibraryMention() { if (libraryMention) libraryMention.classList.add('hidden'); }
+async function openLibraryMention() {
+  const root = ensureLibraryMention();
+  root.replaceChildren();
+  let items = [];
+  try { items = await invoke('list_library', { query: '' }); } catch (_) {}
+  if (!items.length) { const e = document.createElement('p'); e.className = 'empty-tasks'; e.style.margin = '8px'; e.textContent = '资料库为空，请先在资料库导入资料'; root.appendChild(e); }
+  items.slice(0, 40).forEach(item => {
+    const opt = document.createElement('button'); opt.type = 'button'; opt.setAttribute('role', 'option');
+    Object.assign(opt.style, { display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: 'transparent', borderRadius: '8px', cursor: 'pointer' });
+    opt.onmouseenter = () => { opt.style.background = '#eef4ff'; };
+    opt.onmouseleave = () => { opt.style.background = 'transparent'; };
+    const t = document.createElement('strong'); t.textContent = item.name; t.style.display = 'block';
+    const s = document.createElement('small'); s.textContent = (item.category || '未分类') + (item.path ? (' · ' + item.path) : '') + ' · ' + item.project_id;
+    opt.append(t, s);
+    opt.onclick = () => {
+      selectedLibraryIds.add(item.item_id);
+      const ta = $('input');
+      ta.value = ta.value.replace(/@[^@]*$/, '');
+      closeLibraryMention(); ta.focus();
+      notice('已引用本地资料《' + item.name + '》，发送时自动带上并标注出处');
+    };
+    root.appendChild(opt);
+  });
+  root.classList.remove('hidden');
+}
+$('input').addEventListener('input', () => {
+  const ta = $('input');
+  const before = ta.value.slice(0, ta.selectionStart);
+  if (before.endsWith('@')) openLibraryMention();
+});
+$('input').addEventListener('keydown', event => { if (event.key === 'Escape') closeLibraryMention(); });
+document.addEventListener('click', event => {
+  if (libraryMention && !libraryMention.classList.contains('hidden') && !libraryMention.contains(event.target) && event.target.id !== 'input') closeLibraryMention();
+});
+
 $('schedule-timezone').textContent = `时区：${Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}`;
 $('schedule-form').onsubmit = async event => {
   event.preventDefault();

@@ -72,8 +72,30 @@ impl DesktopEcosystem {
         Ok(text)
     }
 
-    pub fn add_library(&self, name: String, text: String, now_ms: u64) -> Result<LibraryItem, String> {
-        self.update(|store| store.add_library_item("default-project".into(), name, "imported-text-file".into(), text, now_ms))
+    pub fn add_library(&self, name: String, text: String, path: Option<String>, project_id: Option<String>, now_ms: u64) -> Result<LibraryItem, String> {
+        let path = path.unwrap_or_default();
+        let project = project_id
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| "default-project".into());
+        let source = if path.trim().is_empty() { "imported-text-file".to_string() } else { "imported-folder".to_string() };
+        self.update(|store| store.add_library_document(project, name, source, path, String::new(), text, now_ms))
+    }
+
+    /// Provenance-tagged full-text/vector hits for the library panel search box.
+    pub fn library_search_hits(&self, query: &str, limit: usize) -> Result<Vec<crate::knowledge::LibraryHit>, String> {
+        let items = self.store.lock().map_err(|_| "生态状态不可用")?.snapshot().library;
+        crate::knowledge::search_hits(&items, query, limit)
+    }
+
+    /// Base task context (explicitly selected items + directives + connector
+    /// state) plus auto-retrieved, source-tagged snippets relevant to this
+    /// conversation turn. This is how the assistant cites local material it was
+    /// not explicitly handed.
+    pub fn auto_context(&self, selection: &Selection, library_ids: &[String], message: &str) -> Result<String, String> {
+        let base = self.task_context(selection, library_ids)?;
+        let items = self.store.lock().map_err(|_| "生态状态不可用")?.snapshot().library;
+        let extra = crate::knowledge::library_context(&items, message, 5)?;
+        Ok(base + extra.as_str())
     }
 
     pub fn add_schedule(&self, prompt: String, timezone: String, run_at_ms: u64, selection: Selection, library_ids: Vec<String>) -> Result<ScheduledTask, String> {
@@ -140,7 +162,7 @@ mod tests {
         let directory=temp_dir();
         let store=DesktopEcosystem::open(directory.clone()).unwrap();
         store.update(|state| state.set_selection(Selection{expert_id:"coder".into(),skill_ids:vec!["deep-research".into()],connector_ids:vec![]})).unwrap();
-        store.add_library("notes.md".into(),"可供任务检索的本地资料".into(),100).unwrap();
+        store.add_library("notes.md".into(),"可供任务检索的本地资料".into(),None,None,100).unwrap();
         store.update(|state| { assert_eq!(state.probe_filesystem(".",101).status,ConnectorStatus::Connected); Ok(()) }).unwrap();
         drop(store);
         let reopened=DesktopEcosystem::open(directory.clone()).unwrap();
@@ -162,6 +184,33 @@ mod tests {
         let serialized=serde_json::to_string(&portable.connectors).unwrap();
         assert!(!serialized.contains("local_path"));
         assert!(serialized.contains("unconfigured"));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn folder_import_keeps_structure_across_reopen_and_auto_context_cites_source() {
+        let directory = temp_dir();
+        let store = DesktopEcosystem::open(directory.clone()).unwrap();
+        // A folder maps to ONE project; inner paths are preserved.
+        store.add_library("README.md".into(), "项目说明，包含部署步骤。".into(), Some("docs/README.md".into()), Some("myproj".into()), 10).unwrap();
+        let item = store.add_library("network.md".into(), "网络失败排查：检查 DNS 与代理；检索性能依赖索引分块。".into(), Some("notes/network.md".into()), Some("myproj".into()), 11).unwrap();
+        assert_eq!(item.project_id, "myproj");
+        assert_eq!(item.path, "notes/network.md");
+        assert_eq!(item.source, "imported-folder");
+        // Search returns provenance.
+        let hits = store.library_search_hits("网络失败 检索性能", 5).unwrap();
+        assert!(hits.iter().any(|h| h.source == "imported-folder" && h.item_id == item.item_id));
+        // Auto context attaches a source-tagged block for a real question.
+        let ctx = store.auto_context(&Selection::default(), &[], "如何排查网络失败与检索性能问题").unwrap();
+        assert!(ctx.contains("<yanban-资料库自动检索>"));
+        assert!(ctx.contains("《network.md》"));
+        assert!(ctx.contains("来源：imported-folder"));
+        drop(store);
+        // Cross-restart retention: the folder project + inner path survive.
+        let reopened = DesktopEcosystem::open(directory.clone()).unwrap();
+        let lib = reopened.snapshot().unwrap().library;
+        assert_eq!(lib.len(), 2);
+        assert!(lib.iter().any(|i| i.project_id == "myproj" && i.path == "notes/network.md"));
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
