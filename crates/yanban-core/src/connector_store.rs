@@ -195,6 +195,7 @@ impl ConnectorHub {
                     guide: "请先确认服务来源、权限及参数。未标只读的工具逐次确认。".into(),
                     api_status: "由用户提供 MCP 服务；测试成功才记已连接".into(),
                     available: true,
+                    readiness: "byo_mcp".into(),
                 });
             }
         }
@@ -203,33 +204,65 @@ impl ConnectorHub {
             .map(|entry| {
                 let c = s.configs.iter().find(|c| c.id == entry.id).cloned();
                 let l = live.get(&entry.id).cloned().unwrap_or_default();
-                let status = if !entry.available {
-                    Status::Unavailable
+                // 真实状态：优先体现不可用/待接入；其次作用域停用；再次连接实测状态；
+                // 最后按配置推断默认态（GitHub 无凭据显式标记「受限」，绝不伪造已连接）。
+                let (status, message) = if !entry.available || entry.readiness == "unavailable" {
+                    (
+                        Status::Unavailable,
+                        live_message(&l).unwrap_or_else(|| {
+                            "该平台暂无可验证的官方接口/接入资格，标记不可用；不使用逆向或模拟登录。"
+                                .into()
+                        }),
+                    )
+                } else if entry.readiness == "pending_integration" && c.is_none() {
+                    (
+                        Status::PendingIntegration,
+                        live_message(&l).unwrap_or_else(|| {
+                            "待接入：需官方应用授权（OAuth/IMAP）或已获准的 MCP 地址；研伴尚未内置该平台接入，暂不能读取数据，不伪造连接。"
+                                .into()
+                        }),
+                    )
                 } else if !s.policy.enabled(&entry.id, None, project, task) {
-                    Status::Disabled
-                } else {
-                    l.status.unwrap_or(if c.is_some() {
-                        Status::PendingAuth
+                    (Status::Disabled, "已在当前作用范围停用".into())
+                } else if let Some(status) = l.status {
+                    (status, l.message.clone())
+                } else if let Some(cfg) = &c {
+                    if entry.id == "github" && cfg.auth_ref.is_none() && !cfg.public_only {
+                        (
+                            Status::Blocked,
+                            "受限：GitHub 未配置只读凭据。请保存细粒度只读 Token，或启用公开只读模式后测试连接；未授权前不访问数据。"
+                                .into(),
+                        )
                     } else {
-                        Status::Unconfigured
-                    })
+                        (Status::PendingAuth, "配置已保存，连接前需实际验证".into())
+                    }
+                } else if entry.id == "github" {
+                    (
+                        Status::Blocked,
+                        "受限：GitHub 未配置只读凭据（无 Token 且未开公开只读模式）。可保存只读 Token，或启用公开只读模式后测试连接。"
+                            .into(),
+                    )
+                } else {
+                    (Status::Unconfigured, "未配置：连接并配置后才可使用".into())
                 };
-                let tools = if entry.id == "git" && status != Status::Connected {
+                // 只有真正连通后才展示工具；未连接不预置任何工具，避免「假可用」。
+                let tools = if status != Status::Connected {
                     vec![]
                 } else if !l.tools.is_empty() {
-                    l.tools
-                } else if entry.id == "filesystem" {
-                    local_tools()
-                } else if entry.id == "github" {
-                    github_tools()
+                    l.tools.clone()
                 } else {
-                    vec![]
+                    match entry.id.as_str() {
+                        "filesystem" => local_tools(),
+                        "github" => github_tools(),
+                        "git" => git_tools(),
+                        _ => vec![],
+                    }
                 };
                 Card {
                     last_used_at_ms: s.last_used.get(&entry.id).copied(),
                     entry,
                     status,
-                    message: l.message,
+                    message,
                     config: c,
                     tools,
                 }
@@ -268,9 +301,22 @@ impl ConnectorHub {
         Ok(())
     }
     pub async fn connect(&self, id: &str) -> Result<String, String> {
-        if catalog().iter().any(|e| e.id == id && !e.available) {
+        let entry = catalog().into_iter().find(|e| e.id == id);
+        if entry.as_ref().is_some_and(|e| !e.available || e.readiness == "unavailable") {
             self.set_live(id, Status::Unavailable, "当前无可用官方接入资格/接口", None);
             return Err("此服务当前不可用，请查看接入指引".into());
+        }
+        // 腾讯文档/QQ 邮箱/网易邮箱等 P0：研伴未内置官方接入，无用户自有 MCP 配置时明确「待接入」，不伪造连接。
+        if entry.as_ref().is_some_and(|e| e.readiness == "pending_integration")
+            && self.lock()?.configs.iter().all(|c| c.id != id)
+        {
+            self.set_live(
+                id,
+                Status::PendingIntegration,
+                "待接入：需官方应用授权或已获准的 MCP 地址；研伴尚未内置该平台接入，未伪造连接。",
+                None,
+            );
+            return Err("该平台待接入：研伴尚未内置腾讯文档/QQ 邮箱/网易邮箱官方接入，请查看接入指引；如已有已获准的 MCP 服务，可在配置中填入地址后测试。".into());
         }
         let c = self.config(id)?;
         self.set_live(id, Status::Connecting, "正在握手并发现真实工具", None);
@@ -291,16 +337,23 @@ impl ConnectorHub {
             }
             Err(e) => {
                 self.clients.lock().await.remove(id);
-                self.set_live(
-                    id,
-                    if e.contains("未配置") || e.contains("引用") {
-                        Status::PendingAuth
-                    } else {
-                        Status::Error
-                    },
-                    &e,
-                    None,
-                );
+                // 依据真实错误归类状态：GitHub 缺凭据→受限；令牌失效→未登录；Git 未安装→未安装；其余缺配置→待授权；否则错误。
+                let status = if id == "github"
+                    && (e.contains("未配置") || e.contains("凭据"))
+                    && !e.contains("401")
+                    && !e.contains("授权失效")
+                {
+                    Status::Blocked
+                } else if id == "github" && (e.contains("401") || e.contains("授权失效") || e.contains("权限不足")) {
+                    Status::NotLoggedIn
+                } else if e.contains("Git 命令不可用") || e.contains("Git 安装") {
+                    Status::NotInstalled
+                } else if e.contains("未配置") || e.contains("引用") {
+                    Status::PendingAuth
+                } else {
+                    Status::Error
+                };
+                self.set_live(id, status, &e, None);
                 Err(e)
             }
         }
@@ -711,6 +764,14 @@ pub fn validate_args(t: &Tool, args: &Value) -> Result<(), String> {
 }
 pub fn now() -> u64 {
     crate::ecosystem_store::now_ms()
+}
+/// 实测状态附带的消息（若为空则无），供目录卡状态推导复用。
+fn live_message(l: &Live) -> Option<String> {
+    if l.message.trim().is_empty() {
+        None
+    } else {
+        Some(l.message.clone())
+    }
 }
 #[cfg(windows)]
 fn protect(b: &[u8]) -> Result<Vec<u8>, String> {
