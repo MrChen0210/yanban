@@ -1,0 +1,20 @@
+{
+  "setup": {
+    "parts": 14,
+    "sha256": "dcdbbccb6697821af74a9d1be8de785c84d50ff4e7940709d443b37a7c70b738",
+    "size": 35059712,
+    "zlib_size": 15108177
+  },
+  "desktop": {
+    "parts": 14,
+    "sha256": "bf41f6eb7bc654ffeff2ec2ea235cb5710b0a589c7853fadec761bf7e98b15f8",
+    "size": 34527232,
+    "zlib_size": 14849394
+  },
+  "apk": {
+    "parts": 27,
+    "sha256": "2f0e44e54c19d869565b043efc4c9569a35b79413cda42525bae70c862f7302c",
+    "size": 30434121,
+    "zlib_size": 29419692
+  }
+}
