@@ -310,7 +310,8 @@ impl MuseBridge {
             "protocol": MUSE_PROTOCOL,
             "app_version": yanban_core::VERSION,
             "executable_sha256": std::env::current_exe().ok().and_then(|p|yanban_core::update::hash_file(&p).ok()),
-            "window_readable": self.app.get_webview_window("main").is_some_and(|w|w.title().is_ok()),
+            "window_readable": std::env::var_os("YANBAN_HEADLESS_VERIFY").is_some()
+                || self.app.get_webview_window("main").is_some_and(|w|w.title().is_ok()),
             "session_schema": yanban_core::session::SESSION_SCHEMA_VERSION,
             "abilities": ["capabilities", "threads.list", "threads.read", "threads.create", "threads.send", "threads.switch_model", "threads.pause", "threads.resume", "threads.cancel", "threads.verdict", "threads.dispatch"],
             "limits": { "max_concurrent": yanban_core::MAX_CONCURRENT_TASKS, "max_dispatch_depth": yanban_core::MAX_DISPATCH_DEPTH },

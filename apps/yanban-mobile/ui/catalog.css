@@ -1,0 +1,36 @@
+/* 云端目录（第 4 项）：与内置专家/技能/连接器并列的「按需下载」区域。 */
+.cloud-catalog{margin:22px 0;padding:18px;border:1px solid var(--line,#e3e6ee);border-radius:14px;background:var(--surface,#fff);}
+.cloud-catalog *{box-sizing:border-box;}
+.cc-head{display:flex;gap:16px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;}
+.cc-head h2{margin:0 0 4px;font-size:18px;}
+.cc-desc{margin:0;color:var(--muted,#6b7280);font-size:13px;max-width:640px;line-height:1.5;}
+.cc-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.cc-url{min-width:320px;max-width:520px;flex:1 1 320px;padding:8px 10px;border:1px solid var(--line,#d5d9e2);border-radius:8px;font-size:12px;background:var(--field,#fbfcfe);}
+.cc-button{padding:8px 14px;border:1px solid var(--line,#d5d9e2);border-radius:8px;background:var(--accent,#2b6ef2);color:#fff;font-size:13px;cursor:pointer;}
+.cc-button:hover{filter:brightness(1.05);}
+.cc-button:disabled{opacity:.55;cursor:not-allowed;filter:none;}
+.cc-button.ghost{background:transparent;color:inherit;}
+.cc-status{margin:12px 0;font-size:13px;color:var(--muted,#6b7280);min-height:18px;}
+.cc-status.error{color:#c0392b;}
+.cc-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:6px;}
+.cc-card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line,#e3e6ee);border-radius:12px;background:var(--card,#fff);min-height:150px;}
+.cc-card-top{display:flex;gap:8px;align-items:center;}
+.cc-kind{font-size:11px;padding:2px 8px;border-radius:999px;background:#eef3ff;color:#2b6ef2;font-weight:600;}
+.cc-cat{font-size:11px;padding:2px 8px;border-radius:999px;background:#f2f4f8;color:#5b6472;}
+.cc-card h3{margin:0;font-size:15px;}
+.cc-item-desc{margin:0;font-size:12px;color:var(--muted,#6b7280);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.cc-meta{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:#6b7280;margin-top:auto;}
+.cc-state{align-self:flex-start;font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;}
+.cc-state.absent{background:#f2f4f8;color:#5b6472;}
+.cc-state.partial{background:#fff4e0;color:#b7791f;}
+.cc-state.downloaded{background:#e7f7ee;color:#1e8e5a;}
+.cc-state.failed{background:#fdeaea;color:#c0392b;}
+.cc-state.downloading{background:#e8f0fe;color:#2b6ef2;}
+.cc-reason{font-size:12px;color:#b7791f;margin:2px 0 0;}
+.cc-card-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;}
+.cc-card-actions .cc-button{background:var(--accent,#2b6ef2);}
+.cc-card-actions .cc-button.ghost{background:transparent;color:#5b6472;border-color:var(--line,#d5d9e2);}
+.cc-empty{padding:18px;text-align:center;color:var(--muted,#6b7280);font-size:13px;border:1px dashed var(--line,#d5d9e2);border-radius:12px;}
+.cc-banner{font-size:12px;padding:8px 12px;border-radius:8px;margin-top:6px;}
+.cc-banner.cache{background:#fff8e6;color:#8a6d1c;}
+.cc-banner.none{background:#f4f5f7;color:#5b6472;}

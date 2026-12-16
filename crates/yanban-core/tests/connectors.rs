@@ -354,3 +354,61 @@ fn sandbox_allows_current_working_directory_listing() {
     let value = mcp::local_call(&root, "list_directory", &json!({"path":"."})).unwrap();
     assert!(value.to_string().contains("proof.txt"));
 }
+
+#[test]
+fn status_labels_cover_required_vocabulary() {
+    for (s, l) in [
+        (Status::Unavailable, "不可用"),
+        (Status::Unconfigured, "未配置"),
+        (Status::NotInstalled, "未安装"),
+        (Status::NotLoggedIn, "未登录"),
+        (Status::Blocked, "受限"),
+        (Status::PendingIntegration, "待接入"),
+        (Status::Unknown, "未知"),
+    ] {
+        assert_eq!(s.label(), l);
+    }
+}
+
+#[tokio::test]
+async fn p0_platforms_pending_and_github_blocked_and_git_separated() {
+    let hub = ConnectorHub::open(dir()).unwrap();
+    let cards = hub.view("p", "1").unwrap().cards;
+    let status = |id: &str| {
+        cards
+            .iter()
+            .find(|c| c.entry.id == id)
+            .expect("目录卡存在")
+            .status
+            .clone()
+    };
+    // 本地 Git 卡与 GitHub 卡分开：各自独立条目（id/名称不同，readiness 均为 ready）。
+    let git = cards.iter().find(|c| c.entry.id == "git").unwrap();
+    let gh = cards.iter().find(|c| c.entry.id == "github").unwrap();
+    assert_ne!(git.entry.id, gh.entry.id);
+    assert_ne!(git.entry.name, gh.entry.name);
+    assert_eq!(git.entry.readiness, "ready");
+    assert_eq!(gh.entry.readiness, "ready");
+    // GitHub 无凭据 → 受限（blocked），绝不显示已连接。
+    assert_eq!(status("github"), Status::Blocked);
+    // P0 文档/邮箱 → 待接入（带原因，不伪造连接）。
+    for id in ["tencent-docs", "qq-mail", "netease-mail"] {
+        assert_eq!(status(id), Status::PendingIntegration, "{id} 应为待接入");
+        assert_eq!(
+            cards.iter().find(|c| c.entry.id == id).unwrap().entry.readiness,
+            "pending_integration"
+        );
+    }
+    // 无可用官方接口 → 不可用。
+    assert_eq!(status("yuanbao"), Status::Unavailable);
+    // 未连接不预置任何工具（Git/GitHub 卡都应为空）。
+    assert!(git.tools.is_empty());
+    assert!(gh.tools.is_empty());
+    // 待接入项即使触发连接也不伪造已连接，状态保持待接入。
+    assert!(hub.connect("tencent-docs").await.is_err());
+    let after = hub.view("p", "1").unwrap().cards;
+    let docs = after.iter().find(|c| c.entry.id == "tencent-docs").unwrap();
+    assert_ne!(docs.status, Status::Connected);
+    assert_eq!(docs.status, Status::PendingIntegration);
+}
+

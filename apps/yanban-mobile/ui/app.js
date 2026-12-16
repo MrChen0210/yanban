@@ -14,6 +14,11 @@ let modelChoice = null;
 let switchChoice = null;
 let modalResolve = null;
 let refreshTimer = null;
+// 增量渲染缓存：按 message.index 复用 DOM 节点，避免每次整表重建（长对话时整表重建会重复解析 RichText）。
+let streamCache = new Map();   // index -> {el, sig}
+let pendingEl = null;          // 当前“生成中”占位节点
+let pendingSig = '';           // 占位节点指纹
+let streamTaskId = null;       // 缓存归属的任务，切换任务时清空
 
 const STATE_LABEL = {
   idle: '尚未开始', queued: '排队中', running: '运行中', paused: '已暂停',
@@ -120,26 +125,55 @@ function buildMessage(message, taskId) {
   return row;
 }
 
+function messageSig(m) { return m.role + '\u0001' + m.text.length + '\u0001' + (m.reasoning ? m.reasoning.length : 0) + '\u0001' + ((m.attachments || []).join(',')) + (current?.generation?.message_index === m.index ? ('\u0001g:' + (current.generation.status || '')) : ''); }
+
+function buildPendingNode() {
+  const pending = document.createElement('article');
+  pending.className = 'message pending';
+  const generation = current.generation;
+  if (generation?.status === 'streaming') {
+    pending.id = 'live-generation';
+    const label = document.createElement('div'); label.className = 'assistant-label'; label.textContent = '研伴 · 生成中'; pending.append(label);
+    if (generation.reasoning) pending.append(reasoningDetails(generation.reasoning));
+  }
+  const body = document.createElement('div');
+  body.className = 'message-body';
+  body.textContent = current.state === 'running' ? generation?.text || '研伴正在思考…' : current.state === 'queued' ? '排队中，等待运行名额…' : '已停止，部分回复已保存，可继续生成';
+  pending.appendChild(body);
+  return pending;
+}
+
 function renderStream() {
   const stream = $('stream');
-  const fragment = document.createDocumentFragment();
-  (current?.messages || []).forEach(message => fragment.appendChild(buildMessage(message, current.current_task_id)));
-  if (current?.current_task_id && isActive(current.state)) {
-    const pending = document.createElement('article');
-    pending.className = 'message pending';
-    const generation=current.generation;
-    if(generation?.status==='streaming'){
-      pending.id='live-generation';
-      const label=document.createElement('div');label.className='assistant-label';label.textContent='研伴 · 生成中';pending.append(label);
-      if(generation.reasoning)pending.append(reasoningDetails(generation.reasoning));
-    }
-    const body = document.createElement('div');
-    body.className = 'message-body';
-    body.textContent = current.state === 'running' ? generation?.text || '研伴正在思考…' : current.state === 'queued' ? '排队中，等待运行名额…' : '已停止，部分回复已保存，可继续生成';
-    pending.appendChild(body);
-    fragment.appendChild(pending);
+  const taskId = current?.current_task_id;
+  // 切换任务：清空复用缓存，避免把上个任务的节点错挪过来。
+  if (taskId !== streamTaskId) { streamCache = new Map(); pendingEl = null; pendingSig = ''; streamTaskId = taskId; }
+  const msgs = current?.messages || [];
+  const desired = new Array(msgs.length);
+  const nextCache = new Map();
+  for (let i = 0; i < msgs.length; i++) {
+    const message = msgs[i];
+    const sig = messageSig(message);
+    const cached = streamCache.get(message.index);
+    let el = cached && cached.sig === sig ? cached.el : null;
+    if (!el) el = buildMessage(message, taskId); // 仅新建/变化的节点才重建（避免整表重建）
+    desired[i] = el;
+    nextCache.set(message.index, { el, sig });
   }
-  stream.replaceChildren(fragment);
+  streamCache = nextCache;
+  // 生成中占位节点（状态/结构不变则复用，文本增量由 task-stream 事件就地更新）
+  let pending = null;
+  if (current?.current_task_id && isActive(current.state)) {
+    const generation = current.generation;
+    const psig = 'p|' + current.state + '|' + (generation?.status || '') + '|' + (generation?.text?.length || 0) + '|' + (generation?.reasoning?.length || 0);
+    if (pendingEl && pendingSig === psig) pending = pendingEl;
+    else { pending = buildPendingNode(); pendingEl = pending; pendingSig = psig; }
+  } else { pendingEl = null; pendingSig = ''; }
+  const target = pending ? desired.concat([pending]) : desired;
+  // 快速路径：所需节点序列与现有子节点完全一致则不触碰 DOM。
+  let same = stream.childNodes.length === target.length;
+  if (same) { for (let i = 0; i < target.length; i++) { if (stream.childNodes[i] !== target[i]) { same = false; break; } } }
+  if (!same) stream.replaceChildren(...target); // 复用节点时仅重新挂载，不重新构建子树
   renderGenerationControls();
 }
 
@@ -282,6 +316,9 @@ function activePanel() {
 
 function renderSession(snapshot, preserveView = false) {
   const renderStart = performance.now();
+  // 渲染前记录是否贴近底部与当前任务，用于“近底部才跟随滚动”。
+  const wasNearBottom = (() => { const s = $('stream'); return (s.scrollHeight - s.scrollTop - s.clientHeight) < 200; })();
+  const prevTask = current?.current_task_id;
   current = snapshot;
   window.UsagePage?.task(snapshot.current_task_id);
   window.ExpertHub?.session(snapshot);
@@ -291,7 +328,9 @@ function renderSession(snapshot, preserveView = false) {
   if (!activePanel()) $('phone-title').textContent = snapshot.title || '研伴';
   const channel = window.ModelUI?.registry().channels.find(c=>c.id===snapshot.channel_id)?.name || snapshot.channel_id;
   const model = snapshot.model || app?.default_xingchi_model || 'gpt-6.3-astra';
-  $('header-model').textContent = `${channel} · ${model}${snapshot.reasoning_effort ? ' · '+snapshot.reasoning_effort : ''}${snapshot.pending_model ? ` → ${snapshot.pending_model}（下一轮）` : ''}`;
+  const hm = $('header-model'); hm.replaceChildren();
+  const hmMark = window.ModelUI?.mark?.(snapshot.channel_id); if (hmMark) hm.append(hmMark);
+  hm.append(document.createTextNode(`${channel} · ${model}${snapshot.reasoning_effort ? ' · '+snapshot.reasoning_effort : ''}${snapshot.pending_model ? ` → ${snapshot.pending_model}（下一轮）` : ''}`));
   renderStatus();
   renderTasks();
   renderStream();
@@ -302,7 +341,9 @@ function renderSession(snapshot, preserveView = false) {
   $('new-task').disabled = false;
   $('settings-model').textContent = `${model}${snapshot.reasoning_effort ? ' · '+snapshot.reasoning_effort : ''}（${channel}）`;
   if (!preserveView) setView(activePanel());
-  $('stream').scrollTop = $('stream').scrollHeight;
+  // 仅当切换了任务或原本已贴近底部时才跟随到底；用户上翻阅读时保持阅读位置。
+  const taskChanged = prevTask !== snapshot.current_task_id;
+  if (taskChanged || wasNearBottom) $('stream').scrollTop = $('stream').scrollHeight;
   perfMeasure('render-session', renderStart);
 }
 
@@ -550,12 +591,40 @@ async function openPanel(panel) {
 }
 
 async function loadLibrary(query = '') {
+  const hitsRoot = $('library-hits'), listRoot = $('library-list');
   try {
-    const items = await invoke('list_library', { query });
-    const root = $('library-list'); root.replaceChildren();
+    if (query.trim()) {
+      // Search mode: show provenance-tagged snippets (标出处).
+      listRoot.classList.add('hidden'); hitsRoot.classList.remove('hidden');
+      const hits = await invoke('search_library_hits', { query, limit: 20 });
+      hitsRoot.replaceChildren();
+      if (!hits.length) {
+        const empty = document.createElement('p'); empty.className = 'empty-tasks';
+        empty.textContent = '没有匹配的资料'; hitsRoot.appendChild(empty); return;
+      }
+      hits.forEach(hit => {
+        const row = document.createElement('div'); row.className = 'record-row';
+        const include = document.createElement('input'); include.type = 'checkbox';
+        include.checked = selectedLibraryIds.has(hit.item_id);
+        include.setAttribute('aria-label', '将资料加入任务上下文：' + hit.name);
+        include.onchange = () => { if (include.checked) selectedLibraryIds.add(hit.item_id); else selectedLibraryIds.delete(hit.item_id); };
+        const main = document.createElement('div'); main.className = 'record-main';
+        const title = document.createElement('strong'); title.textContent = hit.name;
+        const meta = document.createElement('small');
+        meta.textContent = `出处：${hit.source || '未知来源'} · ${hit.category || '未分类'} · 相关度 ${Number(hit.score || 0).toFixed(2)}`;
+        const snip = document.createElement('small'); snip.className = 'library-snippet'; snip.textContent = hit.snippet;
+        main.append(title, meta, snip);
+        row.append(include, main); hitsRoot.appendChild(row);
+      });
+      return;
+    }
+    // Browse mode: full list.
+    hitsRoot.classList.add('hidden'); listRoot.classList.remove('hidden');
+    const items = await invoke('list_library', { query: '' });
+    listRoot.replaceChildren();
     if (!items.length) {
       const empty = document.createElement('p'); empty.className = 'empty-tasks';
-      empty.textContent = query ? '没有匹配的资料' : '还没有资料'; root.appendChild(empty); return;
+      empty.textContent = '还没有资料'; listRoot.appendChild(empty); return;
     }
     items.forEach(item => {
       const row = document.createElement('div'); row.className = 'record-row';
@@ -566,14 +635,17 @@ async function loadLibrary(query = '') {
       const main = document.createElement('div'); main.className = 'record-main';
       const title = document.createElement('strong'); title.textContent = item.name;
       const details = document.createElement('small');
-      details.textContent = `${item.project_id} · ${new Date(item.updated_at_ms).toLocaleString()} · ${item.content_hash}`;
+      const bits = [item.project_id, item.category || '未分类'];
+      if (item.path) bits.push(item.path);
+      bits.push(new Date(item.updated_at_ms).toLocaleString());
+      details.textContent = bits.join(' · ');
       main.append(title, details);
       const remove = document.createElement('button'); remove.className = 'record-action'; remove.textContent = '删除';
       remove.onclick = async () => {
         try { await invoke('delete_library_item', { itemId: item.item_id }); selectedLibraryIds.delete(item.item_id); await loadLibrary($('library-search').value); }
         catch (error) { notice(String(error)); }
       };
-      row.append(include, main, remove); root.appendChild(row);
+      row.append(include, main, remove); listRoot.appendChild(row);
     });
   } catch (error) { notice(String(error)); }
 }
@@ -734,14 +806,20 @@ function listenBackendEvents() {
   if (!listen) return;
   listen('task-updated', () => scheduleSessionRefresh());
   listen('task-stream',event=>{
-    const value=event.payload,g=value?.generation;
-    if(!g||!current||value.task_id!==current.current_task_id||current.state!=='running')return;
-    if(g.attempt<current.generation?.attempt||(g.attempt===current.generation?.attempt&&g.sequence<current.generation?.sequence))return;
-    current.generation=g;
+    const v=event.payload;
+    if(!v||!current||v.task_id!==current.current_task_id||current.state!=='running')return;
+    const cur=current.generation||(current.generation={attempt:v.attempt||0,status:'streaming',text:'',reasoning:'',message_index:null,sequence:0});
+    const attempt=v.attempt||0;
+    if(attempt<(cur.attempt||0))return;                        // 旧轮次
+    if(attempt>(cur.attempt||0)){cur.attempt=attempt;cur.text='';cur.reasoning='';cur.sequence=0;} // 新一轮清空
+    if(typeof v.seq==='number'){ if(v.seq<=(cur.sequence||0))return; cur.sequence=v.seq; } // 过期/重复丢弃
+    cur.status='streaming';
+    cur.text=(cur.text||'')+(v.text||'');                       // 增量追加，而非整段替换
+    if(v.reasoning)cur.reasoning=(cur.reasoning||'')+v.reasoning;
     if(!document.getElementById('live-generation'))renderStream();
     const live=document.getElementById('live-generation');if(!live)return;
-    live.querySelector('.message-body').textContent=g.text||'研伴正在思考…';
-    if(g.reasoning){let details=live.querySelector('.reasoning');if(!details){details=reasoningDetails(g.reasoning);live.insertBefore(details,live.querySelector('.message-body'));}else details.querySelector('.reasoning-body').textContent=g.reasoning;}
+    live.querySelector('.message-body').textContent=cur.text||'研伴正在思考…';
+    if(cur.reasoning){let details=live.querySelector('.reasoning');if(!details){details=reasoningDetails(cur.reasoning);live.insertBefore(details,live.querySelector('.message-body'));}else details.querySelector('.reasoning-body').textContent=cur.reasoning;}
     const stream=$('stream');if(stream.scrollHeight-stream.scrollTop-stream.clientHeight<200)stream.scrollTop=stream.scrollHeight;
   });
   listen('magpie-updated', async () => { await refreshApp(); });
@@ -793,18 +871,100 @@ $('probe-filesystem').onclick = async () => {
   catch (error) { notice(String(error)); }
 };
 $('library-search').oninput = () => loadLibrary($('library-search').value);
+
+const LIBRARY_MAX_BYTES = 2 * 1024 * 1024;
+const LIBRARY_TEXT_EXT = ['txt', 'md', 'rs', 'toml', 'json', 'csv', 'log'];
+function isLibraryTextFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  return LIBRARY_TEXT_EXT.includes(ext);
+}
+
 $('library-file-input').onchange = async () => {
+  const input = $('library-file-input');
   try {
-    for (const file of [...$('library-file-input').files]) {
-      if (file.size > 2 * 1024 * 1024 || !/\.(txt|md|rs|toml|json|csv|log)$/i.test(file.name)) throw new Error('资料库只接收 txt、md、rs、toml、json、csv 或 log 文本文件，每份不超过 2 MiB。');
+    for (const file of [...input.files]) {
+      if (file.size > LIBRARY_MAX_BYTES || !isLibraryTextFile(file)) throw new Error('资料库只接收 txt、md、rs、toml、json、csv 或 log 文本文件，每份不超过 2 MiB。');
       const text = await file.text();
-      if (text.includes('\u0000')) throw new Error('请选择文本文件。');
-      await invoke('import_library_item', { name: file.name, text });
+      if (text.indexOf(String.fromCharCode(0)) !== -1) throw new Error('请选择文本文件。');
+      await invoke('import_library_item', { name: file.name, text, path: null, projectId: null });
     }
     await loadLibrary($('library-search').value);
   } catch (error) { notice(String(error)); }
-  $('library-file-input').value = '';
+  input.value = '';
 };
+
+// 导入整个文件夹：一个文件夹=一个项目，保留内部相对路径，按类型自动分类（后端完成）。
+$('library-folder-input').onchange = async () => {
+  const input = $('library-folder-input');
+  try {
+    const files = [...input.files];
+    let ok = 0, skipped = 0;
+    for (const file of files) {
+      const rel = (file.webkitRelativePath || file.name).split(String.fromCharCode(92)).join('/');
+      const project = rel.includes('/') ? rel.split('/')[0] : 'default-project';
+      if (file.size > LIBRARY_MAX_BYTES || !isLibraryTextFile(file)) { skipped++; continue; }
+      const text = await file.text();
+      if (text.indexOf(String.fromCharCode(0)) !== -1) { skipped++; continue; }
+      try { await invoke('import_library_item', { name: file.name, text, path: rel, projectId: project }); ok++; }
+      catch (error) { notice(file.name + '：' + error); }
+    }
+    notice('已导入 ' + ok + ' 份资料' + (skipped ? ('，跳过 ' + skipped + ' 份不支持/非文本文件') : ''));
+    await loadLibrary($('library-search').value);
+  } catch (error) { notice(String(error)); }
+  input.value = '';
+};
+
+// --- @ 引用本地资料 ---
+let libraryMention = null;
+function ensureLibraryMention() {
+  if (libraryMention) return libraryMention;
+  const composer = document.querySelector('.composer');
+  if (composer) composer.style.position = 'relative';
+  libraryMention = document.createElement('div');
+  libraryMention.id = 'library-mention';
+  libraryMention.className = 'library-mention hidden';
+  libraryMention.setAttribute('role', 'listbox');
+  libraryMention.setAttribute('aria-label', '引用本地资料');
+  Object.assign(libraryMention.style, { position: 'absolute', left: '10px', right: '10px', bottom: '100%', marginBottom: '8px', maxHeight: '240px', overflowY: 'auto', background: '#fff', border: '1px solid #cdd9ee', borderRadius: '12px', boxShadow: '0 10px 30px rgba(30,64,120,.18)', zIndex: '60', padding: '6px' });
+  (composer || document.body).appendChild(libraryMention);
+  return libraryMention;
+}
+function closeLibraryMention() { if (libraryMention) libraryMention.classList.add('hidden'); }
+async function openLibraryMention() {
+  const root = ensureLibraryMention();
+  root.replaceChildren();
+  let items = [];
+  try { items = await invoke('list_library', { query: '' }); } catch (_) {}
+  if (!items.length) { const e = document.createElement('p'); e.className = 'empty-tasks'; e.style.margin = '8px'; e.textContent = '资料库为空，请先在资料库导入资料'; root.appendChild(e); }
+  items.slice(0, 40).forEach(item => {
+    const opt = document.createElement('button'); opt.type = 'button'; opt.setAttribute('role', 'option');
+    Object.assign(opt.style, { display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: 'transparent', borderRadius: '8px', cursor: 'pointer' });
+    opt.onmouseenter = () => { opt.style.background = '#eef4ff'; };
+    opt.onmouseleave = () => { opt.style.background = 'transparent'; };
+    const t = document.createElement('strong'); t.textContent = item.name; t.style.display = 'block';
+    const s = document.createElement('small'); s.textContent = (item.category || '未分类') + (item.path ? (' · ' + item.path) : '') + ' · ' + item.project_id;
+    opt.append(t, s);
+    opt.onclick = () => {
+      selectedLibraryIds.add(item.item_id);
+      const ta = $('input');
+      ta.value = ta.value.replace(/@[^@]*$/, '');
+      closeLibraryMention(); ta.focus();
+      notice('已引用本地资料《' + item.name + '》，发送时自动带上并标注出处');
+    };
+    root.appendChild(opt);
+  });
+  root.classList.remove('hidden');
+}
+$('input').addEventListener('input', () => {
+  const ta = $('input');
+  const before = ta.value.slice(0, ta.selectionStart);
+  if (before.endsWith('@')) openLibraryMention();
+});
+$('input').addEventListener('keydown', event => { if (event.key === 'Escape') closeLibraryMention(); });
+document.addEventListener('click', event => {
+  if (libraryMention && !libraryMention.classList.contains('hidden') && !libraryMention.contains(event.target) && event.target.id !== 'input') closeLibraryMention();
+});
+
 $('schedule-timezone').textContent = `时区：${Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}`;
 $('schedule-form').onsubmit = async event => {
   event.preventDefault();
@@ -845,6 +1005,9 @@ async function addComposerFiles(input,fromFolder=false){
 }
 $('file-input').onchange=()=>addComposerFiles($('file-input'));
 $('folder-input').onchange=()=>addComposerFiles($('folder-input'),true);
+function closeAddMenu(){const m=$('composer-menu');if(m)m.classList.add('hidden');const p=$('menu-toggle');if(p)p.setAttribute('aria-expanded','false');}
+$('menu-add-file').onclick=()=>{closeAddMenu();$('file-input').click();};
+$('menu-add-folder').onclick=()=>{closeAddMenu();$('folder-input').click();};
 $('appearance').onchange = async () => {
   try {
     await invoke('set_appearance', { appearance: $('appearance').value });
@@ -861,19 +1024,30 @@ async function init() {
       catch { notice('无法恢复本机凭据，请检查安全存储。'); }
     }
     let initTimeout;
+    const starch = { scriptStart: Math.round(perfStart), stages: {} };
+    window.__YANBAN_STARCH = starch;
+    const tA = performance.now();
+    const pApp = invoke('app_state').then(v => { starch.stages.appStateMs = Math.round(performance.now() - tA); return v; });
+    const tS = performance.now();
+    const pSess = invoke('session_state').then(v => { starch.stages.sessionStateMs = Math.round(performance.now() - tS); return v; });
     const [appState, snapshot] = await Promise.race([
-      Promise.all([invoke('app_state'), invoke('session_state')]).finally(() => clearTimeout(initTimeout)),
+      Promise.all([pApp, pSess]).finally(() => clearTimeout(initTimeout)),
       new Promise((_, reject) => { initTimeout = setTimeout(() => reject(new Error('初始化超时，请重新打开工作区')), 10000); }),
     ]);
+    starch.stages.dataReadyMs = Math.round(performance.now() - perfStart);
     app = appState;
     document.querySelectorAll('.project-path').forEach(item => { item.textContent = app.project_path; item.title = app.project_path; });
     $('conn-state').textContent = app.xingchi_configured ? '已配置' : '未配置';
+    const tRender = performance.now();
     renderEco();
     renderModelSelects();
     renderSession(snapshot);
+    starch.stages.renderMs = Math.round(performance.now() - tRender);
     window.YanbanStartup?.ready();
     renderMuse();
     renderMagpie();
+    starch.stages.interactiveMs = Math.round(performance.now() - perfStart);
+    try { console.log('[yanban] 冷启动分段(ms)：', JSON.stringify(starch.stages)); } catch (_) {}
     if (!matchMedia('(pointer: coarse)').matches) $('input').focus();
     listenBackendEvents();
     if (/Android/i.test(navigator.userAgent) && app.xingchi_configured) window.ModelUI?.discover();

@@ -121,3 +121,79 @@ pub async fn read(session: &DesktopSession, args: &Value, wait: bool) -> Result<
         .await;
     }
 }
+
+/// 合法的指令动作。`send` 复用 [`submit`]，其余由 [`control`] 处理。
+pub const COMMAND_ACTIONS: [&str; 4] = ["send", "pause", "cancel", "switch_model"];
+
+/// 组装设备状态事件（电脑 → 手机，只读）。所有字段来自真实运行时快照，
+/// 包括窗口可读标志、任务状态与版本；不含任何伪造/示例数据。
+pub fn device_status(session: &DesktopSession, version: &str) -> Result<Value> {
+    let snap = session.snapshot()?;
+    let tasks: Vec<Value> = snap
+        .tasks
+        .iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "title": t.title,
+                "state": t.state,
+                "state_label": t.state_label,
+                "channel_id": t.channel_id,
+                "model": t.model,
+                "parent_task_id": t.parent_task_id,
+                "depth": t.depth,
+                "archived": t.archived,
+            })
+        })
+        .collect();
+    let running = snap
+        .tasks
+        .iter()
+        .filter(|t| matches!(t.state.as_str(), "queued" | "running" | "paused"))
+        .count();
+    Ok(json!({
+        "type": "device_status",
+        "version": version,
+        // 窗口可读：已成功取到真实任务快照
+        "readable": true,
+        "task_count": tasks.len(),
+        "running_tasks": running,
+        "active_task_id": snap.current_task_id,
+        "active_state": snap.state,
+        "tasks": tasks,
+        "at_ms": crate::update::now_ms(),
+    }))
+}
+
+/// 处理手机的指令消息（pause / cancel / switch_model；send 见 [`submit`]）。
+/// 入参为 `{"type":"command","action":..,"task_id":..,...}`。返回处理后的真实状态。
+pub fn control(session: &DesktopSession, input: Value) -> Result<Value> {
+    if input["type"].as_str().map(|t| t != "command").unwrap_or(false) {
+        return Err("指令消息 type 应为 command".into());
+    }
+    let action = input["action"].as_str().ok_or("指令缺少 action")?;
+    if !COMMAND_ACTIONS.contains(&action) {
+        return Err(format!("未知指令动作：{action}"));
+    }
+    let id = input["task_id"].as_u64().ok_or("指令需要 task_id")?;
+    let snap = match action {
+        "pause" => session.pause(id)?,
+        "cancel" => session.cancel(id)?,
+        "switch_model" => {
+            let channel = input["channel_id"].as_str().ok_or("切换模型需要 channel_id")?;
+            let model = input["model"].as_str().ok_or("切换模型需要 model")?;
+            let effort = input["reasoning_effort"].as_str().map(|s| s.to_string());
+            session.switch_configured(id, channel, model, effort)?
+        }
+        "send" => return Err("send 指令请走 submit 通道（需要通道/模型目录校验）".into()),
+        other => return Err(format!("未知指令动作：{other}")),
+    };
+    Ok(json!({
+        "type": "command_ack",
+        "action": action,
+        "task_id": id,
+        "state": snap.state,
+        "running": snap.running,
+        "at_ms": crate::update::now_ms(),
+    }))
+}

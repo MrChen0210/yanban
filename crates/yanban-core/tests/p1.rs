@@ -216,6 +216,8 @@ fn item(text: &str) -> yanban_core::ecosystem::LibraryItem {
         updated_at_ms: 0,
         revision: 1,
         deleted_at_ms: None,
+        category: String::new(),
+        path: String::new(),
     }
 }
 #[test]
@@ -303,4 +305,197 @@ fn research_excerpt_skips_navigation_and_keeps_source_location() {
     assert_eq!(excerpts.len(), 1);
     assert_eq!(excerpts[0].0, 2);
     assert!(excerpts[0].1.contains("owner"));
+}
+
+// --- Baseline item 0.6: backup/restore regression coverage -----------------
+
+#[test]
+fn backup_includes_the_live_ecosystem_state_snapshot() {
+    let root = dir();
+    fs::create_dir_all(root.join("ecosystem-v1")).unwrap();
+    let snap = yanban_core::ecosystem::EcosystemSnapshot::default();
+    fs::write(
+        root.join("ecosystem-v1/state-0001.json"),
+        serde_json::to_vec(&snap).unwrap(),
+    )
+    .unwrap();
+    let backup = p::backup(&root).unwrap();
+    assert!(p::validate_backup(&backup).is_ok());
+    let files = backup["files"].as_object().unwrap();
+    assert!(
+        files.keys().any(|k| k.starts_with("ecosystem-v1/state-")),
+        "backup must include the ecosystem state-*.json snapshot, got {:?}",
+        files.keys().collect::<Vec<_>>()
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn restore_takes_effect_after_reopen_and_preserves_external_snapshot() {
+    use yanban_core::ecosystem::Selection;
+    use yanban_core::session_store::{SessionStore, SubmitRequest};
+    fn submit(store: &SessionStore, text: &str) {
+        store
+            .submit(SubmitRequest {
+                text: text.into(),
+                attachments: vec![],
+                selection: Selection::default(),
+                library_item_ids: vec![],
+                channel_id: "magpie".into(),
+                model: "codearts/deepseek-v4.1-flash-1017".into(),
+                extra_context: String::new(),
+                start_new: true,
+                background: false,
+                schedule_id: None,
+                task_id: None,
+            })
+            .unwrap();
+    }
+    let root = dir();
+    let session_dir = root.join("session-v1");
+    // 1) Persist the "BACKUP" conversation, then capture it in a backup package.
+    {
+        let s = SessionStore::open(session_dir.clone()).unwrap();
+        submit(&s, "BACKUP-任务");
+    }
+    let backup = p::backup(&root).unwrap();
+    assert!(
+        backup["files"].as_object().unwrap().keys().any(|k| k.starts_with("session-v1/session-")),
+        "backup must capture the persisted session snapshot"
+    );
+    // 2) A NEWER conversation is persisted AFTER the backup and is NOT in it.
+    {
+        let s = SessionStore::open(session_dir.clone()).unwrap();
+        submit(&s, "NEWER-任务");
+    }
+    // 3) Stage + apply restore; reopening the store must load the BACKUP state,
+    //    not the newer on-disk snapshot (this is the D1 regression guard).
+    p::stage_restore(&root, &backup).unwrap();
+    p::apply_restore(&root).unwrap();
+    let reopened = SessionStore::open(session_dir.clone()).unwrap();
+    let snap = reopened.snapshot().unwrap();
+    let titles: Vec<String> = snap.tasks.iter().map(|t| t.title.clone()).collect();
+    let loaded_restore = titles.iter().any(|t| t.contains("BACKUP"));
+    let loaded_newer = titles.iter().any(|t| t.contains("NEWER"));
+    assert!(loaded_restore, "restored state must be what open() loads, got {titles:?}");
+    assert!(!loaded_newer, "a newer on-disk snapshot must not override the restore, got {titles:?}");
+    // 4) The backup-external (NEWER) snapshot must be archived (recoverable), never deleted.
+    let mut archived_newer = false;
+    for entry in std::fs::read_dir(&root).unwrap().filter_map(Result::ok) {
+        if entry.file_name().to_string_lossy().starts_with("before-restore-") {
+            if let Ok(items) = std::fs::read_dir(entry.path().join("session-v1")) {
+                for f in items.filter_map(Result::ok) {
+                    if std::fs::read_to_string(f.path()).map(|t| t.contains("NEWER")).unwrap_or(false) {
+                        archived_newer = true;
+                    }
+                }
+            }
+        }
+    }
+    assert!(archived_newer, "backup-external snapshot must be archived (recoverable), not deleted");
+    println!("D1 session probe: loaded==restore={loaded_restore} loaded_contains_newer={loaded_newer} newer_recoverable(archived)={archived_newer}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn restore_takes_effect_for_ecosystem_and_preserves_external_snapshot() {
+    use yanban_core::ecosystem::Selection;
+    use yanban_core::ecosystem_store::DesktopEcosystem;
+    let root = dir();
+    let eco_dir = root.join("ecosystem-v1");
+    // 1) Persist the BACKUP selection, then capture it in a backup package.
+    {
+        let eco = DesktopEcosystem::open(eco_dir.clone()).unwrap();
+        eco.update(|s| {
+            s.set_selection(Selection { expert_id: "coder".into(), skill_ids: vec![], connector_ids: vec![] })
+        })
+        .unwrap();
+    }
+    let backup = p::backup(&root).unwrap();
+    assert!(
+        backup["files"].as_object().unwrap().keys().any(|k| k.starts_with("ecosystem-v1/state-")),
+        "backup must capture the persisted ecosystem state-*.json snapshot"
+    );
+    // 2) A NEWER selection is persisted AFTER the backup and is NOT in it.
+    {
+        let eco = DesktopEcosystem::open(eco_dir.clone()).unwrap();
+        eco.update(|s| {
+            s.set_selection(Selection { expert_id: "researcher".into(), skill_ids: vec![], connector_ids: vec![] })
+        })
+        .unwrap();
+    }
+    // 3) Stage + apply restore; reopening the ecosystem store must load the BACKUP
+    //    state, not the newer on-disk snapshot (D1 regression guard for ecosystem).
+    p::stage_restore(&root, &backup).unwrap();
+    p::apply_restore(&root).unwrap();
+    let reopened = DesktopEcosystem::open(eco_dir.clone()).unwrap();
+    let sel = reopened.snapshot().unwrap().selection;
+    let loaded_restore = sel.expert_id == "coder";
+    let loaded_newer = sel.expert_id == "researcher";
+    assert!(loaded_restore, "restored ecosystem state must be what open() loads, got {}", sel.expert_id);
+    assert!(!loaded_newer, "a newer on-disk snapshot must not override the restore, got {}", sel.expert_id);
+    // 4) The backup-external (NEWER) snapshot must be archived (recoverable), never deleted.
+    let mut archived_newer = false;
+    for entry in std::fs::read_dir(&root).unwrap().filter_map(Result::ok) {
+        if entry.file_name().to_string_lossy().starts_with("before-restore-") {
+            if let Ok(items) = std::fs::read_dir(entry.path().join("ecosystem-v1")) {
+                for f in items.filter_map(Result::ok) {
+                    if std::fs::read_to_string(f.path()).map(|t| t.contains("researcher")).unwrap_or(false) {
+                        archived_newer = true;
+                    }
+                }
+            }
+        }
+    }
+    assert!(archived_newer, "backup-external ecosystem snapshot must be archived (recoverable), not deleted");
+    println!("D1 ecosystem probe: loaded==restore={loaded_restore} loaded_contains_newer={loaded_newer} newer_recoverable(archived)={archived_newer}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn checkpoint_cap_is_checked_before_the_working_file_is_written() {
+    let root = dir();
+    fs::write(root.join("b.txt"), "orig\n").unwrap();
+    let mut s = p::State::default();
+    for i in 0..100 {
+        s.checkpoints.push(p::Checkpoint {
+            id: format!("cp-{i}"),
+            path: "b.txt".into(),
+            original: Some("orig\n".into()),
+            written_hash: "x".into(),
+            at_ms: 0,
+            restored: false,
+        });
+    }
+    let c = p::stage(&mut s, &root, "b.txt", "changed\n").unwrap();
+    for h in s.changes[0].hunks.iter_mut() {
+        h.accepted = Some(true);
+    }
+    assert!(
+        p::apply(&mut s, &root, &c.id).is_err(),
+        "reaching the 100-checkpoint cap must reject before writing"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("b.txt")).unwrap(),
+        "orig\n",
+        "the working file must be untouched when the cap rejects the apply"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn failed_atomic_write_leaves_no_temp_residue() {
+    let root = dir();
+    let target = root.join("state.json");
+    // A directory at the target path forces the atomic write to fail after it has
+    // staged a temporary file; that staging file must be cleaned up.
+    fs::create_dir_all(&target).unwrap();
+    assert!(p::atomic(&target, b"{}").is_err());
+    let leftovers = fs::read_dir(&root)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".next"))
+        .count();
+    assert_eq!(leftovers, 0, "failed atomic write must not leave a .next temp file");
+    fs::remove_dir_all(root).unwrap();
 }
