@@ -25,11 +25,12 @@ mod updates;
 use updates::{update_status, check_update, download_update, install_update};
 
 mod experts_ipc;
-use experts_ipc::{query_experts, expert_detail, expert_sample, summon_expert, select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team};
+use experts_ipc::{query_experts, expert_detail, expert_sample, summon_expert, select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team, set_expert_model};
 mod skills_ipc;
 mod connectors_ipc;
+mod catalog_ipc;
 use connectors_ipc::*;
-use skills_ipc::{skill_library,install_skill_path,install_skill_file,install_skill_git,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script};
+use skills_ipc::{skill_library,install_skill_path,install_skill_file,install_skill_folder,install_skill_git,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script};
 use agents::Executor;
 use ecosystem::DesktopEcosystem;
 use magpie::{DesktopMagpie, MagpieView};
@@ -193,8 +194,13 @@ fn list_library(query: String, services: tauri::State<'_, Services>) -> Result<V
 }
 
 #[tauri::command]
-fn import_library_item(name: String, text: String, services: tauri::State<'_, Services>) -> Result<LibraryItem, String> {
-    services.eco.add_library(name, text, ecosystem::now_ms())
+fn import_library_item(name: String, text: String, path: Option<String>, project_id: Option<String>, services: tauri::State<'_, Services>) -> Result<LibraryItem, String> {
+    services.eco.add_library(name, text, path, project_id, ecosystem::now_ms())
+}
+
+#[tauri::command]
+fn search_library_hits(query: String, limit: Option<usize>, services: tauri::State<'_, Services>) -> Result<Vec<yanban_core::knowledge::LibraryHit>, String> {
+    services.eco.library_search_hits(&query, limit.unwrap_or(20))
 }
 
 #[tauri::command]
@@ -222,12 +228,75 @@ fn list_scheduled_tasks(services: tauri::State<'_, Services>) -> Result<Vec<Sche
     Ok(services.eco.snapshot()?.schedules)
 }
 
-fn resolve_channel(services: &Services, channel_id: &str, model: Option<String>, reasoning_effort: Option<String>) -> Result<(String, String), String> {
-    let channel_id = if channel_id.trim().is_empty() { "xingchi" } else { channel_id.trim() };
-    let model=model.filter(|m|!m.is_empty()).unwrap_or_else(agents::default_xingchi_model);
-    let effort=if channel_id=="xingchi"{reasoning_effort.as_deref().or(Some("max"))}else{reasoning_effort.as_deref()};
-    services.executor.models.validate(channel_id,&model,effort)?;
-    Ok((channel_id.into(),model))
+fn resolve_channel(services: &Services, channel_id: &str, model: Option<String>, reasoning_effort: Option<String>) -> Result<(String, String, Option<String>), String> {
+    let settings = services.executor.models.settings.get().unwrap_or_default();
+    let snapshot = services.executor.models.snapshot()?;
+    let usable = |id: &str| snapshot.channels.iter().any(|c| c.id == id && c.usable());
+    let is_magpie = |id: &str| id == "magpie" || id.starts_with("magpie:");
+    let requested = channel_id.trim();
+    // Discovery splits the Magpie gateway into provider subgroups
+    // (`magpie:codearts`, `magpie:codex`, ...), so the fallback must consider
+    // the parent and every subgroup, not just the literal "magpie" id.
+    let magpie_default = || -> Option<String> {
+        if is_magpie(&settings.default_channel) && usable(&settings.default_channel) {
+            return Some(settings.default_channel.clone());
+        }
+        if !settings.default_model.is_empty() {
+            if let Some(c) = snapshot.channels.iter().find(|c| {
+                is_magpie(&c.id)
+                    && c.usable()
+                    && c.models.iter().any(|m| m.id == settings.default_model)
+            }) {
+                return Some(c.id.clone());
+            }
+        }
+        snapshot
+            .channels
+            .iter()
+            .find(|c| is_magpie(&c.id) && c.usable())
+            .map(|c| c.id.clone())
+    };
+    // Preference: the explicitly requested channel if it is usable, otherwise the
+    // Magpie gateway (CodeArts) when available, then 星驰 as the last resort.
+    let channel_id = if !requested.is_empty() && usable(requested) {
+        requested.to_string()
+    } else if let Some(m) = magpie_default() {
+        m
+    } else if !requested.is_empty() && requested != "xingchi" && snapshot.channels.iter().any(|c| c.id == requested) {
+        requested.to_string()
+    } else {
+        "xingchi".to_string()
+    };
+    // A model id only survives if it actually exists in the resolved channel's
+    // real catalogue; otherwise (e.g. UI still offering 星驰's model after Magpie
+    // took over, or an empty saved default) fall back to a channel default, and if
+    // the channel exposes nothing usable, fail explicitly instead of validating "".
+    let present = |ch: &str, m: &str| snapshot.channels.iter().any(|c| c.id == ch && c.models.iter().any(|x| x.id == m));
+    let mut model = model.filter(|m| !m.is_empty());
+    if let Some(m) = model.clone() { if !present(&channel_id, &m) { model = None; } }
+    let model = model.or_else(|| {
+        if channel_id == "xingchi" {
+            Some(agents::default_xingchi_model())
+        } else if !settings.default_model.is_empty() && present(&channel_id, &settings.default_model) {
+            Some(settings.default_model.clone())
+        } else {
+            snapshot.channels.iter().find(|c| c.id == channel_id).and_then(|c| c.models.first()).map(|m| m.id.clone())
+        }
+    });
+    let model = match model {
+        Some(m) => m,
+        None => return Err(format!("通道 {channel_id} 没有可用模型，请先重新探测目录或显式选择模型")),
+    };
+    // Effort strictly follows the channel's source contract: Magpie (parent or a
+    // provider subgroup) uses the saved default (e.g. max for CodeArts), 星驰 uses
+    // its persistent mode.
+    let effort = reasoning_effort.or_else(|| {
+        if is_magpie(&channel_id) { settings.default_effort.clone() }
+        else if channel_id == "xingchi" { Some("persistent".into()) }
+        else { None }
+    });
+    services.executor.models.validate(&channel_id, &model, effort.as_deref())?;
+    Ok((channel_id, model, effort))
 }
 
 #[tauri::command]
@@ -245,8 +314,8 @@ fn submit_task(
     task_id: Option<u64>,
     services: tauri::State<'_, Services>,
 ) -> Result<Snapshot, String> {
-    let (channel_id, model) = resolve_channel(&services, channel_id.as_deref().unwrap_or("xingchi"), model, reasoning_effort.clone())?;
-    let reasoning_effort=reasoning_effort.or_else(||(channel_id=="xingchi").then(||"max".into()));
+    let (channel_id, model, effort) = resolve_channel(&services, channel_id.as_deref().unwrap_or(""), model, reasoning_effort)?;
+    let reasoning_effort = effort;
     let saved = services.eco.snapshot()?.selection;
     let selection = Selection {
         expert_id: expert_id.unwrap_or(saved.expert_id),
@@ -254,7 +323,7 @@ fn submit_task(
         connector_ids: connector_ids.unwrap_or(saved.connector_ids),
     };
     let library_item_ids = library_item_ids.unwrap_or_default();
-    let extra_context = services.eco.task_context(&selection, &library_item_ids)?;
+    let extra_context = services.eco.auto_context(&selection, &library_item_ids, &message)?;
     let snapshot = services.session.submit_configured(SubmitRequest {
         text: message,
         attachments: attachments.unwrap_or_default(),
@@ -297,8 +366,8 @@ fn cancel_task(task_id: u64, services: tauri::State<'_, Services>) -> Result<Sna
 
 #[tauri::command]
 fn switch_task_model(task_id: u64, channel_id: String, model: String, reasoning_effort:Option<String>, services: tauri::State<'_, Services>) -> Result<Snapshot, String> {
-    let (channel_id, model) = resolve_channel(&services, &channel_id, Some(model), reasoning_effort.clone())?;
-    services.session.switch_configured(task_id, &channel_id, &model, reasoning_effort.or_else(||(channel_id=="xingchi").then(||"max".into())))
+    let (channel_id, model, effort) = resolve_channel(&services, &channel_id, Some(model), reasoning_effort)?;
+    services.session.switch_configured(task_id, &channel_id, &model, effort)
 }
 
 #[tauri::command]
@@ -314,7 +383,7 @@ fn dispatch_subtask(
     library_item_ids: Option<Vec<String>>,
     services: tauri::State<'_, Services>,
 ) -> Result<Snapshot, String> {
-    let (channel_id, model) = resolve_channel(&services, channel_id.as_deref().unwrap_or("xingchi"), model, reasoning_effort.clone())?;
+    let (channel_id, model, effort) = resolve_channel(&services, channel_id.as_deref().unwrap_or(""), model, reasoning_effort)?;
     let saved = services.eco.snapshot()?.selection;
     let selection = Selection {
         expert_id: expert_id.unwrap_or(saved.expert_id),
@@ -322,8 +391,7 @@ fn dispatch_subtask(
         connector_ids: connector_ids.unwrap_or(saved.connector_ids),
     };
     let library_item_ids = library_item_ids.unwrap_or_default();
-    let extra_context = services.eco.task_context(&selection, &library_item_ids)?;
-    let channel_id_copy=channel_id.clone();
+    let extra_context = services.eco.auto_context(&selection, &library_item_ids, &prompt)?;
     services.session.dispatch_configured(
         parent_task_id,
         SubmitRequest {
@@ -338,7 +406,7 @@ fn dispatch_subtask(
             background: false,
             schedule_id: None,
             task_id: None,
-        }, reasoning_effort.or_else(||(channel_id_copy=="xingchi").then(||"max".into()))
+        }, effort
     )
 }
 
@@ -375,10 +443,79 @@ fn magpie_state(services: tauri::State<'_, Services>) -> Result<MagpieView, Stri
 }
 
 #[tauri::command]
-fn import_magpie(config_json: String, services: tauri::State<'_, Services>) -> Result<MagpieView, String> {
-    let view = services.magpie.import(&config_json, ecosystem::now_ms())?;
+async fn import_magpie(config_json: String, services: tauri::State<'_, Services>) -> Result<MagpieView, String> {
+    // Allow an import that omits the model list: fill it from the gateway
+    // catalogue (`GET {base}/models`) before persisting, so a correctly addressed
+    // gateway never imports as an empty channel.
+    let mut config = core::magpie::parse_import_json(&config_json)?;
+    if config.models.is_empty() {
+        let key = config
+            .api_key_env
+            .as_ref()
+            .and_then(|name| std::env::var(name).ok())
+            .filter(|value| !value.is_empty());
+        let models = core::magpie::fetch_gateway_models(&config.base_url, key.as_deref()).await?;
+        if models.is_empty() {
+            return Err(format!(
+                "Magpie 网关未返回任何模型（GET {}/models 为空），请确认地址或手动填写模型清单",
+                config.base_url.trim_end_matches('/')
+            ));
+        }
+        config.models = models;
+    }
+    let view = services.magpie.import_config(config, ecosystem::now_ms())?;
     let _ = services.app.emit("magpie-updated", ());
+    // Re-discover so the freshly imported gateway's models and reasoning levels
+    // populate the registry, then adopt CodeArts max as the default when available.
+    if let Ok(snapshot) = services.executor.models.discover(models_ipc::context(&services)).await {
+        adopt_magpie_default(&services, &snapshot);
+    }
     Ok(view)
+}
+
+/// When the Magpie gateway exposes the CodeArts DeepSeek 4.1 Flash model with a
+/// `max` reasoning level, make it the default (channel/model/effort) so new
+/// windows run there; 星驰 remains the fallback when Magpie is absent. Discovery
+/// splits the gateway into `magpie:<provider>` subgroups, so we adopt the actual
+/// subgroup id (e.g. `magpie:codearts`), not the bare `magpie` aggregate.
+fn adopt_magpie_default(services: &Services, snapshot: &core::model_registry::Snapshot) {
+    const TARGET: &str = "codearts/deepseek-v4.1-flash-1017";
+    let is_magpie = |id: &str| id == "magpie" || id.starts_with("magpie:");
+    let mut candidate: Option<String> = None;
+    for c in &snapshot.channels {
+        if !is_magpie(&c.id) || !c.usable() {
+            continue;
+        }
+        let has_target = c
+            .models
+            .iter()
+            .any(|m| m.id == TARGET && m.efforts.iter().any(|e| e.value == "max"));
+        if !has_target {
+            continue;
+        }
+        // Prefer the provider subgroup; keep the aggregate only as a fallback.
+        if c.id == "magpie" {
+            if candidate.is_none() {
+                candidate = Some(c.id.clone());
+            }
+        } else {
+            candidate = Some(c.id.clone());
+            break;
+        }
+    }
+    let Some(channel_id) = candidate else { return; };
+    let Ok(mut prefs) = services.executor.models.settings.get() else { return; };
+    prefs.default_channel = channel_id;
+    prefs.default_model = TARGET.into();
+    prefs.default_effort = Some("max".into());
+    let _ = services.executor.models.settings.save(prefs);
+}
+
+#[tauri::command]
+async fn discover_magpie() -> Result<core::magpie::MagpieSuggestion, String> {
+    // Probe the default loopback gateway plus any local Magpie gateway.json and
+    // return a suggested import config. Never invents a connection.
+    Ok(core::magpie::discover_gateway().await)
 }
 
 #[tauri::command]
@@ -432,7 +569,6 @@ async fn verify_magpie(services: tauri::State<'_, Services>) -> Result<MagpieVie
 fn muse_status(services: tauri::State<'_, Services>) -> MuseStatusView {
     services.muse.status()
 }
-
 #[tauri::command]
 fn muse_pairing_token(services: tauri::State<'_, Services>) -> String {
     services.muse.pairing_token()
@@ -448,6 +584,34 @@ fn set_appearance(appearance: String, window: tauri::Window) -> Result<(), Strin
     window.set_theme(Some(theme)).map_err(|error| format!("切换外观失败：{error}"))
 }
 
+/// Provision the built-in filesystem tools (list_directory/read_file/write_file/
+/// delete_file) so a freshly opened chat window can actually read and work with
+/// the project folder without manual connector setup. Write/delete still require
+/// per-call approval in the connector layer, so this only pre-enables read access.
+fn provision_builtin_tools(eco: Arc<DesktopEcosystem>) {
+    tauri::async_runtime::spawn(async move {
+        let Ok(project) = std::env::current_dir() else { return; };
+        let root = project.to_string_lossy().to_string();
+        if root.is_empty() { return; }
+        let has_config = eco.connectors.config("filesystem").map(|c| !c.root.is_empty()).unwrap_or(false);
+        if !has_config {
+            let mut cfg = core::connectors::Config::builtin("filesystem");
+            cfg.root = root;
+            if cfg.validate().is_ok() { let _ = eco.connectors.save(cfg).await; }
+        }
+        let _ = eco.connectors.connect("filesystem").await;
+        // Default the chat selection to include the built-in filesystem connector.
+        let _ = eco.update(|store| {
+            let mut sel = store.snapshot().selection.clone();
+            if !sel.connector_ids.iter().any(|c| c == "filesystem") {
+                sel.connector_ids.push("filesystem".into());
+                let _ = store.set_selection(sel);
+            }
+            Ok(())
+        });
+    });
+}
+
 fn main() {
     let args:Vec<String>=std::env::args().collect();
     if args.get(1).map(String::as_str)==Some("--mcp-assistant") {
@@ -461,6 +625,13 @@ fn main() {
         if result.is_err() {std::process::exit(1);}return;
     }
     let mut context=tauri::generate_context!();
+    // Release-acceptance harness: no native/webview window, Muse HTTP remains available
+    // on loopback so `yanban-update verify` can exercise the real executor. Never set
+    // in normal launches; the capability report marks this explicitly.
+    let headless_verify = std::env::var_os("YANBAN_HEADLESS_VERIFY").is_some();
+    if headless_verify {
+        context.config_mut().app.windows.clear();
+    }
     // Explicit local acceptance instrumentation only; unset in normal launches.
     if std::env::var_os("YANBAN_DATA_DIR").is_some() {
         if let Ok(port)=std::env::var("YANBAN_WEBVIEW_DEBUG_PORT").unwrap_or_default().parse::<u16>() {
@@ -499,6 +670,9 @@ fn main() {
             let settings=Arc::new(core::settings::Store::open(data_dir.join("settings-v1")).map_err(std::io::Error::other)?);
             let models=core::model_registry::Hub::new(settings);
             let executor = Executor::start(app.handle().clone(), session.clone(), eco.clone(), magpie.clone(), models.clone());
+            let usage_executor = executor.clone();
+            let usage_magpie = magpie.clone();
+            let tools_eco = eco.clone();
             workbench_ipc::restore_provider_keys(&eco);
             let mut discovery=agents::registry_context();discovery.magpie=magpie.config().ok().flatten();
             tauri::async_runtime::spawn(async move {let _=models.discover(discovery).await;});
@@ -514,6 +688,19 @@ fn main() {
             let port = parse_port(std::env::var("YANBAN_MUSE_PORT").ok().as_deref());
             muse.start(port);
             app.manage(Services { app: app.handle().clone(), session, eco, magpie, executor, muse, p1 });
+            // Warm up usage once in the background so the very first snapshot has
+            // real Magpie windows instead of the "正在等待来源" placeholder. Fully
+            // non-blocking: startup is never delayed and a missing gateway is harmless.
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+                let magpie_cfg = usage_magpie.config().ok().flatten();
+                let mut config = core::usage::Config::from_env(magpie_cfg.as_ref());
+                if config.xingchi_url.is_some() && config.xingchi_key.is_none() {
+                    config.xingchi_key = agents::xingchi_usage_key(config.xingchi_url.as_deref().unwrap_or(""));
+                }
+                let _ = usage_executor.usage.refresh(config).await;
+            });
+            provision_builtin_tools(tools_eco);
             updates::setup(app.handle(),false).map_err(std::io::Error::other)?;
             pairing_ipc::setup(app.handle());
             spawn_schedule_runner(app.handle().clone());
@@ -528,12 +715,13 @@ fn main() {
             models_ipc::model_registry,models_ipc::discover_models,models_ipc::preferences,models_ipc::save_preferences,models_ipc::test_model_connection,
             usage_ipc::usage_snapshot, usage_ipc::refresh_usage,
             connector_directory,save_connector,connect_connector,disconnect_connector,delete_connector,save_connector_secret,set_connector_policy,approve_connector_call,request_connector_call,call_connector_tool,
+            catalog_ipc::catalog_settings, catalog_ipc::catalog_default_url, catalog_ipc::catalog_view, catalog_ipc::catalog_fetch, catalog_ipc::catalog_download, catalog_ipc::catalog_remove, catalog_ipc::catalog_use,
             app_state,
-            skill_library,install_skill_path,install_skill_file,install_skill_git,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script,
+            skill_library,install_skill_path,install_skill_file,install_skill_folder,install_skill_git,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script,
             query_experts, expert_detail, expert_sample, summon_expert,
             experts_ipc::scan_local_experts, experts_ipc::preview_local_expert, experts_ipc::import_local_expert,
             experts_ipc::review_local_script, experts_ipc::confirm_local_script,
-            select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team,
+            select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team, set_expert_model,
             update_status, check_update, download_update, install_update,
             session_state,
             recent_action,
@@ -552,6 +740,7 @@ fn main() {
             rollback_task,
             magpie_state,
             import_magpie,
+            discover_magpie,
             verify_magpie,
             pairing_ipc::pairing_status, pairing_ipc::pairing_begin, pairing_ipc::pairing_clear,
             muse_status,
@@ -561,6 +750,7 @@ fn main() {
             probe_filesystem,
             list_library,
             import_library_item,
+            search_library_hits,
             delete_library_item,
             add_scheduled_task,
             set_scheduled_task_enabled,

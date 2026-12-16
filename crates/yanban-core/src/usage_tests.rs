@@ -133,6 +133,30 @@ fn magpie_windows_map_provider_and_percent_exactly() {
     assert_eq!(b.total, Some(100.));
 }
 #[test]
+fn magpie_real_gateway_quota_numbers_are_read() {
+    // Mirrors the live /v1/magpie/quotas shape: codearts windows report real
+    // amount/limit/unit/remaining fields; they must surface as known numbers.
+    let mut g = presets(1);
+    apply_magpie(
+        &mut g,
+        (
+            Ok(json!({"data":[{"provider":"codearts","name":"CodeArts","windows":[
+                {"name":"总积分","used":0.61,"remaining":99.39,"limit":18700,"amount":113.5,"unit":"credits","resetsAt":"2026-12-25T16:00:00Z"}
+            ],"readAt":"2026-12-16T11:31:02.430Z"}]})),
+            Err(FetchError::Unavailable),
+            Err(FetchError::Unavailable),
+        ),
+        1,
+    );
+    let group = group_mut(&mut g, "magpie");
+    let b = &group.buckets[0];
+    assert_ne!(b.state, State::Unknown, "a real quota window must not stay unknown");
+    assert_eq!(b.used, Some(113.5));
+    assert_eq!(b.total, Some(18700.));
+    assert_eq!(b.unit, "credits");
+    assert!(b.reason.contains("账户窗口"));
+}
+#[test]
 fn malformed_model_does_not_drop_other_models() {
     let mut g = presets(1);
     apply_magpie(

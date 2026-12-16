@@ -1,6 +1,6 @@
 // Compact task composer and focus-safe settings shared by both application shells.
 (() => {
-  const menu=$('composer-menu'),plus=$('menu-toggle'),pages={experts:'menu-experts',skills:'menu-skills',connectors:'menu-connectors'};
+  const menu=$('composer-menu'),plus=$('menu-toggle'),pages={files:'menu-files',experts:'menu-experts',skills:'menu-skills',connectors:'menu-connectors'};
   function collapse(){for(const [name,id] of Object.entries(pages)){const trigger=$('menu-'+name+'-toggle');if(!trigger)continue;$(id).hidden=true;trigger.setAttribute('aria-expanded','false')}}
   for(const [name,id] of Object.entries(pages)){const trigger=$('menu-'+name+'-toggle');if(!trigger)continue;trigger.addEventListener('click',event=>{event.stopPropagation();const open=trigger.getAttribute('aria-expanded')!=='true';collapse();$(id).hidden=!open;trigger.setAttribute('aria-expanded',String(open));if(open){const item=$(id).querySelector('.chip');if(item&&innerWidth>760)$(id).scrollIntoView({block:'nearest',behavior:'smooth'})}})}
   $('menu-toggle').onclick=()=>{const opening=menu.classList.contains('hidden');menu.classList.toggle('hidden',!opening);plus.setAttribute('aria-expanded',String(opening));collapse();if(opening){renderEco();menu.scrollTop=0}};

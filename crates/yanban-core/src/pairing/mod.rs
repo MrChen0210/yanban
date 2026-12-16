@@ -3,6 +3,7 @@ pub mod control;
 pub mod mcp;
 pub mod relay;
 pub mod vault;
+pub mod wss;
 mod wire;
 #[cfg(test)]
 mod tests;
@@ -72,6 +73,11 @@ pub struct Host {
 }
 
 fn address(value: &str) -> Result<String> {
+    let trimmed = value.trim();
+    // 兼容 wss://host[:port]/path 中继地址。
+    if trimmed.starts_with("wss://") {
+        return Ok(wss::WssUrl::parse(trimmed)?.canonical());
+    }
     let error = "中继地址应为 主机名:端口";
     let (host, p) = value.trim().rsplit_once(':').ok_or(error)?;
     let port = p.parse::<u16>().map_err(|_| error)?;

@@ -6,9 +6,14 @@
 //! synchronized snapshots.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::time::Duration;
 
 pub const MAGPIE_SCHEMA_VERSION: u32 = 1;
 pub const MAX_MODELS: usize = 64;
+/// Default loopback gateway used by the bundled Magpie runtime.
+pub const DEFAULT_MAGPIE_BASE: &str = "http://127.0.0.1:3425/v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,12 +22,25 @@ pub struct MagpieConfig {
     pub name: String,
     /// OpenAI-compatible base URL, e.g. http://127.0.0.1:3425/v1
     pub base_url: String,
-    /// Model IDs advertised by the gateway. At least one is required.
+    /// Model IDs advertised by the gateway. May be empty on import, in which
+    /// case the gateway's `GET {base}/models` catalogue is fetched to fill it.
+    #[serde(default)]
     pub models: Vec<String>,
     /// Name of the environment variable holding an optional key. The value is
     /// read at request time and never persisted.
     #[serde(default)]
     pub api_key_env: Option<String>,
+}
+
+/// Suggested configuration produced by probing local Magpie gateways.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MagpieSuggestion {
+    pub found: bool,
+    pub base_url: String,
+    #[serde(default)]
+    pub models: Vec<String>,
+    pub source: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,15 +132,28 @@ pub fn parse_config_json(json: &str) -> Result<MagpieConfig, String> {
     Ok(config)
 }
 
-pub fn validate_config(config: &MagpieConfig) -> Result<(), String> {
+/// Parse an import payload that is allowed to omit the model list (`models: []`
+/// or absent). The desktop import fills it from `GET {base}/models` and then
+/// calls [`validate_config`], so an unknown catalogue never silently imports as
+/// an empty channel.
+pub fn parse_import_json(json: &str) -> Result<MagpieConfig, String> {
+    let trimmed = json.trim();
+    if trimmed.is_empty() {
+        return Err("请填写 Magpie 配置文件（JSON）或地址与模型清单".into());
+    }
+    let config: MagpieConfig = serde_json::from_str(trimmed)
+        .map_err(|error| format!("Magpie 配置解析失败：{error}；不允许内联密钥字段，请使用 api_key_env"))?;
+    validate_import(&config)?;
+    Ok(config)
+}
+
+/// Validate everything except the "at least one model" requirement.
+pub fn validate_import(config: &MagpieConfig) -> Result<(), String> {
     let name = config.name.trim();
     if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
         return Err("Magpie 通道名称必须为 1 至 64 个可见字符".into());
     }
     validate_base_url(&config.base_url)?;
-    if config.models.is_empty() {
-        return Err("Magpie 模型清单不能为空".into());
-    }
     if config.models.len() > MAX_MODELS {
         return Err(format!("Magpie 模型数量不能超过 {MAX_MODELS} 个"));
     }
@@ -143,6 +174,131 @@ pub fn validate_config(config: &MagpieConfig) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+pub fn validate_config(config: &MagpieConfig) -> Result<(), String> {
+    validate_import(config)?;
+    if config.models.is_empty() {
+        return Err("Magpie 模型清单不能为空".into());
+    }
+    Ok(())
+}
+
+/// Ordered candidate gateway base URLs to probe on this machine. Pure and
+/// testable: it never performs network I/O. The default loopback gateway is
+/// always first, followed by any `addr` recorded in a Magpie `gateway.json`.
+pub fn candidate_bases() -> Vec<(String, String)> {
+    let mut out = vec![("默认 127.0.0.1:3425".to_string(), DEFAULT_MAGPIE_BASE.to_string())];
+    let mut roots: Vec<(PathBuf, String)> = Vec::new();
+    if let Some(home) = std::env::var_os("MAGPIE_HOME") {
+        roots.push((PathBuf::from(home), "MAGPIE_HOME".to_string()));
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        roots.push((PathBuf::from(appdata).join("magpie"), "%APPDATA%/magpie".to_string()));
+    }
+    #[cfg(windows)]
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        roots.push((
+            PathBuf::from(local).join("Programs").join("magpie"),
+            "%LOCALAPPDATA%/Programs/magpie".to_string(),
+        ));
+    }
+    roots.push((PathBuf::from("D:/MagpieData/magpie"), "D:/MagpieData/magpie".to_string()));
+    for (root, label) in roots {
+        for rel in ["config/gateway.json", "gateway.json", "config.json"] {
+            let path = root.join(rel);
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            if bytes.len() > 16 * 1024 {
+                continue;
+            }
+            let Ok(value) = serde_json::from_slice::<Value>(&bytes) else { continue };
+            let Some(addr) = value["addr"].as_str() else { continue };
+            let Ok(sock) = addr.parse::<std::net::SocketAddr>() else { continue };
+            if !sock.ip().is_loopback() {
+                continue;
+            }
+            let base = format!("http://{sock}/v1");
+            if !out.iter().any(|(_, existing)| existing == &base) {
+                out.push((format!("{label}/{rel}"), base));
+            }
+        }
+    }
+    out
+}
+
+/// Fetch the gateway's advertised model IDs from `GET {base}/models`
+/// (OpenAI `data[].id`). Bounded timeout; returns a diagnostic string on error.
+pub async fn fetch_gateway_models(base_url: &str, key: Option<&str>) -> Result<Vec<String>, String> {
+    validate_base_url(base_url)?;
+    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(2))
+        .timeout(Duration::from_secs(6))
+        .build()
+        .map_err(|_| "无法创建 Magpie 探测客户端".to_string())?;
+    let mut request = client.get(&url).header("Accept", "application/json");
+    if let Some(key) = key.filter(|k| !k.is_empty()) {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await.map_err(|error| {
+        if error.is_timeout() {
+            "连接超时".to_string()
+        } else if error.is_connect() {
+            "无法建立连接".to_string()
+        } else {
+            "网络错误".to_string()
+        }
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {}", status.as_u16()));
+    }
+    let value: Value = response
+        .json()
+        .await
+        .map_err(|_| "网关响应不是有效 JSON".to_string())?;
+    let mut models: Vec<String> = value["data"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row["id"].as_str().map(str::to_string))
+                .filter(|id| !id.is_empty() && id.len() <= 160 && !id.chars().any(char::is_control))
+                .take(MAX_MODELS)
+                .collect()
+        })
+        .unwrap_or_default();
+    models.dedup();
+    Ok(models)
+}
+
+/// Probe every candidate gateway and return the first reachable one with a
+/// non-empty model catalogue. Never invents a connection: a failed probe yields
+/// `found: false` with the per-candidate reasons.
+pub async fn discover_gateway() -> MagpieSuggestion {
+    let mut reasons: Vec<String> = Vec::new();
+    for (source, base) in candidate_bases() {
+        match fetch_gateway_models(&base, None).await {
+            Ok(models) if !models.is_empty() => {
+                return MagpieSuggestion {
+                    found: true,
+                    base_url: base,
+                    message: format!("检测成功：{source} 返回 {} 个模型", models.len()),
+                    models,
+                    source,
+                };
+            }
+            Ok(_) => reasons.push(format!("{source} [{base}]：返回 0 个模型")),
+            Err(error) => reasons.push(format!("{source} [{base}]：{error}")),
+        }
+    }
+    MagpieSuggestion {
+        found: false,
+        base_url: DEFAULT_MAGPIE_BASE.to_string(),
+        models: Vec::new(),
+        source: "未发现".to_string(),
+        message: format!("未检测到可用的本机 Magpie 网关：{}", reasons.join("；")),
+    }
 }
 
 pub fn validate_base_url(base_url: &str) -> Result<(), String> {
@@ -238,5 +394,32 @@ mod tests {
         assert!(is_loopback_url("http://[::1]:3425/v1"));
         assert!(!is_loopback_url("http://10.0.0.5:3425/v1"));
         assert!(!is_loopback_url("https://example.com/v1"));
+    }
+
+    #[test]
+    fn import_allows_empty_models_but_final_config_requires_them() {
+        // Omitted model list parses for import (to be filled from GET /models).
+        let import = parse_import_json(
+            r#"{"name":"本机 Magpie","base_url":"http://127.0.0.1:3425/v1"}"#,
+        )
+        .unwrap();
+        assert!(import.models.is_empty());
+        assert!(parse_import_json(VALID).unwrap().models.len() == 1);
+        // A finished config must still carry at least one model.
+        assert!(validate_config(&import).is_err());
+        // Inline keys are rejected on the import path too.
+        let error = parse_import_json(
+            r#"{"name":"m","base_url":"http://127.0.0.1:3425/v1","api_key":"sk-secret"}"#,
+        )
+        .unwrap_err();
+        assert!(error.contains("api_key"));
+        assert!(!error.contains("sk-secret"));
+    }
+
+    #[test]
+    fn candidate_bases_start_with_default_loopback_gateway() {
+        let bases = candidate_bases();
+        assert_eq!(bases[0].1, DEFAULT_MAGPIE_BASE);
+        assert!(bases.iter().all(|(_, base)| is_loopback_url(base)));
     }
 }

@@ -386,22 +386,31 @@ pub fn atomic(path: &Path, b: &[u8]) -> Result<(), String> {
     fs::create_dir_all(parent).map_err(|_| "创建目录失败")?;
     let next = path.with_extension(format!("{}.next", id("save")));
     use std::io::Write;
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&next)
-        .map_err(|_| "创建临时文件失败")?;
-    f.write_all(b)
-        .and_then(|_| f.sync_all())
-        .map_err(|_| "持久化失败")?;
-    if path.exists() {
-        fs::copy(path, path.with_extension("backup.json")).map_err(|_| "保存回滚备份失败")?;
+    let result = (|| -> Result<(), String> {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&next)
+            .map_err(|_| "创建临时文件失败")?;
+        f.write_all(b)
+            .and_then(|_| f.sync_all())
+            .map_err(|_| "持久化失败")?;
+        drop(f);
+        if path.exists() {
+            fs::copy(path, path.with_extension("backup.json")).map_err(|_| "保存回滚备份失败")?;
+        }
+        #[cfg(windows)]
+        if path.exists() {
+            fs::remove_file(path).map_err(|_| "替换文件失败")?;
+        }
+        fs::rename(&next, path).map_err(|_| "提交文件失败".to_string())?;
+        Ok(())
+    })();
+    // A failed atomic write must never leave its temporary staging file behind.
+    if result.is_err() {
+        let _ = fs::remove_file(&next);
     }
-    #[cfg(windows)]
-    if path.exists() {
-        fs::remove_file(path).map_err(|_| "替换文件失败")?;
-    }
-    fs::rename(next, path).map_err(|_| "提交文件失败".into())
+    result
 }
 pub fn render_template(body: &str, vars: &BTreeMap<String, String>) -> Result<String, String> {
     let mut text = body.to_string();
@@ -531,6 +540,12 @@ pub fn stage(s: &mut State, root: &Path, path: &str, proposed: &str) -> Result<C
     Ok(change)
 }
 pub fn apply(s: &mut State, root: &Path, change_id: &str) -> Result<Checkpoint, String> {
+    // Reject before touching the working file: writing first and only then
+    // discovering the checkpoint cap is exceeded would leave the file changed
+    // with no rollback record.
+    if s.checkpoints.len() >= 100 {
+        return Err("检查点数量已达上限（100），请先回滚或清理后再应用".into());
+    }
     let c = s
         .changes
         .iter_mut()
@@ -784,7 +799,7 @@ fn backup_path(name: &str) -> bool {
 }
 pub fn backup(root: &Path) -> Result<Value, String> {
     let mut files = serde_json::Map::new();
-    for (dir, prefix) in [("session-v1", "session-"), ("ecosystem-v1", "ecosystem-")] {
+    for (dir, prefix) in [("session-v1", "session-"), ("ecosystem-v1", "state-")] {
         let folder = root.join(dir);
         if folder.exists() {
             let mut paths = fs::read_dir(&folder)
@@ -889,29 +904,57 @@ pub fn apply_restore(root: &Path) -> Result<(), String> {
     let archive = root.join(format!("before-restore-{}", now()));
     fs::create_dir_all(&archive).map_err(|_| "恢复前备份目录失败")?;
     for (name, entry) in v["files"].as_object().unwrap() {
-        let target = root.join(name);
+        let text = entry["text"].as_str().unwrap();
         let directory = name.split('/').next().unwrap_or(name);
         if ["session-v1", "ecosystem-v1"].contains(&directory) {
+            // The restored snapshot must be what `open()` actually loads. Both
+            // loaders pick the lexicographically-newest valid file, so instead of
+            // writing back the old filename (which a newer on-disk snapshot would
+            // overshadow) we (1) move every existing snapshot in this directory
+            // into the pre-restore archive — retrievable, never deleted — and then
+            // (2) drop the restored content in as a fresh, newest snapshot.
             let dir = root.join(directory);
-            if dir.exists() {
-                fs::create_dir_all(archive.join(directory)).map_err(|_| "恢复前备份失败")?;
-                for e in fs::read_dir(&dir)
-                    .map_err(|_| "恢复枚举失败")?
-                    .filter_map(Result::ok)
-                {
-                    let n = e.file_name().to_string_lossy().into_owned();
-                    if backup_path(&format!("{directory}/{n}")) {
-                        fs::rename(e.path(), archive.join(directory).join(n))
-                            .map_err(|_| "保留旧快照失败")?;
+            fs::create_dir_all(&dir).map_err(|_| "恢复目录创建失败")?;
+            let prefix = if directory == "session-v1" { "session-" } else { "state-" };
+            let backup_dir = archive.join(directory);
+            fs::create_dir_all(&backup_dir).map_err(|_| "恢复前备份失败")?;
+            // On-disk snapshots are named `{prefix}{stamp:032x}-{pid}-{seq}.json`
+            // where the stamp is epoch *nanoseconds* (see session_store/ecosystem_store
+            // persist). Track the largest existing stamp so the restored snapshot can be
+            // given a strictly greater one and thus be the file `open()` loads — even if
+            // some old snapshot could not be archived for any reason.
+            let mut max_stamp: u128 = 0;
+            for e in fs::read_dir(&dir).map_err(|_| "恢复枚举失败")?.filter_map(Result::ok) {
+                let n = e.file_name().to_string_lossy().into_owned();
+                if n.starts_with(prefix) && n.ends_with(".json") {
+                    if let Some(rest) = n.strip_prefix(prefix) {
+                        if let Some(hex) = rest.split('-').next() {
+                            if hex.len() == 32 {
+                                if let Ok(v) = u128::from_str_radix(hex, 16) {
+                                    max_stamp = max_stamp.max(v);
+                                }
+                            }
+                        }
                     }
+                    fs::rename(e.path(), backup_dir.join(&n)).map_err(|_| "保留旧快照失败")?;
                 }
             }
-        } else if target.exists() {
-            let dest = archive.join(name);
-            fs::create_dir_all(dest.parent().unwrap()).map_err(|_| "保留目录失败")?;
-            fs::copy(&target, dest).map_err(|_| "保留旧文件失败")?;
+            let now_nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let fresh_stamp = now_nanos.max(max_stamp.saturating_add(1));
+            let fresh = format!("{prefix}{fresh_stamp:032x}-restore.json");
+            atomic(&dir.join(fresh), text.as_bytes())?;
+        } else {
+            let target = root.join(name);
+            if target.exists() {
+                let dest = archive.join(name);
+                fs::create_dir_all(dest.parent().unwrap()).map_err(|_| "保留目录失败")?;
+                fs::rename(&target, &dest).map_err(|_| "保留旧文件失败")?;
+            }
+            atomic(&target, text.as_bytes())?;
         }
-        atomic(&target, entry["text"].as_str().unwrap().as_bytes())?;
     }
     fs::rename(pending, archive.join("restored-package.json")).map_err(|_| "恢复提交失败".into())
 }

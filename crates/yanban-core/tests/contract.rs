@@ -75,7 +75,7 @@ fn session_schema_6_is_identical_for_windows_and_android() {
 }
 
 #[test]
-fn ecosystem_schema_5_and_connector_values_are_identical_for_both_platforms() {
+fn ecosystem_schema_and_connector_values_are_identical_for_both_platforms() {
     let mut store = EcosystemStore::default();
     store.set_selection(Selection { expert_id: "coder".into(), skill_ids: vec!["deep-research".into(), "code-review".into(), "code-review".into()], connector_ids: vec!["filesystem".into()] }).unwrap();
     let item = store.add_library_item("default-project".into(), "notes.md".into(), "imported-text-file".into(), "跨端资料".into(), 10).unwrap();
@@ -83,7 +83,7 @@ fn ecosystem_schema_5_and_connector_values_are_identical_for_both_platforms() {
     store.probe_filesystem(".", 12);
     let snapshot = store.snapshot();
     let value = serde_json::to_value(&snapshot).unwrap();
-    assert_eq!(value["schema_version"], 5);
+    assert_eq!(value["schema_version"], yanban_core::ecosystem::ECOSYSTEM_SCHEMA_VERSION);
     let mut previous = value.clone();
     previous["schema_version"] = 4.into();
     previous.as_object_mut().unwrap().remove("local_experts");
