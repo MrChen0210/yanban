@@ -20,6 +20,7 @@ pub mod skills;
 pub mod skill_store;
 pub mod connectors;
 pub mod connector_store;
+pub mod catalog;
 pub mod mcp;
 pub mod pairing;
 pub mod tool_loop;
@@ -38,6 +39,7 @@ pub mod knowledge;
 
 pub mod magpie;
 pub mod muse;
+pub mod wechat_sync;
 pub mod session;
 pub mod session_store;
 pub mod update;

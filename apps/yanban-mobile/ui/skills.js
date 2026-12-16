@@ -92,5 +92,5 @@
   }
   async function showReport(r){await refresh();notice('安装 '+r.installed+' · 拒绝 '+r.rejected+' · '+r.message+(r.installed?' · 文件 '+r.files+' · 隔离脚本 '+r.scripts_quarantined:''));}
   async function update(){notice('正在逐个检查 Git 来源…');const r=await ipc('update_all_skills');await refresh();results.replaceChildren();for(const row of r){const card=n('article',undefined,'sk-update-row');card.append(n('strong',row.skill_id+' · '+row.status),n('p',row.message),n('small',(row.from_revision||'本地来源')+(row.to_revision?' → '+row.to_revision:''),'sk-break'));results.append(card);}notice('检查完成 '+r.length+' 项 · 更新 '+r.filter(x=>x.status==='updated').length+' · 无更新 '+r.filter(x=>x.status==='current').length+' · 失败 '+r.filter(x=>x.status==='failed').length+' · 跳过 '+r.filter(x=>x.status==='skipped').length);}
-  window.SkillHub={mount(host){host.append(root);},show(){return refresh().catch(e=>notice(String(e)));},data(){},refresh};
+  window.SkillHub={mount(host){host.append(root);try{if(window.CloudCatalog)root.append(window.CloudCatalog.section('skills'));}catch(_){}},show(){return refresh().catch(e=>notice(String(e)));},data(){},refresh};
 })();

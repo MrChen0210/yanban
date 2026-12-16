@@ -726,7 +726,7 @@ function renderMagpie() {
   ].join(' · ');
   const config = $('magpie-config');
   if (!config.value.trim()) {
-    config.value = JSON.stringify({ name: '本机 Magpie', base_url: 'http://127.0.0.1:3425/v1', models: ['codearts/deepseek-v4.1-flash-1017'] }, null, 2);
+    config.value = JSON.stringify({ name: '本机 Magpie', base_url: 'http://127.0.0.1:3425/v1' }, null, 2);
   }
   const models = $('magpie-models'); models.replaceChildren();
   (magpie.models || []).forEach(model => {
@@ -763,6 +763,23 @@ async function importMagpie() {
     // the adopted CodeArts-max default so the picker reflects them immediately.
     await window.ModelUI?.syncRegistry();
   } catch (error) { $('magpie-note').textContent = String(error); notice(String(error)); }
+}
+
+async function detectMagpie() {
+  const note = $('magpie-note');
+  note.textContent = '正在检测本机 Magpie 网关…';
+  try {
+    const suggestion = await invoke('discover_magpie');
+    if (!suggestion || !suggestion.found) {
+      note.textContent = suggestion?.message || '未检测到本机 Magpie 网关';
+      notice('未检测到本机 Magpie 网关');
+      return;
+    }
+    $('magpie-config').value = JSON.stringify({ name: '本机 Magpie', base_url: suggestion.base_url, models: suggestion.models }, null, 2);
+    note.textContent = `检测成功：${suggestion.source} · ${suggestion.models.length} 个模型 · ${suggestion.message}`;
+    // Import immediately so the channel becomes available and adopts the default.
+    await importMagpie();
+  } catch (error) { note.textContent = String(error); notice(String(error)); }
 }
 
 async function verifyMagpie() {
@@ -848,6 +865,7 @@ $('cancel-task').onclick = () => taskAction('cancel');
 $('dispatch-form').onsubmit = dispatchSubtask;
 $('muse-refresh').onclick = async () => { await refreshApp(); $('settings-notice').textContent = 'Muse 状态已刷新'; };
 $('muse-copy').onclick = copyMuseToken;
+$('magpie-detect').onclick = detectMagpie;
 $('magpie-import').onclick = importMagpie;
 $('magpie-verify').onclick = verifyMagpie;
 $('modal-ok').onclick = () => closeModal($('modal-input').classList.contains('hidden') ? true : $('modal-input').value);

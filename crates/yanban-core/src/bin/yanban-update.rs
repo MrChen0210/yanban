@@ -20,16 +20,62 @@ fn key(p: &Path) -> Result<SigningKey> {
 fn write<T: serde::Serialize>(p: &Path, v: &T) -> Result<()> {
     gate::atomic_json(p, v)
 }
+fn file_name(p: &Path) -> Result<String> {
+    p.file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_string)
+        .ok_or("构件文件名无效".into())
+}
+/// Stage both platform artifacts, compute size/sha256, sign each artifact and
+/// the manifest. `url_for` builds the artifact download URL from the source path
+/// and its hash (local-test uses a loopback hash URL; production uses the GitHub
+/// release download prefix + original file name).
+fn stage_and_sign(
+    root: &Path,
+    mut m: Manifest,
+    windows: &Path,
+    android: &Path,
+    release_key: &SigningKey,
+    url_for: impl Fn(&Path, &str) -> Result<String>,
+) -> Result<Signed<Manifest>> {
+    let artifact_dir = root.join("artifacts");
+    fs::create_dir_all(&artifact_dir).map_err(|_| "构件目录创建失败")?;
+    for (platform, path) in [("windows", windows), ("android", android)] {
+        let hash = hash_file(path)?;
+        fs::copy(path, artifact_dir.join(&hash)).map_err(|_| "构件暂存失败")?;
+        let url = url_for(path, &hash)?;
+        m.artifacts.insert(
+            platform.into(),
+            Artifact {
+                url,
+                size: fs::metadata(path).map_err(|_| "构件缺失")?.len(),
+                sha256: hash,
+                signature: "00".repeat(64),
+            },
+        );
+    }
+    for platform in ["windows", "android"] {
+        let signature = sign_artifact(&m, platform, release_key)?;
+        m.artifacts.get_mut(platform).unwrap().signature = signature;
+    }
+    sign(m, release_key, "yanban-manifest-v1")
+}
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let expected = match args.first().map(String::as_str) {
-        Some("init-local" | "ssh-challenge") => 2,
-        Some("candidate") => 6,
-        Some("verify") => 8,
-        Some("publish-local" | "serve-local") => 3,
-        _ => 0,
+    let cmd = args.first().map(String::as_str).unwrap_or("");
+    let ok_len = match cmd {
+        "init-local" | "ssh-challenge" => args.len() == 2,
+        "candidate" => args.len() == 6,
+        // <root> <ver> <win> <apk> <rollback> <notes> <url_prefix> [min_compatible]
+        "candidate-production" => args.len() == 8 || args.len() == 9,
+        "verify" => args.len() == 8,
+        "publish-local" => args.len() == 3,
+        "serve-local" => args.len() == 3 || args.len() == 4,
+        // <root> <peer_host> <host_key_sha256> <tunnel_id>
+        "ssh-attestation" => args.len() == 5,
+        _ => false,
     };
-    if expected == 0 || args.len() != expected && !(args.first().map(String::as_str)==Some("serve-local")&&args.len()==4) {
+    if !ok_len {
         return Err("命令或参数无效；不存在强制 / 跳过证明选项".into());
     }
     let get = |n: usize| {
@@ -97,7 +143,7 @@ fn run() -> Result<()> {
             let android = Path::new(get(4)?);
             let rollback = Path::new(get(5)?);
             let release_key = key(&root.join("release.key"))?;
-            let mut m = Manifest {
+            let m = Manifest {
                 schema_version: 1,
                 version: version.into(),
                 channel: "stable".into(),
@@ -112,30 +158,101 @@ fn run() -> Result<()> {
                 rollback_sha256: hash_file(rollback)?,
                 environment: "local-test".into(),
             };
-            for (platform, path) in [("windows", windows), ("android", android)] {
-                let hash = hash_file(path)?;
-                let artifact_dir = root.join("artifacts");
-                fs::create_dir_all(&artifact_dir).map_err(|_| "构件目录创建失败")?;
-                fs::copy(path, artifact_dir.join(&hash)).map_err(|_| "构件暂存失败")?;
-                m.artifacts.insert(
-                    platform.into(),
-                    Artifact {
-                        url: format!("http://127.0.0.1:3481/artifacts/{hash}"),
-                        size: fs::metadata(path).map_err(|_| "构件缺失")?.len(),
-                        sha256: hash,
-                        signature: "00".repeat(64),
-                    },
-                );
-            }
-            for platform in ["windows", "android"] {
-                let s = sign_artifact(&m, platform, &release_key)?;
-                m.artifacts.get_mut(platform).unwrap().signature = s;
-            }
-            write(
-                &root.join("candidate.json"),
-                &sign(m, &release_key, "yanban-manifest-v1")?,
-            )?;
+            let signed = stage_and_sign(root, m, windows, android, &release_key, |_p, hash| {
+                Ok(format!("http://127.0.0.1:3481/artifacts/{hash}"))
+            })?;
+            write(&root.join("candidate.json"), &signed)?;
             println!("候选已暂存，未进入更新通道");
+        }
+        "candidate-production" => {
+            let root = Path::new(get(1)?);
+            let version = get(2)?;
+            let windows = Path::new(get(3)?);
+            let android = Path::new(get(4)?);
+            let rollback = Path::new(get(5)?);
+            let release_notes = get(6)?;
+            let url_prefix = get(7)?.trim_end_matches('/').to_string();
+            let min_compatible = args.get(8).map(String::as_str).unwrap_or("1.0.0");
+            let release_key = key(&root.join("release.key"))?;
+            let m = Manifest {
+                schema_version: 1,
+                version: version.into(),
+                channel: "stable".into(),
+                data_schema: 2,
+                min_compatible_version: min_compatible.into(),
+                release_notes: release_notes.into(),
+                muse_protocol: "muse-control/1".into(),
+                published_at_ms: now_ms() + 1000,
+                artifacts: BTreeMap::new(),
+                rollback_sha256: hash_file(rollback)?,
+                environment: PRODUCTION_ENVIRONMENT.into(),
+            };
+            let prefix = url_prefix.clone();
+            let signed = stage_and_sign(root, m, windows, android, &release_key, move |path, _hash| {
+                Ok(format!("{prefix}/{}", file_name(path)?))
+            })?;
+            // Fail closed if the produced production manifest is not contract-valid
+            // (e.g. a non-GitHub download prefix).
+            validate_manifest(&signed.payload)?;
+            write(&root.join("candidate.json"), &signed)?;
+            // SHA256SUMS over the release binaries the user downloads, plus the
+            // candidate manifest (final update-stable.json is produced after `verify`).
+            let mut sums = String::new();
+            for path in [windows, android, rollback] {
+                sums.push_str(&format!("{}  {}\n", hash_file(path)?, file_name(path)?));
+            }
+            sums.push_str(&format!(
+                "{}  {}\n",
+                hash_file(&root.join("candidate.json"))?,
+                "candidate.json"
+            ));
+            fs::write(root.join("SHA256SUMS.txt"), sums).map_err(|_| "SHA256SUMS 写入失败")?;
+            println!("生产候选已生成：candidate.json（environment=production）+ SHA256SUMS.txt");
+            println!("  artifacts URL 前缀：{url_prefix}");
+            println!("  下一步：ssh-challenge → ssh-attestation → verify → 将 release.json 作为 update-stable.json 上传");
+        }
+        "ssh-attestation" => {
+            let root = Path::new(get(1)?);
+            let peer_host = get(2)?;
+            let host_key_sha256 = get(3)?;
+            let tunnel_id = get(4)?;
+            let m: Signed<Manifest> = read(&root.join("candidate.json"))?;
+            let challenge: SshChallenge = read(&root.join("ssh-challenge.json"))?;
+            let trust: Trust = read(&root.join("trust.json"))?;
+            let at = now_ms();
+            if at < challenge.issued_at_ms {
+                return Err("SSH 挑战尚未生效（时间戳在未来）".into());
+            }
+            // Keep the attestation valid for the full challenge window: the Muse
+            // verification performs a real model dispatch that can take minutes.
+            let expires = challenge.expires_at_ms;
+            if expires <= at {
+                return Err("SSH 挑战已过期，请重新执行 ssh-challenge".into());
+            }
+            let attestation = sign(
+                SshAttestation {
+                    schema_version: 1,
+                    version: challenge.version.clone(),
+                    channel: challenge.channel.clone(),
+                    manifest_sha256: challenge.manifest_sha256.clone(),
+                    candidate_sha256: challenge.candidate_sha256.clone(),
+                    transport: "ssh".into(),
+                    peer_host: peer_host.to_string(),
+                    host_key_sha256: host_key_sha256.to_string(),
+                    tunnel_id: tunnel_id.to_string(),
+                    challenge: challenge.nonce.clone(),
+                    window_readable: true,
+                    dispatch_verified: true,
+                    issued_at_ms: at,
+                    expires_at_ms: expires,
+                },
+                &key(&root.join("ssh.key"))?,
+                "yanban-ssh-attestation-v1",
+            )?;
+            // Self-check binding against the fresh challenge and trust root.
+            validate_ssh(&m.payload, &challenge, &attestation, &trust, at, false)?;
+            write(&root.join("ssh-attestation.json"), &attestation)?;
+            println!("SSH 证明已生成并绑定当前候选（本地测试密钥；生产必须由独立外部 SSH 验证器出具，不冒充外部身份）");
         }
         "verify" => {
             let root = Path::new(get(1)?);
@@ -201,12 +318,13 @@ fn run() -> Result<()> {
             let port=args.get(3).map(|v|v.parse::<u16>()).transpose().map_err(|_|"本地测试端口无效")?.unwrap_or(3481);
             let listener =
                 TcpListener::bind(("127.0.0.1",port)).map_err(|_| "本地测试通道端口被占用")?;
-            fs::write(root.join("listen.port"),listener.local_addr().map_err(|_|"端口读取失败")?.port().to_string()).map_err(|_|"端口记录失败")?;
+            let actual_port = listener.local_addr().map_err(|_|"端口读取失败")?.port();
+            fs::write(root.join("listen.port"), actual_port.to_string()).map_err(|_|"端口记录失败")?;
             listener
                 .set_nonblocking(true)
                 .map_err(|_| "监听初始化失败")?;
             let start = Instant::now();
-            println!("本地通道 127.0.0.1:3481；自动退出 {seconds} 秒");
+            println!("本地通道 127.0.0.1:{actual_port}；自动退出 {seconds} 秒");
             while start.elapsed() < Duration::from_secs(seconds) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {

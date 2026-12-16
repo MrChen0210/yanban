@@ -45,6 +45,7 @@
       draws++;root.dataset.rendered=String(canvas.childElementCount);try{performance.measure('expert-directory-render',{start,end:performance.now()});}catch(_){}
     }
     viewport.addEventListener('scroll',schedule,{passive:true});const resize=new ResizeObserver(()=>{lastDraw='';schedule();});resize.observe(viewport);activate('experts');
+    try{if(window.CloudCatalog)root.append(window.CloudCatalog.section('experts'));}catch(_){}
     return{root,teamsPanel,setData(a){app=a;byId=new Map(a.experts.map(e=>[e.id,e]));const stamp=a.experts.map(e=>[e.id,e.name,e.description,e.last_used_at_ms]).join('|');if(stamp!==lastData){lastData=stamp;refresh().catch(error);}else{lastDraw='';schedule();}},show(){activate('experts');schedule();},diagnostics(){return{total:app?.experts.length,matched:ids.length,rendered:canvas.childElementCount,draws,scrollTop:viewport.scrollTop,scrollHeight:viewport.scrollHeight,viewportHeight:viewport.clientHeight};}};
   }};
 })();
