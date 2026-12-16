@@ -79,7 +79,14 @@
       <section id="stream" aria-label="任务对话" aria-live="polite" aria-relevant="additions"></section>
       <div class="composer-shell">
         <div id="composer-menu" class="composer-menu hidden" role="group" aria-label="任务菜单">
-          <div class="menu-head"><span>任务菜单</span><button id="menu-close" aria-label="关闭菜单">×</button></div>
+          <div class="menu-head"><span>添加到任务</span><button id="menu-close" aria-label="关闭菜单">×</button></div>
+          <section class="menu-group">
+            <button class="menu-action" id="menu-files-toggle" aria-expanded="false" aria-controls="menu-files">添加文件<small>文档 / 图片 / 文件夹</small></button>
+            <div id="menu-files" class="chips" aria-label="添加文件" hidden>
+              <button class="chip" type="button" id="menu-add-file">选择文件</button>
+              <button class="chip" type="button" id="menu-add-folder">选择文件夹</button>
+            </div>
+          </section>
           <section class="menu-group">
             <button class="menu-action" id="menu-experts-toggle" aria-expanded="false" aria-controls="menu-experts">专家<small>单选</small></button>
             <div id="menu-experts" class="chips" role="radiogroup" aria-label="专家单选" hidden></div>
@@ -97,7 +104,7 @@
           <div id="attachments" aria-hidden="true" hidden></div>
           <textarea id="input" rows="3" aria-label="输入任务" placeholder="写下问题、想法，或想完成的事…"></textarea>
           <div class="composer-controls">
-            <button id="menu-toggle" aria-expanded="false" aria-controls="composer-menu" class="icon-button" title="选择专家、技能与连接器" aria-label="打开搭档菜单"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-plus-icon"/></svg></button>
+            <button id="menu-toggle" aria-expanded="false" aria-controls="composer-menu" class="icon-button" title="添加文件、文件夹、专家、技能和连接器" aria-label="打开添加菜单"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-plus-icon"/></svg></button>
             <input type="file" id="file-input" accept=".txt,.md,.rs,.toml,.json,.csv,.log,.docx,.xlsx,.xls,.xlsb,.ods,.pptx,.pdf,.png,.jpg,.jpeg,.webp" multiple hidden>
             <input type="file" id="folder-input" accept=".txt,.md,.rs,.toml,.json,.csv,.log,.docx,.xlsx,.xls,.xlsb,.ods,.pptx,.pdf,.png,.jpg,.jpeg,.webp" multiple webkitdirectory directory hidden>
             <span class="composer-spacer"></span>

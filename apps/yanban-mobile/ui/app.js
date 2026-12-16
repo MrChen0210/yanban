@@ -960,6 +960,9 @@ async function addComposerFiles(input,fromFolder=false){
 }
 $('file-input').onchange=()=>addComposerFiles($('file-input'));
 $('folder-input').onchange=()=>addComposerFiles($('folder-input'),true);
+function closeAddMenu(){const m=$('composer-menu');if(m)m.classList.add('hidden');const p=$('menu-toggle');if(p)p.setAttribute('aria-expanded','false');}
+$('menu-add-file').onclick=()=>{closeAddMenu();$('file-input').click();};
+$('menu-add-folder').onclick=()=>{closeAddMenu();$('folder-input').click();};
 $('appearance').onchange = async () => {
   try {
     await invoke('set_appearance', { appearance: $('appearance').value });
