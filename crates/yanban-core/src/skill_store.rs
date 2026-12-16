@@ -16,7 +16,6 @@ impl SkillLibrary {
     pub fn open(root:PathBuf)->Result<Self,String>{
         fs::create_dir_all(&root).map_err(|_|"创建技能库失败")?;
         let root=root.canonicalize().map_err(|_|"技能库路径无效")?;
-        #[cfg(windows)] if !root.to_string_lossy().replace(char::from(92),"/").trim_start_matches("//?/").to_ascii_lowercase().starts_with("d:") {return Err("Windows 技能库须位于 D 盘".into());}
         fs::create_dir_all(root.join("packages")).map_err(|_|"创建技能包目录失败")?;
         fs::create_dir_all(root.join("repos")).map_err(|_|"创建 Git 目录失败")?;
         Ok(Self{root,operation:Mutex::new(()),grants:Mutex::new(BTreeMap::new())})

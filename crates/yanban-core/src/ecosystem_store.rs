@@ -34,8 +34,7 @@ impl DesktopEcosystem {
             }
         }
         let needs_initial_snapshot = loaded.is_none();
-        #[cfg(windows)] let skill_root={let local=directory.parent().unwrap_or(&directory).join("skill-library-v1");if local.to_string_lossy().replace(char::from(92),"/").trim_start_matches("//?/").to_ascii_lowercase().starts_with("d:"){local}else{PathBuf::from("D:/Yanban/skill-libraries").join(&crate::skills::hash(directory.to_string_lossy().as_bytes())[..16])}};
-        #[cfg(not(windows))] let skill_root=directory.parent().unwrap_or(&directory).join("skill-library-v1");
+        let skill_root = directory.parent().unwrap_or(&directory).join("skill-library-v1");
         let connectors=std::sync::Arc::new(crate::connector_store::ConnectorHub::open(directory.parent().unwrap_or(&directory).join("connectors-v1"))?);
         let this = Self { store: Mutex::new(loaded.unwrap_or_default()), skills:crate::skill_store::SkillLibrary::open(skill_root)?, local_reviews:Default::default(), connectors, directory };
         if needs_initial_snapshot { this.persist(&this.store.lock().map_err(|_| "生态状态不可用")?.snapshot())?; }
