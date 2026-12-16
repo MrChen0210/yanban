@@ -29,7 +29,7 @@ use experts_ipc::{query_experts, expert_detail, expert_sample, summon_expert, se
 mod skills_ipc;
 mod connectors_ipc;
 use connectors_ipc::*;
-use skills_ipc::{skill_library,install_skill_path,install_skill_file,install_skill_git,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script};
+use skills_ipc::{skill_library,install_skill_path,install_skill_file,install_skill_folder,install_skill_git,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script};
 use agents::Executor;
 use ecosystem::DesktopEcosystem;
 use magpie::{DesktopMagpie, MagpieView};
@@ -621,7 +621,7 @@ fn main() {
             usage_ipc::usage_snapshot, usage_ipc::refresh_usage,
             connector_directory,save_connector,connect_connector,disconnect_connector,delete_connector,save_connector_secret,set_connector_policy,approve_connector_call,request_connector_call,call_connector_tool,
             app_state,
-            skill_library,install_skill_path,install_skill_file,install_skill_git,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script,
+            skill_library,install_skill_path,install_skill_file,install_skill_folder,install_skill_git,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script,
             query_experts, expert_detail, expert_sample, summon_expert,
             experts_ipc::scan_local_experts, experts_ipc::preview_local_expert, experts_ipc::import_local_expert,
             experts_ipc::review_local_script, experts_ipc::confirm_local_script,

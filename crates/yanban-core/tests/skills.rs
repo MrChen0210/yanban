@@ -14,3 +14,41 @@ fn archive(entries:Vec<(&str,Vec<u8>)>)->Vec<u8>{let mut w=zip::ZipWriter::new(s
 #[test]fn legacy_schema_1_2_3_and_skill_policy_persist_and_portable_omits_local_source(){for version in 1..=3{let mut v=serde_json::to_value(EcosystemSnapshot::default()).unwrap();v["schema_version"]=version.into();v.as_object_mut().unwrap().remove("installed_skills");v.as_object_mut().unwrap().remove("skill_policy");let restored=EcosystemStore::from_snapshot(serde_json::from_value(v).unwrap()).unwrap();assert_eq!(restored.snapshot().schema_version,yanban_core::ecosystem::ECOSYSTEM_SCHEMA_VERSION);}let r=root();let data=DesktopEcosystem::open(r.join("eco")).unwrap();let item=data.skills.import_bytes("one.md",md("persist-rule","[]").as_bytes(),1).unwrap();data.update(|s|s.install_skill(item,false)).unwrap();data.update(|s|s.set_skill_enabled("persist-rule",Some("task:5"),false)).unwrap();drop(data);let data=DesktopEcosystem::open(r.join("eco")).unwrap();assert!(!data.snapshot().unwrap().skill_policy.enabled("persist-rule",Some("task:5")));let portable=data.update(|s|Ok(s.portable_snapshot())).unwrap();assert!(portable.installed_skills[0].source.location.is_empty());drop(data);fs::remove_dir_all(r).unwrap();}
 #[test]fn git_protocol_and_credential_urls_rejected_without_clone(){let r=root();let lib=SkillLibrary::open(r.join("lib")).unwrap();for url in ["file:///C:/local","http://example.com/repo","ssh://example.com/repo","https://token@example.com/repo","https://example.com/repo?token=x"]{assert!(lib.import_git(url,"",1).is_err());}drop(lib);fs::remove_dir_all(r).unwrap();}
 #[test]fn confirmation_cannot_cross_agent_or_run_modified_script(){let r=root();let lib=SkillLibrary::open(r.join("lib")).unwrap();let bytes=archive(vec![("SKILL.md",md("grant-rule",r#"["check.rhai"]"#).into_bytes()),("check.rhai",b"1 + 1".to_vec())]);let item=lib.import_bytes("test.zip",&bytes,1).unwrap();let g=lib.request_script(&item,"check.rhai","task:1").unwrap();assert!(lib.execute_script(&item,&g.token,"task:2",true).is_err());let g=lib.request_script(&item,"check.rhai","task:1").unwrap();fs::write(r.join("lib/packages").join(&item.content_sha256).join("check.rhai"),b"2 + 2").unwrap();assert!(lib.execute_script(&item,&g.token,"task:1",true).is_err());drop(lib);fs::remove_dir_all(r).unwrap();}
+#[test]fn folder_import_preserves_structure_strips_wrapper_and_rejects_bad() {
+    let r=root();let lib=SkillLibrary::open(r.join("lib")).unwrap();
+    // Single wrapper directory: structure under it preserved, wrapper stripped to package root.
+    let files=vec![
+        ("myskill/SKILL.md".to_string(), md("folder-rule", r#"["scripts/run.rhai"]"#).into_bytes()),
+        ("myskill/scripts/run.rhai".to_string(), b"1+1".to_vec()),
+        ("myskill/resources/data.txt".to_string(), b"hello".to_vec()),
+    ];
+    let item=lib.import_folder(&files,1).unwrap();
+    assert_eq!(item.skill.id,"folder-rule");
+    assert_eq!(item.source.kind,"directory");
+    assert!(item.files.iter().any(|f|f.path=="SKILL.md"));
+    assert!(item.files.iter().any(|f|f.path=="scripts/run.rhai" && f.script));
+    assert!(item.files.iter().any(|f|f.path=="resources/data.txt"));
+    // Root SKILL.md (no wrapper) also accepted.
+    assert_eq!(lib.import_folder(&[("SKILL.md".to_string(),md("flat-rule","[]").into_bytes())],1).unwrap().skill.id,"flat-rule");
+    // Missing root SKILL.md, empty folder, and undeclared script all rejected with clear errors.
+    assert!(lib.import_folder(&[("x.txt".to_string(),b"x".to_vec())],1).is_err());
+    assert!(lib.import_folder(&[],1).is_err());
+    let bad=vec![("p/SKILL.md".to_string(),md("bad-rule","[]").into_bytes()),("p/run.py".to_string(),b"print(1)".to_vec())];
+    assert!(lib.import_folder(&bad,1).is_err());
+    drop(lib);fs::remove_dir_all(r).unwrap();
+}
+#[test]fn imported_folder_skill_injects_with_expert_then_disable_stops_injection() {
+    let r=root();let lib=SkillLibrary::open(r.join("lib")).unwrap();
+    let files=vec![("pkg/SKILL.md".to_string(), md("folder-inject", r#"["scripts/x.rhai"]"#).into_bytes()),("pkg/scripts/x.rhai".to_string(), b"40 + 2".to_vec())];
+    let item=lib.import_folder(&files,1).unwrap();
+    let mut store=EcosystemStore::default();store.install_skill(item,false).unwrap();
+    let sel=Selection::new("coder",vec!["folder-inject".into()],vec!["filesystem".into()]);
+    store.set_selection(sel.clone()).unwrap();
+    let ctx=store.directives(&sel).unwrap();
+    assert!(ctx.contains("代码开发、审查与验收"),"expert prompt 应与技能块共存");
+    assert!(ctx.contains("技能规则已生效-73"),"导入技能应真注入");
+    assert!(ctx.contains("触发："),"注入块应带触发条件交模型按需应用");
+    store.set_skill_enabled("folder-inject",None,false).unwrap();
+    assert!(!store.skill_directives(&sel,&[]).unwrap().contains("技能规则已生效-73"),"停用后不再注入");
+    drop(lib);fs::remove_dir_all(r).unwrap();
+}

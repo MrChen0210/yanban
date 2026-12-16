@@ -7,7 +7,8 @@ fn catalog(services:&Services)->Result<core::ecosystem::EcosystemStore,String>{c
 #[derive(Serialize)]
 pub struct SkillAgent{scope:String,name:String,skill_ids:Vec<String>}
 #[derive(Serialize)]
-pub struct SkillView{skills:Vec<Skill>,installed:Vec<InstalledSkill>,policy:core::skills::SkillPolicy,agents:Vec<SkillAgent>,selection:Selection,library_path:String}
+pub struct SkillView{skills:Vec<Skill>,installed:Vec<InstalledSkill>,policy:core::skills::SkillPolicy,agents:Vec<SkillAgent>,selection:Selection,library_path:String,/// The exact `<yanban-skills>` block the current selection injects at send time (disabled skills already removed).
+    injection:String}
 #[tauri::command]
 pub fn skill_library(services:tauri::State<'_,Services>)->Result<SkillView,String>{
     let c=catalog(&services)?;let snapshot=c.snapshot();let mut agents=Vec::new();
@@ -15,7 +16,8 @@ pub fn skill_library(services:tauri::State<'_,Services>)->Result<SkillView,Strin
     for team in c.teams(){for(i,m)in team.members.iter().enumerate(){agents.push(SkillAgent{scope:format!("team:{}:member:{i}",team.id),name:format!("{} · 成员{} · {}",team.name,i+1,m.expert_id),skill_ids:c.expert_selection(&m.expert_id)?.skill_ids});}agents.push(SkillAgent{scope:format!("team:{}:leader",team.id),name:format!("{} · 团长",team.name),skill_ids:c.expert_selection(&team.leader.expert_id)?.skill_ids});}
     for task in services.session.snapshot()?.tasks{let t=services.session.thread(task.id)?;agents.push(SkillAgent{scope:format!("task:{}",task.id),name:format!("Agent #{} · {}",task.id,task.title),skill_ids:t.selection.skill_ids});}
     for a in &mut agents{if let Some(add)=snapshot.skill_policy.selected_agents.get(&a.scope){a.skill_ids.extend(add.iter().cloned());a.skill_ids.sort();a.skill_ids.dedup();}}
-    Ok(SkillView{skills:c.skills(),installed:snapshot.installed_skills,policy:snapshot.skill_policy,selection:snapshot.selection,agents,library_path:services.eco.skills.location()})
+    let injection=c.skill_directives(&snapshot.selection,&[]).unwrap_or_default();
+    Ok(SkillView{skills:c.skills(),installed:snapshot.installed_skills,policy:snapshot.skill_policy,selection:snapshot.selection,agents,library_path:services.eco.skills.location(),injection})
 }
 fn report(services:&Services,result:Result<InstalledSkill,String>)->InstallReport{
     let out=match result{Ok(item)=>{let id=item.skill.id.clone();let files=item.files.len();let bytes=item.files.iter().map(|f|f.bytes).sum();let scripts=item.files.iter().filter(|f|f.script).count();match services.eco.update(|s|s.install_skill(item.clone(),false)){Ok(())=>InstallReport{installed:1,rejected:0,skill_id:Some(id),message:"安装成功；脚本未执行".into(),files,bytes,scripts_quarantined:scripts},Err(e)=>{if !services.eco.snapshot().map(|s|s.installed_skills.iter().any(|i|i.content_sha256==item.content_sha256)).unwrap_or(true){let _=services.eco.skills.remove_package(&item);}else{let _=services.eco.skills.remove_repo(&item.source);}rejected(e)}}},Err(e)=>rejected(e)};
@@ -26,6 +28,11 @@ fn rejected(message:String)->InstallReport{InstallReport{installed:0,rejected:1,
 pub async fn install_skill_path(path:String,services:tauri::State<'_,Services>)->Result<InstallReport,String>{let eco=services.eco.clone();let r=tauri::async_runtime::spawn_blocking(move||eco.skills.import_path(std::path::Path::new(&path),ecosystem::now_ms())).await.map_err(|_|"安装任务失败")?;Ok(report(&services,r))}
 #[tauri::command]
 pub async fn install_skill_file(filename:String,bytes:Vec<u8>,services:tauri::State<'_,Services>)->Result<InstallReport,String>{let eco=services.eco.clone();let r=tauri::async_runtime::spawn_blocking(move||eco.skills.import_bytes(&filename,&bytes,ecosystem::now_ms())).await.map_err(|_|"安装任务失败")?;Ok(report(&services,r))}
+#[derive(serde::Deserialize)]
+pub struct SkillUpload{pub path:String,pub bytes:Vec<u8>}
+/// Install a skill from a selected folder while preserving its internal structure.
+#[tauri::command]
+pub async fn install_skill_folder(files:Vec<SkillUpload>,services:tauri::State<'_,Services>)->Result<InstallReport,String>{let eco=services.eco.clone();let pairs:Vec<(String,Vec<u8>)>=files.into_iter().map(|f|(f.path,f.bytes)).collect();let r=tauri::async_runtime::spawn_blocking(move||eco.skills.import_folder(&pairs,ecosystem::now_ms())).await.map_err(|_|"安装任务失败")?;Ok(report(&services,r))}
 #[tauri::command]
 pub async fn install_skill_git(url:String,subdirectory:String,services:tauri::State<'_,Services>)->Result<InstallReport,String>{let eco=services.eco.clone();let r=tauri::async_runtime::spawn_blocking(move||eco.skills.import_git(&url,&subdirectory,ecosystem::now_ms())).await.map_err(|_|"Git任务失败")?;Ok(report(&services,r))}
 #[tauri::command]
