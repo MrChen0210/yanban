@@ -291,7 +291,9 @@ function renderSession(snapshot, preserveView = false) {
   if (!activePanel()) $('phone-title').textContent = snapshot.title || '研伴';
   const channel = window.ModelUI?.registry().channels.find(c=>c.id===snapshot.channel_id)?.name || snapshot.channel_id;
   const model = snapshot.model || app?.default_xingchi_model || 'gpt-6.3-astra';
-  $('header-model').textContent = `${channel} · ${model}${snapshot.reasoning_effort ? ' · '+snapshot.reasoning_effort : ''}${snapshot.pending_model ? ` → ${snapshot.pending_model}（下一轮）` : ''}`;
+  const hm = $('header-model'); hm.replaceChildren();
+  const hmMark = window.ModelUI?.mark?.(snapshot.channel_id); if (hmMark) hm.append(hmMark);
+  hm.append(document.createTextNode(`${channel} · ${model}${snapshot.reasoning_effort ? ' · '+snapshot.reasoning_effort : ''}${snapshot.pending_model ? ` → ${snapshot.pending_model}（下一轮）` : ''}`));
   renderStatus();
   renderTasks();
   renderStream();

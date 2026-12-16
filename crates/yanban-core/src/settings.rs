@@ -10,6 +10,21 @@ pub struct ChannelPreference {
     pub endpoint: String,
     pub key_env: String,
 }
+/// A user-defined provider that reuses the OpenAI-compatible chat discovery and
+/// execution seam. Only an endpoint and an environment-variable *name* are kept;
+/// the secret itself never enters the config (it is read from the environment).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct CustomProvider {
+    pub id: String,
+    pub name: String,
+    /// Channel kind: only "chat" is user-creatable today (OpenAI-compatible).
+    pub kind: String,
+    pub endpoint: String,
+    pub key_env: String,
+    /// Icon key shared with the built-in channel palette (star/gateway/cloud/local/…).
+    pub icon: String,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -24,9 +39,10 @@ pub struct Settings {
     pub default_model: String,
     pub default_effort: Option<String>,
     pub channels: BTreeMap<String, ChannelPreference>,
+    pub custom_channels: Vec<CustomProvider>,
 }
 impl Default for Settings {
-    fn default() -> Self { Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),channels:BTreeMap::new() } }
+    fn default() -> Self { Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),channels:BTreeMap::new(),custom_channels:Vec::new() } }
 }
 impl Settings {
     pub fn validate(&self) -> Result<(),String> {
@@ -39,9 +55,22 @@ impl Settings {
             if !c.endpoint.is_empty(){crate::usage::safe_url(&c.endpoint).map_err(|_|"模型地址无效；禁止内联凭据/查询密钥")?;}
             if !c.key_env.is_empty() && (c.key_env.len()>128 || !c.key_env.chars().all(|x|x.is_ascii_alphanumeric()||x=='_') || c.key_env.starts_with(|x:char|x.is_ascii_digit())) {return Err("只填写凭据环境变量名，不能填写密钥".into());}
         }
+        if self.custom_channels.len()>32 {return Err("自定义提供方数量超过上限".into());}
+        let mut seen=std::collections::BTreeSet::new();
+        for cp in &self.custom_channels {
+            if cp.id.is_empty() || cp.id.len()>64 || !cp.id.chars().all(|x|x.is_ascii_alphanumeric()||x=='-'||x=='_'||x==':') || cp.id.starts_with(|x:char|x.is_ascii_digit()) {return Err("自定义提供方标识无效（仅字母数字-_：，且不以数字开头）".into());}
+            if cp.id=="xingchi"||cp.id=="magpie"||cp.id.starts_with("magpie:") {return Err("自定义提供方标识与内置通道冲突".into());}
+            if !seen.insert(cp.id.clone()) {return Err("自定义提供方标识重复".into());}
+            if cp.name.trim().is_empty() || cp.name.len()>80 || cp.name.chars().any(char::is_control) {return Err("自定义提供方名称无效".into());}
+            if cp.kind!="chat" {return Err("自定义提供方目前仅支持 chat（OpenAI 兼容）类型".into());}
+            if cp.icon.len()>24 || cp.icon.chars().any(char::is_control) {return Err("自定义提供方图标无效".into());}
+            if cp.endpoint.is_empty(){return Err("自定义提供方需填写 API 地址".into());}
+            crate::usage::safe_url(&cp.endpoint).map_err(|_|"模型地址无效；禁止内联凭据/查询密钥")?;
+            if !cp.key_env.is_empty() && (cp.key_env.len()>128 || !cp.key_env.chars().all(|x|x.is_ascii_alphanumeric()||x=='_') || cp.key_env.starts_with(|x:char|x.is_ascii_digit())) {return Err("只填写凭据环境变量名，不能填写密钥".into());}
+        }
         Ok(())
     }
-    pub fn portable(&self)->Self {let mut p=self.clone();for c in p.channels.values_mut(){c.executable.clear();c.key_env.clear();c.endpoint.clear();}p}
+    pub fn portable(&self)->Self {let mut p=self.clone();for c in p.channels.values_mut(){c.executable.clear();c.key_env.clear();c.endpoint.clear();}for cp in p.custom_channels.iter_mut(){cp.endpoint.clear();cp.key_env.clear();}p}
 }
 pub struct Store { value:Mutex<Settings>, directory:PathBuf }
 impl Store {

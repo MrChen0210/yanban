@@ -30,6 +30,11 @@ pub fn definitions()->Vec<Channel>{
     for (id,n) in [("deepseek","DeepSeek"),("dashscope","通义 · 百炼"),("volcengine","豆包 · 火山"),("zhipu","智谱"),("kimi","Kimi"),("minimax","MiniMax"),("hunyuan","腾讯混元"),("qianfan","百度千帆"),("siliconflow","硅基流动")] {v.push(definition(id,n,n,"chat","cloud"));}
     v.push(definition("ollama","Ollama","本地服务","ollama","local"));v.push(definition("lmstudio","LM Studio","本地服务","chat","local"));v
 }
+/// Map user-defined providers (OpenAI-compatible chat) into discoverable channels.
+/// Their endpoint/key_env live on the CustomProvider itself (see `endpoint`).
+pub fn custom_definitions(list:&[crate::settings::CustomProvider])->Vec<Channel>{
+    list.iter().map(|cp|definition(&cp.id,&cp.name,&cp.name,"chat",if cp.icon.is_empty(){"cloud"}else{cp.icon.as_str()})).collect()
+}
 impl Hub {
     /// A vendor without GET /models can be used only after an explicit model-ID request succeeds.
     pub async fn verify_configured_model(&self,id:&str,model:&str,context:DiscoveryContext)->Result<(),String>{
@@ -44,7 +49,17 @@ impl Hub {
         c.models=vec![raw_model(model,"用户明确填写ID，真实Chat请求验证")];c.status="available".into();c.catalogue_source="用户指定模型ID，经真实请求验证（非完整目录）".into();c.detail="该模型ID的真实请求已成功；来源未报告思考等级，未推断max。重新探测将重新核对目录。".into();c.checked_at_ms=now();Ok(())
     }
     pub fn new(settings:Arc<Store>)->Arc<Self>{Arc::new(Self{settings,snapshot:Mutex::new(Snapshot{schema_version:1,channels:definitions(),checked_at_ms:0}),refresh:tokio::sync::Mutex::new(())})}
-    pub fn snapshot(&self)->Result<Snapshot,String>{let mut s=self.snapshot.lock().map_err(|_|"模型注册表不可用")?.clone();let p=self.settings.get()?;for c in &mut s.channels {if let Some(x)=p.channels.get(&c.id){c.enabled=x.enabled;}}Ok(s)}
+    pub fn snapshot(&self)->Result<Snapshot,String>{
+        let mut s=self.snapshot.lock().map_err(|_|"模型注册表不可用")?.clone();let p=self.settings.get()?;
+        let builtin:std::collections::BTreeSet<String>=definitions().into_iter().map(|c|c.id).collect();
+        let custom_ids:std::collections::BTreeSet<String>=p.custom_channels.iter().map(|c|c.id.clone()).collect();
+        // Keep built-in channels (+ magpie subgroups) and live custom ids; drop deleted customs.
+        s.channels.retain(|c|c.id.starts_with("magpie:")||builtin.contains(&c.id)||custom_ids.contains(&c.id));
+        // Surface newly added custom providers immediately, before the next discovery.
+        for cp in &p.custom_channels {if !s.channels.iter().any(|c|c.id==cp.id){let mut c=definition(&cp.id,&cp.name,&cp.name,"chat",if cp.icon.is_empty(){"cloud"}else{cp.icon.as_str()});c.detail="尚未探测".into();s.channels.push(c);}}
+        for c in &mut s.channels {if let Some(x)=p.channels.get(&c.id){c.enabled=x.enabled;}else if custom_ids.contains(&c.id){c.enabled=true;}}
+        Ok(s)
+    }
     pub fn validate(&self,id:&str,model:&str,effort:Option<&str>)->Result<(),String>{
         let s=self.snapshot()?;let c=s.channels.iter().find(|c|c.id==id).ok_or("未知智能体/通道")?;
         if !c.usable(){return Err(format!("{}：{}。{}",c.name,c.detail,c.guidance));}
@@ -53,10 +68,11 @@ impl Hub {
     }
     pub async fn discover(&self,context:DiscoveryContext)->Result<Snapshot,String>{
         let _guard=self.refresh.lock().await;let settings=self.settings.get()?;
+        let mut defs=definitions();defs.extend(custom_definitions(&settings.custom_channels));
         let mut work=tokio::task::JoinSet::new();
-        for c in definitions(){let p=settings.clone();let ctx=context.clone();work.spawn(async move {discover_one(c,&p,&ctx).await});}
+        for c in &defs{let c=c.clone();let p=settings.clone();let ctx=context.clone();work.spawn(async move {discover_one(c,&p,&ctx).await});}
         let mut map=BTreeMap::new();while let Some(r)=work.join_next().await {let channels=r.map_err(|_|"探测工作中断")?;for c in channels{map.insert(c.id.clone(),c);}}
-        let mut channels=vec![];for d in definitions(){if let Some(c)=map.remove(&d.id){channels.push(c);}if d.id=="magpie"{let keys:Vec<_>=map.keys().filter(|k|k.starts_with("magpie:")).cloned().collect();for k in keys{channels.push(map.remove(&k).unwrap());}}}
+        let mut channels=vec![];for d in &defs{if let Some(c)=map.remove(&d.id){channels.push(c);}if d.id=="magpie"{let keys:Vec<_>=map.keys().filter(|k|k.starts_with("magpie:")).cloned().collect();for k in keys{channels.push(map.remove(&k).unwrap());}}}
         channels.extend(map.into_values());let s=Snapshot{schema_version:1,channels,checked_at_ms:now()};*self.snapshot.lock().map_err(|_|"模型注册表不可用")?=s.clone();Ok(s)
     }
     pub async fn chat_once(&self,id:&str,model:&str,effort:Option<&str>,input:&Value,tools:Value,context:DiscoveryContext,task_id:u64,usage:&Arc<crate::usage::Hub>,publish:impl FnMut(crate::generation::Delta)->Result<(),String>)->Result<Value,String>{
@@ -117,6 +133,13 @@ async fn read_json(mut r:reqwest::Response)->Result<Value,String>{let mut b=vec!
 fn endpoint(c:&Channel,p:&Settings,ctx:&DiscoveryContext)->Result<(String,Option<String>),String>{
     if c.id=="xingchi"{return Ok((ctx.xingchi_endpoint.clone(),ctx.xingchi_key.clone()));}
     if c.id=="magpie"||c.id.starts_with("magpie:"){let m=ctx.magpie.as_ref().ok_or("未导入Magpie")?;return Ok((m.base_url.clone(),m.api_key_env.as_ref().and_then(|e|std::env::var(e).ok())));}
+    if let Some(cp)=p.custom_channels.iter().find(|x|x.id==c.id){
+        let url=cp.endpoint.trim();if url.is_empty(){return Err("自定义提供方未配置API地址".into());}
+        let u=reqwest::Url::parse(url).map_err(|_|"地址无效")?;let local=u.host_str().is_some_and(|h|h=="127.0.0.1"||h=="localhost"||h=="[::1]");
+        let key=if cp.key_env.is_empty(){None}else{std::env::var(&cp.key_env).ok().filter(|x|!x.is_empty())};
+        if !local&&key.is_none(){return Err("尚未授权：配置凭据环境变量".into());}
+        return Ok((url.into(),key));
+    }
     let pref=p.channels.get(&c.id);let default=match c.id.as_str(){"ollama"=>"http://127.0.0.1:11434","lmstudio"=>"http://127.0.0.1:1234/v1",_=>""};
     let url=pref.map(|x|x.endpoint.as_str()).filter(|s|!s.is_empty()).unwrap_or(default);if url.is_empty(){return Err("未配置模型API地址及授权".into());}crate::usage::safe_url(url).map_err(|_|"模型地址无效")?;
     let key=pref.and_then(|x|std::env::var(&x.key_env).ok()).filter(|x|!x.is_empty());
@@ -300,6 +323,24 @@ pub async fn codex_cli_reply(prompt:&str,model:&str,effort:&str,limit:Duration)-
         assert_eq!(m[4].efforts[0].value,"medium");
     }
     #[tokio::test] async fn unconfigured_channels_cannot_execute(){let d=std::env::temp_dir().join(format!("yanban-registry-{}",std::process::id()));let h=Hub::new(Arc::new(Store::open(d.clone()).unwrap()));assert!(h.validate("antigravity-agy","invented",None).is_err());std::fs::remove_dir_all(d).unwrap();}
+    #[test] fn custom_provider_becomes_chat_channel_and_uses_its_endpoint(){
+        let cp=crate::settings::CustomProvider{id:"my-endpoint".into(),name:"我的端点".into(),kind:"chat".into(),endpoint:"http://127.0.0.1:9999/v1".into(),key_env:String::new(),icon:"cloud".into()};
+        let defs=custom_definitions(std::slice::from_ref(&cp));assert_eq!(defs.len(),1);
+        assert_eq!(defs[0].id,"my-endpoint");assert_eq!(defs[0].kind,"chat");assert_eq!(defs[0].name,"我的端点");
+        let mut p=Settings::default();p.custom_channels.push(cp);
+        // endpoint() must resolve from the CustomProvider itself (local → no key needed).
+        let (url,key)=endpoint(&defs[0],&p,&DiscoveryContext::default()).unwrap();
+        assert_eq!(url,"http://127.0.0.1:9999/v1");assert!(key.is_none());
+    }
+    #[test] fn custom_provider_ids_are_validated(){
+        let mut p=Settings::default();
+        p.custom_channels.push(crate::settings::CustomProvider{id:"xingchi".into(),name:"x".into(),kind:"chat".into(),endpoint:"http://127.0.0.1:1/v1".into(),key_env:String::new(),icon:"cloud".into()});
+        assert!(p.validate().is_err(),"id must not collide with builtin");
+        p.custom_channels[0].id="my-p".into();p.custom_channels[0].endpoint="https://user:pw@host/v1".into();
+        assert!(p.validate().is_err(),"inline credentials must be rejected");
+        p.custom_channels[0].endpoint="https://api.example.com/v1".into();
+        assert!(p.validate().is_ok());
+    }
     #[cfg(windows)]
     #[tokio::test] async fn cli_timeout_terminates_and_suppresses_raw_diagnostics(){
         let path="C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";

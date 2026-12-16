@@ -54,7 +54,10 @@
         b.dataset.id = id; b.title = task.title + '\n' + location(task) + '\n' + task.channel_id + ' / ' + task.model;
         b.setAttribute('aria-label', task.title + (task.unread ? '，未读' : '') + (task.pinned ? '，置顶' : ''));
         const badge = el('span', 'task-badge', task.state_label); badge.dataset.state = task.state;
-        b.append(el('span', 'task-text', task.title), badge, el('small', 'task-location', location(task)));
+        const modelLine = el('span', 'task-model');
+        const mk = window.ModelUI?.mark?.(task.channel_id); if (mk) modelLine.append(mk);
+        modelLine.append(el('span', 'task-model-text', (task.model || task.channel_id) + (task.reasoning_effort ? ' · ' + task.reasoning_effort : '')));
+        b.append(el('span', 'task-text', task.title), badge, modelLine, el('small', 'task-location', location(task)));
         b.onfocus = () => select(id);
         b.onclick = async () => { select(id); closeMenus(); try { renderSession(await invoke('select_task', { taskId: id })); setView(null); notice(); } catch (e) { notice(String(e)); } };
         const more = el('button', 'task-more', '…'); more.id = 'task-more-' + id;
