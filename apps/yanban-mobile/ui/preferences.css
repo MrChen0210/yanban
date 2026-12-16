@@ -87,3 +87,8 @@
   .provider-model{grid-template-columns:minmax(0,1fr)}
   .provider-levels{justify-content:flex-start}
 }
+/* 简单模式（同步桌面）：隐藏思考等级与快捷操作，用默认等级 */
+.simple-mode .effort-list,.simple-mode .effort-caption,.simple-mode .quick-actions{display:none!important}
+/* 模型收藏星标：可单独点击，不触发整行选择；适配触屏 */
+.fav-star{display:inline-flex;align-items:center;justify-content:center;width:20px;flex:0 0 auto;font-size:15px;line-height:1;color:var(--quiet);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fav-star.on{color:#e0a400}

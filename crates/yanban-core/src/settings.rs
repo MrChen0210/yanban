@@ -25,6 +25,15 @@ pub struct CustomProvider {
     /// Icon key shared with the built-in channel palette (star/gateway/cloud/local/…).
     pub icon: String,
 }
+/// A pinned "favorite" model in the provider picker. Stores only the channel id
+/// and model id (never a secret). Favorites are advisory shortcuts: the picker
+/// still validates the model against the live catalogue before use.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct FavoriteModel {
+    pub channel_id: String,
+    pub model: String,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -34,6 +43,11 @@ pub struct Settings {
     pub text_size: String,
     pub send_shortcut: String,
     pub show_quick_actions: bool,
+    /// Simplified UI mode: the composer/provider picker hide advanced controls
+    /// (reasoning-effort selector, quick actions) and run with sensible defaults.
+    pub simple_mode: bool,
+    /// User-pinned provider models, shown first in the model picker.
+    pub favorite_models: Vec<FavoriteModel>,
     pub timeout_seconds: u64,
     pub default_channel: String,
     pub default_model: String,
@@ -42,7 +56,7 @@ pub struct Settings {
     pub custom_channels: Vec<CustomProvider>,
 }
 impl Default for Settings {
-    fn default() -> Self { Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),channels:BTreeMap::new(),custom_channels:Vec::new() } }
+    fn default() -> Self { Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,simple_mode:false,favorite_models:Vec::new(),timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),channels:BTreeMap::new(),custom_channels:Vec::new() } }
 }
 impl Settings {
     pub fn validate(&self) -> Result<(),String> {
@@ -56,6 +70,13 @@ impl Settings {
             if !c.key_env.is_empty() && (c.key_env.len()>128 || !c.key_env.chars().all(|x|x.is_ascii_alphanumeric()||x=='_') || c.key_env.starts_with(|x:char|x.is_ascii_digit())) {return Err("只填写凭据环境变量名，不能填写密钥".into());}
         }
         if self.custom_channels.len()>32 {return Err("自定义提供方数量超过上限".into());}
+        if self.favorite_models.len()>32 {return Err("模型收藏数量超过上限".into());}
+        let mut fav_seen=std::collections::BTreeSet::new();
+        for f in &self.favorite_models {
+            if f.channel_id.trim().is_empty() || f.channel_id.len()>80 || f.channel_id.chars().any(char::is_control) {return Err("收藏模型的通道标识无效".into());}
+            if f.model.trim().is_empty() || f.model.len()>200 || f.model.chars().any(char::is_control) {return Err("收藏模型标识无效".into());}
+            if !fav_seen.insert((f.channel_id.clone(), f.model.clone())) {return Err("收藏模型重复".into());}
+        }
         let mut seen=std::collections::BTreeSet::new();
         for cp in &self.custom_channels {
             if cp.id.is_empty() || cp.id.len()>64 || !cp.id.chars().all(|x|x.is_ascii_alphanumeric()||x=='-'||x=='_'||x==':') || cp.id.starts_with(|x:char|x.is_ascii_digit()) {return Err("自定义提供方标识无效（仅字母数字-_：，且不以数字开头）".into());}
@@ -99,4 +120,17 @@ impl Store {
     #[test] fn secrets_and_unbounded_timeout_are_rejected(){let mut v=Settings::default();v.timeout_seconds=301;assert!(v.validate().is_err());v.timeout_seconds=120;v.channels.insert("x".into(),ChannelPreference{endpoint:"https://user:secret@example.org/v1".into(),..Default::default()});assert!(v.validate().is_err());}
     #[test] fn portable_settings_drop_machine_bindings(){let mut v=Settings::default();v.channels.insert("x".into(),ChannelPreference{executable:"C:/cli.exe".into(),key_env:"PRIVATE_KEY".into(),..Default::default()});let p=v.portable();assert!(p.channels["x"].executable.is_empty());assert!(p.channels["x"].key_env.is_empty());}
     #[test] fn default_xingchi_model_migrates_without_touching_custom_choices(){let d=std::env::temp_dir().join(format!("yanban-model-migration-{}",std::process::id()));fs::create_dir_all(&d).unwrap();let mut old=Settings::default();old.default_model="gpt-6.1-sol".into();fs::write(d.join("settings-v1.json"),serde_json::to_vec(&old).unwrap()).unwrap();assert_eq!(Store::open(d.clone()).unwrap().get().unwrap().default_model,crate::DEFAULT_MODEL);let mut custom=old;custom.default_model="gpt-custom".into();fs::write(d.join("settings-v1.json"),serde_json::to_vec(&custom).unwrap()).unwrap();assert_eq!(Store::open(d.clone()).unwrap().get().unwrap().default_model,"gpt-custom");fs::remove_dir_all(d).unwrap();}
+    #[test] fn favorites_and_simple_mode_roundtrip_and_validate(){
+        // Old JSON without the new fields still loads (defaults fill in).
+        let legacy:Settings=serde_json::from_str(r#"{"schema_version":1}"#).unwrap();
+        assert!(!legacy.simple_mode);
+        assert!(legacy.favorite_models.is_empty());
+        // Valid favorites/simple mode persist through save/get.
+        let d=std::env::temp_dir().join(format!("yanban-favorites-{}",std::process::id()));let s=Store::open(d.clone()).unwrap();let mut v=s.get().unwrap();
+        v.simple_mode=true;v.favorite_models=vec![FavoriteModel{channel_id:"magpie".into(),model:"codearts/deepseek-v4.1-flash-1017".into()}];
+        let saved=s.save(v).unwrap();assert!(saved.simple_mode);assert_eq!(Store::open(d.clone()).unwrap().get().unwrap().favorite_models.len(),1);fs::remove_dir_all(d).unwrap();
+        // Invalid / duplicate favorites are rejected.
+        let mut bad=Settings::default();bad.favorite_models=vec![FavoriteModel{channel_id:"".into(),model:"m".into()}];assert!(bad.validate().is_err());
+        let mut dup=Settings::default();let f=FavoriteModel{channel_id:"magpie".into(),model:"m".into()};dup.favorite_models=vec![f.clone(),f];assert!(dup.validate().is_err());
+    }
 }

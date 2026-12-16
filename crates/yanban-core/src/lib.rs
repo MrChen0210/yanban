@@ -30,6 +30,7 @@ pub mod documents;
 pub mod analysis;
 pub mod research;
 pub mod rules;
+pub mod prompt;
 pub mod provider_presets;
 pub mod vision;
 pub mod productivity;

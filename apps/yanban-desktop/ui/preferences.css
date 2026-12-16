@@ -247,3 +247,11 @@
   .provider-levels{justify-content:flex-start}
 }
 
+/* 简单模式：隐藏思考等级选择与快捷操作，直接使用各模型默认等级 */
+.simple-mode .effort-list,
+.simple-mode .effort-caption,
+.simple-mode .quick-actions{display:none!important}
+/* 模型收藏星标：可单独点击，不触发整行选择 */
+.fav-star{display:inline-flex;align-items:center;justify-content:center;width:16px;flex:0 0 auto;font-size:13px;line-height:1;color:var(--muted);cursor:pointer}
+.fav-star.on{color:#e0a400}
+

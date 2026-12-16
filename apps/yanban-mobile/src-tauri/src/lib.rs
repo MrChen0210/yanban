@@ -240,12 +240,50 @@ fn list_scheduled_tasks(services: tauri::State<'_, Services>) -> Result<Vec<Sche
     Ok(services.eco.snapshot()?.schedules)
 }
 
-fn resolve_channel(services: &Services, channel_id: &str, model: Option<String>, reasoning_effort: Option<String>) -> Result<(String, String), String> {
-    let channel_id = if channel_id.trim().is_empty() { "xingchi" } else { channel_id.trim() };
-    let model=model.filter(|m|!m.is_empty()).unwrap_or_else(agents::default_xingchi_model);
-    let effort=if channel_id=="xingchi"{reasoning_effort.as_deref().or(Some("max"))}else{reasoning_effort.as_deref()};
-    services.executor.models.validate(channel_id,&model,effort)?;
-    Ok((channel_id.into(),model))
+fn resolve_channel(services: &Services, channel_id: &str, model: Option<String>, reasoning_effort: Option<String>) -> Result<(String, String, Option<String>), String> {
+    let settings = services.executor.models.settings.get().unwrap_or_default();
+    let snapshot = services.executor.models.snapshot()?;
+    let usable = |id: &str| snapshot.channels.iter().any(|c| c.id == id && c.usable());
+    let requested = channel_id.trim();
+    // Preference: the explicitly requested channel if it is usable, otherwise the
+    // Magpie gateway (CodeArts) when available, then 星驰 as the last resort.
+    let channel_id = if !requested.is_empty() && usable(requested) {
+        requested.to_string()
+    } else if usable("magpie") {
+        "magpie".to_string()
+    } else if !requested.is_empty() && requested != "xingchi" && snapshot.channels.iter().any(|c| c.id == requested) {
+        requested.to_string()
+    } else {
+        "xingchi".to_string()
+    };
+    // A model id only survives if it actually exists in the resolved channel's
+    // real catalogue; otherwise fall back to a channel default, and if the
+    // channel exposes nothing usable, fail explicitly instead of validating "".
+    let present = |ch: &str, m: &str| snapshot.channels.iter().any(|c| c.id == ch && c.models.iter().any(|x| x.id == m));
+    let mut model = model.filter(|m| !m.is_empty());
+    if let Some(m) = model.clone() { if !present(&channel_id, &m) { model = None; } }
+    let model = model.or_else(|| {
+        if channel_id == "xingchi" {
+            Some(agents::default_xingchi_model())
+        } else if !settings.default_model.is_empty() && present(&channel_id, &settings.default_model) {
+            Some(settings.default_model.clone())
+        } else {
+            snapshot.channels.iter().find(|c| c.id == channel_id).and_then(|c| c.models.first()).map(|m| m.id.clone())
+        }
+    });
+    let model = match model {
+        Some(m) => m,
+        None => return Err(format!("通道 {channel_id} 没有可用模型，请先重新探测目录或显式选择模型")),
+    };
+    // Effort strictly follows the channel's source contract: Magpie uses the saved
+    // default (e.g. max for CodeArts), 星驰 uses its persistent mode.
+    let effort = reasoning_effort.or_else(|| {
+        if channel_id == "magpie" { settings.default_effort.clone() }
+        else if channel_id == "xingchi" { Some("persistent".into()) }
+        else { None }
+    });
+    services.executor.models.validate(&channel_id, &model, effort.as_deref())?;
+    Ok((channel_id, model, effort))
 }
 
 #[tauri::command]
@@ -263,8 +301,8 @@ fn submit_task(
     task_id: Option<u64>,
     services: tauri::State<'_, Services>,
 ) -> Result<Snapshot, String> {
-    let (channel_id, model) = resolve_channel(&services, channel_id.as_deref().unwrap_or("xingchi"), model, reasoning_effort.clone())?;
-    let reasoning_effort=reasoning_effort.or_else(||(channel_id=="xingchi").then(||"max".into()));
+    let (channel_id, model, effort) = resolve_channel(&services, channel_id.as_deref().unwrap_or(""), model, reasoning_effort)?;
+    let reasoning_effort = effort;
     let saved = services.eco.snapshot()?.selection;
     let selection = Selection {
         expert_id: expert_id.unwrap_or(saved.expert_id),
@@ -315,8 +353,8 @@ fn cancel_task(task_id: u64, services: tauri::State<'_, Services>) -> Result<Sna
 
 #[tauri::command]
 fn switch_task_model(task_id: u64, channel_id: String, model: String, reasoning_effort:Option<String>, services: tauri::State<'_, Services>) -> Result<Snapshot, String> {
-    let (channel_id, model) = resolve_channel(&services, &channel_id, Some(model), reasoning_effort.clone())?;
-    services.session.switch_configured(task_id, &channel_id, &model, reasoning_effort.or_else(||(channel_id=="xingchi").then(||"max".into())))
+    let (channel_id, model, effort) = resolve_channel(&services, &channel_id, Some(model), reasoning_effort)?;
+    services.session.switch_configured(task_id, &channel_id, &model, effort)
 }
 
 #[tauri::command]
@@ -332,7 +370,7 @@ fn dispatch_subtask(
     library_item_ids: Option<Vec<String>>,
     services: tauri::State<'_, Services>,
 ) -> Result<Snapshot, String> {
-    let (channel_id, model) = resolve_channel(&services, channel_id.as_deref().unwrap_or("xingchi"), model, reasoning_effort.clone())?;
+    let (channel_id, model, effort) = resolve_channel(&services, channel_id.as_deref().unwrap_or(""), model, reasoning_effort)?;
     let saved = services.eco.snapshot()?.selection;
     let selection = Selection {
         expert_id: expert_id.unwrap_or(saved.expert_id),
@@ -341,7 +379,6 @@ fn dispatch_subtask(
     };
     let library_item_ids = library_item_ids.unwrap_or_default();
     let extra_context = services.eco.auto_context(&selection, &library_item_ids, &prompt)?;
-    let channel_id_copy=channel_id.clone();
     services.session.dispatch_configured(
         parent_task_id,
         SubmitRequest {
@@ -356,7 +393,7 @@ fn dispatch_subtask(
             background: false,
             schedule_id: None,
             task_id: None,
-        }, reasoning_effort.or_else(||(channel_id_copy=="xingchi").then(||"max".into()))
+        }, effort
     )
 }
 
@@ -393,10 +430,35 @@ fn magpie_state(services: tauri::State<'_, Services>) -> Result<MagpieView, Stri
 }
 
 #[tauri::command]
-fn import_magpie(config_json: String, services: tauri::State<'_, Services>) -> Result<MagpieView, String> {
+async fn import_magpie(config_json: String, services: tauri::State<'_, Services>) -> Result<MagpieView, String> {
     let view = services.magpie.import(&config_json, ecosystem::now_ms())?;
     let _ = services.app.emit("magpie-updated", ());
+    // Re-discover so the freshly imported gateway's models and reasoning levels
+    // populate the registry, then adopt CodeArts max as the default when available.
+    if let Ok(snapshot) = services.executor.models.discover(models_ipc::context(&services)).await {
+        adopt_magpie_default(&services, &snapshot);
+    }
     Ok(view)
+}
+
+/// When the Magpie gateway exposes the CodeArts DeepSeek 4.1 Flash model with a
+/// `max` reasoning level, make it the default (channel/model/effort) so new
+/// windows run there; 星驰 remains the fallback when Magpie is absent.
+fn adopt_magpie_default(services: &Services, snapshot: &core::model_registry::Snapshot) {
+    const TARGET: &str = "codearts/deepseek-v4.1-flash-1017";
+    let available = snapshot.channels.iter().any(|c| {
+        c.id == "magpie"
+            && c.usable()
+            && c.models.iter().any(|m| m.id == TARGET && m.efforts.iter().any(|e| e.value == "max"))
+    });
+    if !available {
+        return;
+    }
+    let Ok(mut prefs) = services.executor.models.settings.get() else { return; };
+    prefs.default_channel = "magpie".into();
+    prefs.default_model = TARGET.into();
+    prefs.default_effort = Some("max".into());
+    let _ = services.executor.models.settings.save(prefs);
 }
 
 #[tauri::command]
