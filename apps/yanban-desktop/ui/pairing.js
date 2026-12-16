@@ -14,11 +14,16 @@ window.mountPairing = (root) => {
   const legacy=document.createElement('details');legacy.className='pair-help';legacy.innerHTML='<summary>Muse 本机兼容接口</summary>';
   legacy.append(document.getElementById('muse-status').closest('.settings-card'),document.getElementById('settings-notice'));root.append(legacy);
   let state=null, cloud=false, busy=false, generation=0, expiry=0, timer;
+  const savedRelay=()=>{try{return localStorage.getItem('yanban-relay')||''}catch(_){return ''}};
   const setText=(key,value)=>{if($(key).textContent!==value)$(key).textContent=value;};
   function erase(){expiry=0;$('ticket').hidden=true;$('qr').removeAttribute('src');setText('code','');}
   function render(s){
-    if(!state){if(s.bound?.relay||!s.local_ready)cloud=true;$('address').value=s.bound?.relay||s.default_relay||'';}
+    if(!state){if(s.bound?.relay||!s.local_ready)cloud=true;}
     state=s;
+    // Prefill the relay address so cross-device pairing does not require retyping:
+    // bound relay > build/config default relay > last relay the user used.
+    const prefill=s.bound?.relay||s.default_relay||savedRelay();
+    if(prefill&&!$('address').value)$('address').value=prefill;
     const b=s.bound,i=s.pending;
     if(!i||i.expires_ms!==expiry)erase();
     $('unbind').hidden=!b;if(!b)$('ask').hidden=true;
@@ -36,7 +41,7 @@ window.mountPairing = (root) => {
   async function refresh(){const current=generation;if(busy)return;try{const s=await invoke('pairing_status');if(current===generation&&!busy)render(s);}catch(e){setText('status',String(e));}}
   async function run(fn){if(busy)return;busy=true;generation++;$('begin').disabled=true;try{await fn();render(await invoke('pairing_status'));}catch(e){setText('status',String(e));}finally{busy=false;$('begin').disabled=!cloud&&!state?.local_ready;}}
   for(const key of ['local','cloud'])$(key).onclick=()=>run(async()=>{if((key==='cloud')===cloud)return;if(state?.pending)await invoke('pairing_clear',{unbind:false});erase();cloud=key==='cloud';});
-  $('begin').onclick=()=>run(async()=>{const r=await invoke('pairing_begin',{relay:cloud?$('address').value.trim():null});expiry=r.expires_ms;setText('code',r.code);$('qr').src=r.qr;$('ticket').hidden=false;});
+  $('begin').onclick=()=>run(async()=>{const addr=$('address').value.trim();if(cloud&&addr){try{localStorage.setItem('yanban-relay',addr)}catch(_){}}const r=await invoke('pairing_begin',{relay:cloud?addr:null});expiry=r.expires_ms;setText('code',r.code);$('qr').src=r.qr;$('ticket').hidden=false;});
   $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);setText('copy','已复制');}catch{setText('copy','请选中配对码复制');}setTimeout(()=>setText('copy','复制配对码'),2200);};
   $('unbind').onclick=()=>{$('ask').hidden=false;};$('keep').onclick=()=>{$('ask').hidden=true;};
   for(const key of ['cancel','revoke'])$(key).onclick=()=>run(async()=>{await invoke('pairing_clear',{unbind:key==='revoke'});erase();});

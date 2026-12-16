@@ -135,8 +135,9 @@ async fn discover_one(mut c:Channel,p:&Settings,ctx:&DiscoveryContext)->Vec<Chan
             if c.id=="codex-cli" {
                 match codex_catalogue(&path).await {Ok((models,login))=>{c.catalogue_source="codex app-server · model/list + account/read".into();c.models=models;c.status=if login&&!c.models.is_empty(){"available"}else{"not_logged_in"}.into();c.detail=if login{"CLI报告无需登录或已有授权；实际执行使用CLI当前提供方（不等于ChatGPT订阅）"}else{"未登录/缺少CLI授权"}.into();},Err(e)=>{c.status="error".into();c.detail=e;}}
             }else if c.id=="antigravity-agy" {
-                match run(&path,&["models".into()],None,Duration::from_secs(8)).await.and_then(|s|serde_json::from_str::<Value>(&s).map_err(|_|"agy models 未返回可解析JSON；需可核验目录接缝".into())) {
-                    Ok(v)=>{c.models=parse_models(&v,"agy models");c.catalogue_source="agy models 原始模型/等级字段".into();let logged=v["authenticated"].as_bool().unwrap_or(false)||v["logged_in"].as_bool().unwrap_or(false);c.status=if logged&&!c.models.is_empty(){"available"}else{"not_logged_in"}.into();c.detail=if logged{"CLI已报告授权；使用agy run非交互执行"}else{"模型目录可读，但CLI没有报告登录成功；请登录后重新探测"}.into();},Err(e)=>{c.status="blocked".into();c.detail=e;}}
+                match run(&path,&["models".into()],None,Duration::from_secs(10)).await {
+                    Ok(s)=>{let models=parse_agy_models(&s);if models.is_empty(){c.status="blocked".into();c.detail="agy models 未返回可识别的模型目录；需可核验的目录输出（模型ID<TAB>显示名）".into();}else{c.models=models;c.catalogue_source="agy models 文本目录（模型ID/显示名）".into();c.status="available".into();c.detail="已读取 agy 模型目录；执行使用 agy run 非交互模式（登录态由 CLI 决定）".into();}},
+                    Err(e)=>{c.status="blocked".into();c.detail=e;}}
             }else{c.status="unsupported".into();c.detail="已安装；没有可核验的动态模型/等级目录接缝，暂不能选择执行".into();}
             return vec![c];
         }
@@ -149,7 +150,7 @@ async fn discover_one(mut c:Channel,p:&Settings,ctx:&DiscoveryContext)->Vec<Chan
             c.version=run(&path,&["--version".into()],None,Duration::from_secs(4)).await.ok().and_then(|s|s.lines().find(|l|l.len()<180&&l.chars().any(|x|x.is_ascii_digit())).map(str::to_owned));
         }
     }
-    let result=async {let (url,key)=endpoint(&c,p,ctx)?;if c.id=="xingchi"&&key.is_none(){return Err("星驰未配置授权".into());}let suffix=if c.kind=="ollama"{"api/tags"}else{"models"};c.catalogue_source=format!("GET {suffix}");let mut req=client(8)?.get(format!("{}/{suffix}",url.trim_end_matches('/')));if let Some(k)=key{req=req.bearer_auth(k);}let r=req.send().await.map_err(network_error)?;if !r.status().is_success(){return Err(format!("目录HTTP {}（不回显正文）",r.status().as_u16()));}let v=read_json(r).await?;c.models=parse_models(&v,&c.catalogue_source);if c.models.is_empty(){return Err("服务未返回模型目录".into());}Ok(())}.await;
+    let result=async {let (url,key)=endpoint(&c,p,ctx)?;if c.id=="xingchi"&&key.is_none(){return Err("星驰未配置授权".into());}let suffix=if c.kind=="ollama"{"api/tags"}else{"models"};c.catalogue_source=format!("GET {suffix}");let budget=if c.id=="ollama"||c.id=="lmstudio"{3}else{8};let mut req=client(budget)?.get(format!("{}/{suffix}",url.trim_end_matches('/')));if let Some(k)=key{req=req.bearer_auth(k);}let r=req.send().await.map_err(network_error)?;if !r.status().is_success(){return Err(format!("目录HTTP {}（不回显正文）",r.status().as_u16()));}let v=read_json(r).await?;c.models=parse_models(&v,&c.catalogue_source);if c.models.is_empty(){return Err("服务未返回模型目录".into());}Ok(())}.await;
     if let Err(e)=result {c.status=if e.contains("未配置")||e.contains("未导入"){"unconfigured"}else{"unavailable"}.into();c.detail=e;}else{c.status="available".into();c.detail=format!("真实目录返回{}个模型；任务连接测试单独执行",c.models.len());}
     if c.id=="xingchi" {
         // Persistent is the configured default mode for Xingchi. It is never
@@ -164,11 +165,44 @@ async fn discover_one(mut c:Channel,p:&Settings,ctx:&DiscoveryContext)->Vec<Chan
 }
 pub fn parse_models(v:&Value,source:&str)->Vec<Model>{
     let items=v.as_array().or_else(||v["data"].as_array()).or_else(||v["models"].as_array());let mut result=vec![];
-    for x in items.into_iter().flatten().take(512){let Some(id)=x.as_str().or_else(||x["id"].as_str()).or_else(||x["name"].as_str()) else{continue};if id.is_empty()||id.len()>256||id.chars().any(char::is_control){continue;}let mut m=raw_model(id,source);m.name=x["displayName"].as_str().or_else(||x["display_name"].as_str()).unwrap_or(id).into();
-        if let Some(es)=x["supportedReasoningEfforts"].as_array().or_else(||x["reasoning_efforts"].as_array()){for e in es.iter().take(32){if let Some(value)=e.as_str().or_else(||e["reasoningEffort"].as_str()).or_else(||e["value"].as_str()){if value.len()<=64&&!value.chars().any(char::is_control){m.efforts.push(Effort{value:value.into(),description:e["description"].as_str().unwrap_or("").chars().take(256).collect()});}}}}
+    for x in items.into_iter().flatten().take(512){let Some(id)=x.as_str().or_else(||x["id"].as_str()).or_else(||x["name"].as_str()) else{continue};if id.is_empty()||id.len()>256||id.chars().any(char::is_control){continue;}
+        let mut m=raw_model(id,source);
+        // Only objects carry a friendly display name; bare-string catalogues keep the id.
+        if x.is_object(){m.name=x["displayName"].as_str().or_else(||x["display_name"].as_str()).unwrap_or(id).into();}
+        let mut seen=std::collections::BTreeSet::new();
+        let mut add=|m:&mut Model,value:&str,desc:&str|{let value=value.trim();if !value.is_empty()&&value.len()<=64&&!value.chars().any(char::is_control)&&seen.insert(value.to_string()){m.efforts.push(Effort{value:value.into(),description:desc.chars().take(256).collect()});}};
+        // Structured effort objects (OpenAI / Codex app-server style).
+        if let Some(es)=x["supportedReasoningEfforts"].as_array().or_else(||x["reasoning_efforts"].as_array()){for e in es.iter().take(32){if let Some(value)=e.as_str().or_else(||e["reasoningEffort"].as_str()).or_else(||e["effort"].as_str()).or_else(||e["value"].as_str()){add(&mut m,value,e["description"].as_str().unwrap_or(""));}}}
+        // Magpie gateway: `supported_reasoning_levels` = [{ "effort": "low" }, ...]
+        if let Some(es)=x["supported_reasoning_levels"].as_array(){for e in es.iter().take(32){if let Some(value)=e["effort"].as_str().or_else(||e.as_str()){add(&mut m,value,e["description"].as_str().or_else(||e["label"].as_str()).unwrap_or(""));}}}
+        // Magpie gateway: `reasoning_levels` = ["none","low",...]
+        if let Some(es)=x["reasoning_levels"].as_array(){for e in es.iter().take(32){if let Some(value)=e.as_str(){add(&mut m,value,"");}}}
         if !m.efforts.is_empty(){m.effort_source=source.into();m.default_effort=x["defaultReasoningEffort"].as_str().or_else(||x["default_effort"].as_str()).filter(|e|m.efforts.iter().any(|x|x.value==*e)).map(str::to_owned);}
         if !result.iter().any(|old:&Model|old.id==m.id){result.push(m);}
     }result
+}
+/// Parse `agy models` output: tab-separated `模型ID\t显示名` rows (a `Fetching…`
+/// banner may precede them). The reasoning level is read from a trailing
+/// low/medium/high/xhigh token in the display name `(...)` or the model-id suffix.
+pub fn parse_agy_models(output:&str)->Vec<Model>{
+    const LEVELS:[&str;4]=["xhigh","high","medium","low"];
+    let mut result:Vec<Model>=vec![];
+    for line in output.lines(){
+        let line=line.trim_end_matches(['\r',' ']);
+        if line.is_empty(){continue;}
+        let mut parts=line.split('\t');
+        let id=parts.next().unwrap_or("").trim();
+        let display=parts.next().unwrap_or(id).trim();
+        if id.is_empty()||id.len()>256||id.chars().any(char::is_control){continue;}
+        // A banner/prose line has no tab and its "id" equals the whole line.
+        if display==id&&id.contains(' '){continue;}
+        let mut m=raw_model(id,"agy models");m.name=display.to_string();
+        let lower=display.to_ascii_lowercase();
+        let level=LEVELS.iter().find(|l|lower.contains(&format!("({l})"))).copied().or_else(||{let idl=id.to_ascii_lowercase();LEVELS.iter().find(|l|idl.ends_with(&format!("-{l}"))||idl.ends_with(&format!("_{l}"))).copied()});
+        if let Some(level)=level{m.efforts.push(Effort{value:level.into(),description:String::new()});m.default_effort=Some(level.into());m.effort_source="agy models 显示名/ID 后缀".into();}
+        if !result.iter().any(|old:&Model|old.id==m.id){result.push(m);}
+    }
+    result
 }
 pub fn find_executable(name:&str,manual:&str)->Option<String>{
     if !manual.is_empty(){let p=Path::new(manual);return (p.is_absolute()&&p.is_file()&&allowed_executable(p)).then(||p.to_string_lossy().into());}
@@ -242,6 +276,29 @@ pub async fn codex_cli_reply(prompt:&str,model:&str,effort:&str,limit:Duration)-
     #[test] fn invented_effort_rejected_per_channel(){let c=definition("magpie:a","a","a","chat","gateway");let m=raw_model("gpt","models");assert!(validate_effort(&c,&m,Some("max")).is_err());assert!(validate_effort(&c,&m,None).is_ok());}
     #[test] fn xingchi_uses_persistent_and_keeps_other_source_levels_untouched(){let c=definition("xingchi","x","x","responses","star");let m=raw_model("x","x");assert!(validate_effort(&c,&m,Some("persistent")).is_err());let mut fixed=m.clone();fixed.efforts.push(Effort{value:"persistent".into(),description:String::new()});assert!(validate_effort(&c,&fixed,Some("persistent")).is_ok());assert!(validate_effort(&c,&fixed,Some("max")).is_err());let source=json!({"data":[{"id":"cli-model","supportedReasoningEfforts":[{"reasoningEffort":"max"},{"reasoningEffort":"xhigh"}]}]});let parsed=parse_models(&source,"cli source");assert_eq!(parsed[0].efforts.iter().map(|e|e.value.as_str()).collect::<Vec<_>>(),["max","xhigh"]);}
     #[test] fn model_ids_deduplicated_and_bounded(){assert_eq!(parse_models(&json!(["a","a","b","bad\nvalue"]),"x").len(),2);}
+    #[test] fn magpie_reasoning_levels_are_parsed_from_gateway_fields(){
+        // Real /v1/models shape: display_name + reasoning_levels + supported_reasoning_levels.
+        let v=json!({"data":[{"id":"codearts/deepseek-v4.1-flash-1017","display_name":"DeepSeek V4.1 Flash 1017",
+            "reasoning_levels":["none","low","medium","high","xhigh","max"],
+            "supported_reasoning_levels":[{"effort":"none"},{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"}]}]});
+        let m=parse_models(&v,"magpie");assert_eq!(m.len(),1);
+        assert_eq!(m[0].name,"DeepSeek V4.1 Flash 1017");
+        assert_eq!(m[0].efforts.iter().map(|e|e.value.as_str()).collect::<Vec<_>>(),["none","low","medium","high","xhigh","max"]);
+        // "max" from source is accepted; an invented level is not.
+        let c=definition("magpie","m","Magpie","chat","gateway");
+        assert!(validate_effort(&c,&m[0],Some("max")).is_ok());
+        assert!(validate_effort(&c,&m[0],Some("persistent")).is_err());
+    }
+    #[test] fn agy_text_catalogue_extracts_effort_from_suffix(){
+        let out="Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\ngemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-pro-orchestrator-neon\tOrchestrator (Neon)\nclaude-opus-5-5-medium\tClaude Opus 5.5 (Medium)\n";
+        let m=parse_agy_models(out);
+        assert_eq!(m.len(),5,"banner line must be skipped, model rows kept");
+        assert_eq!(m[0].id,"gemini-4-neon-high");assert_eq!(m[0].name,"Gemini 4 Neon (High)");assert_eq!(m[0].efforts[0].value,"high");
+        assert_eq!(m[1].efforts[0].value,"xhigh");
+        assert_eq!(m[2].efforts[0].value,"low");
+        assert!(m[3].efforts.is_empty(),"orchestrator-neon has no level suffix");
+        assert_eq!(m[4].efforts[0].value,"medium");
+    }
     #[tokio::test] async fn unconfigured_channels_cannot_execute(){let d=std::env::temp_dir().join(format!("yanban-registry-{}",std::process::id()));let h=Hub::new(Arc::new(Store::open(d.clone()).unwrap()));assert!(h.validate("antigravity-agy","invented",None).is_err());std::fs::remove_dir_all(d).unwrap();}
     #[cfg(windows)]
     #[tokio::test] async fn cli_timeout_terminates_and_suppresses_raw_diagnostics(){

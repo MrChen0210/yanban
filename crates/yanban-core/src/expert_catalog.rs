@@ -15,17 +15,55 @@ pub fn agency_experts()->&'static [Expert] {&agency_package().experts}
 #[derive(Clone,Serialize)]
 pub struct ExpertCard {pub id:String,pub name:String,pub description:String,pub emoji:String,pub department:String,pub department_name:String,pub tags:Vec<String>,pub version:String,pub builtin:bool,pub source_package:Option<String>,pub last_used_at_ms:Option<u64>}
 impl ExpertCard {pub fn new(e:&Expert,last:Option<u64>)->Self{Self{id:e.id.clone(),name:e.name.clone(),description:e.description.clone(),emoji:e.emoji.clone(),department:if e.department.is_empty(){"custom".into()}else{e.department.clone()},department_name:department_name(&e.department).into(),tags:e.tags.clone(),version:e.version.clone(),builtin:e.builtin,source_package:e.source.as_ref().map(|s|s.package.clone()),last_used_at_ms:last}}}
-#[derive(Default,Deserialize)]
-#[serde(default,deny_unknown_fields)]
+/// Tolerant catalogue query. Unknown fields, `null` values, common field aliases
+/// and a whole-`null` payload all degrade to a well-formed default query instead
+/// of failing the paired-MCP call. Field-level mistakes never abort the search.
+#[derive(Default)]
 pub struct CatalogQuery {pub search:String,pub department:String,pub sort:String,pub mine:bool,pub offset:usize,pub limit:usize}
+#[derive(Default,Deserialize)]
+struct RawCatalogQuery {
+    #[serde(default,alias="q",alias="keyword",alias="query",alias="text",alias="term")]
+    search:Option<String>,
+    #[serde(default,alias="category",alias="dept",alias="department_name",alias="departmentName")]
+    department:Option<String>,
+    #[serde(default,alias="order",alias="order_by",alias="orderBy",alias="sort_by",alias="sortBy")]
+    sort:Option<String>,
+    #[serde(default,alias="only_mine",alias="onlyMine",alias="personal")]
+    mine:Option<bool>,
+    #[serde(default,alias="skip",alias="start",alias="from",alias="page")]
+    offset:Option<i64>,
+    #[serde(default,alias="size",alias="page_size",alias="pageSize",alias="count",alias="take")]
+    limit:Option<i64>,
+}
+impl<'de> Deserialize<'de> for CatalogQuery {
+    fn deserialize<D:serde::Deserializer<'de>>(d:D)->Result<Self,D::Error>{
+        // `null`, a missing key, or an unexpected scalar all fall back to defaults.
+        let raw=Option::<RawCatalogQuery>::deserialize(d).ok().flatten().unwrap_or_default();
+        Ok(CatalogQuery{
+            search:raw.search.unwrap_or_default(),
+            department:raw.department.unwrap_or_default(),
+            sort:raw.sort.unwrap_or_default(),
+            mine:raw.mine.unwrap_or(false),
+            offset:raw.offset.map(|v|v.clamp(0,10_000) as usize).unwrap_or(0),
+            limit:raw.limit.map(|v|v.clamp(0,100) as usize).unwrap_or(0),
+        })
+    }
+}
 #[derive(Serialize)]
 pub struct CatalogPage {pub total:usize,pub matched:usize,pub offset:usize,pub matched_ids:Vec<String>,pub items:Vec<ExpertCard>}
+fn truncate_chars(s:&str,max:usize)->String{if s.chars().count()<=max{s.to_owned()}else{s.chars().take(max).collect()}}
 pub fn query_catalog<'a>(items:impl Iterator<Item=&'a Expert>,recent:&BTreeMap<String,u64>,q:&CatalogQuery)->Result<CatalogPage,String>{
-    if q.search.len()>256 || q.department.len()>80 || q.offset>10000 || q.limit>100 || !["","recent","name","department"].contains(&q.sort.as_str()) {return Err("专家搜索、排序或分页参数无效".into());}
-    let words=q.search.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();let all=items.collect::<Vec<_>>();let total=all.len();
-    let mut found=all.into_iter().filter(|e|(!q.mine||!e.builtin)&&(q.department.is_empty()||q.department==e.department)&&words.iter().all(|w|format!("{} {} {} {} {}",e.name,e.description,e.tags.join(" "),department_name(&e.department),e.department).to_lowercase().contains(w))).collect::<Vec<_>>();
-    found.sort_by(|a,b|{let primary=match q.sort.as_str(){"recent"=>recent.get(&b.id).cmp(&recent.get(&a.id)),"department"=>a.department.cmp(&b.department),_=>std::cmp::Ordering::Equal};primary.then_with(||a.name.cmp(&b.name)).then_with(||a.id.cmp(&b.id))});
-    let matched=found.len();let matched_ids=found.iter().map(|e|e.id.clone()).collect();let limit=if q.limit==0{40}else{q.limit};Ok(CatalogPage{total,matched,offset:q.offset,matched_ids,items:found.into_iter().skip(q.offset).take(limit).map(|e|ExpertCard::new(e,recent.get(&e.id).copied())).collect()})
+    // Reasonable fallbacks instead of hard errors: bound paging, keep only known
+    // sort keys (unknown => name order), cap free-text lengths.
+    let sort=match q.sort.as_str(){"recent"|"name"|"department"=>q.sort.as_str(),_=>""};
+    let limit=if q.limit==0{40}else{q.limit.min(100)};
+    let offset=q.offset.min(10_000);
+    let search=truncate_chars(&q.search,256);
+    let department=truncate_chars(&q.department,80);
+    let words=search.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();let all=items.collect::<Vec<_>>();let total=all.len();
+    let mut found=all.into_iter().filter(|e|(!q.mine||!e.builtin)&&(department.is_empty()||department==e.department)&&words.iter().all(|w|format!("{} {} {} {} {}",e.name,e.description,e.tags.join(" "),department_name(&e.department),e.department).to_lowercase().contains(w))).collect::<Vec<_>>();
+    found.sort_by(|a,b|{let primary=match sort{"recent"=>recent.get(&b.id).cmp(&recent.get(&a.id)),"department"=>a.department.cmp(&b.department),_=>std::cmp::Ordering::Equal};primary.then_with(||a.name.cmp(&b.name)).then_with(||a.id.cmp(&b.id))});
+    let matched=found.len();let matched_ids=found.iter().map(|e|e.id.clone()).collect();Ok(CatalogPage{total,matched,offset,matched_ids,items:found.into_iter().skip(offset).take(limit).map(|e|ExpertCard::new(e,recent.get(&e.id).copied())).collect()})
 }
 
 #[derive(Serialize)]

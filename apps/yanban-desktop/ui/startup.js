@@ -4,9 +4,21 @@
   const started = performance.now();
   const trace = { started, ended: null, reason: null, ready: null };
   let timer, readyTimer;
+  // Surface script errors instead of leaving a silent blank window (white screen).
+  window.addEventListener('error', e => {
+    try { console.error('[yanban] 脚本错误：', e.message, e.filename, e.lineno); } catch (_) {}
+    document.documentElement.dataset.lastError = String(e.message || 'error');
+  });
+  window.addEventListener('unhandledrejection', e => {
+    try { console.error('[yanban] 未处理的异常：', e.reason); } catch (_) {}
+  });
   function finish(reason) {
     if (trace.ended !== null) return;
     trace.ended = performance.now(); trace.reason = reason; clearTimeout(timer); clearTimeout(readyTimer);
+    const ms = Math.round(trace.ended - trace.started);
+    // Cold-start timing: time from script start until the main workspace is interactive.
+    window.__YANBAN_STARTUP_MS = ms;
+    try { document.documentElement.dataset.startupMs = String(ms); console.log('[yanban] 主界面就绪用时 ' + ms + 'ms（' + reason + '）'); } catch (_) {}
     splash.classList.add('hidden'); splash.setAttribute('aria-hidden', 'true');
     document.removeEventListener('keydown', onKey);
     if (!window.matchMedia?.('(pointer: coarse)').matches) document.getElementById('input')?.focus({ preventScroll: true });

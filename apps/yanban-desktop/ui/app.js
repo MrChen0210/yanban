@@ -654,7 +654,7 @@ function renderMagpie() {
   ].join(' · ');
   const config = $('magpie-config');
   if (!config.value.trim()) {
-    config.value = JSON.stringify({ name: '本机 Magpie', base_url: 'http://127.0.0.1:3425/v1', models: ['workbuddy/deepseek-v4.1-flash'] }, null, 2);
+    config.value = JSON.stringify({ name: '本机 Magpie', base_url: 'http://127.0.0.1:3425/v1', models: ['codearts/deepseek-v4.1-flash-1017'] }, null, 2);
   }
   const models = $('magpie-models'); models.replaceChildren();
   (magpie.models || []).forEach(model => {
@@ -687,6 +687,9 @@ async function importMagpie() {
     app.magpie = await invoke('import_magpie', { configJson: json });
     renderMagpie();
     await verifyMagpie();
+    // Pull the refreshed registry (now including the gateway's models + levels) and
+    // the adopted CodeArts-max default so the picker reflects them immediately.
+    await window.ModelUI?.syncRegistry();
   } catch (error) { $('magpie-note').textContent = String(error); notice(String(error)); }
 }
 
@@ -889,21 +892,26 @@ async function init() {
 }
 init();
 
-
-
-
-window.SkillHub.mount(document.getElementById('panel-ecosystem').parentElement);
-document.getElementById('nav-skills').addEventListener('click',()=>window.SkillHub.show());
-window.addEventListener('skill-data', e=>{app=e.detail;renderEco();renderDispatchForm();});
-window.ExpertHub.mount($('panel-ecosystem'));
-window.addEventListener('expert-data', e=>{app=e.detail;renderEco();renderDispatchForm();});
-window.addEventListener('expert-session', e=>{renderSession(e.detail);setView(null);});
-window.addEventListener('expert-question', e=>{setView(null);$('input').value=e.detail;syncComposerSend();$('input').focus();});
-
-window.ConnectorHub.mount(document.getElementById("panel-ecosystem").parentElement);
-document.getElementById("nav-connectors").addEventListener("click",()=>window.ConnectorHub.show());
-window.addEventListener("connector-data",e=>{app=e.detail;renderEco();renderDispatchForm();});
-
-window.addEventListener('connector-chat',()=>{setView(null);$('input').focus();});
-
-$('settings-usage').onclick = () => window.ModelUI?.openSettings('usage');
+// Each subsystem mounts in isolation: a single failing panel must not abort the
+// remaining initialisation and leave a blank (white) window.
+function safeMount(label, fn) {
+  try { fn(); } catch (error) { try { console.error('[yanban] ' + label + ' 初始化失败：', error); } catch (_) {} }
+}
+safeMount('技能', () => {
+  window.SkillHub.mount(document.getElementById('panel-ecosystem').parentElement);
+  document.getElementById('nav-skills').addEventListener('click', () => window.SkillHub.show());
+  window.addEventListener('skill-data', e => { app = e.detail; renderEco(); renderDispatchForm(); });
+});
+safeMount('专家', () => {
+  window.ExpertHub.mount($('panel-ecosystem'));
+  window.addEventListener('expert-data', e => { app = e.detail; renderEco(); renderDispatchForm(); });
+  window.addEventListener('expert-session', e => { renderSession(e.detail); setView(null); });
+  window.addEventListener('expert-question', e => { setView(null); $('input').value = e.detail; syncComposerSend(); $('input').focus(); });
+});
+safeMount('连接器', () => {
+  window.ConnectorHub.mount(document.getElementById('panel-ecosystem').parentElement);
+  document.getElementById('nav-connectors').addEventListener('click', () => window.ConnectorHub.show());
+  window.addEventListener('connector-data', e => { app = e.detail; renderEco(); renderDispatchForm(); });
+  window.addEventListener('connector-chat', () => { setView(null); $('input').focus(); });
+});
+safeMount('用量入口', () => { $('settings-usage').onclick = () => window.ModelUI?.openSettings('usage'); });
