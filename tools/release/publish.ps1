@@ -26,6 +26,20 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Run a native command without letting its stderr lines become a terminating
+# NativeCommandError under $ErrorActionPreference='Stop' (Windows PowerShell 5.1).
+# gh writes progress/info to stderr. Returns the real exit code.
+function Invoke-Native {
+    param([scriptblock]$Command)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $Command 2>&1 | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    return $code
+}
+
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Tag = "v$Version"
 
@@ -71,8 +85,8 @@ try {
 
     if ($exists) {
         Write-Host "==> Release $Tag 已存在：gh release upload（--clobber 覆盖 4 类资产）"
-        & gh release upload $Tag @assets --clobber
-        if ($LASTEXITCODE -ne 0) { throw "gh release upload 失败（退出码 $LASTEXITCODE）" }
+        $code = Invoke-Native { & gh release upload $Tag @assets --clobber }
+        if ($code -ne 0) { throw "gh release upload 失败（退出码 $code）" }
         $editArgs = @('release', 'edit', $Tag)
         if (-not [string]::IsNullOrWhiteSpace($NotesFile)) {
             if (-not (Test-Path $NotesFile)) { throw "找不到发布说明文件：$NotesFile" }
@@ -82,8 +96,8 @@ try {
             $editArgs += @('--notes', "研伴 $Version")
         }
         if ($Prerelease) { $editArgs += '--prerelease' }
-        & gh @editArgs
-        if ($LASTEXITCODE -ne 0) { throw "gh release edit 失败（退出码 $LASTEXITCODE）" }
+        $code = Invoke-Native { & gh @editArgs }
+        if ($code -ne 0) { throw "gh release edit 失败（退出码 $code）" }
     }
     else {
         Write-Host "==> gh release create $Tag（4 类资产）"
@@ -97,8 +111,8 @@ try {
         }
         if ($Prerelease) { $ghArgs += '--prerelease' }
         $ghArgs += $assets
-        & gh @ghArgs
-        if ($LASTEXITCODE -ne 0) { throw "gh release create 失败（退出码 $LASTEXITCODE）" }
+        $code = Invoke-Native { & gh @ghArgs }
+        if ($code -ne 0) { throw "gh release create 失败（退出码 $code）" }
     }
 
     Write-Host ""

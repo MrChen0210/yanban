@@ -58,8 +58,12 @@ $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 function Invoke-Checked {
     param([string]$Label, [scriptblock]$Action)
     Write-Host "==> $Label"
-    & $Action
-    if ($LASTEXITCODE -ne 0) { throw "$Label 失败（退出码 $LASTEXITCODE）" }
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $Action 2>&1 | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    if ($code -ne 0) { throw "$Label 失败（退出码 $code）" }
 }
 
 Push-Location $RepoRoot

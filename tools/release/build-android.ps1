@@ -31,6 +31,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
+# Run a native command without letting its stderr lines become a terminating
+# NativeCommandError under $ErrorActionPreference='Stop' (Windows PowerShell 5.1
+# turns node/npm/keytool/cargo stderr into errors otherwise). Returns exit code.
+function Invoke-Native {
+    param([scriptblock]$Command)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $Command 2>&1 | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    return $code
+}
+
 # Resolve the @tauri-apps/cli tauri.js entrypoint. Shares the same precedence as
 # BuildTask.kt so gradle's rust build tasks reuse exactly the same CLI.
 function Resolve-TauriCli {
@@ -143,10 +156,12 @@ try {
         $keytool = Join-Path $env:JAVA_HOME 'bin/keytool.exe'
         if (-not (Test-Path $keytool)) { throw "找不到 keytool：$keytool（JAVA_HOME 未就绪）" }
         Write-Host "==> 生成 debug keystore：$ks"
-        & $keytool -genkeypair -v -keystore $ks -storepass android -keypass android `
-            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 `
-            -dname "CN=Android Debug,O=Android,C=US"
-        if ($LASTEXITCODE -ne 0) { throw "生成 debug keystore 失败（退出码 $LASTEXITCODE）" }
+        $ksArgs = @('-genkeypair', '-v', '-keystore', $ks,
+            '-storepass', 'android', '-keypass', 'android',
+            '-alias', 'androiddebugkey', '-keyalg', 'RSA', '-keysize', '2048',
+            '-validity', '10000', '-dname', 'CN=Android Debug,O=Android,C=US')
+        $code = Invoke-Native { & $keytool @ksArgs }
+        if ($code -ne 0) { throw "生成 debug keystore 失败（退出码 $code）" }
     }
     $env:YANBAN_DEBUG_KEYSTORE = $ks
 
@@ -159,8 +174,8 @@ try {
         $npm = Get-Command npm -ErrorAction SilentlyContinue
         if ($null -ne $npm) {
             Write-Host "==> 未找到 @tauri-apps/cli，执行 npm install -g @tauri-apps/cli@2.13.1"
-            & npm install -g '@tauri-apps/cli@2.13.1'
-            if ($LASTEXITCODE -ne 0) { throw "npm install -g @tauri-apps/cli@2.13.1 失败（退出码 $LASTEXITCODE）" }
+            $code = Invoke-Native { & npm install -g '@tauri-apps/cli@2.13.1' }
+            if ($code -ne 0) { throw "npm install -g @tauri-apps/cli@2.13.1 失败（退出码 $code）" }
             $rootG = (& npm root -g 2>$null)
             if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($rootG)) {
                 $candidate = Join-Path $rootG.Trim() '@tauri-apps/cli/tauri.js'
@@ -174,13 +189,13 @@ try {
         if ($null -ne $cli -and $null -ne $node) {
             $env:YANBAN_TAURI_CLI_JS = $cli
             Write-Host "==> node $cli android build --apk -t aarch64 armv7（SDK=$Sdk）"
-            & node $cli android build --apk -t aarch64 armv7
-            if ($LASTEXITCODE -ne 0) { throw "tauri android build 失败（退出码 $LASTEXITCODE）" }
+            $code = Invoke-Native { & node $cli android build --apk -t aarch64 armv7 }
+            if ($code -ne 0) { throw "tauri android build 失败（退出码 $code）" }
         }
         else {
             Write-Host "==> 未找到 node 或 @tauri-apps/cli，回退 cargo tauri android build（SDK=$Sdk）"
-            & cargo tauri android build
-            if ($LASTEXITCODE -ne 0) { throw "tauri android build 失败（退出码 $LASTEXITCODE；请安装 node 与 @tauri-apps/cli@2.13.1，或确保 cargo tauri 可用）" }
+            $code = Invoke-Native { & cargo tauri android build }
+            if ($code -ne 0) { throw "tauri android build 失败（退出码 $code；请安装 node 与 @tauri-apps/cli@2.13.1，或确保 cargo tauri 可用）" }
         }
     }
     finally {

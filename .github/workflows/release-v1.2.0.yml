@@ -78,6 +78,17 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          # Native commands write progress to stderr; under Stop that becomes a
+          # terminating NativeCommandError (PS 5.1). Wrap them and check exit code.
+          function Invoke-Native {
+            param([scriptblock]$Command)
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            & $Command 2>&1 | ForEach-Object { Write-Host $_ }
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $previous
+            return $code
+          }
           $v = '${{ steps.ver.outputs.version }}'
           $tag = "v$v"
           $assets = Join-Path $PWD 'release-assets'
@@ -85,13 +96,15 @@ jobs:
           Write-Host "CI 无模型凭证，不重新签名；复用并校验已人工验证的 $tag 发布资产。"
 
           # 1) 下载已发布的 v1.2.0 四类资产（覆盖 build-* 产出的自检二进制）。
-          & gh release download $tag `
-            --pattern "yanban-$v-setup.exe" `
-            --pattern "yanban-$v.apk" `
-            --pattern "update-stable.json" `
-            --pattern "SHA256SUMS.txt" `
-            --dir $assets --clobber
-          if ($LASTEXITCODE -ne 0) { throw "gh release download $tag 失败（退出码 $LASTEXITCODE）" }
+          $dl = Invoke-Native {
+            & gh release download $tag `
+              --pattern "yanban-$v-setup.exe" `
+              --pattern "yanban-$v.apk" `
+              --pattern "update-stable.json" `
+              --pattern "SHA256SUMS.txt" `
+              --dir $assets --clobber
+          }
+          if ($dl -ne 0) { throw "gh release download $tag 失败（退出码 $dl）" }
 
           $setup = Join-Path $assets "yanban-$v-setup.exe"
           $apk = Join-Path $assets "yanban-$v.apk"
@@ -139,8 +152,11 @@ jobs:
           # 4) 生产通道探针：以 1.1.0 为当前版本应得 Available 1.2.0，
           #    验证 Ed25519 清单签名 + Muse 四项 + 独立 SSH 证明全部通过。
           $env:YANBAN_PROBE_CURRENT = '1.1.0'
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
           $out = (& cargo run -p yanban-core --example update_probe 2>&1 | Out-String)
           $probeCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
           Write-Host $out
           if ($probeCode -ne 0) { throw "update_probe 失败（退出码 $probeCode）" }
           if ($out -notmatch 'phase=Available') { throw "update_probe 未得到 phase=Available" }

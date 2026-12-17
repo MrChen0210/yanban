@@ -25,6 +25,21 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Run a native command without letting its stderr lines (cargo writes
+# "Compiling/Finished" + warnings to stderr) become a terminating
+# NativeCommandError under $ErrorActionPreference='Stop' (a Windows PowerShell
+# 5.1 gotcha). Returns the real exit code for explicit checking.
+function Invoke-Native {
+    param([scriptblock]$Command)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $Command 2>&1 | ForEach-Object { Write-Host $_ }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    return $code
+}
+
 # tools/release -> 仓库根
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Push-Location $RepoRoot
@@ -34,8 +49,8 @@ try {
     }
 
     Write-Host "==> [1/3] 构建桌面 payload (cargo build -p yanban-desktop --release)"
-    & cargo build -p yanban-desktop --release
-    if ($LASTEXITCODE -ne 0) { throw "yanban-desktop 构建失败（退出码 $LASTEXITCODE）" }
+    $code = Invoke-Native { & cargo build -p yanban-desktop --release }
+    if ($code -ne 0) { throw "yanban-desktop 构建失败（退出码 $code）" }
     if ([string]::IsNullOrWhiteSpace($Payload)) {
         $Payload = Join-Path $RepoRoot 'target/release/yanban-desktop.exe'
     }
@@ -44,8 +59,8 @@ try {
     Write-Host "==> [2/3] 构建安装器（内嵌 payload）(cargo build -p yanban-setup --release)"
     $env:YANBAN_DESKTOP_PAYLOAD = $Payload
     $env:YANBAN_SETUP_VERSION = $Version
-    & cargo build -p yanban-setup --release
-    if ($LASTEXITCODE -ne 0) { throw "yanban-setup 构建失败（退出码 $LASTEXITCODE）" }
+    $code = Invoke-Native { & cargo build -p yanban-setup --release }
+    if ($code -ne 0) { throw "yanban-setup 构建失败（退出码 $code）" }
 
     $setupBin = Join-Path $RepoRoot 'target/release/yanban-setup.exe'
     if (-not (Test-Path $setupBin)) { throw "找不到安装器：$setupBin" }
