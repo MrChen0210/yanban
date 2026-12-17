@@ -1,0 +1,101 @@
+name: Publish v1.2.0
+
+# 设计 §13.3：push 到 release/v1.2.0 分支触发。
+# 差异（对比 1.1.1）：Windows 只发布 setup.exe（不再上传 desktop.exe）；
+# update-stable.json 的 windows.url 指向 ...-setup.exe。
+on:
+  push:
+    branches: [release/v1.2.0]
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    env:
+      # 生产密钥仅在 CI 由 secrets 挂载到临时目录；私钥不落仓、不打印。
+      YANBAN_RELEASE_KEY: ${{ secrets.YANBAN_RELEASE_KEY }}
+      YANBAN_MUSE_KEY: ${{ secrets.YANBAN_MUSE_KEY }}
+      YANBAN_SSH_KEY: ${{ secrets.YANBAN_SSH_KEY }}
+      YANBAN_TRUST_JSON: ${{ secrets.YANBAN_TRUST_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Test core
+        run: cargo test -p yanban-core --lib
+
+      - name: Test desktop
+        run: cargo test -p yanban-desktop
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content version.json -Raw | ConvertFrom-Json).version
+          if (-not $v) { throw "version.json 缺少 version" }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release version: $v"
+
+      - name: Build Windows (setup.exe only)
+        shell: pwsh
+        run: ./tools/release/build-windows.ps1 -Version '${{ steps.ver.outputs.version }}'
+
+      - name: Build Android (APK)
+        shell: pwsh
+        run: ./tools/release/build-android.ps1 -Version '${{ steps.ver.outputs.version }}'
+
+      - name: Mount production keys (secrets -> temp dir, never printed)
+        id: keys
+        shell: pwsh
+        run: |
+          $keys = Join-Path $env:RUNNER_TEMP 'prodkeys'
+          New-Item -ItemType Directory -Force -Path $keys | Out-Null
+          if ([string]::IsNullOrWhiteSpace($env:YANBAN_TRUST_JSON) -or [string]::IsNullOrWhiteSpace($env:YANBAN_RELEASE_KEY)) {
+            Write-Host "::warning::生产密钥 secrets 未配置，跳过 make-manifest/publish（构建与测试已完成）。"
+            "have_keys=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            return
+          }
+          Set-Content -Path (Join-Path $keys 'release.key') -Value $env:YANBAN_RELEASE_KEY.Trim() -Encoding ascii -NoNewline
+          Set-Content -Path (Join-Path $keys 'muse.key') -Value $env:YANBAN_MUSE_KEY.Trim() -Encoding ascii -NoNewline
+          Set-Content -Path (Join-Path $keys 'ssh.key') -Value $env:YANBAN_SSH_KEY.Trim() -Encoding ascii -NoNewline
+          Set-Content -Path (Join-Path $keys 'trust.json') -Value $env:YANBAN_TRUST_JSON -Encoding utf8
+          "PROD_KEYS=$keys" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "have_keys=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Make manifest (candidate-production + ssh-challenge)
+        if: steps.keys.outputs.have_keys == 'true'
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $assets = Join-Path $PWD 'release-assets'
+          # 诚实边界（§13.3/§20）：CI 无法运行真实 Muse verify（需运行中候选 app + 本机端口）。
+          # 此处只生成生产候选清单 + SSH 挑战；verify 与最终 update-stable.json 由本机
+          # make-manifest.ps1 完成后提交/上传。
+          ./tools/release/make-manifest.ps1 `
+            -Version $v `
+            -Setup (Join-Path $assets "yanban-$v-setup.exe") `
+            -Payload (Join-Path $PWD 'target/release/yanban-desktop.exe') `
+            -Apk (Join-Path $assets "yanban-$v.apk") `
+            -Rollback (Join-Path $PWD 'release/dist/yanban-1.1.0-setup.exe') `
+            -Notes "研伴 $v" `
+            -UrlPrefix "https://github.com/MrChen0210/yanban/releases/download/v$v" `
+            -ProdKeys $env:PROD_KEYS
+
+      - name: Publish release (only when verified update-stable.json is present)
+        if: steps.keys.outputs.have_keys == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $stable = Join-Path $PWD 'release-assets/update-stable.json'
+          if (-not (Test-Path $stable)) {
+            Write-Host "::warning::缺少经 verify 的 update-stable.json（CI 无法运行真实 Muse verify）。"
+            Write-Host "请在本机运行 make-manifest.ps1 生成后，用 tools/release/publish.ps1 上传。"
+            return
+          }
+          ./tools/release/publish.ps1 -Version $v

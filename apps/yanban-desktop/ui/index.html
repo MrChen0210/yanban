@@ -9,6 +9,12 @@
 <link rel="stylesheet" href="connectors.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="preferences.css"><link rel="stylesheet" href="pairing.css"><link rel="stylesheet" href="recent.css"><link rel="stylesheet" href="vendor/katex.css"><link rel="stylesheet" href="vendor/highlight.css"><link rel="stylesheet" href="workbench.css"><link rel="stylesheet" href="productivity.css"><link rel="stylesheet" href="catalog.css">
 <link rel="stylesheet" href="visual.css">
 <link rel="stylesheet" href="compact.css">
+<!-- 层序固定：style → 各功能页 → visual（统一层） → compact（窄屏） → shell（黛蓝覆盖） → agents（本页） -->
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="agents.css">
+<link rel="stylesheet" href="closeflow.css">
+<link rel="stylesheet" href="modelpicker.css">
+<link rel="stylesheet" href="orchestration.css">
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
@@ -29,6 +35,10 @@
   <symbol id="nav-library-icon" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22.5Zm0 0v17M8 7h8m-8 4h8"/></symbol>
   <symbol id="nav-settings-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.5 1.2-1.5 2.6-1.8-.7a8 8 0 0 1-1.7 1l-.3 1.9h-3l-.3-1.9a8 8 0 0 1-1.7-1l-1.8.7-1.5-2.6L7 15a8 8 0 0 1 0-2l-.1-.1-1.5-1.2 1.5-2.6 1.8.7a8 8 0 0 1 1.7-1l.3-1.9h3l.3 1.9a8 8 0 0 1 1.7 1l1.8-.7 1.5 2.6-1.5 1.2a8 8 0 0 1-.1 2Z"/></symbol>
   <symbol id="nav-plus-icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="nav-assistant-icon" viewBox="0 0 24 24"><path d="M4 5.5h16v10H9.5L4.5 19v-3.5Z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></symbol>
+  <symbol id="nav-eco-icon" viewBox="0 0 24 24"><path d="M12 3.5 3.5 8l8.5 4.5L20.5 8Z"/><path d="M3.5 12.5 12 17l8.5-4.5"/><path d="M3.5 16.5 12 21l8.5-4.5"/></symbol>
+  <symbol id="nav-agents-icon" viewBox="0 0 24 24"><rect x="6" y="7.5" width="12" height="11" rx="3"/><path d="M12 3.5v4M3.5 11v3.5m17-3.5v3.5M9.8 12.5h.4m3.6 0h.4M10 15.5h4"/></symbol>
+  <symbol id="nav-discover-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></symbol>
 </svg>
 <section id="startup-splash" aria-label="研伴启动"><div class="startup-brand"><svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg><strong>研伴</strong><p>让想法，一起向前</p></div><button id="startup-skip">跳过动画 · Esc</button></section>
 <script src="startup.js"></script>
@@ -36,17 +46,31 @@
   <div class="phone-only" id="phone-shade" aria-hidden="true"></div>
   <div class="phone-only" id="phone-dim" aria-hidden="true"></div>
   <aside id="sidebar" aria-label="研伴工作区">
-    <div class="brand"><svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg><span>研伴</span><span class="version">1.0</span><button class="phone-only phone-icon" id="phone-close" aria-label="收起导航">×</button></div>
+    <div class="brand">
+      <svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg>
+      <span>研伴</span><span class="version">1.1</span>
+      <button id="discover-apps" class="brand-action" aria-label="发现应用" title="发现应用"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-discover-icon"/></svg></button>
+      <button class="phone-only phone-icon" id="phone-close" aria-label="收起导航">×</button>
+    </div>
     <button id="new-task"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-plus-icon"/></svg><span>新建任务</span></button>
-    <nav aria-label="主要导航"><button class="nav-item" id="nav-usage" data-panel="usage"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-usage-icon"/></svg><span>用量</span></button>
-      <button class="nav-item active" id="nav-tasks" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-tasks-icon"/></svg><span>任务</span></button>
-      <button class="nav-item" data-panel="projects"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-projects-icon"/></svg><span>项目</span></button>
-      <button class="nav-item" id="nav-skills" data-panel="skills"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-skills-icon"/></svg><span>技能库</span></button><button class="nav-item" id="nav-connectors" data-panel="connectors"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-connectors-icon"/></svg><span>连接器</span></button><button class="nav-item" id="nav-eco" data-panel="ecosystem"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-experts-icon"/></svg><span>专家与专家团</span></button>
+    <nav aria-label="主要导航">
+      <!-- 助理：沿用 id=nav-tasks（setView 用它判 home 高亮，app.js:304），不要改 id -->
+      <button class="nav-item active" id="nav-tasks" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-assistant-icon"/></svg><span>助理</span><small class="nav-beta">BETA</small></button>
+      <button class="nav-item" id="nav-eco" data-panel="ecosystem"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-eco-icon"/></svg><span>专家·技能·连接器</span></button>
+      <!-- 研伴独有 -->
+      <button class="nav-item" id="nav-agents" data-panel="agents"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-agents-icon"/></svg><span>智能体选择</span></button>
+      <button class="nav-item" id="nav-orchestration" data-panel="orchestration"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-agents-icon"/></svg><span>多 Agent 编排</span></button>
       <button class="nav-item" data-panel="schedule"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-schedule-icon"/></svg><span>定时任务</span></button>
       <button class="nav-item" data-panel="library"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-library-icon"/></svg><span>资料库</span></button>
+      <button class="nav-item" data-panel="projects"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-projects-icon"/></svg><span>项目</span></button>
+      <button class="nav-item" id="nav-discovery" data-panel="discovery"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-discover-icon"/></svg><span>发现</span></button>
+      <!-- 以下 3 个：DOM 必须保留（app.js 绑定 click、三个 Hub 依赖其 click 与挂载父节点），CSS 隐藏 -->
+      <button class="nav-item legacy-nav" id="nav-usage" data-panel="usage">用量</button>
+      <button class="nav-item legacy-nav" id="nav-skills" data-panel="skills">技能库</button>
+      <button class="nav-item legacy-nav" id="nav-connectors" data-panel="connectors">连接器</button>
       <button id="phone-pair" class="phone-only nav-item">配对总控</button>
     </nav>
-    <div class="recent-label"><span>最近对话</span><small id="recent-counts"></small></div>
+    <div class="recent-label"><span>最近</span><small id="recent-counts"></small></div>
     <div class="recent-toolbar"><select id="recent-sort" aria-label="对话排序"><option value="updated">最近更新</option><option value="created">创建时间</option><option value="title">名称</option></select><button id="recent-filter" aria-label="筛选对话" aria-haspopup="menu" aria-expanded="false">筛选</button><button id="recent-group" aria-label="分组对话" aria-haspopup="menu" aria-expanded="false">分组</button></div>
     <div id="recent-summary" class="recent-summary hidden"></div>
     <div id="task-list" aria-label="最近对话列表"><p class="empty-tasks">还没有对话</p></div>
@@ -136,13 +160,85 @@
     <section id="page-panel" class="page-panel hidden">
       <button id="back-to-task" class="text-button">返回任务</button>
       <section class="panel-content hidden" id="panel-usage" aria-label="模型额度与用量"></section><section class="panel-content hidden" id="panel-projects"><p class="panel-eyebrow">工作空间</p><h1>项目</h1><p class="panel-description">在当前工作文件夹中继续你的任务。</p><button id="open-project" class="project-entry"><span class="folder-symbol" aria-hidden="true">▸</span><span><strong>yanban-1.0</strong><small class="project-path">正在读取工作文件夹…</small></span><span aria-hidden="true">→</span></button></section>
-      <section class="panel-content hidden" id="panel-ecosystem"><p class="panel-eyebrow">为任务选择搭档。</p><h1>专家、技能与连接器</h1><p class="panel-description">选择一位专家，搭配你需要的技能与连接器。连接器“已连接”只来自真实探测。</p><div id="eco-panel"><div class="eco-group"><h2>专家 <span>单选</span></h2><div id="experts" class="chips" role="radiogroup" aria-label="专家单选"></div></div><div class="eco-group"><h2>技能 <span>多选</span></h2><div id="skills" class="chips" aria-label="技能多选"></div></div><div class="eco-group"><h2>连接器 <span>多选 · 真实状态</span></h2><div id="connectors" class="chips" aria-label="连接器多选与真实状态"></div><button id="probe-filesystem" class="text-button probe-button" type="button">检测当前工作文件夹</button></div></div></section>
+      <section class="panel-content hidden" id="panel-ecosystem"><p class="panel-eyebrow">为任务选择搭档。</p><h1>专家、技能与连接器</h1><p class="panel-description">选择一位专家，搭配你需要的技能与连接器。连接器“已连接”只来自真实探测。</p><div id="eco-panel"><div class="eco-group"><h2>专家 <span>单选</span></h2><div id="experts" class="chips" role="radiogroup" aria-label="专家单选"></div></div><div class="eco-group"><h2>技能 <span>多选</span></h2><div id="skills" class="chips" aria-label="技能多选"></div></div><div class="eco-group"><h2>连接器 <span>多选 · 真实状态</span></h2><div id="connectors" class="chips" aria-label="连接器多选与真实状态"></div><button id="probe-filesystem" class="text-button probe-button" type="button">检测当前工作文件夹</button></div></div><div class="eco-more"><button class="text-button" id="eco-open-skills">进入技能库完整管理 →</button><button class="text-button" id="eco-open-connectors">进入连接器完整管理 →</button></div></section>
+      <section class="panel-content hidden" id="panel-agents" aria-label="智能体选择">
+        <div class="tp-scope-row" role="group" aria-label="设置作用域">
+          <span class="tp-scope-label">设置应用于</span>
+          <select id="agents-scope-project" class="tp-scope" aria-label="设置应用于项目"><option value="all">所有项目</option></select>
+          <span class="tp-scope-label">位于</span>
+          <select id="agents-scope-device" class="tp-scope" aria-label="设置应用于设备" title="暂不支持跨设备设置"><option value="local">本机设备</option></select>
+          <span class="tp-scope-note" id="agents-scope-note"></span>
+        </div>
+        <section class="tp-block" id="agents-providers" aria-labelledby="agents-providers-title">
+          <header class="tp-block-head"><h2 id="agents-providers-title">智能体提供方 <button id="agents-add-provider" class="tp-add" type="button" aria-label="添加自定义通道" title="添加自定义通道">＋</button></h2><span class="tp-refresh" id="agents-provider-state" role="status">正在刷新提供方</span></header>
+          <div class="tp-list" id="agents-provider-list" role="list"></div>
+          <div class="tp-detail" id="agents-provider-detail" hidden></div>
+        </section>
+        <section class="tp-block" id="agents-channels" aria-labelledby="agents-channels-title">
+          <header class="tp-block-head"><h2 id="agents-channels-title">模型通道</h2><span class="tp-refresh" id="agents-channel-state" role="status">正在刷新通道</span></header>
+          <div class="tp-list" id="agents-channel-list" role="list"></div>
+          <div class="tp-detail" id="agents-channel-detail" hidden></div>
+        </section>
+        <section class="tp-block" id="agents-pairing" aria-labelledby="agents-pairing-title">
+          <header class="tp-block-head"><h2 id="agents-pairing-title">配对总控</h2><span class="tp-badge" id="agents-pairing-badge" data-state="unpaired">未配对</span></header>
+          <div class="tp-pair-card">
+            <div class="tp-pair-top"><strong id="agents-pair-name">尚未配对</strong><span id="agents-pair-link" class="tp-pair-link"></span></div>
+            <p class="tp-pair-perm">配对后助理可调用全部业务接口：查看对话、派发任务、切换模型与设置、开关通道。本机密钥、系统权限与安全确认仍需本人处理。</p>
+            <p class="tp-pair-hint" id="agents-pair-hint"></p>
+            <div class="tp-pair-actions"><button id="agents-pair-open" class="tp-primary" type="button">打开配对总控</button><button id="agents-pair-refresh" class="tp-secondary" type="button">刷新状态</button></div>
+            <div class="tp-error" id="agents-pair-error" role="alert" hidden></div>
+          </div>
+        </section>
+      </section>
+      <section class="panel-content hidden" id="panel-discovery" aria-label="发现">
+        <p class="panel-eyebrow">按需取用</p>
+        <h1>发现</h1>
+        <p class="panel-description">云端目录按需下载专家、技能与连接器；本地导入始终可用。状态只显示真实结果，不预填“已下载”。</p>
+        <div class="discover-entries">
+          <button class="discover-entry" data-goto="ecosystem"><strong>专家·技能·连接器</strong><small>选择组合、查看真实连接状态</small></button>
+          <button class="discover-entry" data-goto="agents"><strong>智能体选择</strong><small>Agent CLI 与模型通道的真实可用性</small></button>
+          <button class="discover-entry" data-goto="library"><strong>资料库</strong><small>导入文本或文件夹，检索并标注出处</small></button>
+          <button class="discover-entry" data-goto="schedule"><strong>定时任务</strong><small>按本地时区到点执行</small></button>
+          <button class="discover-entry" id="discovery-open-workbench"><strong>研究工作台</strong><small>检索、分支、计划、知识库与终端</small></button>
+          <button class="discover-entry" id="discovery-open-productivity"><strong>效率工作台</strong><small>语音、自动化与平台效率工具</small></button>
+        </div>
+        <div id="discovery-catalog"></div>
+      </section>
       <section class="panel-content hidden" id="panel-schedule"><p class="panel-eyebrow">安排下一步</p><h1>定时任务</h1><p class="panel-description">按本地时区创建单次任务；到期后进入同一执行队列，受 3 并发限制。</p><form id="schedule-form" class="eco-form"><label>任务内容<textarea id="schedule-prompt" rows="3" maxlength="32768" placeholder="到时完成什么？" required></textarea></label><label>执行时间<input id="schedule-at" type="datetime-local" step="1" required></label><div class="form-footer"><span id="schedule-timezone" class="schedule-zone"></span><button class="text-button" type="submit">创建定时任务</button></div></form><div id="schedule-list" class="record-list" aria-label="定时任务列表"></div></section>
       <section class="panel-content hidden" id="panel-library"><p class="panel-eyebrow">资料与参考</p><h1>本地资料库</h1><p class="panel-description">导入文本或整个文件夹：一个文件夹=一个项目并保留内部结构，按文件类型自动分类；内容保存在本机，对话时自动检索相关片段并标注出处。勾选可将资料加入任务上下文，也可在输入框用 @ 引用。</p><div class="library-toolbar"><label class="text-button library-import">导入文本<input id="library-file-input" type="file" accept=".txt,.md,.rs,.toml,.json,.csv,.log" multiple hidden></label><label class="text-button library-import">导入文件夹<input id="library-folder-input" type="file" webkitdirectory directory multiple hidden></label><input id="library-search" type="search" placeholder="搜索并标注出处" aria-label="搜索资料"></div><div id="library-hits" class="record-list hidden" aria-label="检索命中片段"></div><div id="library-list" class="record-list" aria-label="本地资料列表"></div><p class="panel-footnote">每份资料最大 2 MiB；含疑似密钥（私钥/令牌/长密钥赋值）的文件会被拒绝入库，密钥不索引也不同步。删除采用可恢复的数据墓碑，已启用的任务引用会阻止删除。</p></section>
       <section class="panel-content hidden" id="panel-settings"><p class="panel-eyebrow">让工作更顺手</p><h1>设置</h1><button id="settings-usage" class="settings-usage-entry"><span>模型额度与用量<small>按通道查看额度、重置时间与真实会话统计</small></span><span aria-hidden="true">→</span></button><div class="setting-row"><span>外观</span><select id="appearance" aria-label="外观"><option value="light">浅色</option><option value="dark">深色</option></select></div><div class="setting-row"><span>模型与思考等级</span><span id="settings-model">gpt-6.3-astra · persistent（星驰直连）</span></div><div class="setting-row"><span>星驰通道</span><span id="conn-state">检测中</span></div>
         <section class="settings-card" aria-label="Muse 接入"><div class="settings-card-head"><h2>Muse 接入</h2><span id="muse-badge" class="state-badge" data-state="idle">检测中</span></div><p id="muse-status" class="panel-description"></p><div class="setting-actions"><button id="muse-refresh" class="text-button">刷新状态</button><button id="muse-copy" class="text-button">复制配对令牌</button></div><p class="panel-footnote">仅监听本机回环地址，配对令牌只应交给信任的总控。所有 /v1 请求必须带 HMAC-SHA256 签名、时间窗与一次性 nonce；记录只保留操作元数据，不记正文与密钥。</p><div id="muse-audit" class="audit-list"></div></section>
         <section class="settings-card" aria-label="Magpie 通道导入"><div class="settings-card-head"><h2>Magpie 通道导入</h2><span id="magpie-badge" class="state-badge" data-state="idle">未配置</span></div><p id="magpie-status" class="panel-description"></p><label class="settings-label">配置 JSON（地址 + 模型清单；模型可留空自动拉取，密钥只填环境变量名，不写明文）<textarea id="magpie-config" rows="4" spellcheck="false"></textarea></label><div class="setting-actions"><button id="magpie-detect" class="text-button">检测本机</button><button id="magpie-import" class="text-button">导入并验证</button><button id="magpie-verify" class="text-button">重新验证</button></div><p id="magpie-note" class="panel-footnote"></p><div id="magpie-models" class="chips"></div></section>
         <section class="settings-card update-card" aria-label="在线更新"><h2>版本与更新</h2><p id="update-current"></p><p id="update-status" role="status">正在读取更新状态…</p><progress id="update-progress" max="100" value="0" hidden aria-label="更新下载进度"></progress><p id="update-error" role="alert"></p><div class="setting-actions"><button id="check-update" class="text-button">检查更新</button><button id="download-update" class="text-button" hidden>下载更新</button><button id="install-update" class="text-button primary" hidden>重启并更新</button></div><p id="update-notes"></p><p id="update-preview" class="panel-footnote"></p></section><p id="settings-notice" class="panel-description" role="status"></p></section>
+      <section class="panel-content hidden" id="panel-orchestration" aria-label="多 Agent 编排">
+        <p class="panel-eyebrow">中心化总控 · 每 worker 独立 git worktree</p>
+        <h1>多 Agent 编排</h1>
+        <p class="panel-description">创建 Run，添加带依赖/验收/gate 的任务；每个任务在独立 worktree 里由本机 codex 执行，worker 窗口只读流式输出。验收以 worktree 真实文件与退出码为准，不采信 worker 自述。</p>
+        <div class="orch-create">
+          <input id="orch-goal" placeholder="Run 目标，如：为 X 模块补齐单元测试" aria-label="Run 目标" />
+          <input id="orch-repo" placeholder="仓库路径（留空=当前工作目录）" aria-label="仓库路径" />
+          <button id="orch-create-run" class="text-button primary" type="button">创建 Run</button>
+        </div>
+        <div class="orch-layout">
+          <aside id="orch-runs" class="orch-runs" aria-label="Run 列表"></aside>
+          <div class="orch-main">
+            <div id="orch-run-head" class="orch-run-head"><p class="orch-empty">选择一个 Run 查看任务与依赖。</p></div>
+            <div id="orch-tasks" class="orch-tasks" aria-label="任务列表与依赖"></div>
+            <form id="orch-task-form" class="orch-task-form">
+              <input id="orch-task-title" placeholder="任务标题（可选）" aria-label="任务标题" />
+              <textarea id="orch-task-prompt" rows="2" placeholder="任务 prompt（交给 codex 执行）" aria-label="任务 prompt"></textarea>
+              <div class="orch-task-row">
+                <input id="orch-task-deps" placeholder="依赖任务ID，逗号分隔（可空）" aria-label="依赖任务ID" />
+                <select id="orch-task-gate" aria-label="decision gate"><option value="auto">gate：自动</option><option value="manual">gate：人工审批</option></select>
+                <input id="orch-task-verify" placeholder="验收文件：path=需包含内容（逗号分隔，可空）" aria-label="验收文件" />
+                <button class="text-button" type="submit">添加任务</button>
+              </div>
+            </form>
+            <div id="orch-inbox" class="orch-inbox" aria-label="inbox 消息"></div>
+          </div>
+        </div>
+        <p id="orch-notice" role="status"></p>
+      </section>
       <section class="panel-content hidden" id="panel-account"><p class="panel-eyebrow">你的工作空间</p><h1>本地账户</h1><p class="panel-description">任务记录与最近对话保存在本机，退出后可回看；账户登录与跨设备同步暂未启用。</p><button id="account-check-update" class="text-button">检查更新</button><p id="account-update-status" role="status"></p><p id="account-muse" class="panel-footnote"></p></section>
     </section>
   </main>
@@ -164,6 +260,18 @@
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
   <div class="modal-card"><h2 id="modal-title"></h2><p id="modal-text"></p><input id="modal-input" class="hidden" aria-label="输入内容"><div class="modal-actions"><button id="modal-cancel" class="text-button">取消</button><button id="modal-ok" class="text-button primary">确定</button></div></div>
 </div>
+<div id="close-dialog" class="close-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="close-dialog-title">
+  <div class="close-dialog-card">
+    <div class="close-dialog-brand"><svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg><span>研伴</span></div>
+    <h2 id="close-dialog-title">关闭研伴？</h2>
+    <p class="close-dialog-text">最小化到托盘后，正在运行的任务与配对总控连接会继续；直接关闭会真正退出研伴。</p>
+    <div class="close-dialog-actions">
+      <button id="close-dialog-tray" class="close-dialog-button primary" type="button"><span>最小化到托盘</span><small>窗口隐藏，后台继续运行</small></button>
+      <button id="close-dialog-quit" class="close-dialog-button danger" type="button"><span>直接关闭</span><small>退出研伴，托盘图标消失</small></button>
+    </div>
+    <label class="close-dialog-remember"><input id="close-dialog-remember" type="checkbox"> 以后都按此选择，不再询问</label>
+  </div>
+</div>
 <script src="catalog.js"></script><script src="connectors.js"></script><script src="skills.js"></script><script src="expert-directory.js"></script><script src="experts.js"></script><script src="usage.js"></script><script src="vendor/marked.js"></script><script src="vendor/purify.js"></script><script src="vendor/katex.js"></script><script src="vendor/math-auto.js"></script><script src="vendor/highlight.js"></script><script src="richtext.js"></script><script src="app.js"></script><script src="recent.js"></script><script src="update.js"></script><script src="pairing.js"></script><script src="preferences.js"></script>
-<script src="workbench.js"></script><script src="productivity.js"></script><script src="compact.js"></script><script src="visual.js"></script></body>
+<script src="workbench.js"></script><script src="productivity.js"></script><script src="compact.js"></script><script src="visual.js"></script><script src="shell.js"></script><script src="agents.js"></script><script src="closeflow.js"></script><script src="orchestration.js"></script></body>
 </html>

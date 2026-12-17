@@ -141,6 +141,70 @@ fn corrupted_artifact_rejected_before_install() {
     assert!(verify_artifact(&r.manifest.payload, "windows", &p, &t).is_err());
 }
 #[test]
+fn setup_installer_as_windows_artifact_is_valid_and_verifiable() {
+    let mut a = [0u8; 32];
+    getrandom::fill(&mut a).unwrap();
+    let release = SigningKey::from_bytes(&a);
+    let trust = Trust {
+        release_public_key: hex(release.verifying_key().as_bytes()),
+        muse_public_key: hex(SigningKey::from_bytes(&[7u8; 32]).verifying_key().as_bytes()),
+        ssh_attestation_public_key: hex(
+            SigningKey::from_bytes(&[9u8; 32]).verifying_key().as_bytes(),
+        ),
+    };
+    let win_bytes = b"setup-installer-bytes";
+    let apk_bytes = b"android-apk-bytes";
+    let mut m = Manifest {
+        schema_version: 1,
+        version: "1.2.0".into(),
+        channel: "stable".into(),
+        data_schema: 2,
+        min_compatible_version: "1.0.0".into(),
+        release_notes: "1.2.0".into(),
+        muse_protocol: "muse-control/1".into(),
+        published_at_ms: yanban_core::update::now_ms(),
+        artifacts: BTreeMap::new(),
+        rollback_sha256: hash_bytes(b"prev"),
+        environment: PRODUCTION_ENVIRONMENT.into(),
+    };
+    m.artifacts.insert(
+        "windows".into(),
+        Artifact {
+            url: format!(
+                "https://github.com/{UPDATE_REPOSITORY}/releases/download/v1.2.0/yanban-1.2.0-setup.exe"
+            ),
+            size: win_bytes.len() as u64,
+            sha256: hash_bytes(win_bytes),
+            signature: "00".repeat(64),
+        },
+    );
+    m.artifacts.insert(
+        "android".into(),
+        Artifact {
+            url: format!(
+                "https://github.com/{UPDATE_REPOSITORY}/releases/download/v1.2.0/yanban-1.2.0.apk"
+            ),
+            size: apk_bytes.len() as u64,
+            sha256: hash_bytes(apk_bytes),
+            signature: "00".repeat(64),
+        },
+    );
+    for p in ["windows", "android"] {
+        let sig = sign_artifact(&m, p, &release).unwrap();
+        m.artifacts.get_mut(p).unwrap().signature = sig;
+    }
+    // The windows artifact being the setup installer is contract-valid.
+    assert!(m.artifacts["windows"].url.ends_with("-setup.exe"));
+    validate_manifest(&m).unwrap();
+    // verify_artifact over the setup installer passes with matching bytes.
+    let p = root().join("yanban-1.2.0-setup.exe");
+    std::fs::write(&p, win_bytes).unwrap();
+    verify_artifact(&m, "windows", &p, &trust).unwrap();
+    // Any tampering is rejected.
+    std::fs::write(&p, b"tampered").unwrap();
+    assert!(verify_artifact(&m, "windows", &p, &trust).is_err());
+}
+#[test]
 fn gate_missing_proof_cannot_deserialize() {
     let (_, _, _, _, r) = fixture();
     let v = serde_json::json!({"manifest":r.manifest});
@@ -313,7 +377,7 @@ fn production_fixture() -> (SigningKey, SigningKey, SigningKey, Trust, Release) 
             a.url = format!(
                 "https://github.com/{}/releases/download/v1.0.2/{}",
                 UPDATE_REPOSITORY,
-                if platform == "windows" { "yanban-desktop.exe" } else { "yanban-1.0.2.apk" }
+                if platform == "windows" { "yanban-1.0.2-setup.exe" } else { "yanban-1.0.2.apk" }
             );
             a.size = 13;
             a.sha256 = hash_bytes(b"current");

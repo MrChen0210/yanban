@@ -8,14 +8,33 @@ use crate::settings::{Settings,Store};
 const OUTPUT_LIMIT:u64=4*1024*1024;
 pub fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
-pub struct Effort {pub value:String,pub description:String}
+pub struct Effort {
+    pub value:String,
+    pub description:String,
+    /// Display-only Chinese label; the source value above is never translated.
+    #[serde(default)]
+    pub label:String,
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub struct Model {pub id:String,pub name:String,pub efforts:Vec<Effort>,pub default_effort:Option<String>,pub effort_source:String}
+pub struct Model {
+    pub id:String,
+    pub name:String,
+    pub efforts:Vec<Effort>,
+    pub default_effort:Option<String>,
+    pub effort_source:String,
+    /// LobeHub icon slug, resolved in Rust.
+    #[serde(default)]
+    pub brand:String,
+    #[serde(default)]
+    pub brand_mono:bool,
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct Channel {
     pub id:String,pub name:String,pub provider:String,pub kind:String,pub icon:String,
     pub enabled:bool,pub executable:Option<String>,pub path_source:String,pub version:Option<String>,
     pub status:String,pub detail:String,pub guidance:String,pub catalogue_source:String,pub models:Vec<Model>,pub checked_at_ms:u64,
+    #[serde(default)] pub brand:String,
+    #[serde(default)] pub brand_mono:bool,
 }
 impl Channel {pub fn usable(&self)->bool{self.enabled&&self.status=="available"}}
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]
@@ -23,8 +42,14 @@ pub struct Snapshot {pub schema_version:u32,pub channels:Vec<Channel>,pub checke
 #[derive(Clone,Default)]
 pub struct DiscoveryContext {pub xingchi_endpoint:String,pub xingchi_key:Option<String>,pub xingchi_model:String,pub magpie:Option<crate::magpie::MagpieConfig>}
 pub struct Hub {pub settings:Arc<Store>,snapshot:Mutex<Snapshot>,refresh:tokio::sync::Mutex<()>}
-fn raw_model(id:&str,source:&str)->Model{Model{id:id.into(),name:id.into(),efforts:vec![],default_effort:None,effort_source:format!("{source} 未提供等级")}}
-fn definition(id:&str,name:&str,provider:&str,kind:&str,icon:&str)->Channel{Channel{id:id.into(),name:name.into(),provider:provider.into(),kind:kind.into(),icon:icon.into(),enabled:true,executable:None,path_source:if kind=="cli"{"自动发现"}else{"网络服务，无本地可执行文件要求"}.into(),version:None,status:"unconfigured".into(),detail:"尚未探测".into(),guidance:"在设置中探测并配置此通道".into(),catalogue_source:String::new(),models:vec![],checked_at_ms:0}}
+fn raw_model(id:&str,source:&str)->Model{
+    let brand=crate::branding::model_brand(id,id,"");
+    Model{id:id.into(),name:id.into(),efforts:vec![],default_effort:None,effort_source:format!("{source} 未提供等级"),brand:brand.slug.into(),brand_mono:brand.mono}
+}
+fn definition(id:&str,name:&str,provider:&str,kind:&str,icon:&str)->Channel{
+    let brand=crate::branding::channel_brand(id,provider,name);
+    Channel{id:id.into(),name:name.into(),provider:provider.into(),kind:kind.into(),icon:icon.into(),enabled:true,executable:None,path_source:if kind=="cli"{"自动发现"}else{"网络服务，无本地可执行文件要求"}.into(),version:None,status:"unconfigured".into(),detail:"尚未探测".into(),guidance:"在设置中探测并配置此通道".into(),catalogue_source:String::new(),models:vec![],checked_at_ms:0,brand:brand.slug.into(),brand_mono:brand.mono}
+}
 pub fn definitions()->Vec<Channel>{
     let mut v=vec![definition("xingchi","星驰直连","星驰","responses","star"),definition("magpie","Magpie","Magpie","chat","gateway"),definition("codex-cli","ChatGPT · Codex CLI","OpenAI","cli","codex"),definition("antigravity-agy","Antigravity · agy","Google","cli","orbit"),definition("claude-code","Claude Code","Anthropic","cli","spark"),definition("workbuddy","WorkBuddy","腾讯","cli","grid")];
     for (id,n) in [("deepseek","DeepSeek"),("dashscope","通义 · 百炼"),("volcengine","豆包 · 火山"),("zhipu","智谱"),("kimi","Kimi"),("minimax","MiniMax"),("hunyuan","腾讯混元"),("qianfan","百度千帆"),("siliconflow","硅基流动")] {v.push(definition(id,n,n,"chat","cloud"));}
@@ -173,27 +198,28 @@ async fn discover_one(mut c:Channel,p:&Settings,ctx:&DiscoveryContext)->Vec<Chan
             c.version=run(&path,&["--version".into()],None,Duration::from_secs(4)).await.ok().and_then(|s|s.lines().find(|l|l.len()<180&&l.chars().any(|x|x.is_ascii_digit())).map(str::to_owned));
         }
     }
-    let result=async {let (url,key)=endpoint(&c,p,ctx)?;if c.id=="xingchi"&&key.is_none(){return Err("星驰未配置授权".into());}let suffix=if c.kind=="ollama"{"api/tags"}else{"models"};c.catalogue_source=format!("GET {suffix}");let budget=if c.id=="ollama"||c.id=="lmstudio"{3}else{8};let mut req=client(budget)?.get(format!("{}/{suffix}",url.trim_end_matches('/')));if let Some(k)=key{req=req.bearer_auth(k);}let r=req.send().await.map_err(network_error)?;if !r.status().is_success(){return Err(format!("目录HTTP {}（不回显正文）",r.status().as_u16()));}let v=read_json(r).await?;c.models=parse_models(&v,&c.catalogue_source);if c.models.is_empty(){return Err("服务未返回模型目录".into());}Ok(())}.await;
+    let result=async {let (url,key)=endpoint(&c,p,ctx)?;if c.id=="xingchi"&&key.is_none(){return Err("星驰未配置授权".into());}let suffix=if c.kind=="ollama"{"api/tags"}else{"models"};c.catalogue_source=format!("GET {suffix}");let budget=if c.id=="ollama"||c.id=="lmstudio"{3}else{8};let mut req=client(budget)?.get(format!("{}/{suffix}",url.trim_end_matches('/')));if let Some(k)=key{req=req.bearer_auth(k);}let r=req.send().await.map_err(network_error)?;if !r.status().is_success(){return Err(format!("目录HTTP {}（不回显正文）",r.status().as_u16()));}let v=read_json(r).await?;c.models=parse_models(&v,&c.catalogue_source,&c.provider);if c.models.is_empty(){return Err("服务未返回模型目录".into());}Ok(())}.await;
     if let Err(e)=result {c.status=if e.contains("未配置")||e.contains("未导入"){"unconfigured"}else{"unavailable"}.into();c.detail=e;}else{c.status="available".into();c.detail=format!("真实目录返回{}个模型；任务连接测试单独执行",c.models.len());}
     if c.id=="xingchi" {
         // Persistent is the configured default mode for Xingchi. It is never
         // reused as an effort value for another channel.
         if !c.models.iter().any(|m|m.id==ctx.xingchi_model)&&ctx.xingchi_key.is_some(){c.models.push(raw_model(&ctx.xingchi_model,"星驰本机配置"));if c.status!="available"{c.detail.push_str("；保留已配置模型，目录未验证");}}
-        for m in &mut c.models{m.efforts=vec![Effort{value:"persistent".into(),description:"星驰默认持续思考模式".into()}];m.default_effort=Some("persistent".into());m.effort_source="星驰独立Responses契约（持续模式）".into();}
+        for m in &mut c.models{m.efforts=vec![Effort{value:"persistent".into(),description:"星驰默认持续思考模式".into(),label:crate::branding::effort_label("persistent").into()}];m.default_effort=Some("persistent".into());m.effort_source="星驰独立Responses契约（持续模式）".into();}
     }
     let mut out=vec![];if c.id=="magpie" {
         let mut groups:BTreeMap<String,Vec<Model>>=BTreeMap::new();for m in &c.models{let name=m.id.split_once('/').map(|(a,_)|a).unwrap_or("未分组");groups.entry(name.into()).or_default().push(m.clone());}
-        for (name,models) in groups{let mut sub=c.clone();sub.id=format!("magpie:{name}");sub.name=format!("Magpie · {name}");sub.provider=name;sub.models=models;if let Some(v)=p.channels.get(&sub.id){sub.enabled=v.enabled;}out.push(sub);}
+        for (name,models) in groups{let mut sub=c.clone();sub.id=format!("magpie:{name}");let display=match name.as_str(){"codex"=>"ChatGPT","agy-tui"=>"Antigravity","xingchiapi"=>"星驰","codearts"=>"CodeArts","doubao"=>"豆包","opencode-zen-free"=>"OpenCode Zen Free",_=>name.as_str()};sub.name=format!("Magpie · {display}");sub.provider=name.clone();let brand=crate::branding::channel_brand(&sub.id,&sub.provider,&sub.name);sub.brand=brand.slug.into();sub.brand_mono=brand.mono;sub.models=models;if let Some(v)=p.channels.get(&sub.id){sub.enabled=v.enabled;}out.push(sub);}
     }out.insert(0,c);out
 }
-pub fn parse_models(v:&Value,source:&str)->Vec<Model>{
+pub fn parse_models(v:&Value,source:&str,provider:&str)->Vec<Model>{
     let items=v.as_array().or_else(||v["data"].as_array()).or_else(||v["models"].as_array());let mut result=vec![];
     for x in items.into_iter().flatten().take(512){let Some(id)=x.as_str().or_else(||x["id"].as_str()).or_else(||x["name"].as_str()) else{continue};if id.is_empty()||id.len()>256||id.chars().any(char::is_control){continue;}
         let mut m=raw_model(id,source);
         // Only objects carry a friendly display name; bare-string catalogues keep the id.
         if x.is_object(){m.name=x["displayName"].as_str().or_else(||x["display_name"].as_str()).unwrap_or(id).into();}
+        let brand=crate::branding::model_brand(&m.id,&m.name,provider);m.brand=brand.slug.into();m.brand_mono=brand.mono;
         let mut seen=std::collections::BTreeSet::new();
-        let mut add=|m:&mut Model,value:&str,desc:&str|{let value=value.trim();if !value.is_empty()&&value.len()<=64&&!value.chars().any(char::is_control)&&seen.insert(value.to_string()){m.efforts.push(Effort{value:value.into(),description:desc.chars().take(256).collect()});}};
+        let mut add=|m:&mut Model,value:&str,desc:&str|{let value=value.trim();if !value.is_empty()&&value.len()<=64&&!value.chars().any(char::is_control)&&seen.insert(value.to_string()){m.efforts.push(Effort{value:value.into(),description:desc.chars().take(256).collect(),label:crate::branding::effort_label(value).into()});}};
         // Structured effort objects (OpenAI / Codex app-server style).
         if let Some(es)=x["supportedReasoningEfforts"].as_array().or_else(||x["reasoning_efforts"].as_array()){for e in es.iter().take(32){if let Some(value)=e.as_str().or_else(||e["reasoningEffort"].as_str()).or_else(||e["effort"].as_str()).or_else(||e["value"].as_str()){add(&mut m,value,e["description"].as_str().unwrap_or(""));}}}
         // Magpie gateway: `supported_reasoning_levels` = [{ "effort": "low" }, ...]
@@ -208,7 +234,9 @@ pub fn parse_models(v:&Value,source:&str)->Vec<Model>{
 /// banner may precede them). The reasoning level is read from a trailing
 /// low/medium/high/xhigh token in the display name `(...)` or the model-id suffix.
 pub fn parse_agy_models(output:&str)->Vec<Model>{
-    const LEVELS:[&str;4]=["xhigh","high","medium","low"];
+    // `agy --help` exposes none|low|medium|high|xhigh|max; keep the official
+    // suffixes recognized so a row is never silently stripped of its level.
+    const LEVELS:[&str;6]=["xhigh","high","medium","low","none","max"];
     let mut result:Vec<Model>=vec![];
     for line in output.lines(){
         let line=line.trim_end_matches(['\r',' ']);
@@ -222,7 +250,8 @@ pub fn parse_agy_models(output:&str)->Vec<Model>{
         let mut m=raw_model(id,"agy models");m.name=display.to_string();
         let lower=display.to_ascii_lowercase();
         let level=LEVELS.iter().find(|l|lower.contains(&format!("({l})"))).copied().or_else(||{let idl=id.to_ascii_lowercase();LEVELS.iter().find(|l|idl.ends_with(&format!("-{l}"))||idl.ends_with(&format!("_{l}"))).copied()});
-        if let Some(level)=level{m.efforts.push(Effort{value:level.into(),description:String::new()});m.default_effort=Some(level.into());m.effort_source="agy models 显示名/ID 后缀".into();}
+        let brand=crate::branding::model_brand(&m.id,&m.name,"agy");m.brand=brand.slug.into();m.brand_mono=brand.mono;
+        if let Some(level)=level{m.efforts.push(Effort{value:level.into(),description:String::new(),label:crate::branding::effort_label(level).into()});m.default_effort=Some(level.into());m.effort_source="agy models 显示名/ID 后缀".into();}
         if !result.iter().any(|old:&Model|old.id==m.id){result.push(m);}
     }
     result
@@ -267,7 +296,7 @@ async fn codex_catalogue(path:&str)->Result<(Vec<Model>,bool),String>{
     let result=tokio::time::timeout(Duration::from_secs(12),async{
         rpc(&mut child,&mut reader,1,"initialize",json!({"clientInfo":{"name":"yanban_registry","version":crate::VERSION},"capabilities":{"experimentalApi":true}})).await?;
         child.stdin.as_mut().unwrap().write_all(b"{\"method\":\"initialized\",\"params\":{}}\n").await.map_err(|_|"Codex初始化失败")?;
-        let mut models=vec![];let mut cursor:Option<String>=None;for n in 0..8{let v=rpc(&mut child,&mut reader,2+n,"model/list",json!({"includeHidden":true,"cursor":cursor})).await?;models.extend(parse_models(&v,"codex app-server model/list · supportedReasoningEfforts"));cursor=v["nextCursor"].as_str().map(str::to_owned);if cursor.is_none(){break;}}
+        let mut models=vec![];let mut cursor:Option<String>=None;for n in 0..8{let v=rpc(&mut child,&mut reader,2+n,"model/list",json!({"includeHidden":false,"cursor":cursor})).await?;models.extend(parse_models(&v,"codex app-server model/list · supportedReasoningEfforts","openai"));cursor=v["nextCursor"].as_str().map(str::to_owned);if cursor.is_none(){break;}}
         let account=rpc(&mut child,&mut reader,20,"account/read",json!({"refreshToken":false})).await?;let login=account["requiresOpenaiAuth"]==false||!account["account"].is_null();Ok((models,login))
     }).await.map_err(|_|"Codex模型目录超时12秒".to_string()).and_then(|r|r);drop(tree);let _=child.kill().await;result
 }
@@ -295,16 +324,16 @@ pub async fn codex_cli_reply(prompt:&str,model:&str,effort:&str,limit:Duration)-
 }
 #[cfg(test)] mod tests{
     use super::*;
-    #[test] fn source_levels_are_not_translated(){let v=json!({"data":[{"id":"a","supportedReasoningEfforts":[{"reasoningEffort":"xhigh","description":"Original"},{"reasoningEffort":"ultra"}]},{"id":"b"}]});let m=parse_models(&v,"source");assert_eq!(m[0].efforts[0].value,"xhigh");assert_eq!(m[0].efforts[0].description,"Original");assert!(m[1].efforts.is_empty());}
+    #[test] fn source_levels_are_not_translated(){let v=json!({"data":[{"id":"a","supportedReasoningEfforts":[{"reasoningEffort":"xhigh","description":"Original"},{"reasoningEffort":"ultra"}]},{"id":"b"}]});let m=parse_models(&v,"source","");assert_eq!(m[0].efforts[0].value,"xhigh");assert_eq!(m[0].efforts[0].label,"极高");assert_eq!(m[0].efforts[0].description,"Original");assert!(m[1].efforts.is_empty());}
     #[test] fn invented_effort_rejected_per_channel(){let c=definition("magpie:a","a","a","chat","gateway");let m=raw_model("gpt","models");assert!(validate_effort(&c,&m,Some("max")).is_err());assert!(validate_effort(&c,&m,None).is_ok());}
-    #[test] fn xingchi_uses_persistent_and_keeps_other_source_levels_untouched(){let c=definition("xingchi","x","x","responses","star");let m=raw_model("x","x");assert!(validate_effort(&c,&m,Some("persistent")).is_err());let mut fixed=m.clone();fixed.efforts.push(Effort{value:"persistent".into(),description:String::new()});assert!(validate_effort(&c,&fixed,Some("persistent")).is_ok());assert!(validate_effort(&c,&fixed,Some("max")).is_err());let source=json!({"data":[{"id":"cli-model","supportedReasoningEfforts":[{"reasoningEffort":"max"},{"reasoningEffort":"xhigh"}]}]});let parsed=parse_models(&source,"cli source");assert_eq!(parsed[0].efforts.iter().map(|e|e.value.as_str()).collect::<Vec<_>>(),["max","xhigh"]);}
-    #[test] fn model_ids_deduplicated_and_bounded(){assert_eq!(parse_models(&json!(["a","a","b","bad\nvalue"]),"x").len(),2);}
+    #[test] fn xingchi_uses_persistent_and_keeps_other_source_levels_untouched(){let c=definition("xingchi","x","x","responses","star");let m=raw_model("x","x");assert!(validate_effort(&c,&m,Some("persistent")).is_err());let mut fixed=m.clone();fixed.efforts.push(Effort{value:"persistent".into(),description:String::new(),label:"持续".into()});assert!(validate_effort(&c,&fixed,Some("persistent")).is_ok());assert!(validate_effort(&c,&fixed,Some("max")).is_err());let source=json!({"data":[{"id":"cli-model","supportedReasoningEfforts":[{"reasoningEffort":"max"},{"reasoningEffort":"xhigh"}]}]});let parsed=parse_models(&source,"cli source","openai");assert_eq!(parsed[0].efforts.iter().map(|e|e.value.as_str()).collect::<Vec<_>>(),["max","xhigh"]);assert_eq!(parsed[0].brand,"openai");}
+    #[test] fn model_ids_deduplicated_and_bounded(){assert_eq!(parse_models(&json!(["a","a","b","bad\nvalue"]),"x","").len(),2);}
     #[test] fn magpie_reasoning_levels_are_parsed_from_gateway_fields(){
         // Real /v1/models shape: display_name + reasoning_levels + supported_reasoning_levels.
         let v=json!({"data":[{"id":"codearts/deepseek-v4.1-flash-1017","display_name":"DeepSeek V4.1 Flash 1017",
             "reasoning_levels":["none","low","medium","high","xhigh","max"],
             "supported_reasoning_levels":[{"effort":"none"},{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"}]}]});
-        let m=parse_models(&v,"magpie");assert_eq!(m.len(),1);
+        let m=parse_models(&v,"magpie","codearts");assert_eq!(m.len(),1);assert_eq!(m[0].brand,"deepseek");assert_eq!(m[0].efforts[0].label,"无");
         assert_eq!(m[0].name,"DeepSeek V4.1 Flash 1017");
         assert_eq!(m[0].efforts.iter().map(|e|e.value.as_str()).collect::<Vec<_>>(),["none","low","medium","high","xhigh","max"]);
         // "max" from source is accepted; an invented level is not.
@@ -321,6 +350,12 @@ pub async fn codex_cli_reply(prompt:&str,model:&str,effort:&str,limit:Duration)-
         assert_eq!(m[2].efforts[0].value,"low");
         assert!(m[3].efforts.is_empty(),"orchestrator-neon has no level suffix");
         assert_eq!(m[4].efforts[0].value,"medium");
+    }
+    #[test] fn agy_none_and_max_levels_are_kept_from_official_suffix(){
+        let m=parse_agy_models("gemini-4-neon-none\tGemini 4 Neon (None)\ngemini-4-neon-max\tGemini 4 Neon (Max)\n");
+        assert_eq!(m.len(),2);
+        assert_eq!(m[0].efforts[0].value,"none");
+        assert_eq!(m[1].efforts[0].value,"max");
     }
     #[tokio::test] async fn unconfigured_channels_cannot_execute(){let d=std::env::temp_dir().join(format!("yanban-registry-{}",std::process::id()));let h=Hub::new(Arc::new(Store::open(d.clone()).unwrap()));assert!(h.validate("antigravity-agy","invented",None).is_err());std::fs::remove_dir_all(d).unwrap();}
     #[test] fn custom_provider_becomes_chat_channel_and_uses_its_endpoint(){

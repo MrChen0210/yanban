@@ -49,6 +49,13 @@ pub struct Options {
     pub start: bool,
     pub pin_guide: bool,
     pub run_after_install: bool,
+    /// In-place update mode: overwrite an existing installation in `dir` (silent
+    /// only). Skips the empty-dir / already-installed guards and creates no
+    /// shortcuts; reuses the existing uninstall registry key.
+    pub update: bool,
+    /// When set, wait for this process (the app requesting the update) to exit
+    /// before replacing locked executables. Set by the in-app updater.
+    pub wait_pid: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -345,6 +352,130 @@ pub fn install(options: &Options) -> Result<()> {
     result
 }
 
+/// Validate that `dir` is an existing 研伴 installation matching `--dir`, so an
+/// in-place update never overwrites an unrelated directory. Portable installs
+/// (no registry entry) are validated by their `install.json` only.
+fn check_update_target(dir: &Path) -> Result<Record> {
+    if !absolute_local(dir) {
+        return Err("请输入有效的本机绝对路径，例如 D:/应用/研伴".into());
+    }
+    check_ancestors(dir)?;
+    let record = read_record(dir)
+        .map_err(|_| "目标目录不是现有研伴安装（缺少 install.json），拒绝就地更新".to_string())?;
+    if !record.portable {
+        let key = hive(record.scope)
+            .open_subkey(registry_path())
+            .map_err(|_| "找不到此安装对应的 Windows 卸载入口，拒绝就地更新".to_string())?;
+        let registered: String = key
+            .get_value("InstallLocation")
+            .map_err(|_| "Windows 安装位置不可读，拒绝就地更新".to_string())?;
+        if !same_path(Path::new(&registered), dir) {
+            return Err("卸载记录安装位置与目标目录不符，已拒绝覆盖".into());
+        }
+    }
+    Ok(record)
+}
+
+fn temp_sibling(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    path.with_file_name(format!(".{name}.{}.{nanos}.tmp", std::process::id()))
+}
+
+/// Write `bytes` to a temp sibling, verify, then atomically rename over `path`.
+/// On any failure the existing file is left untouched so the old version stays.
+fn replace_verified(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = temp_sibling(path);
+    if let Err(e) = write_new(&tmp, bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    let verified = fs::read(&tmp).is_ok_and(|b| Sha256::digest(&b) == Sha256::digest(bytes));
+    if !verified {
+        let _ = fs::remove_file(&tmp);
+        return Err("更新文件校验失败，已保留旧版本".into());
+    }
+    // std::fs::rename replaces an existing destination on Windows (MoveFileEx
+    // with MOVEFILE_REPLACE_EXISTING); on failure the temp file is discarded.
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(message("替换安装文件失败（请先完全退出所有研伴窗口）", e));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn wait_pid_exit(pid: u32, timeout_ms: u32) -> Result<()> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(a: u32, b: i32, c: u32) -> *mut std::ffi::c_void;
+        fn WaitForSingleObject(a: *mut std::ffi::c_void, b: u32) -> u32;
+        fn CloseHandle(a: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe {
+        // SYNCHRONIZE (0x00100000). A null handle means the process is already
+        // gone, which is the desired state.
+        let p = OpenProcess(0x00100000, 0, pid);
+        if !p.is_null() {
+            let result = WaitForSingleObject(p, timeout_ms);
+            CloseHandle(p);
+            if result != 0 {
+                return Err("等待旧进程退出超时，请稍后重试或手动运行安装包".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// In-place update of an existing installation in `options.dir`. Overwrites the
+/// running binary, uninstaller and install record (temp + atomic replace, old
+/// kept on failure), reuses the existing uninstall registry key to refresh the
+/// version/size, and creates no shortcuts.
+pub fn install_update(options: &Options) -> Result<()> {
+    if PAYLOAD.get(..2) != Some(b"MZ") {
+        return Err("安装包未包含桌面程序，请使用完整构件".into());
+    }
+    if options.scope == Scope::Machine && !elevated() {
+        return Err("为所有用户更新需要管理员权限".into());
+    }
+    // Validate the target BEFORE waiting/replacing anything.
+    let record = check_update_target(&options.dir)?;
+    // The app that requested the update must exit so its executable is unlocked.
+    if let Some(pid) = options.wait_pid {
+        #[cfg(windows)]
+        wait_pid_exit(pid, 30_000)?;
+    }
+    let _com = Apartment::enter()?;
+    let dir = &options.dir;
+    let desktop = dir.join(DESKTOP);
+    let uninstaller = dir.join(UNINSTALLER);
+    let metadata = dir.join(METADATA);
+    let self_bytes = fs::read(std::env::current_exe().map_err(|e| message("无法定位安装器", e))?)
+        .map_err(|e| message("无法读取卸载载荷", e))?;
+    // Order matters: replace the uninstaller + record first, the running desktop
+    // binary last, so a mid-way failure still leaves a launchable previous build.
+    replace_verified(&uninstaller, &self_bytes)?;
+    let record_bytes = serde_json::to_vec(&record).map_err(|_| "无法生成安装记录")?;
+    replace_verified(&metadata, &record_bytes)?;
+    replace_verified(&desktop, PAYLOAD)?;
+    if !record.portable {
+        let key = hive(record.scope)
+            .open_subkey_with_flags(registry_path(), KEY_SET_VALUE)
+            .map_err(|e| message("无法更新 Windows 卸载入口", e))?;
+        key.set_value("DisplayVersion", &VERSION)
+            .map_err(|e| message("无法更新版本记录", e))?;
+        key.set_value("EstimatedSize", &((required_space() / 1024) as u32))
+            .map_err(|e| message("无法更新占用记录", e))?;
+    }
+    Ok(())
+}
+
 fn read_record(dir: &Path) -> Result<Record> {
     let bytes = fs::read(dir.join(METADATA)).map_err(|_| "找不到安装记录")?;
     serde_json::from_slice(&bytes).map_err(|_| "安装记录无效".into())
@@ -512,5 +643,25 @@ mod tests {
     fn space_boundary() {
         assert!(Space { required: 42, available: 41 }.check().is_err());
         assert!(Space { required: 42, available: 42 }.check().is_ok());
+    }
+    #[test]
+    fn update_target_requires_existing_install_record() {
+        let dir = std::env::temp_dir().join(format!("yanban-update-target-{}", std::process::id()));
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+        fs::create_dir(&dir).unwrap();
+        // No install.json yet -> in-place update must be refused.
+        assert!(check_update_target(&dir).is_err());
+        // A portable record (no registry entry needed) authorizes update-in-place.
+        let record = Record { scope: Scope::User, desktop: true, start: false, portable: true };
+        fs::write(dir.join(METADATA), serde_json::to_vec(&record).unwrap()).unwrap();
+        let loaded = check_update_target(&dir).unwrap();
+        assert!(loaded.portable);
+        // temp_sibling stays within the same directory and is unique-ish.
+        let t = temp_sibling(&dir.join(DESKTOP));
+        assert_eq!(t.parent().unwrap(), dir.as_path());
+        assert_ne!(t, dir.join(DESKTOP));
+        fs::remove_dir_all(&dir).ok();
     }
 }

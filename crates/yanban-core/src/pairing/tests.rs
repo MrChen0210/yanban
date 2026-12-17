@@ -310,3 +310,97 @@ fn device_status_and_command_loopback() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// ---------------- R1：中继真实信号（status().relay）----------------
+fn host_port(v: Memory, port: u16) -> Arc<Host> {
+    Host::new(Box::new(v), port, Arc::new(|_, v| Box::pin(async move { Ok(v) }))).unwrap()
+}
+
+#[test]
+fn relay_signal_absent_when_no_link() {
+    let h = host(Memory::default());
+    let st = h.status();
+    assert!(st.get("relay").map(|v| v.is_null()).unwrap_or(true), "无链路时 relay 应为 null: {st}");
+}
+
+#[tokio::test]
+async fn relay_signal_reports_unreachable_without_address_leak() {
+    // 127.0.0.1:1 必定 connection refused → 应稳定进入 unreachable。
+    let h = host_port(Memory::default(), 0);
+    h.invite(Some("127.0.0.1:1")).unwrap();
+    let started = h.clone();
+    tokio::spawn(async move { started.start().await });
+
+    let mut found = None;
+    for _ in 0..120 {
+        if let Some(relay) = h.status().get("relay").cloned() {
+            if relay.get("state").and_then(|s| s.as_str()) == Some("unreachable") {
+                found = Some(relay);
+                break;
+            }
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    let relay = found.expect("期望 relay.state == unreachable");
+    // 键集必须恰为 {state,last_error,last_try_ms,attempts}，不含地址/密钥。
+    let keys: std::collections::BTreeSet<String> = relay.as_object().unwrap().keys().cloned().collect();
+    let expect: std::collections::BTreeSet<String> = ["state", "last_error", "last_try_ms", "attempts"].iter().map(|s| s.to_string()).collect();
+    assert_eq!(keys, expect, "relay 键集不匹配: {relay}");
+    assert!(relay["attempts"].as_u64().unwrap() >= 1, "attempts 应 >= 1: {relay}");
+    assert!(!relay.to_string().contains("127.0.0.1:1"), "relay 不得包含中继地址: {relay}");
+}
+
+#[tokio::test]
+async fn relay_signal_reports_ready_on_join() {
+    // 假中继：读 21B 头 → 回 READY(1) → 保持连接但不发 MATCHED，host 侧应进入并停留 ready。
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let relay = tokio::spawn(async move {
+        if let Ok((mut socket, _)) = listener.accept().await {
+            let mut hdr = [0u8; 21];
+            if socket.read_exact(&mut hdr).await.is_ok() {
+                let _ = socket.write_u8(1).await; // READY
+                let mut buf = [0u8; 1];
+                let _ = socket.read(&mut buf).await; // 保持连接直到对端关闭
+            }
+        }
+    });
+    let h = host_port(Memory::default(), 0);
+    h.invite(Some(&addr)).unwrap();
+    let started = h.clone();
+    tokio::spawn(async move { started.start().await });
+
+    let mut found = None;
+    for _ in 0..120 {
+        if let Some(sig) = h.status().get("relay").cloned() {
+            if sig.get("state").and_then(|s| s.as_str()) == Some("ready") {
+                found = Some(sig);
+                break;
+            }
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    let sig = found.expect("期望 relay.state == ready");
+    assert!(sig["last_error"].is_null(), "ready 时 last_error 应为 null: {sig}");
+    relay.abort();
+}
+
+#[test]
+fn pairing_error_messages_are_distinguishable() {
+    // 三类文案应可被 UI 分类器区分：中继不可达 / 对端离线（不在线）/ 配对码失效。
+    assert!(INVALID_CODE.contains("配对码失效") && INVALID_CODE.contains("请重新配对"), "INVALID_CODE={INVALID_CODE}");
+    assert!(INVALID_REVOKED.contains("撤销") && INVALID_REVOKED.contains("请重新配对"), "INVALID_REVOKED={INVALID_REVOKED}");
+
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        // 中继不可达：连接失败文案含“无法连接中继”。
+        let err = relay::join("127.0.0.1:1", [9u8; 16], false).await.unwrap_err();
+        assert!(err.contains("无法连接中继"), "连接失败文案={err}");
+        // 对端离线 / 不在线：中继在线但无 host 注册，助理侧 join 报“不在线”。
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let server = tokio::spawn(relay::serve(listener));
+        let err2 = relay::join(&addr, [7u8; 16], false).await.unwrap_err();
+        assert!(err2.contains("不在线"), "对端离线文案={err2}");
+        server.abort();
+    });
+}

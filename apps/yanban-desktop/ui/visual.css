@@ -223,7 +223,7 @@ button:disabled{opacity:.52;transform:none}
 .composer-shell{width:min(100%,760px)}
 .composer{padding:17px 20px 13px;border:1px solid var(--border);border-radius:24px;background:var(--surface);box-shadow:0 3px 18px #132f550a}
 .composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px #397ce51a}
-.composer textarea{min-height:76px;max-height:180px;padding:2px;font-size:15px;line-height:1.6;outline:none;box-shadow:none}
+.composer textarea{min-height:76px;max-height:180px;padding:2px;font-size:15px;line-height:1.6;border:0;outline:none;box-shadow:none;background:transparent}
 .composer textarea:focus-visible{outline:none;box-shadow:none}
 .composer-controls{display:flex;align-items:center;gap:10px;padding-top:10px}
 .composer-spacer{flex:1}
@@ -322,9 +322,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .sk-card:hover,.dir-card:hover,.ex-card:hover,.cn-card:hover,.project-entry:hover,.cc-card:hover{box-shadow:var(--shadow-md);border-color:color-mix(in srgb,var(--accent) 35%,var(--border));}
 .dir-card:hover,.cc-card:hover{transform:translateY(-2px);}
 
-/* 输入 / 下拉 / 文本域 */
-input,select,textarea,#input,.cc-url,.sk-controls input,.sk-controls select{border:var(--line);border-radius:var(--r-sm);transition:border-color .16s ease,box-shadow .16s ease;}
-input:focus,select:focus,textarea:focus,#input:focus,.cc-url:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);outline:none;}
+/* 输入 / 下拉 / 文本域（排除 composer 内的 #input textarea，避免与 .composer 外框形成双层边框 §14） */
+input,select,textarea:not(#input),.cc-url,.sk-controls input,.sk-controls select{border:var(--line);border-radius:var(--r-sm);transition:border-color .16s ease,box-shadow .16s ease;}
+input:focus,select:focus,textarea:not(#input):focus,.cc-url:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);outline:none;}
 
 /* 标签 / 徽标 圆角 */
 .sk-tag,.state-badge,.dir-department,.dir-tags span,.cc-kind,.cc-cat,.cn-state,.sk-state{border-radius:var(--r-pill);}

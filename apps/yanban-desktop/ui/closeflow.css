@@ -1,0 +1,78 @@
+/* 关闭确认弹窗：黛蓝 + Claude 式克制圆角。只影响关闭流程，不覆盖其它弹窗。 */
+.close-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(28, 43, 63, .28);
+  backdrop-filter: blur(6px);
+}
+.close-dialog.hidden { display: none; }
+.close-dialog-card {
+  width: min(92vw, 410px);
+  padding: 24px 24px 18px;
+  border: 1px solid var(--border, #E2E7F0);
+  border-radius: 20px;
+  background: var(--surface, #fff);
+  box-shadow: 0 24px 60px rgba(24, 44, 71, .22);
+}
+.close-dialog-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: var(--accent, #2E4A6E);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .08em;
+}
+.close-dialog-brand .leaf { width: 18px; height: 18px; }
+.close-dialog-card h2 {
+  margin: 0 0 8px;
+  color: var(--text, #1E2A3B);
+  font-size: 19px;
+  font-weight: 600;
+}
+.close-dialog-text {
+  margin: 0 0 18px;
+  color: var(--muted, #5B6B80);
+  font-size: 13px;
+  line-height: 1.75;
+}
+.close-dialog-actions { display: flex; flex-direction: column; gap: 9px; }
+.close-dialog-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border, #E2E7F0);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--text, #1E2A3B);
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.close-dialog-button span { font-size: 14px; font-weight: 550; }
+.close-dialog-button small { font-size: 12px; color: var(--muted, #5B6B80); }
+.close-dialog-button:hover { border-color: var(--accent, #2E4A6E); background: var(--accent-soft, #E6EDF6); }
+.close-dialog-button.primary { border-color: var(--accent, #2E4A6E); background: var(--accent, #2E4A6E); color: var(--on-accent, #fff); }
+.close-dialog-button.primary small { color: rgba(255, 255, 255, .78); }
+.close-dialog-button.primary:hover { background: var(--accent-hover, #223A56); border-color: var(--accent-hover, #223A56); }
+.close-dialog-button.danger { color: var(--danger, #9C3B38); }
+.close-dialog-button.danger:hover { border-color: var(--danger, #9C3B38); background: color-mix(in srgb, var(--danger, #9C3B38) 8%, var(--surface, #fff)); }
+.close-dialog-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--muted, #5B6B80);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.close-dialog-remember input { width: 15px; height: 15px; accent-color: var(--accent, #2E4A6E); }

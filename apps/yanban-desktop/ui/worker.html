@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Worker</title>
+<link rel="stylesheet" href="worker.css" />
+</head>
+<body>
+<header class="worker-head">
+  <span class="worker-title">Worker · 任务 <b id="w-task">?</b></span>
+  <span id="w-state" class="worker-state" data-state="unknown">连接中…</span>
+  <span id="w-exit" class="worker-exit"></span>
+</header>
+<main id="w-term" class="worker-term" aria-live="polite" aria-label="worker 实时输出"></main>
+<footer class="worker-foot">
+  <span class="worker-badge">worker 报告（未核验）· 结论以 worktree 真实文件为准</span>
+  <span id="w-meta"></span>
+</footer>
+<script src="worker.js"></script>
+</body>
+</html>

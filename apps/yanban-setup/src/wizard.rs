@@ -46,11 +46,22 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Arguments
     let mut uninstall = false;
     let mut run_after_install = true;
     let mut data_choice = None;
+    let mut update = false;
+    let mut wait_pid: Option<u32> = None;
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
         match arg.to_str() {
             Some("--silent" | "/S") => silent = true,
             Some("--uninstall") => uninstall = true,
+            Some("--update") => update = true,
+            Some("--wait-pid") => {
+                let v = iter.next().ok_or("--wait-pid 后需要进程 ID")?;
+                wait_pid = Some(
+                    v.to_str()
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .ok_or("--wait-pid 进程 ID 无效")?,
+                );
+            }
             Some("--all-users") => scope = Scope::Machine,
             Some("--current-user") => scope = Scope::User,
             Some("--portable") => portable = true,
@@ -69,26 +80,50 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Arguments
     if data_choice.is_some() && !(silent && uninstall) {
         return Err("数据处理参数仅用于静默卸载".into());
     }
+    if update {
+        if !silent {
+            return Err("更新模式仅用于静默安装（--silent --update）".into());
+        }
+        if uninstall || portable {
+            return Err("更新模式不能与卸载 / 便携模式同时使用".into());
+        }
+        if dir.is_none() {
+            return Err("更新模式需要 --dir 指定当前安装目录".into());
+        }
+    }
     if portable && (!silent || dir.is_none() || scope!=Scope::User || desktop || start || run_after_install || uninstall) {
         return Err("便携模式需要 --silent --current-user --dir <空目录> --no-desktop --no-start-menu --no-launch".into());
     }
     let dir = match dir { Some(dir) => dir, None => install::default_path(scope)? };
-    Ok(Arguments { options: Options { portable, scope, dir, desktop, start, pin_guide: true, run_after_install }, silent, uninstall, data_choice })
+    Ok(Arguments { options: Options { portable, scope, dir, desktop, start, pin_guide: true, run_after_install, update, wait_pid }, silent, uninstall, data_choice })
 }
 
 fn install_args(options: &Options) -> String {
-    format!(r#"--silent --all-users --dir "{}" --no-launch {} {}"#, options.dir.display(),
+    let update = if options.update { " --update" } else { "" };
+    let wait = match options.wait_pid {
+        Some(pid) => format!(" --wait-pid {pid}"),
+        None => String::new(),
+    };
+    format!(r#"--silent --all-users --dir "{}" --no-launch{}{} {} {}"#, options.dir.display(), update, wait,
         if options.desktop { "--desktop" } else { "--no-desktop" },
         if options.start { "--start-menu" } else { "--no-start-menu" })
 }
 
 fn apply(options: &Options, owner: HWND, silent: bool) -> Result<()> {
-    install::validate(options)?;
+    // Update mode targets a non-empty existing install; the empty-dir / space
+    // rules of a fresh install do not apply. install_update validates the target.
+    if !options.update {
+        install::validate(options)?;
+    }
     if options.scope == Scope::Machine && !install::elevated() {
         install::elevate(owner, &install_args(options))?;
         return if silent && options.run_after_install { install::launch(&options.dir) } else { Ok(()) };
     }
-    install::install(options)?;
+    if options.update {
+        install::install_update(options)?;
+    } else {
+        install::install(options)?;
+    }
     if silent && options.run_after_install { install::launch(&options.dir) } else { Ok(()) }
 }
 

@@ -10,7 +10,7 @@
         "height": 740,
         "minHeight": 560,
         "minWidth": 860,
-        "title": "研伴 1.1.0",
+        "title": "研伴 1.2.0",
         "width": 1120,
         "theme": "Light",
         "backgroundColor": "#f3f8ff"
@@ -25,5 +25,5 @@
   },
   "identifier": "cn.yanban.app",
   "productName": "研伴",
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

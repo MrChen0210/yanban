@@ -1,0 +1,137 @@
+/* 多 Agent 编排总控面板样式。仅作用于 #panel-orchestration，最小侵入，不影响其它页面。 */
+#panel-orchestration .orch-create {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0 16px;
+}
+#panel-orchestration .orch-create input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+#panel-orchestration .orch-layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  #panel-orchestration .orch-layout { grid-template-columns: 1fr; }
+}
+#panel-orchestration .orch-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 60vh;
+  overflow: auto;
+  padding-right: 4px;
+}
+#panel-orchestration .orch-run-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #cedef1);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  cursor: pointer;
+  color: var(--text, #192f49);
+}
+#panel-orchestration .orch-run-item.active { border-color: var(--accent, #245fcc); box-shadow: 0 0 0 1px var(--accent, #245fcc); }
+#panel-orchestration .orch-run-item small { color: var(--muted, #6b7f99); font-size: 10.5px; }
+#panel-orchestration .orch-run-status,
+#panel-orchestration .orch-task-state,
+#panel-orchestration .orch-run-item .orch-run-status {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #cedef1);
+  color: var(--muted, #6b7f99);
+}
+#panel-orchestration [data-status="running"],
+#panel-orchestration [data-state="running"],
+#panel-orchestration [data-state="dispatched"],
+#panel-orchestration [data-state="ready"] { color: var(--accent, #245fcc); border-color: var(--accent, #245fcc); }
+#panel-orchestration [data-status="succeeded"],
+#panel-orchestration [data-state="done"] { color: #2f9e6e; border-color: #2f9e6e; }
+#panel-orchestration [data-status="failed"],
+#panel-orchestration [data-state="failed"],
+#panel-orchestration [data-state="blocked"] { color: #cf4b4b; border-color: #cf4b4b; }
+
+#panel-orchestration .orch-run-head {
+  border: 1px solid var(--border, #cedef1);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--surface, #fff);
+}
+#panel-orchestration .orch-head-row { display: flex; align-items: center; gap: 10px; }
+#panel-orchestration .orch-head-row strong { flex: 1; min-width: 0; }
+#panel-orchestration .orch-run-head small { color: var(--muted, #6b7f99); overflow-wrap: anywhere; }
+
+#panel-orchestration .orch-tasks { display: flex; flex-direction: column; gap: 10px; }
+#panel-orchestration .orch-task {
+  border: 1px solid var(--border, #cedef1);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--surface, #fff);
+}
+#panel-orchestration .orch-task-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#panel-orchestration .orch-task-id { color: var(--accent, #245fcc); font-weight: 600; }
+#panel-orchestration .orch-task-gate,
+#panel-orchestration .orch-task-deps { font-size: 11px; color: var(--muted, #6b7f99); }
+#panel-orchestration .orch-task-prompt { margin-top: 6px; font-size: 12.5px; color: var(--text, #192f49); overflow-wrap: anywhere; }
+#panel-orchestration .orch-task-detail { margin-top: 6px; font-size: 11.5px; color: var(--muted, #6b7f99); overflow-wrap: anywhere; }
+#panel-orchestration .orch-task-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+#panel-orchestration .orch-btn {
+  min-height: 32px;
+  padding: 4px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #cedef1);
+  background: var(--surface, #fff);
+  color: var(--text, #192f49);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+#panel-orchestration .orch-btn.primary { background: var(--accent, #245fcc); border-color: var(--accent, #245fcc); color: #fff; }
+#panel-orchestration .orch-btn.danger { border-color: #cf4b4b; color: #cf4b4b; }
+#panel-orchestration .orch-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+#panel-orchestration .orch-task-form {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px dashed var(--border, #cedef1);
+  border-radius: 12px;
+  padding: 12px;
+}
+#panel-orchestration .orch-task-form input,
+#panel-orchestration .orch-task-form textarea,
+#panel-orchestration .orch-create input { padding: 8px 10px; border-radius: 8px; }
+#panel-orchestration .orch-task-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#panel-orchestration .orch-task-row input { flex: 1 1 160px; min-width: 0; }
+
+#panel-orchestration .orch-inbox {
+  margin-top: 16px;
+  max-height: 240px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#panel-orchestration .orch-inbox-row {
+  display: grid;
+  grid-template-columns: 52px 78px 92px 1fr;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted, #6b7f99);
+  border-bottom: 1px solid var(--border, #cedef1);
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+#panel-orchestration .orch-inbox-body { color: var(--text, #192f49); }
+#panel-orchestration .orch-empty { color: var(--muted, #6b7f99); font-size: 12.5px; }
+#panel-orchestration #orch-notice { min-height: 18px; margin-top: 10px; color: var(--accent, #245fcc); font-size: 12.5px; }

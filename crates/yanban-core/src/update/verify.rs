@@ -12,7 +12,12 @@ pub struct ProbeConfig<'a> {
     pub endpoint: &'a str,
     pub token_file: &'a Path,
     pub rollback: &'a Path,
+    /// The published Windows artifact bound by `manifest.windows.sha256` — the
+    /// setup installer (`yanban-<ver>-setup.exe`).
     pub candidate: &'a Path,
+    /// The desktop payload embedded in the installer (`yanban-desktop.exe`).
+    /// Only used to drive the live Muse probe; it is never published.
+    pub payload: &'a Path,
     pub android: &'a Path,
     pub data_dir: &'a Path,
     pub ssh_challenge_file: &'a Path,
@@ -35,7 +40,7 @@ pub fn runtime_check(
     m: &Manifest,
     endpoint: &str,
     token_path: &Path,
-    candidate: &Path,
+    payload: &Path,
     previous: &Path,
     data: &Path,
 ) -> Result<serde_json::Value> {
@@ -92,7 +97,7 @@ pub fn runtime_check(
     };
     let c = call("GET", "/v1/capabilities", serde_json::Value::Null)?;
     if c["app_version"] != m.version
-        || c["executable_sha256"] != hash_file(candidate)?
+        || c["executable_sha256"] != hash_file(payload)?
         || c["window_readable"] != true
     {
         return Err("重启后实际版本 / 窗口不符".into());
@@ -191,18 +196,23 @@ pub fn run(m: &Manifest, config: ProbeConfig<'_>, key: &SigningKey) -> Result<Si
         "connectivity",
         (|| {
             let (status, c) = request("GET", "/v1/capabilities", serde_json::Value::Null)?;
+            let installer_sha = hash_file(config.candidate)?;
+            let payload_sha = hash_file(config.payload)?;
             if status != 200
                 || c["app_version"] != m.version
                 || c["protocol"] != m.muse_protocol
                 || c["window_readable"] != true
-                || c["executable_sha256"] != hash_file(config.candidate)?
-                || hash_file(config.candidate)? != m.artifacts["windows"].sha256
+                // The live probe runs the embedded payload, so the running
+                // executable hash must match the payload — not the installer.
+                || c["executable_sha256"] != payload_sha
+                // The published Windows artifact (setup.exe) binds the manifest.
+                || installer_sha != m.artifacts["windows"].sha256
             {
                 return Err("候选实际版本 / 窗口 / 散列 / 协议身份不符".into());
             }
             Ok(format!(
-                "signed capabilities HTTP 200; version={}; executable={}",
-                m.version, m.artifacts["windows"].sha256
+                "signed capabilities HTTP 200; version={}; installer_sha256={}; payload_sha256={}",
+                m.version, installer_sha, payload_sha
             ))
         })(),
     );

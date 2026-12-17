@@ -27,23 +27,23 @@ fn file_name(p: &Path) -> Result<String> {
         .ok_or("构件文件名无效".into())
 }
 /// Stage both platform artifacts, compute size/sha256, sign each artifact and
-/// the manifest. `url_for` builds the artifact download URL from the source path
-/// and its hash (local-test uses a loopback hash URL; production uses the GitHub
-/// release download prefix + original file name).
+/// the manifest. `url_for` builds the artifact download URL from the platform,
+/// the source path and its hash (local-test uses a loopback hash URL; production
+/// uses the GitHub release download prefix + canonical asset name).
 fn stage_and_sign(
     root: &Path,
     mut m: Manifest,
     windows: &Path,
     android: &Path,
     release_key: &SigningKey,
-    url_for: impl Fn(&Path, &str) -> Result<String>,
+    url_for: impl Fn(&str, &Path, &str) -> Result<String>,
 ) -> Result<Signed<Manifest>> {
     let artifact_dir = root.join("artifacts");
     fs::create_dir_all(&artifact_dir).map_err(|_| "构件目录创建失败")?;
     for (platform, path) in [("windows", windows), ("android", android)] {
         let hash = hash_file(path)?;
         fs::copy(path, artifact_dir.join(&hash)).map_err(|_| "构件暂存失败")?;
-        let url = url_for(path, &hash)?;
+        let url = url_for(platform, path, &hash)?;
         m.artifacts.insert(
             platform.into(),
             Artifact {
@@ -66,9 +66,11 @@ fn run() -> Result<()> {
     let ok_len = match cmd {
         "init-local" | "ssh-challenge" => args.len() == 2,
         "candidate" => args.len() == 6,
-        // <root> <ver> <win> <apk> <rollback> <notes> <url_prefix> [min_compatible]
+        // <root> <ver> <setup_exe> <apk> <rollback> <notes> <url_prefix> [min_compatible]
         "candidate-production" => args.len() == 8 || args.len() == 9,
-        "verify" => args.len() == 8,
+        // new: <root> <endpoint> <token> <setup_exe> <payload_exe> <apk> <rollback> <data>
+        // legacy (1.1.x): <root> <endpoint> <token> <candidate_exe> <apk> <rollback> <data>
+        "verify" => args.len() == 8 || args.len() == 9,
         "publish-local" => args.len() == 3,
         "serve-local" => args.len() == 3 || args.len() == 4,
         // <root> <peer_host> <host_key_sha256> <tunnel_id>
@@ -158,7 +160,7 @@ fn run() -> Result<()> {
                 rollback_sha256: hash_file(rollback)?,
                 environment: "local-test".into(),
             };
-            let signed = stage_and_sign(root, m, windows, android, &release_key, |_p, hash| {
+            let signed = stage_and_sign(root, m, windows, android, &release_key, |_platform, _p, hash| {
                 Ok(format!("http://127.0.0.1:3481/artifacts/{hash}"))
             })?;
             write(&root.join("candidate.json"), &signed)?;
@@ -167,7 +169,9 @@ fn run() -> Result<()> {
         "candidate-production" => {
             let root = Path::new(get(1)?);
             let version = get(2)?;
-            let windows = Path::new(get(3)?);
+            // <setup_exe>: the published Windows installer (sha/signature bound
+            // to manifest.windows). The embedded desktop payload is NOT published.
+            let setup = Path::new(get(3)?);
             let android = Path::new(get(4)?);
             let rollback = Path::new(get(5)?);
             let release_notes = get(6)?;
@@ -188,8 +192,15 @@ fn run() -> Result<()> {
                 environment: PRODUCTION_ENVIRONMENT.into(),
             };
             let prefix = url_prefix.clone();
-            let signed = stage_and_sign(root, m, windows, android, &release_key, move |path, _hash| {
-                Ok(format!("{prefix}/{}", file_name(path)?))
+            // Canonical release asset names: yanban-<ver>-setup.exe / yanban-<ver>.apk.
+            let ver = version.to_string();
+            let (p2, v2) = (prefix.clone(), ver.clone());
+            let signed = stage_and_sign(root, m, setup, android, &release_key, move |platform, _path, _hash| {
+                Ok(match platform {
+                    "windows" => format!("{p2}/yanban-{v2}-setup.exe"),
+                    "android" => format!("{p2}/yanban-{v2}.apk"),
+                    _ => return Err("未知平台".into()),
+                })
             })?;
             // Fail closed if the produced production manifest is not contract-valid
             // (e.g. a non-GitHub download prefix).
@@ -198,7 +209,7 @@ fn run() -> Result<()> {
             // SHA256SUMS over the release binaries the user downloads, plus the
             // candidate manifest (final update-stable.json is produced after `verify`).
             let mut sums = String::new();
-            for path in [windows, android, rollback] {
+            for path in [setup, android, rollback] {
                 sums.push_str(&format!("{}  {}\n", hash_file(path)?, file_name(path)?));
             }
             sums.push_str(&format!(
@@ -207,9 +218,8 @@ fn run() -> Result<()> {
                 "candidate.json"
             ));
             fs::write(root.join("SHA256SUMS.txt"), sums).map_err(|_| "SHA256SUMS 写入失败")?;
-            println!("生产候选已生成：candidate.json（environment=production）+ SHA256SUMS.txt");
-            println!("  artifacts URL 前缀：{url_prefix}");
-            println!("  下一步：ssh-challenge → ssh-attestation → verify → 将 release.json 作为 update-stable.json 上传");
+            println!("生产候选已生成：candidate.json（environment=production，windows={prefix}/yanban-{ver}-setup.exe）+ SHA256SUMS.txt");
+            println!("  下一步：ssh-challenge → ssh-attestation → verify(setup,payload,apk,rollback) → 将 release.json 作为 update-stable.json 上传");
         }
         "ssh-attestation" => {
             let root = Path::new(get(1)?);
@@ -259,15 +269,31 @@ fn run() -> Result<()> {
             let m: Signed<Manifest> = read(&root.join("candidate.json"))?;
             let trust: Trust = read(&root.join("trust.json"))?;
             verify_signature(&m, &trust.release_public_key, "yanban-manifest-v1")?;
+            // New semantics (9 args): candidate=setup installer (binds
+            // manifest.windows), payload=embedded desktop exe (runtime probe).
+            // Legacy semantics (8 args): candidate is the runnable desktop exe;
+            // it serves as both the manifest artifact and the probe payload.
+            let (setup, payload, apk, rollback, data) = if args.len() == 9 {
+                (
+                    get(4)?,
+                    get(5)?,
+                    get(6)?,
+                    get(7)?,
+                    get(8)?,
+                )
+            } else {
+                (get(4)?, get(4)?, get(5)?, get(6)?, get(7)?)
+            };
             let proof = verify::run(
                 &m.payload,
                 verify::ProbeConfig {
                     endpoint: get(2)?,
                     token_file: Path::new(get(3)?),
-                    candidate: Path::new(get(4)?),
-                    android: Path::new(get(5)?),
-                    rollback: Path::new(get(6)?),
-                    data_dir: Path::new(get(7)?),
+                    candidate: Path::new(setup),
+                    payload: Path::new(payload),
+                    android: Path::new(apk),
+                    rollback: Path::new(rollback),
+                    data_dir: Path::new(data),
                     ssh_challenge_file: &root.join("ssh-challenge.json"),
                     ssh_attestation_file: &root.join("ssh-attestation.json"),
                     trust: &trust,

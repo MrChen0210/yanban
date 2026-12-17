@@ -1081,3 +1081,6 @@ window.addEventListener("connector-data",e=>{app=e.detail;renderEco();renderDisp
 window.addEventListener('connector-chat',()=>{setView(null);$('input').focus();});
 
 $('settings-usage').onclick = () => window.ModelUI?.openSettings('usage');
+
+// 显式导出给移动端外壳（mobile.js）调用，避免依赖未挂到 window 的局部函数。
+window.YanbanUI = { setView, openPanel, activePanel, startNew, syncComposerSend };

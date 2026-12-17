@@ -8,39 +8,10 @@ use std::{
     time::Duration,
 };
 
-/// GitHub API endpoint used to resolve the current release's asset URLs when
-/// the `releases/latest/download/...` alias is not reachable directly.
-const GITHUB_API_RELEASE: &str = "https://api.github.com/repos/MrChen0210/yanban/releases/latest";
-/// Public mirror that proxies GitHub release bytes. It only carries transport:
-/// the Ed25519 manifest/artifact signatures and the SHA-256 digest are still
-/// verified against the pinned trust roots exactly as for direct downloads.
-const GITHUB_MIRROR_PREFIX: &str = "https://gh-proxy.com/";
-const MIRROR_HOST: &str = "gh-proxy.com";
-const CHECK_ATTEMPTS: usize = 3;
-const CHECK_BACKOFF_MS: [u64; 2] = [300, 800];
+/// Bound on the manifest body (defence in depth; manifests are ~3.5 KiB).
 const MANIFEST_MAX: usize = 256 * 1024;
-const API_MAX: usize = 512 * 1024;
 
-/// True when `url` is a public mirror URL that wraps an official GitHub release
-/// URL for this repository, e.g.
-/// `https://gh-proxy.com/https://github.com/MrChen0210/yanban/releases/...`.
-fn is_mirror_url(url: &str) -> bool {
-    reqwest::Url::parse(url).ok().is_some_and(|u| {
-        u.scheme() == "https"
-            && u.host_str() == Some(MIRROR_HOST)
-            && u.path().starts_with(&format!("/https://github.com/{UPDATE_REPOSITORY}/releases/"))
-    })
-}
-
-/// Build a mirror transport URL for an official artifact/manifest URL. Only
-/// official GitHub release URLs for this repository are mirrored; anything else
-/// returns `None` so local-test channels keep their single, no-redirect path.
-fn mirror_of(url: &str) -> Option<String> {
-    validate_production_url(url)
-        .is_ok()
-        .then(|| format!("{GITHUB_MIRROR_PREFIX}{url}"))
-}
-
+#[allow(dead_code)]
 fn is_production(url: &str) -> bool {
     validate_production_url(url).is_ok()
 }
@@ -54,6 +25,53 @@ fn classify_net(error: &reqwest::Error) -> String {
         "重定向被拒绝".into()
     } else {
         "网络错误".into()
+    }
+}
+
+/// Map a low-level update failure (its detail string) to the single user-facing
+/// sentence defined by the design error table (§11.3). Deterministic mapping of
+/// structured signals (HTTP status / connection class / validation stage) to a
+/// canned message — never surfaced raw to the UI.
+pub fn user_message(detail: &str) -> &'static str {
+    let d = detail;
+    if d.contains("HTTP 404") {
+        "未找到更新清单（可能尚未发布）"
+    } else if d.contains("HTTP 5") {
+        "更新服务器暂时不可用"
+    } else if d.contains("无法建立连接") || d.contains("无法连接") || d.contains("DNS") {
+        "无法连接更新服务器，请检查网络"
+    } else if d.contains("超时") || d.contains("timeout") {
+        "检查更新超时，请稍后重试"
+    } else if d.contains("平台缺包") {
+        "当前平台暂无更新包"
+    } else if d.contains("SHA") || d.contains("散列") || d.contains("hash") {
+        "下载文件校验失败，已删除重下"
+    } else if d.contains("签名")
+        || d.contains("证明")
+        || d.contains("清单")
+        || d.contains("校验")
+        || d.contains("SSH")
+        || d.contains("Muse")
+    {
+        "更新校验失败，已拒绝（联系发布者）"
+    } else {
+        "更新失败，请稍后重试"
+    }
+}
+
+/// Append a detailed, timestamped diagnostic line to `updates-v1/update.log`.
+/// The user only ever sees `Status.error` (one sentence); the URL / HTTP code /
+/// underlying error that explain *why* live here for support and auditing.
+pub fn log_update(root: &Path, detail: &str) {
+    let _ = fs::create_dir_all(root);
+    let line = format!("[{}] {}\n", now_ms(), detail.replace('\n', " | "));
+    if let Ok(mut f) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join("update.log"))
+    {
+        let _ = f.write_all(line.as_bytes());
+        let _ = f.sync_data();
     }
 }
 
@@ -223,10 +241,13 @@ impl Updater {
             .map_err(|_| "更新正在进行")?;
         Ok(Busy(&self.busy))
     }
-    pub fn fail(&self, error: String) {
+    /// Record a failure: `Status.error` gets the one user-facing sentence;
+    /// `detail` (URL / HTTP code / underlying error) is appended to the log.
+    pub fn fail(&self, user: String, detail: String) {
+        log_update(&self.root, &detail);
         let _ = self.change(|j| {
             j.status.phase = Phase::Failed;
-            j.status.error = Some(error);
+            j.status.error = Some(user);
         });
     }
     fn http(&self) -> Result<reqwest::Client> {
@@ -242,17 +263,16 @@ impl Updater {
                     && next.password().is_none()
                     && next.fragment().is_none()
                     && next.host_str().is_some_and(|host| {
-                        host == "github.com"
-                            || host == MIRROR_HOST
-                            || host.ends_with(".githubusercontent.com")
+                        // GitHub Release downloads 302 to release-assets.githubusercontent.com.
+                        host == "github.com" || host.ends_with(".githubusercontent.com")
                     });
-                // Only the pinned GitHub release origin or a repository mirror
-                // may redirect, and only to GitHub / mirror HTTPS hosts. Local
-                // test channels keep their no-redirect behaviour.
-                let pinned_origin = attempt.previous().first().is_some_and(|initial| {
-                    validate_production_url(initial.as_str()).is_ok()
-                        || is_mirror_url(initial.as_str())
-                });
+                // Only the pinned official GitHub release origin may redirect, and
+                // only to GitHub / GitHub asset HTTPS hosts. Local test channels
+                // keep their no-redirect behaviour.
+                let pinned_origin = attempt
+                    .previous()
+                    .first()
+                    .is_some_and(|initial| validate_production_url(initial.as_str()).is_ok());
                 if allowed_target && pinned_origin {
                     attempt.follow()
                 } else {
@@ -276,7 +296,7 @@ impl Updater {
             .header("Accept", accept)
             .send()
             .await
-            .map_err(|e| format!("{}", classify_net(&e)))?;
+            .map_err(|e| format!("{}: {e}", classify_net(&e)))?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("HTTP {}", status.as_u16()));
@@ -291,69 +311,15 @@ impl Updater {
         Ok(bytes)
     }
 
-    /// Resolve the manifest asset URL via the GitHub API when the `/latest/`
-    /// alias is unreachable. Returns the official `browser_download_url`.
-    async fn resolve_asset_via_api(&self) -> Result<String> {
-        let body = self
-            .fetch_bytes(GITHUB_API_RELEASE, 12, "application/vnd.github+json", API_MAX)
-            .await?;
-        let value: serde_json::Value =
-            serde_json::from_slice(&body).map_err(|_| "GitHub API 响应非 JSON".to_string())?;
-        let url = value["assets"]
-            .as_array()
-            .and_then(|assets| {
-                assets.iter().find_map(|asset| {
-                    (asset["name"].as_str() == Some("update-stable.json"))
-                        .then(|| asset["browser_download_url"].as_str())
-                        .flatten()
-                })
-            })
-            .ok_or("GitHub API 未找到 update-stable.json 资产")?
-            .to_string();
-        if !is_production(&url) {
-            return Err("GitHub API 资产地址非受信来源".into());
-        }
-        Ok(url)
-    }
-
-    /// Fetch and validate the release manifest. Direct first; only on failure
-    /// resolve the asset via the GitHub API, then fall back to the gh-proxy
-    /// mirror. Each transport is bounded and retried (300/800 ms backoff); every
-    /// failure records the endpoint and reason for diagnostics.
+    /// Fetch the release manifest from the single official endpoint, once.
+    /// There is no API resolution, no mirror fallback and no internal retry:
+    /// on failure the caller surfaces a one-line error and logs the detail, and
+    /// the next hourly/automatic cycle can try again.
     async fn fetch_manifest(&self, endpoint: &str) -> Result<Vec<u8>> {
-        let production = is_production(endpoint);
-        let mirror = mirror_of(endpoint);
         let accept = "application/octet-stream, application/json";
-        let mut errors: Vec<String> = Vec::new();
-        for attempt in 0..CHECK_ATTEMPTS {
-            match self.fetch_bytes(endpoint, 15, accept, MANIFEST_MAX).await {
-                Ok(bytes) => return Ok(bytes),
-                Err(e) => errors.push(format!("直连 [{endpoint}]：{e}")),
-            }
-            if production {
-                match self.resolve_asset_via_api().await {
-                    Ok(api_url) => match self.fetch_bytes(&api_url, 15, accept, MANIFEST_MAX).await {
-                        Ok(bytes) => return Ok(bytes),
-                        Err(e) => errors.push(format!("GitHub API 资产 [{api_url}]：{e}")),
-                    },
-                    Err(e) => errors.push(format!("GitHub API 解析：{e}")),
-                }
-                if let Some(mirror) = &mirror {
-                    match self.fetch_bytes(mirror, 15, accept, MANIFEST_MAX).await {
-                        Ok(bytes) => return Ok(bytes),
-                        Err(e) => errors.push(format!("gh-proxy 镜像 [{mirror}]：{e}")),
-                    }
-                }
-            }
-            if attempt + 1 < CHECK_ATTEMPTS {
-                tokio::time::sleep(Duration::from_millis(CHECK_BACKOFF_MS[attempt])).await;
-            }
-        }
-        Err(format!(
-            "更新通道连接失败（已尝试 {} 次直连/镜像）：{}",
-            CHECK_ATTEMPTS,
-            errors.join("；")
-        ))
+        self.fetch_bytes(endpoint, 15, accept, MANIFEST_MAX)
+            .await
+            .map_err(|e| format!("GET {endpoint} 失败：{e}"))
     }
     pub async fn check(&self) -> Result<Status> {
         let _busy = self.acquire()?;
@@ -369,7 +335,7 @@ impl Updater {
         })?;
         let result = self.check_inner().await;
         if let Err(e) = &result {
-            self.fail(e.clone());
+            self.fail(user_message(e).to_string(), e.clone());
         }
         result
     }
@@ -443,7 +409,7 @@ impl Updater {
         let _busy = self.acquire()?;
         let result = self.download_inner().await;
         if let Err(e) = &result {
-            self.fail(e.clone());
+            self.fail(user_message(e).to_string(), e.clone());
         }
         result
     }
@@ -467,43 +433,14 @@ impl Updater {
             j.status.phase = Phase::Downloading;
             j.status.error = None;
         })?;
-        // Artifacts use the same transport fallback as the manifest: the official
-        // URL first, then the repository mirror as a byte transport. Signature and
-        // SHA-256 are still checked below exactly as for a direct download.
-        let mut candidates = vec![a.url.clone()];
-        if let Some(mirror) = mirror_of(&a.url) {
-            candidates.push(mirror);
-        }
-        let production = is_production(&a.url);
-        let mut last = String::new();
-        let mut attempt = 0u32;
-        'candidates: for candidate in &candidates {
-            for retry in 0..3 {
-                self.change(|j| {
-                    j.status.retries = attempt;
-                })?;
-                match self.download_attempt(&a, &path, candidate).await {
-                    Ok(()) => {
-                        last.clear();
-                        break 'candidates;
-                    }
-                    Err(e) => {
-                        last = format!("{candidate}：{e}");
-                        attempt += 1;
-                        if retry < 2 {
-                            let delay = if production {
-                                [300u64, 800][retry as usize]
-                            } else {
-                                250 * (retry as u64 + 1)
-                            };
-                            tokio::time::sleep(Duration::from_millis(delay)).await;
-                        }
-                    }
-                }
-            }
-        }
-        if !last.is_empty() {
-            return Err(last);
+        // Single official artifact URL, single attempt. Range resume is still
+        // honoured from any `.part` left by a previous interrupted run; a failed
+        // attempt returns immediately (the next hourly/automatic cycle retries).
+        if let Err(e) = self.download_attempt(&a, &path, &a.url).await {
+            let _ = self.change(|j| {
+                j.status.retries = j.status.retries.saturating_add(1);
+            });
+            return Err(format!("GET {} 失败：{e}", a.url));
         }
         self.change(|j| j.status.phase = Phase::Verifying)?;
         if let Err(e) = verify_artifact(
@@ -609,30 +546,70 @@ mod transport_tests {
     use super::*;
 
     #[test]
-    fn mirror_only_for_official_release_urls() {
-        assert!(mirror_of(
-            "https://github.com/MrChen0210/yanban/releases/download/v1.0.2/yanban-desktop.exe"
-        )
-        .is_some_and(|m| m.starts_with(GITHUB_MIRROR_PREFIX)));
-        // Local test channels and foreign hosts must never be mirrored.
-        assert!(mirror_of("http://127.0.0.1:3481/stable.json").is_none());
-        assert!(mirror_of("https://example.com/MrChen0210/yanban/releases/x").is_none());
-    }
-
-    #[test]
-    fn mirror_url_detection_requires_repository_wrapper() {
-        let m = format!(
-            "{GITHUB_MIRROR_PREFIX}https://github.com/MrChen0210/yanban/releases/latest/download/update-stable.json"
-        );
-        assert!(is_mirror_url(&m));
-        assert!(!is_mirror_url("https://gh-proxy.com/https://evil.example/x"));
-        assert!(!is_mirror_url("http://gh-proxy.com/https://github.com/MrChen0210/yanban/releases/x"));
-    }
-
-    #[test]
     fn production_gate_matches_channel_rules() {
         assert!(is_production(PRODUCTION_UPDATE_ENDPOINT));
         assert!(!is_production("http://127.0.0.1:3481/stable.json"));
-        assert_eq!(CHECK_BACKOFF_MS, [300, 800]);
+        // The official endpoint is the single production source; local test
+        // channels are loopback only.
+        assert_eq!(
+            PRODUCTION_UPDATE_ENDPOINT,
+            "https://github.com/MrChen0210/yanban/releases/latest/download/update-stable.json"
+        );
+    }
+
+    #[test]
+    fn user_message_maps_error_categories_to_one_sentence() {
+        assert_eq!(
+            user_message("GET https://x 失败：HTTP 404"),
+            "未找到更新清单（可能尚未发布）"
+        );
+        assert_eq!(
+            user_message("GET https://x 失败：HTTP 503"),
+            "更新服务器暂时不可用"
+        );
+        assert_eq!(
+            user_message("GET https://x 失败：无法建立连接: error sending request"),
+            "无法连接更新服务器，请检查网络"
+        );
+        assert_eq!(
+            user_message("GET https://x 失败：连接超时: operation timed out"),
+            "检查更新超时，请稍后重试"
+        );
+        assert_eq!(
+            user_message("平台缺包"),
+            "当前平台暂无更新包"
+        );
+        assert_eq!(
+            user_message("构件大小 / SHA-256 校验失败，已拒绝安装"),
+            "下载文件校验失败，已删除重下"
+        );
+        assert_eq!(
+            user_message("Muse 四项验证未全部通过，禁止推送"),
+            "更新校验失败，已拒绝（联系发布者）"
+        );
+        // Every mapped message is a single sentence (no raw URL / status leak).
+        for detail in ["HTTP 404", "HTTP 500", "无法建立连接", "超时", "平台缺包", "签名失败"] {
+            let msg = user_message(detail);
+            assert!(!msg.contains("http"), "leaked url in {msg}");
+            assert!(!msg.contains("HTTP "), "leaked status in {msg}");
+        }
+    }
+
+    #[test]
+    fn log_update_appends_timestamped_detail() {
+        let root = std::env::temp_dir().join(format!(
+            "yanban-update-log-{}-{}",
+            std::process::id(),
+            crate::crypto::random_hex(6).unwrap()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        log_update(&root, "GET https://example/stable.json 失败：HTTP 500\nboom");
+        log_update(&root, "second line");
+        let text = std::fs::read_to_string(root.join("update.log")).unwrap();
+        assert!(text.contains("GET https://example/stable.json 失败：HTTP 500"));
+        assert!(text.contains("second line"));
+        // Newlines inside a detail are flattened so each record is one line.
+        assert_eq!(text.lines().count(), 2);
+        std::fs::remove_dir_all(root).ok();
     }
 }

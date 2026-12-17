@@ -245,7 +245,7 @@ fn five_gate_cases_hit_actual_channel_write_endpoint() {
     });
 }
 #[test]
-fn download_retries_resume_after_short_body() {
+fn download_resumes_via_range_across_separate_attempts() {
     let root = root();
     let (k, mk, sk, trust, mut r) = fixtures();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -309,8 +309,13 @@ fn download_retries_resume_after_short_body() {
         )
         .unwrap();
         u.check().await.unwrap();
-        assert_eq!(u.download().await.unwrap().phase, Phase::PendingRestart);
+        // Single attempt: a short body is surfaced as a failure (no internal
+        // 3x retry loop), but the durable `.part` keeps the 5 bytes received.
+        assert!(u.download().await.is_err());
+        assert_eq!(u.status().phase, Phase::Failed);
         assert_eq!(u.status().retries, 1);
+        // A later attempt resumes from the preserved offset via Range and finishes.
+        assert_eq!(u.download().await.unwrap().phase, Phase::PendingRestart);
     });
     handle.join().unwrap();
 }
@@ -356,4 +361,37 @@ fn installation_failure_restores_executable_and_data() {
     assert_eq!(fs::read(data.join("settings-v1/settings-v1.json")).unwrap(),b"old settings");
     assert_eq!(fs::read(data.join("settings-v1/nested/witness.json")).unwrap(),b"before failure");
     assert!(!data.join("settings-v1/new.json").exists());
+}
+
+#[test]
+fn check_failure_sets_one_line_error_and_logs_detail() {
+    let root = root();
+    let (_, _, _, trust, _) = fixtures();
+    // Reserve an ephemeral port, then release it so connections are refused.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    let config = Config {
+        endpoint: format!("http://{addr}/stable.json"),
+        trust,
+    };
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let u = Updater::open(root.clone(), Some(config), "windows", "1.0.0", false).unwrap();
+        let detail = u.check().await.unwrap_err();
+        // The UI-facing Status.error is a single canned sentence, not the raw detail.
+        let shown = u.status().error.expect("Status.error must be set on failure");
+        assert!(
+            shown == "无法连接更新服务器，请检查网络" || shown == "检查更新超时，请稍后重试",
+            "unexpected one-liner: {shown} (detail: {detail})"
+        );
+        assert!(!shown.contains("http"), "user message must not leak the URL: {shown}");
+        // The full detail (URL / underlying error) is persisted to update.log.
+        let log = fs::read_to_string(root.join("update.log")).expect("update.log written");
+        assert!(log.contains(&addr.to_string()), "log missing url: {log}");
+        assert!(log.contains("失败"), "log missing detail: {log}");
+    });
 }

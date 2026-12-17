@@ -1,0 +1,86 @@
+﻿<#
+.SYNOPSIS
+  发布研伴 1.2.0 到 GitHub Release（固定上传 4 类资产）。
+
+.DESCRIPTION
+  按设计 §8.4/§13.1/§13.2：Release 固定资产（恒定 4 类）：
+    release-assets/yanban-<ver>-setup.exe
+    release-assets/yanban-<ver>.apk
+    release-assets/SHA256SUMS.txt
+    release-assets/update-stable.json
+
+  1.2.0 相比 1.1.1 的差异：**不再上传 desktop.exe**（desktop.exe 仅作 setup 内嵌 payload/verify 探针）。
+  使用前请确认 make-manifest.ps1 已生成真正的 update-stable.json（含经 verify 的 Release）。
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$Version,
+
+    [string]$ReleaseAssets = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'release-assets'),
+
+    [string]$NotesFile = '',
+
+    # 预发布标记（可选，如 rc）
+    [switch]$Prerelease
+)
+
+$ErrorActionPreference = 'Stop'
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$Tag = "v$Version"
+
+Push-Location $RepoRoot
+try {
+    if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "版本号必须为 x.y.z，收到：$Version" }
+
+    $setup = Join-Path $ReleaseAssets "yanban-$Version-setup.exe"
+    $apk = Join-Path $ReleaseAssets "yanban-$Version.apk"
+    $sums = Join-Path $ReleaseAssets 'SHA256SUMS.txt'
+    $stable = Join-Path $ReleaseAssets 'update-stable.json'
+
+    $assets = @($setup, $apk, $sums, $stable)
+    foreach ($a in $assets) {
+        if (-not (Test-Path $a)) { throw "缺少发布资产：$a（请先运行 build-*.ps1 与 make-manifest.ps1）" }
+    }
+
+    # 明确禁止把 desktop.exe 作为资产上传（1.2.0 规则）。
+    $strayDesktop = Get-ChildItem $ReleaseAssets -Filter '*-desktop.exe' -ErrorAction SilentlyContinue
+    if ($null -ne $strayDesktop) {
+        throw "release-assets 中存在 desktop.exe（禁止上传）：$($strayDesktop.Name)。1.2.0 只发布 setup.exe/apk/SHA256SUMS/update-stable.json"
+    }
+
+    # 校验 SHA256SUMS 至少覆盖 setup 与 apk 与 update-stable.json。
+    $sumsText = Get-Content $sums -Raw
+    foreach ($name in @((Split-Path -Leaf $setup), (Split-Path -Leaf $apk), 'update-stable.json')) {
+        if ($sumsText -notmatch [regex]::Escape($name)) {
+            throw "SHA256SUMS.txt 未覆盖 $name；请重新运行 make-manifest.ps1"
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($NotesFile)) {
+        $candidate = Join-Path $RepoRoot "release/$Version/RELEASE_NOTES-$Version.md"
+        if (Test-Path $candidate) { $NotesFile = $candidate }
+    }
+
+    Write-Host "==> gh release create $Tag（4 类资产）"
+    $ghArgs = @('release', 'create', $Tag, '--title', "研伴 $Version", '--target', (git rev-parse --abbrev-ref HEAD))
+    if (-not [string]::IsNullOrWhiteSpace($NotesFile)) {
+        if (-not (Test-Path $NotesFile)) { throw "找不到发布说明文件：$NotesFile" }
+        $ghArgs += @('--notes-file', $NotesFile)
+    }
+    else {
+        $ghArgs += @('--notes', "研伴 $Version")
+    }
+    if ($Prerelease) { $ghArgs += '--prerelease' }
+    $ghArgs += $assets
+
+    & gh @ghArgs
+    if ($LASTEXITCODE -ne 0) { throw "gh release create 失败（退出码 $LASTEXITCODE）" }
+
+    Write-Host ""
+    Write-Host "已发布 $Tag："
+    $assets | ForEach-Object { Write-Host "  - $(Split-Path -Leaf $_)" }
+}
+finally {
+    Pop-Location
+}

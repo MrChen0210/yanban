@@ -51,9 +51,9 @@ button:disabled{opacity:.52;transform:none}
 .home-intro .leaf{display:block;width:33px;height:33px;margin:0 auto 10px;color:var(--accent)}
 .home-intro h1{font-size:clamp(26px,3vw,34px);font-weight:550;letter-spacing:0;line-height:1.4}
 .composer-shell{position:relative;width:min(100%,740px);flex:none}
-.composer{padding:18px 19px 12px;border:1px solid var(--field);border-radius:20px;background:var(--surface);box-shadow:0 3px 16px #173c680c}
-.composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent),0 5px 20px #173c6810}
-.composer textarea{min-height:76px;font-size:15px;line-height:1.65}
+.composer{padding:18px 19px 12px;border:1px solid var(--border);border-radius:24px;background:var(--surface);box-shadow:0 3px 18px #132f550a}
+.composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px #397ce51a}
+.composer textarea{min-height:76px;font-size:15px;line-height:1.65;border:0;outline:none;box-shadow:none;background:transparent}
 .composer textarea::placeholder{color:var(--quiet);opacity:1}
 .composer-controls{gap:10px;padding-top:9px}
 .icon-button{width:40px;height:40px;border-radius:12px;color:var(--accent)}

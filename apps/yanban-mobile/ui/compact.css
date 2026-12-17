@@ -186,8 +186,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 .sk-card,.dir-card,.ex-card,.cn-card,.record-row,.settings-card,.project-entry,.cc-card,.sk-update-row{border:var(--line);border-radius:var(--r-md);box-shadow:var(--shadow-sm);transition:box-shadow .18s ease,transform .18s ease,border-color .18s ease;}
 .sk-card:hover,.dir-card:hover,.ex-card:hover,.cn-card:hover,.project-entry:hover,.cc-card:hover{box-shadow:var(--shadow-md);border-color:color-mix(in srgb,var(--accent) 35%,var(--border));}
 .dir-card:hover,.cc-card:hover{transform:translateY(-2px);}
-input,select,textarea,#input,.cc-url,.sk-controls input,.sk-controls select{border:var(--line);border-radius:var(--r-sm);transition:border-color .16s ease,box-shadow .16s ease;}
-input:focus,select:focus,textarea:focus,#input:focus,.cc-url:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);outline:none;}
+input,select,textarea:not(#input),.cc-url,.sk-controls input,.sk-controls select{border:var(--line);border-radius:var(--r-sm);transition:border-color .16s ease,box-shadow .16s ease;}
+input:focus,select:focus,textarea:not(#input):focus,.cc-url:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent);outline:none;}
 .sk-tag,.state-badge,.dir-department,.dir-tags span,.cc-kind,.cc-cat,.cn-state,.sk-state{border-radius:var(--r-pill);}
 .modal-card,.sk-dialog,dialog,.context-menu,.project-popup,.dir-popup{border-radius:var(--r-lg);border:var(--line);box-shadow:var(--shadow-lg);}
 .modal-card{padding:var(--sp-5);}

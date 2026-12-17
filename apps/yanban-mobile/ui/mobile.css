@@ -1,0 +1,189 @@
+/* =====================================================================
+ * 研伴 1.2.0 · 移动端（Android）布局皮肤 —— 工作流 B
+ * 仅在窄屏/触屏生效，最后加载以覆盖 compact.css；不改动桌面端。
+ * 参考 WorkBuddy / t3code 手机端的「AppBar + 欢迎区 + 横向快捷标签 +
+ * 底部悬浮 composer + 底部 Tab 导航 + 独立全屏会话列表」形态，
+ * 视觉沿用桌面黛蓝 token（--accent:#245fcc 等，由 visual.css 提供）。
+ * ===================================================================== */
+/* 默认隐藏（宽屏兜底）：组件仅在窄屏媒体查询内显示 */
+#tabbar,#mobile-sessions,.quick-tags{display:none}
+
+@media (max-width:760px), (max-height:500px) and (pointer:coarse) {
+  :root{
+    --tabbar-h:56px;
+    --accent:#245fcc;--background:#f3f8ff;--surface:#fff;--border:#cedef1;--field:#b5cbe4;--text:#192f49;
+  }
+  html,body{height:100dvh;height:100svh}
+  /* 三段纵向：workspace 占满，tabbar 贴底（自管底部安全区） */
+  #app{flex-direction:column;height:100dvh;padding-bottom:0}
+  #workspace{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+
+  /* ---------- 顶部 AppBar：44 | 标题居中 | 44 ---------- */
+  .phone-header{
+    flex:none;min-height:56px;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;
+    align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--border);background:var(--surface);
+  }
+  .phone-header #phone-open{grid-column:1;justify-self:start}
+  #phone-title{
+    grid-column:2;min-width:0;text-align:center;font-size:17px;font-weight:600;color:var(--text);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  #phone-new,#phone-return{grid-column:3;justify-self:end;min-width:44px;min-height:44px}
+  .phone-icon,#phone-new,#phone-return{color:var(--accent);background:none;border:0;border-radius:12px;font-size:22px;line-height:1}
+  /* 面板态右侧“返回任务”收成 44px 返回箭头，避免文字挤进窄列竖排（放最后以覆盖上面的 font-size） */
+  #phone-return{font-size:0;padding:0}
+  #phone-return::after{content:'←';font-size:22px;line-height:1;color:var(--accent)}
+
+  /* ---------- 主内容区：上部内容滚动，composer 固定其上 ---------- */
+  .main-stage,.is-home .main-stage,.is-chat .main-stage{
+    flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
+    align-items:stretch;justify-content:flex-start;gap:0;
+    padding:0 12px 6px;overflow:hidden;
+  }
+  .main-stage > #stream,
+  .main-stage > .home-intro{flex:1 1 auto;min-height:0;overflow:auto}
+  .main-stage > #statusbar,
+  .main-stage > .composer-shell,
+  .main-stage > .composer-meta{flex:none}
+
+  /* ---------- 首页欢迎区 ---------- */
+  .is-home .home-intro{
+    margin:0;padding:28px 6px 10px;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;text-align:center;
+  }
+  .home-intro .leaf{width:54px;height:54px;margin-bottom:16px;color:var(--accent)}
+  .home-intro h1{margin:0;font-size:clamp(21px,6.1vw,26px);font-weight:500;color:var(--text)}
+
+  /* ---------- 横向快捷标签（≥44px 触控、可横滑） ---------- */
+  .quick-tags{
+    display:flex;gap:8px;width:100%;padding:20px 4px 6px;
+    overflow-x:auto;overflow-y:hidden;white-space:nowrap;
+    -webkit-overflow-scrolling:touch;scrollbar-width:none;
+  }
+  .quick-tags::-webkit-scrollbar{display:none}
+  .quick-tags .tag{
+    flex:0 0 auto;display:inline-flex;align-items:center;min-height:44px;
+    padding:0 16px;border:1px solid var(--border);border-radius:999px;
+    background:var(--surface);color:var(--text);font-size:14px;
+    box-shadow:0 1px 2px rgba(17,38,64,.06);touch-action:manipulation;
+  }
+  .quick-tags .tag:active{background:var(--surface-hover);border-color:var(--accent);color:var(--accent)}
+
+  /* ---------- 底部悬浮 composer（单层 24px 圆角 + 柔和阴影） ---------- */
+  .composer-shell{width:100%;margin:8px 0 2px}
+  .composer{
+    border:1px solid var(--border);border-radius:24px;background:var(--surface);
+    box-shadow:0 3px 18px #132f550a;padding:12px 14px 8px;
+  }
+  .composer:focus-within{
+    border-color:var(--accent);
+    box-shadow:0 0 0 2px #397ce51a,0 6px 22px #132f550f;
+  }
+  /* composer 内 textarea 无任何边框，保证内外只有一条可见边线 */
+  .composer textarea,#input{
+    border:0 !important;outline:none !important;box-shadow:none !important;background:transparent !important;
+    min-height:52px;max-height:150px;padding:2px;font-size:16px;
+  }
+  .composer-meta,.is-home .composer-meta{margin:2px 0 0;padding:0 6px 2px}
+  .composer-controls{padding-top:6px;gap:8px}
+
+  /* ---------- 底部 Tab 导航（4 项，≥48px） ---------- */
+  #tabbar{
+    position:relative;z-index:31;flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+    height:calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding-bottom:env(safe-area-inset-bottom);
+    border-top:1px solid var(--border);background:var(--surface);
+  }
+  #tabbar .tab{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    min-height:48px;padding:4px 0;border:0;background:transparent;
+    color:var(--muted);font-size:11px;touch-action:manipulation;
+  }
+  #tabbar .tab svg{width:22px;height:22px;display:block}
+  #tabbar .tab.active{color:var(--accent)}
+  #tabbar .tab.active svg{color:var(--accent)}
+
+  /* ---------- 独立全屏会话列表（位于 workspace 之上、tabbar 之下） ---------- */
+  #mobile-sessions{
+    display:none;position:fixed;z-index:30;flex-direction:column;
+    top:env(safe-area-inset-top,0px);bottom:calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    left:env(safe-area-inset-left,0px);right:env(safe-area-inset-right,0px);
+    background:var(--background);
+  }
+  #mobile-sessions.open{display:flex}
+  #mobile-sessions .ms-head{
+    flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;
+    min-height:56px;padding:0 16px;border-bottom:1px solid var(--border);background:var(--surface);
+  }
+  #mobile-sessions .ms-title{min-width:0;font-size:19px;font-weight:600;color:var(--text);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #mobile-sessions .ms-new{min-height:44px;min-width:44px;border:0;background:transparent;color:var(--accent);font-size:22px}
+  #mobile-sessions .ms-tools{display:flex;gap:6px;align-items:center;padding:8px 16px 0;flex-wrap:wrap}
+  #mobile-sessions .ms-tools select,
+  #mobile-sessions .ms-tools button{min-height:40px;font-size:13px}
+  #mobile-sessions .ms-tools:empty{display:none}
+  #mobile-sessions .ms-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:8px 12px 24px}
+  #mobile-sessions .empty-tasks{padding:16px 6px}
+  /* 会话行：≥56px，标题/状态/模型/位置层级清晰 */
+  #mobile-sessions .recent-section{margin-bottom:6px}
+  #mobile-sessions .recent-section h3{font-size:12px;color:var(--quiet);margin:12px 6px 6px}
+  #mobile-sessions .recent-row{
+    display:flex;align-items:stretch;gap:4px;
+    border-bottom:1px solid color-mix(in srgb,var(--border) 62%,transparent);
+  }
+  #mobile-sessions .recent-row .task-item{
+    flex:1 1 auto;min-width:0;min-height:56px;
+    display:grid;grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"ttl badge" "model model" "loc loc";
+    gap:1px 10px;align-content:center;
+    padding:10px 8px;white-space:normal;overflow:visible;text-overflow:clip;
+    background:transparent;border:0;border-radius:10px;text-align:left;
+  }
+  #mobile-sessions .recent-row .task-item:active,
+  #mobile-sessions .recent-row.selected .task-item{background:var(--surface-hover)}
+  #mobile-sessions .task-text{
+    grid-area:ttl;min-width:0;font-size:15px;font-weight:600;color:var(--text);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  #mobile-sessions .task-badge{grid-area:badge;align-self:center;font-size:11px}
+  #mobile-sessions .task-model{
+    grid-area:model;min-width:0;font-size:12px;color:var(--muted);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  #mobile-sessions .task-location{
+    grid-area:loc;min-width:0;font-size:11px;color:var(--quiet);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  #mobile-sessions .task-more{align-self:center;width:44px;min-height:44px;flex:none}
+
+  /* ---------- 设置页：清理「设置」标题与分区下拉的双边框/拥挤 ---------- */
+  .settings-top{
+    display:flex;align-items:center;gap:10px;min-height:56px;
+    padding:8px 8px 8px 16px;border-bottom:1px solid var(--border);
+  }
+  .settings-brand{margin-right:auto;font-size:18px;font-weight:600;color:var(--text)}
+  #phone-sections{
+    flex:none;margin:0;max-width:50%;min-height:44px;
+    padding:6px 30px 6px 12px;border:1px solid var(--border);border-radius:10px;
+    background-color:var(--surface);color:var(--text);font-size:14px;box-shadow:none;
+    -webkit-appearance:none;appearance:none;
+    background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+    background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;
+    background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+  }
+  .settings-close{width:44px;height:44px;min-height:44px;font-size:24px}
+
+  /* ---------- 更新页：一句话错误 + 可展开详情 + 重试 ---------- */
+  #update-error:empty{display:none}
+  #update-error{margin:6px 0 0;font-size:13px;line-height:1.6;color:var(--danger,#a43141);overflow-wrap:anywhere}
+  #update-error-extra{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+  #update-error-extra[hidden]{display:none}
+  .update-error-details{font-size:12px;color:var(--muted)}
+  .update-error-details summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:var(--accent)}
+  .update-error-detail-text{white-space:pre-wrap;word-break:break-word;background:var(--surface-hover);border-radius:8px;padding:8px 10px;margin-top:6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;max-height:180px;overflow:auto}
+  .update-retry{min-height:40px;align-self:flex-start}
+
+  /* ---------- 键盘弹出：聚焦输入时隐藏 tabbar，给 composer 让位 ---------- */
+  body.kbd-open #tabbar{display:none}
+  body.kbd-open #mobile-sessions{bottom:env(safe-area-inset-bottom)}
+}

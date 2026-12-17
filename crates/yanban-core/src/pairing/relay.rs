@@ -14,12 +14,18 @@ type Waiters = Arc<Mutex<HashMap<Tag, oneshot::Sender<TcpStream>>>>;
 pub(super) async fn join(address: &str, tag: Tag, hosting: bool) -> Result<TcpStream> {
     let mut socket = TcpStream::connect(address)
         .await
-        .map_err(|_| "无法连接中继")?;
+        .map_err(|_| "中继不可达：无法连接中继服务")?;
     socket.set_nodelay(true).ok();
     header(&mut socket, hosting, tag).await?;
     let expected = if hosting { READY } else { MATCHED };
     if socket.read_u8().await.ok() != Some(expected) {
-        return Err("目标不在线或配对码失效".into());
+        return Err(if hosting {
+            // 主机侧没收到 READY：配对码失效 / 已被占用，需重新生成。
+            "配对码失效或已被使用，请重新生成配对码".into()
+        } else {
+            // 助理侧没收到 MATCHED：目标不在线（可能配对码已失效）。
+            "目标不在线或配对码失效".into()
+        });
     }
     Ok(socket)
 }

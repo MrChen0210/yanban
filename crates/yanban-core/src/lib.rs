@@ -9,6 +9,8 @@ pub const DEFAULT_EFFORT: &str = "persistent";
 
 
 pub mod agent;
+pub mod branding;
+mod branding_data;
 pub mod crypto;
 pub mod ecosystem;
 pub mod ecosystem_store;
@@ -43,6 +45,7 @@ pub mod wechat_sync;
 pub mod session;
 pub mod session_store;
 pub mod update;
+pub mod orchestration;
 
 pub use agent::{MAX_CONCURRENT_TASKS, MAX_DISPATCH_DEPTH};
 

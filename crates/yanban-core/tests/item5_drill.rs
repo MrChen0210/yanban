@@ -100,9 +100,14 @@ fn cli_produces_local_test_and_production_candidates() {
     assert_eq!(prod.payload.environment, PRODUCTION_ENVIRONMENT);
     assert_eq!(
         prod.payload.artifacts["windows"].url,
-        "https://github.com/MrChen0210/yanban/releases/download/v1.0.3/yanban-setup.exe"
+        "https://github.com/MrChen0210/yanban/releases/download/v1.0.3/yanban-1.0.3-setup.exe"
     );
     validate_manifest(&prod.payload).unwrap();
+    // windows artifact is the setup installer; android is the apk (canonical names).
+    assert_eq!(
+        prod.payload.artifacts["android"].url,
+        "https://github.com/MrChen0210/yanban/releases/download/v1.0.3/yanban-1.0.3.apk"
+    );
     let sums = fs::read_to_string(root.join("SHA256SUMS.txt")).unwrap();
     assert!(sums.contains("yanban-setup.exe"));
     assert!(sums.contains(&prod.payload.artifacts["windows"].sha256));

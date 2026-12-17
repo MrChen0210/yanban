@@ -6,6 +6,9 @@ use yanban_core::update::{self, install, Config, Phase, Status, Updater};
 pub struct Updates {
     pub probe_pending: std::sync::atomic::AtomicBool,
     pub engine: Arc<Updater>,
+    // Used by the Android installer path; the Windows setup-install path uses the
+    // current executable's directory. Kept for both targets.
+    #[allow(dead_code)]
     pub data: PathBuf,
 }
 pub fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -53,7 +56,7 @@ pub fn setup(app: &tauri::AppHandle, preview: bool) -> Result<(), String> {
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(e) = post_restart(&a, &engine).await {
-            engine.fail(e);
+            engine.fail(update::user_message(&e).to_string(), e);
             // Keep the diagnostic visible while the helper restores the previous build.
             let _ = a.emit("update-status", engine.status());
             return;
@@ -128,7 +131,7 @@ pub async fn install_update(
     let (r, path) = match s.engine.validated_artifact() {
         Ok(v) => v,
         Err(e) => {
-            s.engine.fail(e.clone());
+            s.engine.fail(update::user_message(&e).to_string(), e.clone());
             return Err(e);
         }
     };
@@ -140,42 +143,123 @@ pub async fn install_update(
         if snap.counts.running > 0 || snap.counts.queued > 0 {
             return Err("请等待运行和排队任务完成后重启".into());
         }
+        // The SHA/signature-validated Windows artifact is the setup installer.
         let current = std::env::current_exe().map_err(|_| "当前构件路径不可用")?;
-        let dir = current.parent().ok_or("当前安装目录不可用")?;
-        let probe = dir.join(format!(".yanban-{}", yanban_core::crypto::random_hex(8)?));
-        std::fs::File::create_new(&probe)
-            .map_err(|_| "此位置需要管理员权限。请以管理员身份运行研伴，再点击重启并更新。")?;
-        std::fs::remove_file(probe).map_err(|_| "安装目录无法替换文件")?;
-        let trust = s.engine.config.as_ref().ok_or("通道未配置")?.trust.clone();
-        install::prepare(
-            &s.engine.root,
-            &s.data,
-            &current,
-            yanban_core::VERSION,
-            r,
-            trust,
-            path,
-        )?;
-        let helper = s.engine.root.join("install-helper.exe");
-        if std::fs::copy(&current, &helper).is_err() {
-            let _ = std::fs::remove_file(s.engine.root.join("transaction.json"));
-            return Err("安装助手创建失败".into());
+        let dir = current.parent().ok_or("当前安装目录不可用")?.to_owned();
+        // Decide install scope from where this executable lives: under Program
+        // Files we need an all-users (UAC-elevated) update; a per-user dir uses
+        // the current user. The setup handles the UAC prompt itself.
+        let dir_text = dir.to_string_lossy().to_lowercase();
+        let under_program_files = [
+            std::env::var("ProgramFiles").ok(),
+            std::env::var("ProgramFiles(x86)").ok(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|pf| {
+            let pf = pf.trim_end_matches(['\\', '/']).to_lowercase();
+            !pf.is_empty() && dir_text.starts_with(&pf)
+        });
+        // For a per-user install, confirm we can write before touching anything.
+        // For an all-users (Program Files) install we must NOT probe: the running
+        // app is not elevated, and setup raises UAC when applying the update.
+        if !under_program_files {
+            let probe = dir.join(format!(".yanban-{}", yanban_core::crypto::random_hex(8)?));
+            std::fs::File::create_new(&probe)
+                .map_err(|_| "此位置需要管理员权限。请以管理员身份运行研伴，再点击重启并更新。")?;
+            std::fs::remove_file(&probe).map_err(|_| "安装目录无法替换文件")?;
         }
+        // Stage the verified installer under a stable .exe name inside the update
+        // cache (writable), then run it silently against the install directory.
+        let setup_exe = s
+            .engine
+            .root
+            .join(format!("yanban-{}-setup.exe", r.manifest.payload.version));
+        std::fs::copy(&path, &setup_exe).map_err(|_| "安装包暂存失败")?;
+        if yanban_core::update::hash_file(&setup_exe)?
+            != r.manifest.payload.artifacts["windows"].sha256
+        {
+            return Err("安装包暂存校验失败".into());
+        }
+        // Record intent so the next launch can confirm the new version installed.
+        update::gate::atomic_json(
+            &s.engine.root.join("setup-pending.json"),
+            &serde_json::json!({
+                "version": r.manifest.payload.version,
+                "setup_sha256": r.manifest.payload.artifacts["windows"].sha256,
+            }),
+        )?;
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(s.engine.root.join("setup-install.log"))
+            .ok();
+        let log_err = log.as_ref().and_then(|f| f.try_clone().ok());
         s.engine.change(|j| j.status.phase = Phase::Installing)?;
         use std::os::windows::process::CommandExt;
-        if std::process::Command::new(helper)
-            .arg("--update-helper")
-            .arg(s.engine.root.join("transaction.json"))
+        // In-place silent update into the current directory: `--update` overwrites
+        // the existing install (no empty-dir check), `--no-launch` avoids relaunch,
+        // and `--wait-pid` lets setup wait for this process to exit so it can
+        // replace the running executable.
+        let scope_flag = if under_program_files {
+            "--all-users"
+        } else {
+            "--current-user"
+        };
+        let mut cmd = std::process::Command::new(&setup_exe);
+        cmd.arg("--silent")
+            .arg("--no-launch")
+            .arg("--update")
+            .arg(scope_flag)
+            .arg("--dir")
+            .arg(&dir)
+            .arg("--no-desktop")
+            .arg("--no-start-menu")
+            .arg("--wait-pid")
             .arg(std::process::id().to_string())
-            .creation_flags(0x08000000)
-            .spawn()
-            .is_err()
-        {
-            let _ = std::fs::remove_file(s.engine.root.join("transaction.json"));
-            s.engine
-                .change(|j| j.status.phase = Phase::PendingRestart)?;
-            return Err("安装助手启动失败".into());
+            .current_dir(&dir)
+            .creation_flags(0x08000000);
+        if let Some(f) = log {
+            cmd.stdout(f);
         }
+        if let Some(f) = log_err {
+            cmd.stderr(f);
+        }
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                let _ = std::fs::remove_file(s.engine.root.join("setup-pending.json"));
+                s.engine.change(|j| j.status.phase = Phase::PendingRestart)?;
+                return Err(format!("安装包启动失败：{e}"));
+            }
+        };
+        // Give the installer a brief window to fail fast (bad args / missing
+        // privilege) so we can keep this session alive instead of exiting into
+        // a failed install. If it is still running after the grace period we
+        // assume a real install and exit so it can replace this executable.
+        let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(1500);
+        while tokio::time::Instant::now() < deadline {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(Some(status)) => {
+                    let _ = std::fs::remove_file(s.engine.root.join("setup-pending.json"));
+                    s.engine.change(|j| j.status.phase = Phase::PendingRestart)?;
+                    let msg = format!(
+                        "安装未完成，请检查安装包或管理员权限后重试（退出码 {:?}，详见 update.log / setup-install.log）",
+                        status.code()
+                    );
+                    update::log_update(&s.engine.root, &msg);
+                    s.engine.change(|j| j.status.error = Some(
+                        "安装未完成，请重试或手动运行安装包".into(),
+                    ))?;
+                    return Err(msg);
+                }
+                _ => {}
+            }
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+        // Installer is running (or already finished successfully). Exit so the
+        // setup can replace the running executable; next launch confirms version.
         app.exit(0);
         Ok(())
     }
@@ -186,7 +270,7 @@ pub async fn install_update(
         match crate::update_android::install(&path, &r.manifest.payload.version).await {
             Ok(()) => Ok(()),
             Err(e) => {
-                s.engine.fail(e.clone());
+                s.engine.fail(update::user_message(&e).to_string(), e.clone());
                 Err(e)
             }
         }
@@ -199,6 +283,34 @@ async fn post_restart(app: &tauri::AppHandle, engine: &Updater) -> Result<(), St
             j.status.phase = Phase::RolledBack;
             j.status.error = Some("候选重启验证失败，已恢复上一版和数据".into());
         })?;
+        return Ok(());
+    }
+    // setup-installer update path: confirm on the next launch that the running
+    // version matches the version we asked the silent installer to apply.
+    let setup_pending = engine.root.join("setup-pending.json");
+    if setup_pending.exists() {
+        let wanted = std::fs::read(&setup_pending)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .and_then(|v| v["version"].as_str().map(str::to_string));
+        let matches = wanted.as_deref() == Some(yanban_core::VERSION);
+        let _ = std::fs::remove_file(&setup_pending);
+        if matches {
+            #[cfg(windows)]
+            {
+                let exe = std::env::current_exe().map_err(|_| "运行路径无效")?;
+                install::refresh_registration(&exe, yanban_core::VERSION)?;
+            }
+            engine.change(|j| {
+                j.status.phase = Phase::Complete;
+                j.status.error = None;
+            })?;
+        } else {
+            engine.change(|j| {
+                j.status.phase = Phase::Failed;
+                j.status.error = Some("安装未生效，请重试或手动运行安装包".into());
+            })?;
+        }
         return Ok(());
     }
     if !tx_path.exists() {
@@ -220,7 +332,7 @@ async fn post_restart(app: &tauri::AppHandle, engine: &Updater) -> Result<(), St
     update::verify_artifact(&tx.release.manifest.payload, "windows", &current, trust)?;
     // Post-restart policy checks use the same signed Muse route and real model dispatch.
     // This performs no channel mutation and emits no new publication proof.
-    let candidate = current.clone();
+    let payload = current.clone();
     let data = data_dir(app)?;
     let token = data.join("muse-v1/token");
     let m = tx.release.manifest.payload.clone();
@@ -235,7 +347,7 @@ async fn post_restart(app: &tauri::AppHandle, engine: &Updater) -> Result<(), St
         .probe_pending
         .store(true, std::sync::atomic::Ordering::Release);
     let proof = tauri::async_runtime::spawn_blocking(move || {
-        update::verify::runtime_check(&m, &endpoint, &token, &candidate, &previous, &data)
+        update::verify::runtime_check(&m, &endpoint, &token, &payload, &previous, &data)
     })
     .await
     .map_err(|_| "重启检查执行失败")??;

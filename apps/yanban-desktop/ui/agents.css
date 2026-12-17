@@ -1,0 +1,190 @@
+/* 研伴 v1.1 · 智能体选择页样式（设计文档 §12.3）
+ * 晚于 shell.css 加载。仅样式，不改功能 JS。 */
+
+/* ===================== 作用域行 ===================== */
+.tp-scope-row{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+  margin:0 0 22px;padding-bottom:14px;
+  border-bottom:1px solid var(--rule);
+  font-size:12px;color:var(--muted);
+}
+.tp-scope{
+  height:28px;padding:0 8px;
+  border:1px solid var(--border);border-radius:7px;
+  background:var(--surface);color:var(--text);
+  font-size:12px;max-width:220px;
+}
+.tp-scope-label{color:var(--muted)}
+.tp-scope-note{margin-left:auto;color:var(--quiet);font-size:11px}
+
+/* ===================== 三段块 ===================== */
+.tp-block{margin-bottom:30px}
+.tp-block-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  height:30px;margin-bottom:10px;
+}
+.tp-block-head h2{
+  display:flex;align-items:center;gap:8px;
+  font-size:13px;font-weight:600;color:var(--text);
+  margin:0;
+}
+.tp-add{
+  width:22px;height:22px;border:0;border-radius:6px;
+  background:transparent;color:var(--accent);
+  font-size:15px;line-height:1;display:grid;place-items:center;
+}
+.tp-add:hover{background:var(--accent-soft)}
+.tp-refresh{font-size:11px;color:var(--quiet)}
+
+/* ===================== 列表与行 ===================== */
+.tp-list{
+  border:1px solid var(--border);border-radius:10px;
+  background:var(--surface);overflow:hidden;
+}
+.tp-row{display:flex;align-items:center;gap:12px;min-height:64px;padding:0 16px}
+.tp-row + .tp-row{border-top:1px solid var(--rule)}
+.tp-row:hover{background:var(--fill)}
+.tp-row.selected{background:var(--accent-soft)}
+.tp-row.disabled{opacity:.6}
+
+.tp-row-main{
+  flex:1;min-width:0;display:flex;align-items:center;gap:12px;
+  border:0;background:transparent;padding:10px 0;text-align:left;
+}
+.tp-row-icon{width:20px;height:20px;flex:0 0 20px;color:var(--muted)}
+.tp-row.selected .tp-row-icon{color:var(--accent)}
+.tp-row-icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+.tp-row-text{display:flex;flex-direction:column;gap:4px;min-width:0}
+.tp-row-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.tp-row-name{
+  font-size:13px;font-weight:500;color:var(--text);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.tp-row-version{font-size:10px;color:var(--quiet);font-family:"Cascadia Mono",monospace}
+.tp-row-sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.tp-row-count{color:var(--muted)}
+.tp-row-default{color:var(--accent);font-size:10px}
+
+/* 开关 */
+.tp-switch{
+  flex:0 0 32px;width:32px;height:18px;
+  appearance:none;-webkit-appearance:none;
+  border:0;border-radius:9px;padding:2px;
+  background:color-mix(in srgb,var(--quiet) 36%,var(--surface));
+  position:relative;cursor:pointer;
+}
+.tp-switch::before{
+  content:'';width:14px;height:14px;border-radius:50%;
+  background:#fff;display:block;transition:transform .12s;
+}
+.tp-switch:checked{background:var(--accent)}
+.tp-switch:checked::before{transform:translateX(14px)}
+.tp-switch:disabled{opacity:.45;cursor:default}
+
+/* 添加自定义通道末行 */
+.tp-addrow{
+  min-height:44px;padding:0 16px;
+  display:flex;align-items:center;gap:8px;
+  border-top:1px solid var(--rule);
+  color:var(--accent);font-size:13px;
+  background:transparent;width:100%;text-align:left;cursor:pointer;
+}
+.tp-addrow:hover{background:var(--fill)}
+
+/* ===================== 详情 ===================== */
+.tp-detail{
+  margin-top:10px;padding:16px 18px;
+  border:1px solid var(--border);border-radius:10px;
+  background:var(--surface);
+}
+.tp-detail h3{font-size:14px;font-weight:600;margin:0 0 4px}
+.tp-detail-state{font-size:11px;color:var(--quiet);margin:0 0 12px}
+.tp-meta{
+  display:grid;grid-template-columns:88px minmax(0,1fr);gap:4px 12px;
+  font-size:12px;margin:0 0 12px;
+}
+.tp-meta dt{color:var(--quiet)}
+.tp-meta dd{color:var(--muted);word-break:break-all;margin:0}
+.tp-detail-guidance{font-size:12px;color:var(--muted);line-height:1.65;margin:0 0 12px}
+.tp-models{list-style:none;margin:0 0 12px;padding:0}
+.tp-models li{
+  display:flex;justify-content:space-between;gap:10px;
+  padding:6px 0;border-top:1px solid var(--rule);font-size:12px;
+}
+.tp-models li:first-child{border-top:0}
+.tp-models li small{color:var(--quiet)}
+.tp-detail-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+/* ===================== 配对总控卡片 ===================== */
+.tp-pair-card{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:16px 18px}
+.tp-pair-top{display:flex;align-items:baseline;gap:10px;font-size:13px;flex-wrap:wrap}
+.tp-pair-top strong{color:var(--text)}
+.tp-pair-link{color:var(--quiet);font-size:11px}
+.tp-pair-perm{font-size:12px;color:var(--muted);line-height:1.7;margin:10px 0}
+.tp-pair-hint{font-size:12px;color:var(--muted);line-height:1.7;margin:0 0 12px;min-height:1em}
+.tp-pair-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+.tp-badge{
+  font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid transparent;
+}
+.tp-badge[data-state=paired]{color:var(--ok)}
+.tp-badge[data-state=pending]{color:var(--warn)}
+.tp-badge[data-state=unpaired]{color:var(--quiet);border-color:var(--border)}
+
+.tp-primary{
+  height:30px;padding:0 14px;border:1px solid var(--accent);border-radius:8px;
+  background:var(--accent);color:var(--on-accent);font-size:12px;cursor:pointer;
+}
+.tp-primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.tp-primary:disabled{opacity:.5;cursor:default}
+.tp-secondary{
+  height:30px;padding:0 12px;border:1px solid var(--border);border-radius:8px;
+  background:transparent;color:var(--text);font-size:12px;cursor:pointer;
+}
+.tp-secondary:hover{background:var(--fill);color:var(--accent)}
+
+.tp-error{
+  margin-top:12px;padding:10px 12px;
+  border:1px solid color-mix(in srgb,var(--err) 35%,var(--border));border-radius:8px;
+  background:color-mix(in srgb,var(--err) 7%,var(--surface));
+  font-size:12px;line-height:1.65;
+}
+.tp-error strong{color:var(--err);display:block;margin-bottom:2px}
+.tp-error .tp-error-action{margin-top:8px;display:flex;gap:8px}
+
+/* 空态 / 载入 */
+.tp-empty{padding:18px 16px;color:var(--quiet);font-size:12px}
+
+/* ===================== 状态点暗色覆盖（preferences.css 硬编码 hex） ===================== */
+:root[data-theme="dark"] .provider-status[data-status="available"]{color:var(--ok)}
+:root[data-theme="dark"] .provider-status[data-status="available"] .status-dot{background:var(--ok)}
+:root[data-theme="dark"] .provider-status[data-status="unconfigured"],
+:root[data-theme="dark"] .provider-status[data-status="not_installed"],
+:root[data-theme="dark"] .provider-status[data-status="not_logged_in"]{color:var(--warn)}
+:root[data-theme="dark"] .provider-status[data-status="unconfigured"] .status-dot,
+:root[data-theme="dark"] .provider-status[data-status="not_installed"] .status-dot,
+:root[data-theme="dark"] .provider-status[data-status="not_logged_in"] .status-dot{background:var(--warn)}
+:root[data-theme="dark"] .provider-status[data-status="error"],
+:root[data-theme="dark"] .provider-status[data-status="blocked"],
+:root[data-theme="dark"] .provider-status[data-status="platform_blocked"],
+:root[data-theme="dark"] .provider-status[data-status="unsupported"],
+:root[data-theme="dark"] .provider-status[data-status="unavailable"]{color:var(--err)}
+:root[data-theme="dark"] .provider-status[data-status="error"] .status-dot,
+:root[data-theme="dark"] .provider-status[data-status="blocked"] .status-dot,
+:root[data-theme="dark"] .provider-status[data-status="platform_blocked"] .status-dot,
+:root[data-theme="dark"] .provider-status[data-status="unsupported"] .status-dot,
+:root[data-theme="dark"] .provider-status[data-status="unavailable"] .status-dot{background:var(--err)}
+
+/* ===================== 手机端 ===================== */
+@media (max-width:760px){
+  .tp-row{min-height:72px}
+  .tp-row-name{font-size:14px}
+  .tp-switch{flex-basis:36px;width:36px;height:20px}
+  .tp-switch::before{width:16px;height:16px}
+  .tp-switch:checked::before{transform:translateX(16px)}
+  .tp-scope-row{gap:6px}
+  .tp-primary,.tp-secondary{min-height:40px}
+  .tp-pair-actions .tp-primary,.tp-pair-actions .tp-secondary{flex:1}
+}
+.tp-row-icon .channel-mark,.tp-row-icon .brand-icon{width:20px;height:20px}
