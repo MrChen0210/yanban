@@ -3,10 +3,17 @@
   构建研伴 1.2.0 Android APK。
 
 .DESCRIPTION
-  按设计 §8.4/§13.1：优先 `npx --yes @tauri-apps/cli@2.13.1 android build --apk -t aarch64 armv7`
-  （便携 SDK = <repo 父目录>/tools/android；无 `cargo tauri` 子命令，仅 npx 不可用时回退 `cargo tauri android build`）。
-  产物 -> release-assets/yanban-<ver>.apk（每次同步覆盖）。
+  按设计 §8.4/§13.1。真实构建命令（见 04-test/发布准备报告.md）：
+    node <@tauri-apps/cli>/tauri.js android build --apk -t aarch64 armv7
+  先解析 @tauri-apps/cli 的 tauri.js 绝对路径并写入 $env:YANBAN_TAURI_CLI_JS，
+  与 BuildTask.kt 使用同一机制（不写死、不依赖 npx 临时缓存）：
+    a) 已设 YANBAN_TAURI_CLI_JS 且文件存在；
+    b) 从 apps/yanban-mobile 逐级向上最多 6 层找 node_modules/@tauri-apps/cli/tauri.js；
+    c) npx 缓存 _npx（%LOCALAPPDATA%/%APPDATA%/%USERPROFILE%\.npm），按 mtime 新到旧；
+    d) 全局 npm（npm root -g 及常见全局路径）。
+  都没有则 npm install -g @tauri-apps/cli@2.13.1 后用 npm root -g 定位。node/cli 皆不可用才回退 cargo tauri android build。
 
+  产物 -> release-assets/yanban-<ver>.apk（universal，arm64-v8a + armeabi-v7a，每次同步覆盖）。
   SDK 解析顺序：显式 -Sdk -> $env:ANDROID_HOME -> <repo 父目录>/tools/android。
   本脚本不修改版本号（版本由主理人统一 sync）。
 #>
@@ -23,6 +30,61 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+
+# Resolve the @tauri-apps/cli tauri.js entrypoint. Shares the same precedence as
+# BuildTask.kt so gradle's rust build tasks reuse exactly the same CLI.
+function Resolve-TauriCli {
+    param([string]$AppDir)
+
+    if (-not [string]::IsNullOrWhiteSpace($env:YANBAN_TAURI_CLI_JS) -and (Test-Path $env:YANBAN_TAURI_CLI_JS)) {
+        return (Resolve-Path $env:YANBAN_TAURI_CLI_JS).Path
+    }
+
+    $dir = $AppDir
+    $levels = 0
+    while (-not [string]::IsNullOrWhiteSpace($dir) -and $levels -le 6) {
+        $c = Join-Path $dir 'node_modules/@tauri-apps/cli/tauri.js'
+        if (Test-Path $c) { return (Resolve-Path $c).Path }
+        $parent = Split-Path -Parent $dir
+        if ($parent -eq $dir) { break }
+        $dir = $parent
+        $levels++
+    }
+
+    $npxRoots = @()
+    if ($env:LOCALAPPDATA) { $npxRoots += (Join-Path $env:LOCALAPPDATA 'npm-cache/_npx') }
+    if ($env:APPDATA) { $npxRoots += (Join-Path $env:APPDATA 'npm-cache/_npx') }
+    if ($env:USERPROFILE) { $npxRoots += (Join-Path $env:USERPROFILE '.npm/_npx') }
+    $hits = @()
+    foreach ($r in $npxRoots) {
+        if (Test-Path $r) {
+            Get-ChildItem $r -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                $c = Join-Path $_.FullName 'node_modules/@tauri-apps/cli/tauri.js'
+                if (Test-Path $c) { $hits += (Get-Item $c) }
+            }
+        }
+    }
+    if ($hits.Count -gt 0) {
+        return ($hits | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+    }
+
+    $npm = Get-Command npm -ErrorAction SilentlyContinue
+    if ($null -ne $npm) {
+        $rootG = (& npm root -g 2>$null)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($rootG)) {
+            $c = Join-Path $rootG.Trim() '@tauri-apps/cli/tauri.js'
+            if (Test-Path $c) { return (Resolve-Path $c).Path }
+        }
+    }
+    $globals = @()
+    if ($env:APPDATA) { $globals += (Join-Path $env:APPDATA 'npm/node_modules/@tauri-apps/cli/tauri.js') }
+    if ($env:USERPROFILE) { $globals += (Join-Path $env:USERPROFILE '.npm-global/lib/node_modules/@tauri-apps/cli/tauri.js') }
+    foreach ($g in $globals) {
+        if ($g -and (Test-Path $g)) { return (Resolve-Path $g).Path }
+    }
+    return $null
+}
+
 Push-Location $RepoRoot
 try {
     if ($Version -notmatch '^\d+\.\d+\.\d+$') {
@@ -69,22 +131,38 @@ try {
     if (-not [string]::IsNullOrWhiteSpace($env:JAVA_HOME)) { $pathParts += (Join-Path $env:JAVA_HOME 'bin') }
     $env:PATH = ($pathParts -join ';') + ';' + $env:PATH
 
-    # Real build command (per 04-test/发布准备报告.md): the portable env has no
-    # `cargo tauri` subcommand, so prefer the @tauri-apps/cli via npx; fall back
-    # to `cargo tauri android build` only if npx is unavailable.
     $appDir = Join-Path $RepoRoot 'apps/yanban-mobile'
-    $npx = Get-Command npx -ErrorAction SilentlyContinue
+    $node = Get-Command node -ErrorAction SilentlyContinue
+    $cli = Resolve-TauriCli -AppDir $appDir
+
+    # Nothing found: install the pinned CLI globally, then locate it via npm root -g.
+    if ($null -eq $cli) {
+        $npm = Get-Command npm -ErrorAction SilentlyContinue
+        if ($null -ne $npm) {
+            Write-Host "==> 未找到 @tauri-apps/cli，执行 npm install -g @tauri-apps/cli@2.13.1"
+            & npm install -g '@tauri-apps/cli@2.13.1'
+            if ($LASTEXITCODE -ne 0) { throw "npm install -g @tauri-apps/cli@2.13.1 失败（退出码 $LASTEXITCODE）" }
+            $rootG = (& npm root -g 2>$null)
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($rootG)) {
+                $candidate = Join-Path $rootG.Trim() '@tauri-apps/cli/tauri.js'
+                if (Test-Path $candidate) { $cli = (Resolve-Path $candidate).Path }
+            }
+        }
+    }
+
     Push-Location $appDir
     try {
-        if ($null -ne $npx) {
-            Write-Host "==> npx --yes @tauri-apps/cli@2.13.1 android build --apk -t aarch64 armv7（SDK=$Sdk）"
-            & npx --yes @tauri-apps/cli@2.13.1 android build --apk -t aarch64 armv7
+        if ($null -ne $cli -and $null -ne $node) {
+            $env:YANBAN_TAURI_CLI_JS = $cli
+            Write-Host "==> node $cli android build --apk -t aarch64 armv7（SDK=$Sdk）"
+            & node $cli android build --apk -t aarch64 armv7
+            if ($LASTEXITCODE -ne 0) { throw "tauri android build 失败（退出码 $LASTEXITCODE）" }
         }
         else {
-            Write-Host "==> 未找到 npx，回退 cargo tauri android build（SDK=$Sdk）"
+            Write-Host "==> 未找到 node 或 @tauri-apps/cli，回退 cargo tauri android build（SDK=$Sdk）"
             & cargo tauri android build
+            if ($LASTEXITCODE -ne 0) { throw "tauri android build 失败（退出码 $LASTEXITCODE；请安装 node 与 @tauri-apps/cli@2.13.1，或确保 cargo tauri 可用）" }
         }
-        if ($LASTEXITCODE -ne 0) { throw "tauri android build 失败（退出码 $LASTEXITCODE）" }
     }
     finally {
         Pop-Location
@@ -109,6 +187,7 @@ try {
     [pscustomobject]@{
         Version = $Version
         Apk     = $apkAsset
+        Cli     = $cli
     }
 }
 finally {

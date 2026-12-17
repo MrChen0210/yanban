@@ -1,8 +1,10 @@
 name: Publish v1.2.0
 
 # 设计 §13.3：push 到 release/v1.2.0 分支触发。
-# 差异（对比 1.1.1）：Windows 只发布 setup.exe（不再上传 desktop.exe）；
-# update-stable.json 的 windows.url 指向 ...-setup.exe。
+# 差异（对比 1.1.1）：Windows 只发布 setup.exe（不再上传 desktop.exe）。
+# CI 无真实 Muse/模型凭证，无法重新签名候选，因此 Make manifest 步骤不重新签名，
+# 而是下载并校验“已人工验证并发布”的 v1.2.0 资产（update-stable.json 等），
+# 再用 update_probe 验证生产通道 Ed25519/Muse/SSH 签名，最后由 publish.ps1 刷新发布。
 on:
   push:
     branches: [release/v1.2.0]
@@ -14,6 +16,7 @@ jobs:
   build-and-release:
     runs-on: windows-latest
     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # 生产密钥仅在 CI 由 secrets 挂载到临时目录；私钥不落仓、不打印。
       YANBAN_RELEASE_KEY: ${{ secrets.YANBAN_RELEASE_KEY }}
       YANBAN_MUSE_KEY: ${{ secrets.YANBAN_MUSE_KEY }}
@@ -37,14 +40,15 @@ jobs:
         run: |
           $v = (Get-Content version.json -Raw | ConvertFrom-Json).version
           if (-not $v) { throw "version.json 缺少 version" }
+          if ($v -ne '1.2.0') { throw "本工作流仅用于 1.2.0，但 version.json=$v" }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Release version: $v"
 
-      - name: Build Windows (setup.exe only)
+      - name: Build Windows (setup.exe only) — CI self-check
         shell: pwsh
         run: ./tools/release/build-windows.ps1 -Version '${{ steps.ver.outputs.version }}'
 
-      - name: Build Android (APK)
+      - name: Build Android (APK) — CI self-check
         shell: pwsh
         run: ./tools/release/build-android.ps1 -Version '${{ steps.ver.outputs.version }}'
 
@@ -52,50 +56,105 @@ jobs:
         id: keys
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $keys = Join-Path $env:RUNNER_TEMP 'prodkeys'
           New-Item -ItemType Directory -Force -Path $keys | Out-Null
-          if ([string]::IsNullOrWhiteSpace($env:YANBAN_TRUST_JSON) -or [string]::IsNullOrWhiteSpace($env:YANBAN_RELEASE_KEY)) {
-            Write-Host "::warning::生产密钥 secrets 未配置，跳过 make-manifest/publish（构建与测试已完成）。"
-            "have_keys=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-            return
+          if ([string]::IsNullOrWhiteSpace($env:YANBAN_TRUST_JSON) -or
+              [string]::IsNullOrWhiteSpace($env:YANBAN_RELEASE_KEY) -or
+              [string]::IsNullOrWhiteSpace($env:YANBAN_MUSE_KEY)) {
+            throw "缺少生产密钥 secrets（需要 YANBAN_RELEASE_KEY / YANBAN_MUSE_KEY / YANBAN_SSH_KEY / YANBAN_TRUST_JSON）"
           }
           Set-Content -Path (Join-Path $keys 'release.key') -Value $env:YANBAN_RELEASE_KEY.Trim() -Encoding ascii -NoNewline
           Set-Content -Path (Join-Path $keys 'muse.key') -Value $env:YANBAN_MUSE_KEY.Trim() -Encoding ascii -NoNewline
           Set-Content -Path (Join-Path $keys 'ssh.key') -Value $env:YANBAN_SSH_KEY.Trim() -Encoding ascii -NoNewline
-          Set-Content -Path (Join-Path $keys 'trust.json') -Value $env:YANBAN_TRUST_JSON -Encoding utf8
+          # trust.json 必须无 BOM（Rust serde_json 对 BOM 可能解析失败）。
+          [IO.File]::WriteAllText((Join-Path $keys 'trust.json'), $env:YANBAN_TRUST_JSON, (New-Object System.Text.UTF8Encoding($false)))
           "PROD_KEYS=$keys" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "have_keys=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "生产密钥已挂载到临时目录（未打印内容）。"
 
-      - name: Make manifest (candidate-production + ssh-challenge)
-        if: steps.keys.outputs.have_keys == 'true'
-        shell: pwsh
-        run: |
-          $v = '${{ steps.ver.outputs.version }}'
-          $assets = Join-Path $PWD 'release-assets'
-          # 诚实边界（§13.3/§20）：CI 无法运行真实 Muse verify（需运行中候选 app + 本机端口）。
-          # 此处只生成生产候选清单 + SSH 挑战；verify 与最终 update-stable.json 由本机
-          # make-manifest.ps1 完成后提交/上传。
-          ./tools/release/make-manifest.ps1 `
-            -Version $v `
-            -Setup (Join-Path $assets "yanban-$v-setup.exe") `
-            -Payload (Join-Path $PWD 'target/release/yanban-desktop.exe') `
-            -Apk (Join-Path $assets "yanban-$v.apk") `
-            -Rollback (Join-Path $PWD 'release/dist/yanban-1.1.0-setup.exe') `
-            -Notes "研伴 $v" `
-            -UrlPrefix "https://github.com/MrChen0210/yanban/releases/download/v$v" `
-            -ProdKeys $env:PROD_KEYS
-
-      - name: Publish release (only when verified update-stable.json is present)
-        if: steps.keys.outputs.have_keys == 'true'
+      - name: Make manifest (validate published release assets)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $v = '${{ steps.ver.outputs.version }}'
-          $stable = Join-Path $PWD 'release-assets/update-stable.json'
-          if (-not (Test-Path $stable)) {
-            Write-Host "::warning::缺少经 verify 的 update-stable.json（CI 无法运行真实 Muse verify）。"
-            Write-Host "请在本机运行 make-manifest.ps1 生成后，用 tools/release/publish.ps1 上传。"
-            return
+          $tag = "v$v"
+          $assets = Join-Path $PWD 'release-assets'
+          New-Item -ItemType Directory -Force -Path $assets | Out-Null
+          Write-Host "CI 无模型凭证，不重新签名；复用并校验已人工验证的 $tag 发布资产。"
+
+          # 1) 下载已发布的 v1.2.0 四类资产（覆盖 build-* 产出的自检二进制）。
+          & gh release download $tag `
+            --pattern "yanban-$v-setup.exe" `
+            --pattern "yanban-$v.apk" `
+            --pattern "update-stable.json" `
+            --pattern "SHA256SUMS.txt" `
+            --dir $assets --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release download $tag 失败（退出码 $LASTEXITCODE）" }
+
+          $setup = Join-Path $assets "yanban-$v-setup.exe"
+          $apk = Join-Path $assets "yanban-$v.apk"
+          $stable = Join-Path $assets 'update-stable.json'
+          $sums = Join-Path $assets 'SHA256SUMS.txt'
+          foreach ($f in @($setup, $apk, $stable, $sums)) {
+            if (-not (Test-Path $f)) { throw "下载后缺少资产：$f" }
           }
-          ./tools/release/publish.ps1 -Version $v
+
+          function Get-Sha([string]$p) { (Get-FileHash $p -Algorithm SHA256).Hash.ToLower() }
+
+          # 2) SHA256SUMS.txt 三项哈希必须匹配（setup / apk / update-stable.json）。
+          $sumMap = @{}
+          foreach ($line in Get-Content $sums) {
+            if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$') {
+              $sumMap[$matches[2].Trim()] = $matches[1].ToLower()
+            }
+          }
+          $checkPairs = @(
+            @((Split-Path -Leaf $setup), (Get-Sha $setup)),
+            @((Split-Path -Leaf $apk), (Get-Sha $apk)),
+            @('update-stable.json', (Get-Sha $stable))
+          )
+          foreach ($pair in $checkPairs) {
+            $name = $pair[0]; $actual = $pair[1]
+            if (-not $sumMap.ContainsKey($name)) { throw "SHA256SUMS.txt 缺少 $name 条目" }
+            if ($sumMap[$name] -ne $actual) { throw "SHA256SUMS.txt 中 $name 哈希不匹配（记录 $($sumMap[$name]) != 实际 $actual）" }
+            Write-Host ("SHA256SUMS OK: {0} {1}" -f $name, $actual)
+          }
+
+          # 3) update-stable.json 结构与版本/URL/大小/SHA 断言。
+          $rel = Get-Content $stable -Raw | ConvertFrom-Json
+          $m = $rel.manifest.payload
+          if ($m.version -ne $v) { throw "update-stable.json version=$($m.version) != $v" }
+          $win = $m.artifacts.windows
+          $and = $m.artifacts.android
+          if (-not $win.url.EndsWith('-setup.exe')) { throw "windows.url 未以 -setup.exe 结尾：$($win.url)" }
+          if (-not $and.url.EndsWith('.apk')) { throw "android.url 未以 .apk 结尾：$($and.url)" }
+          if ([int64]$win.size -ne (Get-Item $setup).Length) { throw "windows.size 与 setup 文件大小不符" }
+          if ([int64]$and.size -ne (Get-Item $apk).Length) { throw "android.size 与 apk 文件大小不符" }
+          if ($win.sha256 -ne (Get-Sha $setup)) { throw "windows.sha256 与 setup 文件哈希不符" }
+          if ($and.sha256 -ne (Get-Sha $apk)) { throw "android.sha256 与 apk 文件哈希不符" }
+          Write-Host "update-stable.json 校验通过：version=$v windows=-setup.exe android=.apk"
+
+          # 4) 生产通道探针：以 1.1.0 为当前版本应得 Available 1.2.0，
+          #    验证 Ed25519 清单签名 + Muse 四项 + 独立 SSH 证明全部通过。
+          $env:YANBAN_PROBE_CURRENT = '1.1.0'
+          $out = (& cargo run -p yanban-core --example update_probe 2>&1 | Out-String)
+          $probeCode = $LASTEXITCODE
+          Write-Host $out
+          if ($probeCode -ne 0) { throw "update_probe 失败（退出码 $probeCode）" }
+          if ($out -notmatch 'phase=Available') { throw "update_probe 未得到 phase=Available" }
+          if ($out -notmatch [regex]::Escape('available=Some("' + $v + '")')) {
+            throw "update_probe 未得到 available=Some(`"$v`")"
+          }
+          Write-Host "update_probe 通过：phase=Available available=Some(`"$v`")"
+
+      - name: Publish release (refresh the 4 verified assets)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = '${{ steps.ver.outputs.version }}'
+          ./tools/release/publish.ps1 -Version $v -NotesFile 'release/RELEASE_NOTES-1.2.0.md'
+          if ($LASTEXITCODE -ne 0) { throw "publish.ps1 失败（退出码 $LASTEXITCODE）" }

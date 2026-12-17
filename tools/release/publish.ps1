@@ -61,25 +61,50 @@ try {
         $candidate = Join-Path $RepoRoot "release/$Version/RELEASE_NOTES-$Version.md"
         if (Test-Path $candidate) { $NotesFile = $candidate }
     }
+    $assetNames = $assets | ForEach-Object { Split-Path -Leaf $_ }
 
-    Write-Host "==> gh release create $Tag（4 类资产）"
-    $ghArgs = @('release', 'create', $Tag, '--title', "研伴 $Version", '--target', (git rev-parse --abbrev-ref HEAD))
-    if (-not [string]::IsNullOrWhiteSpace($NotesFile)) {
-        if (-not (Test-Path $NotesFile)) { throw "找不到发布说明文件：$NotesFile" }
-        $ghArgs += @('--notes-file', $NotesFile)
+    # Does the release already exist? Support refreshing a published release
+    # (upload --clobber + edit notes) as well as a fresh create.
+    $exists = $false
+    & gh release view $Tag --json tagName 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+    if ($exists) {
+        Write-Host "==> Release $Tag 已存在：gh release upload（--clobber 覆盖 4 类资产）"
+        & gh release upload $Tag @assets --clobber
+        if ($LASTEXITCODE -ne 0) { throw "gh release upload 失败（退出码 $LASTEXITCODE）" }
+        $editArgs = @('release', 'edit', $Tag)
+        if (-not [string]::IsNullOrWhiteSpace($NotesFile)) {
+            if (-not (Test-Path $NotesFile)) { throw "找不到发布说明文件：$NotesFile" }
+            $editArgs += @('--notes-file', $NotesFile)
+        }
+        else {
+            $editArgs += @('--notes', "研伴 $Version")
+        }
+        if ($Prerelease) { $editArgs += '--prerelease' }
+        & gh @editArgs
+        if ($LASTEXITCODE -ne 0) { throw "gh release edit 失败（退出码 $LASTEXITCODE）" }
     }
     else {
-        $ghArgs += @('--notes', "研伴 $Version")
+        Write-Host "==> gh release create $Tag（4 类资产）"
+        $ghArgs = @('release', 'create', $Tag, '--title', "研伴 $Version", '--target', (git rev-parse --abbrev-ref HEAD))
+        if (-not [string]::IsNullOrWhiteSpace($NotesFile)) {
+            if (-not (Test-Path $NotesFile)) { throw "找不到发布说明文件：$NotesFile" }
+            $ghArgs += @('--notes-file', $NotesFile)
+        }
+        else {
+            $ghArgs += @('--notes', "研伴 $Version")
+        }
+        if ($Prerelease) { $ghArgs += '--prerelease' }
+        $ghArgs += $assets
+        & gh @ghArgs
+        if ($LASTEXITCODE -ne 0) { throw "gh release create 失败（退出码 $LASTEXITCODE）" }
     }
-    if ($Prerelease) { $ghArgs += '--prerelease' }
-    $ghArgs += $assets
-
-    & gh @ghArgs
-    if ($LASTEXITCODE -ne 0) { throw "gh release create 失败（退出码 $LASTEXITCODE）" }
 
     Write-Host ""
-    Write-Host "已发布 $Tag："
-    $assets | ForEach-Object { Write-Host "  - $(Split-Path -Leaf $_)" }
+    Write-Host "已发布 $Tag（4 类资产）："
+    $assetNames | ForEach-Object { Write-Host "  - $_" }
+    [pscustomobject]@{ Tag = $Tag; Assets = $assetNames }
 }
 finally {
     Pop-Location
