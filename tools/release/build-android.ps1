@@ -119,7 +119,10 @@ try {
     $ndkDir = Join-Path $Sdk 'ndk'
     if (Test-Path $ndkDir) {
         $ndk = Get-ChildItem $ndkDir -Directory | Sort-Object Name -Descending | Select-Object -First 1
-        if ($null -ne $ndk) { $env:NDK_HOME = $ndk.FullName }
+        if ($null -ne $ndk) {
+            $env:NDK_HOME = $ndk.FullName
+            $env:ANDROID_NDK_HOME = $ndk.FullName
+        }
     }
 
     $pathParts = @()
@@ -130,6 +133,22 @@ try {
     }
     if (-not [string]::IsNullOrWhiteSpace($env:JAVA_HOME)) { $pathParts += (Join-Path $env:JAVA_HOME 'bin') }
     $env:PATH = ($pathParts -join ';') + ';' + $env:PATH
+
+    # Ensure a debug keystore exists at a runner-independent path and point gradle
+    # at it. This is the DEBUG keystore (alias androiddebugkey / android), used to
+    # sign the release APK because no production keystore is provisioned.
+    $ks = Join-Path $env:USERPROFILE '.android/debug.keystore'
+    if (-not (Test-Path $ks)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ks) | Out-Null
+        $keytool = Join-Path $env:JAVA_HOME 'bin/keytool.exe'
+        if (-not (Test-Path $keytool)) { throw "找不到 keytool：$keytool（JAVA_HOME 未就绪）" }
+        Write-Host "==> 生成 debug keystore：$ks"
+        & $keytool -genkeypair -v -keystore $ks -storepass android -keypass android `
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 `
+            -dname "CN=Android Debug,O=Android,C=US"
+        if ($LASTEXITCODE -ne 0) { throw "生成 debug keystore 失败（退出码 $LASTEXITCODE）" }
+    }
+    $env:YANBAN_DEBUG_KEYSTORE = $ks
 
     $appDir = Join-Path $RepoRoot 'apps/yanban-mobile'
     $node = Get-Command node -ErrorAction SilentlyContinue

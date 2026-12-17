@@ -27,7 +27,13 @@ android {
         abortOnError = false
     }
     signingConfigs.getByName("debug") {
-        storeFile = file("D:/Tools/android-user/debug.keystore")
+        // Runner-independent debug keystore: prefer YANBAN_DEBUG_KEYSTORE, else the
+        // standard per-user Android debug keystore (~/.android/debug.keystore).
+        // This is a debug keystore (alias/storepass/keypass unchanged), not a production key.
+        storeFile = file(
+            System.getenv("YANBAN_DEBUG_KEYSTORE")
+                ?: "${System.getProperty("user.home")}/.android/debug.keystore"
+        )
     }
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
