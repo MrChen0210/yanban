@@ -11,6 +11,7 @@ use yanban_core::ecosystem::{ConnectorState, EcosystemSnapshot, LibraryItem, Sch
 use yanban_core::magpie::ProbeResult;
 
 mod agents;
+mod diag;
 mod generation_ipc;
 mod models_ipc;
 mod productivity_ipc;
@@ -22,6 +23,7 @@ mod muse;
 mod pairing_ipc;
 mod session;
 mod updates;
+mod window_ipc;
 use updates::{update_status, check_update, download_update, install_update};
 
 mod experts_ipc;
@@ -613,6 +615,10 @@ fn provision_builtin_tools(eco: Arc<DesktopEcosystem>) {
 }
 
 fn main() {
+    std::panic::set_hook(Box::new(|info| {
+        diag::log(format!("PANIC {info}"));
+    }));
+    diag::log(format!("main start args={:?}", std::env::args().collect::<Vec<_>>()));
     let args:Vec<String>=std::env::args().collect();
     if args.get(1).map(String::as_str)==Some("--mcp-assistant") {
         if core::pairing::mcp::stdio().is_err(){std::process::exit(1)} return;
@@ -624,7 +630,20 @@ fn main() {
         let result=args.get(2).zip(args.get(3)).ok_or("安装助手参数缺失".to_string()).and_then(|(p,pid)|yanban_core::update::install::helper(std::path::Path::new(p),pid.parse().map_err(|_|"PID 无效")?));
         if result.is_err() {std::process::exit(1);}return;
     }
+    // 最小化到托盘后再次启动时不再创建第二个实例，只恢复已有主窗口。
+    #[cfg(windows)]
+    let _single_instance = match window_ipc::single_instance::acquire() {
+        Ok(Some(guard)) => { diag::log("single-instance acquired"); Some(guard) },
+        Ok(None) => {
+            diag::log("single-instance already running; focusing existing window");
+            window_ipc::single_instance::focus_existing();
+            return;
+        }
+        Err(()) => { diag::log("single-instance mutex unavailable"); None },
+    };
+    diag::log("before generate_context");
     let mut context=tauri::generate_context!();
+    diag::log("after generate_context");
     // Release-acceptance harness: no native/webview window, Muse HTTP remains available
     // on loopback so `yanban-update verify` can exercise the real executor. Never set
     // in normal launches; the capability report marks this explicitly.
@@ -633,34 +652,54 @@ fn main() {
         context.config_mut().app.windows.clear();
     }
     // Explicit local acceptance instrumentation only; unset in normal launches.
-    if std::env::var_os("YANBAN_DATA_DIR").is_some() {
-        if let Ok(port)=std::env::var("YANBAN_WEBVIEW_DEBUG_PORT").unwrap_or_default().parse::<u16>() {
-            if port>=1024 {for window in &mut context.config_mut().app.windows {window.additional_browser_args=Some(format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-address=127.0.0.1 --remote-debugging-port={port}"));}}
-        }
+    if let Ok(port)=std::env::var("YANBAN_WEBVIEW_DEBUG_PORT").unwrap_or_default().parse::<u16>() {
+        if port>=1024 {for window in &mut context.config_mut().app.windows {window.additional_browser_args=Some(format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-address=127.0.0.1 --remote-debugging-port={port}"));}}
     }
     tauri::Builder::default()
-        .setup(|app| {
-            #[cfg(windows)]
-            if let Some(icon) = app.default_window_icon().cloned() {
-                use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-                // Use the embedded PE icon for both Explorer and the notification area.
-                // Absence of a Windows shell must not prevent startup or recovery.
-                let _ = TrayIconBuilder::with_id("yanban")
-                    .icon(icon)
-                    .tooltip("研伴")
-                    .on_tray_icon_event(|tray, event| {
-                        if let TrayIconEvent::Click {
-                            button: MouseButton::Left, button_state: MouseButtonState::Up, ..
-                        } = event {
-                            if let Some(window) = tray.app_handle().get_webview_window("main") {
-                                let _ = window.show();
-                                let _ = window.unminimize();
-                                let _ = window.set_focus();
-                            }
-                        }
-                    })
-                    .build(app);
+        .on_page_load(|_webview, payload| {
+            diag::log(format!("page-load event={:?} url={}", payload.event(), payload.url()));
+        })
+        .on_window_event(|window, event| {
+            // 主窗口的关闭按钮 / Alt+F4 / 任务栏关闭全部走同一入口：
+            // 先阻止默认销毁，交给前端按已保存的关闭行为处理。
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    diag::log("main window CloseRequested; delegating to frontend policy");
+                    api.prevent_close();
+                    let _ = window.app_handle().emit("yanban-close-requested", ());
+                }
             }
+        })
+        .setup(|app| {
+            diag::log("setup start");
+            // Tray icon + styled tray menu are created once after the main
+            // webview starts. Doing this synchronously in setup can deadlock
+            // WebView2 creation on Windows (Tauri's own warning), so both run
+            // on the async runtime: the icon appears immediately after launch.
+            let tray_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                diag::log("tray task start");
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                match window_ipc::setup_tray(&tray_app) {
+                    Ok(()) => diag::log("tray icon created"),
+                    Err(error) => diag::log(format!("tray icon failed: {error}")),
+                }
+                // WebView2 occasionally reports 0x8007139F if a second WebView
+                // is requested while the main environment is still starting.
+                // Retry a few times instead of leaving the tray without a menu.
+                for attempt in 1..=3 {
+                    tokio::time::sleep(Duration::from_millis(700)).await;
+                    match window_ipc::setup_tray_menu(&tray_app) {
+                        Ok(()) => {
+                            diag::log(format!("tray menu created (attempt {attempt})"));
+                            break;
+                        }
+                        Err(error) => {
+                            diag::log(format!("tray menu attempt {attempt} failed: {error}"));
+                        }
+                    }
+                }
+            });
             let data_dir = updates::data_dir(app.handle()).map_err(std::io::Error::other)?;
             core::productivity::apply_restore(&data_dir).map_err(std::io::Error::other)?;
             let p1=Arc::new(core::productivity::Store::open(data_dir.join("p1-v1")).map_err(std::io::Error::other)?);
@@ -706,13 +745,14 @@ fn main() {
             spawn_schedule_runner(app.handle().clone());
             productivity_ipc::start(app.handle().clone());
             productivity_ipc::start_webhook(app.handle().clone());
+            diag::log("setup complete");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             productivity_ipc::p1_state,productivity_ipc::p1_action,productivity_ipc::p1_platform,
             workbench_ipc::read_document,workbench_ipc::generate_document,workbench_ipc::edit_document,workbench_ipc::analyze_data,workbench_ipc::load_agents_rules,workbench_ipc::search_references,workbench_ipc::fetch_source,workbench_ipc::saved_references,workbench_ipc::save_references,workbench_ipc::export_bibtex,workbench_ipc::citation_target,workbench_ipc::provider_presets,workbench_ipc::configure_provider,workbench_ipc::verify_provider_model,workbench_ipc::prepare_image,workbench_ipc::save_generated_file,workbench_ipc::open_source_url,
             generation_ipc::stop_generation,generation_ipc::retry_generation,generation_ipc::compress_context,
-            models_ipc::model_registry,models_ipc::discover_models,models_ipc::preferences,models_ipc::save_preferences,models_ipc::test_model_connection,
+            models_ipc::model_registry,models_ipc::discover_models,models_ipc::preferences,models_ipc::save_preferences,models_ipc::test_model_connection,models_ipc::brand_icons,models_ipc::brand_icon,diag::client_log,
             usage_ipc::usage_snapshot, usage_ipc::refresh_usage,
             connector_directory,save_connector,connect_connector,disconnect_connector,delete_connector,save_connector_secret,set_connector_policy,approve_connector_call,request_connector_call,call_connector_tool,
             catalog_ipc::catalog_settings, catalog_ipc::catalog_default_url, catalog_ipc::catalog_view, catalog_ipc::catalog_fetch, catalog_ipc::catalog_download, catalog_ipc::catalog_remove, catalog_ipc::catalog_use,
@@ -746,6 +786,13 @@ fn main() {
             muse_status,
             muse_pairing_token,
             set_appearance,
+            window_ipc::show_main_window,
+            window_ipc::hide_main_window,
+            window_ipc::quit_app,
+            window_ipc::hide_tray_menu,
+            window_ipc::tray_menu_action,
+            window_ipc::get_close_behavior,
+            window_ipc::set_close_behavior,
             set_ecosystem_selection,
             probe_filesystem,
             list_library,

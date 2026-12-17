@@ -18,7 +18,7 @@ const SRC = path.join(ROOT, 'crates/yanban-core/data/agency-agents-zh/experts.js
 const OUT_DIR = path.join(ROOT, 'release');
 const PAYLOAD_DIR = path.join(OUT_DIR, 'catalog-v1');
 const OUT_FILE = path.join(OUT_DIR, 'catalog-v1.json');
-const RELEASE_TAG = 'catalog-v1';
+const RELEASE_TAG = 'v1.1.0';
 const REPO = 'MrChen0210/yanban';
 
 // 需与 Rust ALLOWED_LICENSES 一致的白名单（这里仅生成 MIT）。

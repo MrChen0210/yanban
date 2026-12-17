@@ -38,15 +38,17 @@ async fn exchange(l: &Link, name: &str, args: Value) -> Result<Value> {
     let mut ch = timeout(Duration::from_secs(10), async {
         let s = if let Some(address) = &l.relay {
             let mut connected = None;
+            let mut last_error: Option<String> = None;
             // Retry only registration races, never replay a dispatched operation.
+            // 保留最后一次真实错误，便于 UI 分类（中继不可达 / 对端不在线）。
             for _ in 0..12 {
-                if let Ok(s) = relay::join(address, id, false).await {
-                    connected = Some(s);
-                    break;
+                match relay::join(address, id, false).await {
+                    Ok(s) => { connected = Some(s); break; }
+                    Err(e) => { last_error = Some(e); }
                 }
                 sleep(Duration::from_millis(180)).await;
             }
-            connected.ok_or("中继不可达、研伴离线或配对无效")?
+            connected.ok_or_else(|| last_error.unwrap_or_else(|| "中继不可达、研伴离线或配对无效".into()))?
         } else {
             let mut s = TcpStream::connect(("127.0.0.1", l.port))
                 .await

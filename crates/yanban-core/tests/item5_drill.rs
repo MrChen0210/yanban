@@ -210,7 +210,9 @@ fn end_to_end_publish_and_updater_check_download_via_client_json() {
         environment: m.environment.clone(),
         muse_identity: "Muse/external-ssh-verifier-v1".into(),
         issued_at_ms: now - 600,
-        expires_at_ms: now + 60_000,
+        // Keep the proof window at the protocol maximum; the CLI SSH attestation
+        // is valid for the full 5-minute challenge window after the 1.1.0 fix.
+        expires_at_ms: now - 600 + PROOF_WINDOW_MS,
         checks,
         ssh_attestation: Some(attestation),
         ssh_challenge: Some(challenge),

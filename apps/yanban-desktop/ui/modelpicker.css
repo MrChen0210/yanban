@@ -1,0 +1,19 @@
+/* Final layer for the Claude-style model picker; must load after visual.css. */
+.model-picker .picker-popup{
+  position:absolute;inset:auto;top:auto;right:0;bottom:46px;left:auto;
+  width:720px;max-width:min(calc(100vw - 260px),720px);max-height:none;
+  border:1px solid var(--border);border-radius:18px;z-index:45;
+  box-shadow:0 18px 54px #152b4930;
+}
+.model-picker .picker-body{height:470px}
+.model-picker .picker-head{padding:16px 18px 12px;border-color:var(--rule)}
+.model-picker .picker-trigger{max-width:340px;min-height:0;padding:7px 9px;border:0;border-radius:9px;background:transparent;gap:8px;white-space:normal}
+.model-picker .picker-trigger:hover,.model-picker .picker-trigger[aria-expanded="true"]{background:var(--surface-hover);border:0;color:var(--text)}
+.model-picker .picker-label{display:flex;align-items:baseline;gap:6px;max-width:min(280px,40vw);font-weight:400}
+@media(max-width:1100px){.model-picker .picker-popup{width:600px;max-width:calc(100vw - 230px)}.model-picker .picker-body{height:430px}}
+@media(max-width:760px){.model-picker .picker-popup{position:fixed;inset:auto 10px 85px 10px;width:auto;max-width:none;max-height:none;border-radius:16px}.model-picker .picker-body{height:min(62vh,480px)}}
+.channel-mark .channel-brand{width:20px;height:20px;object-fit:contain}
+.model-picker .provider-rail{width:236px}
+.model-picker .provider-rail-name{font-size:12px}
+@media(max-width:1100px){.model-picker .provider-rail{width:200px}}
+@media(max-width:760px){.model-picker .provider-rail{width:150px}}

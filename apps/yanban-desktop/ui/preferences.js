@@ -6,57 +6,93 @@
   let registrySel={channels:'',cli:''},registryAdd=null;
   const labels={unconfigured:'未配置',available:'可用',unavailable:'不可达',not_installed:'未安装',not_logged_in:'未登录',error:'异常',unsupported:'缺少接缝',platform_blocked:'平台限制',blocked:'阻塞'};
   const paths={star:'M12 2l2.8 6.2L22 11l-7.2 2.8L12 21l-2.8-7.2L2 11l7.2-2.8Z',gateway:'M4 5h16v5H4zM4 14h16v5H4zM8 8h.1M8 17h.1',codex:'M8 6L2 12l6 6M16 6l6 6-6 6M14 3l-4 18',orbit:'M20 4C9-1-1 14 5 20S26 10 20 4ZM5 4c-4 5 8 18 14 16M9 9l6 6',spark:'M12 2v20M2 12h20M5 5l14 14M5 19L19 5',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',cloud:'M7 18h11a4 4 0 0 0 1-8 7 7 0 0 0-13-1 4.5 4.5 0 0 0 1 9Z',local:'M3 4h18v13H3zM8 21h8M12 17v4'};
-  function mark(c){const x=el('span','channel-mark');x.setAttribute('aria-hidden','true');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',paths[c?.icon]||paths.cloud);svg.append(p);x.append(svg);return x;}
+  function mark(c){const x=el('span','channel-mark');x.setAttribute('aria-hidden','true');x.append(brandIcon(c?.brand,c?.brand_mono,'channel-brand'));return x;}
+  // 品牌映射与图标数据均由 Rust 核心给出（branding.rs + branding_data.rs）。
+  // 前端只负责把这些已解析好的字段渲染成 DOM，不再维护第二套映射。
+  let BRAND_ICONS={};
+  const effortText=v=>typeof v==='string'?v:(v?.label||v?.value||'');
+  function brandIcon(brand,mono,cls){const s=brand||'default';const map=BRAND_ICONS||{};const img=el('img','brand-icon'+(cls?' '+cls:''));img.alt='';img.src=map[s]||map.default||'';if(mono)img.classList.add('mono');img.onerror=()=>{img.onerror=null;const fallback=map.default||'';if(img.src!==fallback)img.src=fallback;img.classList.add('fallback');};return img;}
+  function loadBrandIcons(){invoke('brand_icons').then(map=>{BRAND_ICONS=map||{};try{renderModelSelects();renderRegistry();sync();if(!$('picker-popup').classList.contains('hidden'))renderPicker();}catch(_){}}).catch(()=>{});}
   const usable=c=>c.enabled&&c.status==='available';
   function favs(){return (prefs&&prefs.favorite_models)||[];}
   function isFav(c,m){return favs().some(f=>f.channel_id===c.id&&f.model===m.id);}
   function toggleFav(c,m){change(p=>{p.favorite_models=p.favorite_models||[];const i=p.favorite_models.findIndex(f=>f.channel_id===c.id&&f.model===m.id);if(i>=0)p.favorite_models.splice(i,1);else p.favorite_models.push({channel_id:c.id,model:m.id});}).then(()=>renderPicker()).catch(()=>{});}
   function channels(){return registry.channels||[];}
+  function pickerChannels(){const all=channels();const hasMagpieGroups=all.some(c=>c.id.startsWith('magpie:')&&c.models.length);return all.filter(c=>c.models.length&&!(c.id==='magpie'&&hasMagpieGroups));}
   function options(){return channels().flatMap(c=>c.models.length?c.models.flatMap(m=>(m.efforts.length?m.efforts:[{value:null}]).map(e=>({channel:c.id,model:m.id,effort:e.value,label:`${m.name} · ${e.value||'未提供等级'} · ${c.name}`,disabled:!usable(c)}))):[{channel:c.id,model:'',label:`${c.name} · ${labels[c.status]||c.status}`,disabled:true}]);}
   function value(x){return `${x.channel}|${x.model}|${x.effort||''}`;}
   function parse(v){const [channel,model,effort]=v.split('|');return {channel,model,effort:effort||null};}
   function fallback(){const o=options();return o.find(x=>!x.disabled&&x.channel==='xingchi'&&x.effort==='persistent')||o.find(x=>!x.disabled)||null;}
   function currentChoice(){return choice||fallback();}
   function sync(){
-    const x=currentChoice();if(!x){$('picker-label').textContent=busy?'探测模型中…':'选择模型';return;}
-    const c=channels().find(c=>c.id===x.channel);$('picker-label').textContent=`${x.model}${x.effort?' · '+x.effort:''}`;
+    const x=currentChoice();const label=$('picker-label-model'),eff=$('picker-label-effort'),icon=$('picker-current-icon');
+    if(!x){if(label)label.textContent=busy?'探测模型中…':'选择模型';if(eff)eff.textContent='';if(icon)icon.replaceChildren();return;}
+    const c=channels().find(c=>c.id===x.channel);const m=c?.models.find(m=>m.id===x.model);
+    if(label)label.textContent=m?.name||m?.id||x.model;
+    if(eff)eff.textContent=effortText(m?.efforts.find(e=>e.value===x.effort)||x.effort||'');
+    if(icon){icon.replaceChildren(brandIcon(m?.brand||c?.brand,m?.brand_mono,'trigger-icon'));}
     $('model').value=value(x);modelChoice=value(x);
-    $('picker-trigger').title=`${c?.name||x.channel} · ${x.model} · ${x.effort||'来源未提供等级'}`;
+    $('picker-trigger').title=`${c?.name||x.channel} · ${m?.name||x.model}${x.effort?' · '+x.effort:''}`;
   }
-  function applyPrefs(){if(!prefs)return;let theme=prefs.appearance;if(theme==='system')theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=theme;document.documentElement.style.setProperty('--reading-size',prefs.text_size==='large'?'18px':'15px');$('appearance').value=prefs.appearance;for(const b of themes.children)b.setAttribute('aria-pressed',String(b.value===prefs.appearance));$('preference-size').value=prefs.text_size;$('preference-shortcut').value=prefs.send_shortcut;$('preference-timeout').value=prefs.timeout_seconds;const sm=$('preference-simple');if(sm)sm.checked=!!prefs.simple_mode;document.body.classList.toggle('simple-mode',!!prefs.simple_mode);}
+  function applyPrefs(){if(!prefs)return;let theme=prefs.appearance;if(theme==='system')theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=theme;document.documentElement.style.setProperty('--reading-size',prefs.text_size==='large'?'18px':'15px');$('appearance').value=prefs.appearance;for(const b of themes.children)b.setAttribute('aria-pressed',String(b.value===prefs.appearance));$('preference-size').value=prefs.text_size;$('preference-shortcut').value=prefs.send_shortcut;$('preference-timeout').value=prefs.timeout_seconds;const sm=$('preference-simple');if(sm)sm.checked=!!prefs.simple_mode;const cb=$('preference-close');if(cb)cb.value=prefs.close_behavior||'ask';document.body.classList.toggle('simple-mode',!!prefs.simple_mode);}
   function change(mutator){saving=saving.catch(()=>{}).then(async()=>{const next=JSON.parse(JSON.stringify(prefs));mutator(next);try{prefs=await invoke('save_preferences',{value:next});applyPrefs();$('settings-save-status').textContent='已保存到本机 · 重启后生效保持';}catch(e){$('settings-save-status').textContent=String(e);throw e;}});return saving;}
   async function choose(c,m,e){if(!usable(c))return;const prev=choice;const next={channel:c.id,model:m.id,effort:e};try{
     if(current?.current_task_id&&['running','queued','paused'].includes(current.state)){
       const s=await invoke('switch_task_model',{taskId:current.current_task_id,channelId:c.id,model:m.id,reasoningEffort:e});renderSession(s,true);notice(s.pending_model?'已保存模型和等级，当前请求完成后下一轮生效':'已切换，任务下一轮使用新模型和等级');
     }
-    choice=next;sync();renderPicker();await change(p=>{p.default_channel=c.id;p.default_model=m.id;p.default_effort=e;});
+    choice=next;sync();renderPicker();await change(p=>{p.default_channel=c.id;p.default_model=m.id;p.default_effort=e;});togglePicker(false);
   }catch(err){choice=prev;sync();notice(String(err));}}
-  const picker=el('div','model-picker');picker.id='model-picker';picker.innerHTML='<button id="picker-trigger" class="picker-trigger" aria-haspopup="dialog" aria-expanded="false"><span id="picker-label" class="picker-label">探测模型中…</span></button><section id="picker-popup" class="picker-popup hidden" role="dialog" aria-label="智能体、模型与思考等级"><div class="picker-head"><strong>选择模型</strong><button id="picker-settings">管理通道</button></div><div class="picker-body"><div id="provider-rail" class="provider-rail" role="tablist" aria-label="智能体与通道"></div><div id="picker-detail" class="picker-detail"></div></div><div class="picker-footer"><span id="picker-switch-note">选择本次任务的模型与等级</span><button id="picker-refresh">重新探测</button></div></section>';
+  const picker=el('div','model-picker');picker.id='model-picker';picker.innerHTML=`<button id="picker-trigger" class="picker-trigger" aria-haspopup="dialog" aria-expanded="false"><span id="picker-current-icon" class="picker-current-icon" aria-hidden="true"></span><span id="picker-label" class="picker-label"><span id="picker-label-model">探测模型中…</span><span id="picker-label-effort" class="picker-label-effort"></span></span><svg class="picker-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><section id="picker-popup" class="picker-popup hidden" role="dialog" aria-label="模型与思考等级"><div class="picker-head"><div class="picker-heading"><strong>选择模型</strong><small>模型和思考等级来自实际目录</small></div><button id="picker-settings">管理通道</button></div><div class="picker-body"><aside id="provider-rail" class="provider-rail" role="tablist" aria-label="提供商"></aside><section class="picker-main"><div class="picker-provider-head"><span id="picker-provider-icon" class="picker-provider-icon" aria-hidden="true"></span><div class="picker-provider-meta"><strong id="picker-provider-name"></strong><small id="picker-provider-status"></small></div></div><label class="picker-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><input id="picker-search" type="search" placeholder="搜索模型" aria-label="搜索模型" autocomplete="off"></label><div id="picker-model-list" class="picker-model-list" role="listbox" aria-label="模型列表"></div><div id="picker-effort-panel" class="picker-effort-panel hidden"><div class="picker-effort-head"><span>思考等级</span><small id="picker-effort-source"></small></div><div id="picker-levels" class="effort-list" role="group" aria-label="思考等级"></div><p id="picker-no-effort" class="picker-source hidden">来源未提供思考等级；选择此模型时不附加思考参数。</p></div><p id="picker-source" class="picker-source"></p></section></div><div class="picker-footer"><span id="picker-switch-note">选择本次任务的模型与等级</span><button id="picker-refresh">刷新目录</button></div></section>`;
   $('composer-model-picker').append(picker);
+  let pickerQuery='';
   function renderPicker(){
-    const rail=$('provider-rail');rail.replaceChildren();
-    for(const c of channels()){
-      const b=el('button','provider-icon'+(c.id===focusedChannel?' selected':'')+(!usable(c)?' unavailable':''));b.id='provider-'+c.id.split(':').join('-');b.title=`${c.name} · ${labels[c.status]||c.status}`;b.setAttribute('role','tab');b.setAttribute('aria-label',b.title);b.setAttribute('aria-selected',String(c.id===focusedChannel));b.append(mark(c),el('span','provider-name',c.name));b.onclick=()=>{focusedChannel=c.id;focusedModel='';renderPicker();};rail.append(b);
+    const all=pickerChannels();const rail=$('provider-rail');rail.replaceChildren();
+    const current=currentChoice();
+    let active=all.find(c=>c.id===focusedChannel)||all.find(c=>c.id===current?.channel)||all[0];
+    if(!active){const list=$('picker-model-list');if(list)list.replaceChildren(el('p','empty-levels',busy?'正在读取真实目录…':'没有可用模型目录'));return;}
+    focusedChannel=active.id;
+    for(const c of all){
+      const b=el('button','provider-rail-item'+(c.id===active.id?' selected':'')+(!usable(c)?' unavailable':''));b.type='button';b.id='provider-'+c.id.split(':').join('-');b.setAttribute('role','tab');b.setAttribute('aria-selected',String(c.id===active.id));b.title=`${c.name} · ${labels[c.status]||c.status} · ${c.models.length} 个模型`;
+      b.append(brandIcon(c.brand,c.brand_mono,'provider-icon-img'));
+      const info=el('span','provider-rail-info');info.append(el('span','provider-rail-name',c.name),el('small','provider-rail-count',`${c.models.length} 个模型`));b.append(info);
+      b.onclick=()=>{focusedChannel=c.id;focusedModel='';pickerQuery='';const s=$('picker-search');if(s)s.value='';renderPicker();};
+      rail.append(b);
     }
-    const d=$('picker-detail');d.replaceChildren();const c=channels().find(c=>c.id===focusedChannel);if(!c){d.append(el('p','empty-levels',busy?'正在读取真实通道目录…':'点击重新探测获取通道状态'));return;}
-    d.append(el('h3',null,c.name),el('p','channel-state',`${c.enabled?'':'已停用 · '}${labels[c.status]||c.status} · ${c.detail}`));
-    const list=el('div','picker-model-list');d.append(list);
-    let selected=c.models.find(m=>m.id===focusedModel)||c.models.find(m=>m.id===currentChoice()?.model)||c.models[0];
-    const ordered=[...c.models].sort((a,b)=>(isFav(c,b)?1:0)-(isFav(c,a)?1:0));
-    for(const m of ordered){const b=el('button','picker-model-item'+(selected?.id===m.id?' selected':''));b.disabled=!usable(c);const lbl=el('span','picker-model-label');lbl.append(el('span','picker-model-name',m.name||m.id));if((m.name||m.id)!==m.id)lbl.append(el('small','picker-model-id',m.id));const lv=el('small','picker-model-level',m.efforts.length?m.efforts.map(e=>e.value).join(' / '):'未提供等级');const star=el('span','fav-star'+(isFav(c,m)?' on':''),isFav(c,m)?'★':'☆');star.title=isFav(c,m)?'取消收藏':'收藏此模型';star.setAttribute('role','button');star.onclick=(ev)=>{ev.stopPropagation();ev.preventDefault();toggleFav(c,m);};b.append(star,mark(c),lbl,lv,el('small','picker-model-check',selected?.id===m.id?'✓':''));b.title=`${m.id}${m.effort_source?' · '+m.effort_source:''}`;b.onclick=()=>{focusedModel=m.id;const e=currentChoice()?.model===m.id&&currentChoice()?.channel===c.id?currentChoice().effort:m.efforts.find(x=>x.value==='persistent')?.value||m.default_effort||m.efforts[0]?.value||null;choose(c,m,e);};list.append(b);}
-    if(prefs&&prefs.simple_mode){d.append(el('p','effort-caption','简单模式：直接使用所选模型的默认思考等级'));}
-    else{
-    d.append(el('p','effort-caption','思考等级 · 来源原值'));
-    const levels=el('div','effort-list');levels.id='picker-levels';d.append(levels);
-    if(selected?.efforts.length){for(const e of selected.efforts){const b=el('button','effort-option'+(currentChoice()?.channel===c.id&&currentChoice()?.model===selected.id&&currentChoice()?.effort===e.value?' selected':''),e.value);b.disabled=!usable(c);b.title=e.description;b.onclick=()=>choose(c,selected,e.value);levels.append(b);}d.append(el('p','picker-source',selected.effort_source));}
-    else levels.append(el('p','empty-levels',selected?'来源未提供等级 · 此通道发送时不附加思考参数':'无模型目录，无法读取等级；安装/登录并探测后显示来源原值'));
+    const picon=$('picker-provider-icon');if(picon)picon.replaceChildren(brandIcon(active.brand,active.brand_mono,'provider-head-icon'));
+    if($('picker-provider-name'))$('picker-provider-name').textContent=active.name;
+    if($('picker-provider-status'))$('picker-provider-status').textContent=`${active.enabled?'':'已停用 · '}${labels[active.status]||active.status} · ${active.models.length} 个模型`;
+    let models=active.models.slice();
+    if(pickerQuery){const q=pickerQuery.toLowerCase();models=models.filter(m=>`${m.name||''} ${m.id}`.toLowerCase().includes(q));}
+    const list=$('picker-model-list');list.replaceChildren();
+    if(!models.length)list.append(el('p','empty-levels',pickerQuery?'没有匹配的模型':'此提供商没有模型目录'));
+    for(const m of models){
+      const isCurrent=current&&current.channel===active.id&&current.model===m.id;
+      const row=el('button','picker-model-row'+(isCurrent?' selected':'')+(m.id===focusedModel?' focused':''));row.type='button';row.setAttribute('role','option');row.setAttribute('aria-selected',String(!!isCurrent));row.dataset.model=m.id;row.disabled=!usable(active);
+      row.append(brandIcon(m.brand,m.brand_mono,'model-icon'));
+      const info=el('span','picker-model-info');info.append(el('strong','picker-model-name',m.name||m.id));if((m.name||m.id)!==m.id)info.append(el('small','picker-model-id',m.id));row.append(info,el('span','picker-model-check',isCurrent?'✓':''));
+      row.onclick=()=>{focusedModel=m.id;if(m.efforts.length)renderPicker();else choose(active,m,null);};
+      list.append(row);
     }
-    d.append(el('p','picker-source',c.catalogue_source||c.guidance));if(!usable(c)){const b=el('button','text-button','前往配置 / 安装指引');b.onclick=()=>openSettings(c.kind==='cli'?'cli':'channels');d.append(b);}
+    let selected=active.models.find(m=>m.id===focusedModel);
+    if(!selected&&current&&current.channel===active.id)selected=active.models.find(m=>m.id===current.model);
+    const panel=$('picker-effort-panel'),levels=$('picker-levels'),noEff=$('picker-no-effort');
+    if(selected&&panel&&levels&&noEff){
+      panel.classList.remove('hidden');if($('picker-effort-source'))$('picker-effort-source').textContent=selected.effort_source||'';levels.replaceChildren();
+      if(selected.efforts.length){
+        for(const e of selected.efforts){const b=el('button','effort-option'+(current&&current.channel===active.id&&current.model===selected.id&&current.effort===e.value?' selected':''),effortText(e));b.type='button';b.disabled=!usable(active);b.title=e.description?`${e.value} · ${e.description}`:e.value;b.onclick=()=>choose(active,selected,e.value);levels.append(b);}
+        noEff.classList.add('hidden');
+      }else noEff.classList.remove('hidden');
+    }else if(panel){panel.classList.add('hidden');levels&&levels.replaceChildren();noEff&&noEff.classList.add('hidden');}
+    if($('picker-source'))$('picker-source').textContent=[active.catalogue_source||active.guidance,active.detail].filter(Boolean).join(' · ');
+    if(!usable(active)&&$('picker-source')){const b=el('button','text-button','前往配置 / 安装指引');b.onclick=()=>{togglePicker(false);openSettings(active.kind==='cli'?'cli':'channels');};$('picker-source').append(' ',b);}
     $('picker-switch-note').textContent=current?.pending_model?`下一轮：${current.pending_model} · ${current.pending_effort||'无等级'}`:['running','queued','paused'].includes(current?.state)?'切换应用于当前任务下一轮；已发出的请求继续完成':'选择本次任务的模型与等级';
   }
-  function togglePicker(open){$('picker-popup').classList.toggle('hidden',!open);$('picker-trigger').setAttribute('aria-expanded',String(open));if(open){focusedChannel=currentChoice()?.channel||'xingchi';renderPicker();$('provider-rail').querySelector('.selected')?.scrollIntoView({block:'nearest'});$('picker-detail').querySelector('.picker-model-item.selected')?.scrollIntoView({block:'nearest'});$('picker-detail').querySelector('.picker-model-item.selected')?.scrollIntoView({block:'nearest'});}}
+  function togglePicker(open){
+    $('picker-popup').classList.toggle('hidden',!open);$('picker-trigger').setAttribute('aria-expanded',String(open));
+    if(open){const cur=currentChoice();let channel=cur?.channel||pickerChannels()[0]?.id||'xingchi';if(channel==='magpie'&&cur?.model){const prefix=cur.model.split('/')[0];const group=pickerChannels().find(c=>c.id==='magpie:'+prefix);if(group)channel=group.id;}focusedChannel=channel;focusedModel=cur?.model&&cur.channel!=='magpie'?cur.model:(pickerChannels().find(c=>c.id===channel)?.models.some(m=>m.id===cur?.model)?cur.model:'');pickerQuery='';const s=$('picker-search');if(s)s.value='';renderPicker();$('provider-rail').querySelector('.selected')?.scrollIntoView({block:'nearest'});$('picker-model-list').querySelector('.selected')?.scrollIntoView({block:'nearest'});if(!busy)discover();}
+  }
   $('picker-trigger').onclick=()=>togglePicker($('picker-popup').classList.contains('hidden'));$('picker-settings').onclick=()=>{togglePicker(false);openSettings('channels');};
-  $('picker-refresh').onclick=()=>discover();document.addEventListener('click',e=>{if(!e.composedPath().includes(picker))togglePicker(false);});
+  $('picker-refresh').onclick=()=>discover();$('picker-search').oninput=e=>{pickerQuery=e.target.value.trim();renderPicker();};document.addEventListener('click',e=>{if(!e.composedPath().includes(picker))togglePicker(false);});
   const sections=[['general','通用'],['appearance','外观'],['channels','模型通道'],['cli','智能体 CLI'],['ecosystem','生态管理'],['schedule','定时'],['library','资料库'],['usage','用量'],['updates','更新'],['pairing','配对总控'],['sync','数据同步'],['about','关于']];
   const glyphs={
     search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6', close:'M5 5l14 14M19 5 5 19', next:'m9 5 7 7-7 7',
@@ -94,7 +130,7 @@
   </div>`;
   document.body.append(overlay);const pages={};let activeSettings='general',portal=null,previousFocus=null,previousScrolls=[];
   const search=$('settings-search');
-  const keywords={general:'快捷键 发送 超时',appearance:'文字 大小 主题 深色 浅色',channels:'星驰 Magpie 网关 API',cli:'Codex Antigravity agy Claude Code WorkBuddy 路径',ecosystem:'技能 专家 连接器',schedule:'任务',library:'文本',usage:'额度',updates:'版本',pairing:'Muse 令牌 小豆 MCP 助理 扫码 中继 解绑'};
+  const keywords={general:'快捷键 发送 超时 关闭 托盘 退出',appearance:'文字 大小 主题 深色 浅色',channels:'星驰 Magpie 网关 API',cli:'Codex Antigravity agy Claude Code WorkBuddy 路径',ecosystem:'技能 专家 连接器',schedule:'任务',library:'文本',usage:'额度',updates:'版本',pairing:'Muse 令牌 小豆 MCP 助理 扫码 中继 解绑'};
   for(const [id,name] of sections){
     const b=el('button','settings-nav-button',name);b.id='settings-nav-'+id;
     b.insertAdjacentHTML('afterbegin',icon(id));b.onclick=()=>showSettings(id);
@@ -117,7 +153,7 @@
   filterSections();
   const describe=(id,text)=>pages[id].append(el('p','preferences-description',text));
   describe('general','按照你的习惯发送任务。每次请求都有超时；CLI、直连与网关共用三任务并发队列。');
-  pages.general.insertAdjacentHTML('beforeend','<div class="setting-row"><span>发送快捷键<small>输入框即时生效；Shift+Enter 始终换行</small></span><select id="preference-shortcut"><option value="enter">Enter 发送</option><option value="ctrl_enter">Ctrl+Enter 发送</option></select></div><div class="setting-row"><span>模型任务超时<small>10–300 秒；到期中止请求或 CLI 进程</small></span><label><input id="preference-timeout" type="number" min="10" max="300" step="1" aria-label="模型任务超时秒数"> 秒</label></div><div class="setting-row"><span>简单模式<small>隐藏思考等级选择与快捷操作，直接使用各模型默认等级</small></span><label><input id="preference-simple" type="checkbox"> 开启</label></div>');
+  pages.general.insertAdjacentHTML('beforeend','<div class="setting-row"><span>发送快捷键<small>输入框即时生效；Shift+Enter 始终换行</small></span><select id="preference-shortcut"><option value="enter">Enter 发送</option><option value="ctrl_enter">Ctrl+Enter 发送</option></select></div><div class="setting-row"><span>模型任务超时<small>10–300 秒；到期中止请求或 CLI 进程</small></span><label><input id="preference-timeout" type="number" min="10" max="300" step="1" aria-label="模型任务超时秒数"> 秒</label></div><div class="setting-row"><span>关闭按钮行为<small>点窗口关闭按钮、Alt+F4 或任务栏关闭时执行；改完立即生效</small></span><select id="preference-close"><option value="ask">每次询问</option><option value="tray">最小化到托盘</option><option value="close">直接关闭</option></select></div><div class="setting-row"><span>简单模式<small>隐藏思考等级选择与快捷操作，直接使用各模型默认等级</small></span><label><input id="preference-simple" type="checkbox"> 开启</label></div>');
   describe('appearance','淡蓝桌面布局与研伴蓝。外观和对话文字大小会保存到本机。');
   const appearance=$('appearance');appearance.append(new Option('跟随系统','system'));pages.appearance.append(appearance.closest('.setting-row'));
   const themes=el('div','theme-options');themes.setAttribute('role','group');themes.setAttribute('aria-label','外观');
@@ -191,7 +227,7 @@
   function closeSettings(){releasePortal();search.value='';filterSections();overlay.classList.add('hidden');document.body.classList.remove('settings-dialog-open');$('app').inert=false;previousFocus?.focus({preventScroll:true});for(const {node,top,left}of previousScrolls){node.scrollTop=top;node.scrollLeft=left;}}
   $('settings-close').onclick=closeSettings;overlay.onclick=e=>{if(e.target===overlay)closeSettings();};
   document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.shiftKey&&(e.code==='Comma'||e.key===',')){e.preventDefault();openSettings();}else if(e.key==='Escape'){if(!overlay.classList.contains('hidden')){e.preventDefault();closeSettings();}else togglePicker(false);}else if(e.key==='Tab'&&!overlay.classList.contains('hidden')){const a=[...overlay.querySelectorAll('button,input,select,textarea,a[href]')].filter(x=>!x.disabled&&x.getClientRects().length);if(e.shiftKey&&document.activeElement===a[0]){e.preventDefault();a[a.length-1]?.focus();}else if(!e.shiftKey&&document.activeElement===a[a.length-1]){e.preventDefault();a[0]?.focus();}}});
-  $('appearance').onchange=()=>change(p=>{p.appearance=$('appearance').value;});$('preference-size').onchange=()=>change(p=>{p.text_size=$('preference-size').value;});$('preference-shortcut').onchange=()=>change(p=>{p.send_shortcut=$('preference-shortcut').value;});$('preference-timeout').onchange=()=>change(p=>{p.timeout_seconds=Number($('preference-timeout').value);});{const simple=$('preference-simple');if(simple)simple.onchange=()=>change(p=>{p.simple_mode=simple.checked;});}
+  $('appearance').onchange=()=>change(p=>{p.appearance=$('appearance').value;});$('preference-size').onchange=()=>change(p=>{p.text_size=$('preference-size').value;});$('preference-shortcut').onchange=()=>change(p=>{p.send_shortcut=$('preference-shortcut').value;});$('preference-timeout').onchange=()=>change(p=>{p.timeout_seconds=Number($('preference-timeout').value);});$('preference-close').onchange=()=>change(p=>{p.close_behavior=$('preference-close').value;});{const simple=$('preference-simple');if(simple)simple.onchange=()=>change(p=>{p.simple_mode=simple.checked;});}
   function pageOf(c){return c.kind==='cli'?'cli':'channels';}
   function channelById(id){return channels().find(c=>c.id===id)||null;}
   function isCustomChannel(id){return (prefs?.custom_channels||[]).some(x=>x.id===id);}
@@ -339,7 +375,12 @@
     }
   }
   async function discover(){if(busy)return;busy=true;sync();const btns=['registry-refresh-cli','registry-refresh-channels','picker-refresh'].map(id=>$(id)).filter(Boolean);btns.forEach(b=>b.disabled=true);try{registry=await invoke('discover_models');renderModelSelects();sync();renderPicker();renderRegistry();$('settings-save-status').textContent=`已探测 ${channels().length} 个智能体/通道 · ${channels().filter(usable).length} 个可用`;}catch(e){notice(String(e));$('settings-save-status').textContent=String(e);}finally{busy=false;sync();btns.forEach(b=>b.disabled=false);}}
-  window.ModelUI={async syncRegistry(){registry=await invoke('model_registry');prefs=await invoke('preferences');renderModelSelects();sync();renderPicker();renderRegistry();},options,parse,value,selected:currentChoice,sync,openSettings,closeSettings,discover,preferences:()=>prefs,registry:()=>registry,channel:channelById,mark(id){return mark(channelById(id)||{icon:'cloud'});},session(s){if(s.current_task_id){choice={channel:s.pending_channel_id||s.channel_id,model:s.pending_model||s.model,effort:s.pending_model?s.pending_effort:s.reasoning_effort};}sync();if(!$('picker-popup').classList.contains('hidden'))renderPicker();},sendOn(e){return !prefs||prefs.send_shortcut==='enter'?!e.ctrlKey:e.ctrlKey;}};
+  window.ModelUI={async syncRegistry(){registry=await invoke('model_registry');prefs=await invoke('preferences');renderModelSelects();sync();renderPicker();renderRegistry();document.dispatchEvent(new CustomEvent('yanban-registry-updated'));},
+    async setEnabled(id,on){await change(p=>{p.channels=p.channels||{};p.channels[id]=Object.assign({enabled:!!on,executable:'',endpoint:'',key_env:''},p.channels[id]||{},{enabled:!!on});});const c=channels().find(c=>c.id===id);if(c)c.enabled=!!on;renderModelSelects();sync();renderPicker();renderRegistry();document.dispatchEvent(new CustomEvent('yanban-registry-updated'));},
+    async setDefault(channelId,modelId,effort){await change(p=>{p.default_channel=channelId;p.default_model=modelId;p.default_effort=effort||null;});const c=channels().find(c=>c.id===channelId);const m=c&&c.models.find(m=>m.id===modelId);if(m){choice={channel:channelId,model:modelId,effort:effort||null};}renderModelSelects();sync();renderPicker();renderRegistry();document.dispatchEvent(new CustomEvent('yanban-registry-updated'));},
+    on(fn){const h=()=>{try{fn();}catch(_){}};document.addEventListener('yanban-registry-updated',h);return ()=>document.removeEventListener('yanban-registry-updated',h);},
+    options,parse,value,selected:currentChoice,sync,openSettings,closeSettings,discover,preferences:()=>prefs,registry:()=>registry,channel:channelById,mark(id){const c=typeof id==='string'?(channelById(id)||{icon:'cloud'}):id;return mark(c);},brandIcon,brandIcons:()=>BRAND_ICONS,effortText,focusProvider(id){focusedChannel=id;focusedModel='';renderPicker();},session(s){if(s.current_task_id){choice={channel:s.pending_channel_id||s.channel_id,model:s.pending_model||s.model,effort:s.pending_model?s.pending_effort:s.reasoning_effort};}sync();if(!$('picker-popup').classList.contains('hidden'))renderPicker();},sendOn(e){return !prefs||prefs.send_shortcut==='enter'?!e.ctrlKey:e.ctrlKey;}};
   $('settings-usage').onclick=()=>showSettings('usage');
+  loadBrandIcons();
   (async()=>{try{prefs=await invoke('preferences');choice={channel:prefs.default_channel,model:prefs.default_model,effort:prefs.default_effort};applyPrefs();registry=await invoke('model_registry');renderModelSelects();sync();renderRegistry();if(!registry.checked_at_ms)await discover();else{renderPicker();}}catch(e){notice(String(e));}})();
 })();

@@ -54,14 +54,19 @@ pub struct Settings {
     pub default_effort: Option<String>,
     pub channels: BTreeMap<String, ChannelPreference>,
     pub custom_channels: Vec<CustomProvider>,
+    /// Closing the main window: "ask" shows the in-app dialog every time,
+    /// "tray" hides to the notification area, "close" quits the process.
+    /// Persisted here so the choice survives restarts and stays in one store.
+    pub close_behavior: String,
 }
 impl Default for Settings {
-    fn default() -> Self { Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,simple_mode:false,favorite_models:Vec::new(),timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),channels:BTreeMap::new(),custom_channels:Vec::new() } }
+    fn default() -> Self { Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,simple_mode:false,favorite_models:Vec::new(),timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),channels:BTreeMap::new(),custom_channels:Vec::new(),close_behavior:"ask".into() } }
 }
 impl Settings {
     pub fn validate(&self) -> Result<(),String> {
         if self.schema_version!=1 { return Err("不支持的设置版本，保留原数据".into()); }
         if !["light","dark","system"].contains(&self.appearance.as_str()) || !["normal","large"].contains(&self.text_size.as_str()) || !["enter","ctrl_enter"].contains(&self.send_shortcut.as_str()) {return Err("设置选项无效".into());}
+        if !["ask","tray","close"].contains(&self.close_behavior.as_str()) {return Err("关闭按钮行为无效".into());}
         if !(10..=300).contains(&self.timeout_seconds) {return Err("任务超时须在10–300秒之间".into());}
         if self.channels.len()>64 {return Err("通道数量超过上限".into());}
         for (id,c) in &self.channels {
@@ -132,5 +137,20 @@ impl Store {
         // Invalid / duplicate favorites are rejected.
         let mut bad=Settings::default();bad.favorite_models=vec![FavoriteModel{channel_id:"".into(),model:"m".into()}];assert!(bad.validate().is_err());
         let mut dup=Settings::default();let f=FavoriteModel{channel_id:"magpie".into(),model:"m".into()};dup.favorite_models=vec![f.clone(),f];assert!(dup.validate().is_err());
+    }
+    #[test] fn close_behavior_defaults_and_roundtrips(){
+        // Existing settings files (no close_behavior) default to "ask".
+        let legacy:Settings=serde_json::from_str(r#"{"schema_version":1}"#).unwrap();
+        assert_eq!(legacy.close_behavior,"ask");
+        // The three documented values persist across a store reopen.
+        for value in ["ask","tray","close"] {
+            let d=std::env::temp_dir().join(format!("yanban-close-{}-{}",value,std::process::id()));
+            let s=Store::open(d.clone()).unwrap();let mut v=s.get().unwrap();v.close_behavior=value.into();
+            let saved=s.save(v).unwrap();assert_eq!(saved.close_behavior,value);
+            assert_eq!(Store::open(d.clone()).unwrap().get().unwrap().close_behavior,value);
+            fs::remove_dir_all(d).unwrap();
+        }
+        // Anything else is rejected instead of silently stored.
+        let mut bad=Settings::default();bad.close_behavior="minimize".into();assert!(bad.validate().is_err());
     }
 }

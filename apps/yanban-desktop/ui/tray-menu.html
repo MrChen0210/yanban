@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>研伴托盘菜单</title>
+<style>
+  :root {
+    --accent: #2E4A6E;
+    --accent-hover: #223A56;
+    --accent-soft: #E6EDF6;
+    --surface: #FFFFFF;
+    --text: #1E2A3B;
+    --muted: #5B6B80;
+    --border: #E2E7F0;
+    --danger: #9C3B38;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --surface: #18222E; --text: #E9EFF7; --muted: #A3B3C6; --border: #2C3A4C; --accent: #8FB0D4; --accent-soft: #1F2C3C; --danger: #D98D8A; }
+  }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body {
+    font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .menu {
+    margin: 4px;
+    padding: 5px;
+    height: calc(100% - 18px);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--surface);
+    box-shadow: 0 12px 30px rgba(24, 44, 71, .18);
+  }
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    line-height: 20px;
+    text-align: left;
+    cursor: default;
+  }
+  .menu button:hover, .menu button:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+  .menu button.danger { color: var(--muted); }
+  .menu button.danger:hover, .menu button.danger:focus-visible { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+  .menu svg { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .sep { height: 1px; margin: 2px 6px; background: var(--border); }
+</style>
+</head>
+<body>
+  <div class="menu" role="menu" aria-label="研伴托盘菜单">
+    <button id="tray-open" type="button" role="menuitem">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM9 21h6M12 16v5"/></svg>
+      <span>打开研伴</span>
+    </button>
+    <div class="sep" role="separator"></div>
+    <button id="tray-quit" type="button" role="menuitem" class="danger">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.4 5.6a8 8 0 1 0 11.2 0"/></svg>
+      <span>退出</span>
+    </button>
+  </div>
+  <script src="tray-menu.js"></script>
+</body>
+</html>

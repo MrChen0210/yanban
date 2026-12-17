@@ -16,6 +16,7 @@ use data_encoding::BASE32_NOPAD;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex},
@@ -35,7 +36,9 @@ type Key = [u8; 32];
 pub const LOCAL_PORT: u16 = 3472;
 pub type Handler =
     Arc<dyn Fn(String, Value) -> Pin<Box<dyn Future<Output = Result<Value>> + Send>> + Send + Sync>;
-const INVALID: &str = "配对码已失效或授权已撤销";
+// 区分两类拒绝，便于 UI 分类：① 配对码本身无效/被换绑；② 已配对关系被撤销（原助理失去访问权）。
+const INVALID_CODE: &str = "配对码失效，请重新配对";
+const INVALID_REVOKED: &str = "配对关系已撤销，请重新配对";
 const TTL: u64 = 180_000;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -55,6 +58,22 @@ struct Invite {
     link: Link,
     expires: u64,
 }
+/// R1：记录中继连接真实结果，供 status() 如实上报给 UI。只存类别句，绝不放地址或密钥。
+#[derive(Clone, Default)]
+struct RelaySignal {
+    state: &'static str,
+    last_error: Option<String>,
+    last_try_ms: u64,
+    attempts: u32,
+}
+fn relay_json(r: &RelaySignal) -> Value {
+    json!({
+        "state": r.state,
+        "last_error": r.last_error,
+        "last_try_ms": r.last_try_ms,
+        "attempts": r.attempts
+    })
+}
 #[derive(Default)]
 struct State {
     invite: Option<Invite>,
@@ -62,6 +81,7 @@ struct State {
     ready: Vec<Tag>,
     last_seen: Option<u64>,
     local: bool,
+    relay: HashMap<Tag, RelaySignal>,
 }
 pub struct Host {
     state: Mutex<State>,
@@ -143,17 +163,26 @@ impl Host {
     pub fn status(&self) -> Value {
         let mut s = self.state.lock().unwrap();
         s.revoke_expired();
-        let online = |l: &Link| {
+        let online = |s: &State, l: &Link| {
             if l.relay.is_some() {
                 s.ready.contains(&tag(&l.key))
             } else {
                 s.local
             }
         };
+        // R1：只报告“当前关注的那条链路”（优先待确认的 invite，其次已绑定），且仅当其走中继。
+        let relay = if let Some(i) = s.invite.as_ref() {
+            if i.link.relay.is_some() { s.relay.get(&tag(&i.link.key)).map(relay_json) } else { None }
+        } else if let Some(b) = s.binding.as_ref() {
+            if b.link.relay.is_some() { s.relay.get(&tag(&b.link.key)).map(relay_json) } else { None }
+        } else {
+            None
+        };
         json!({"schema_version":1,"local_port":self.port,"local_ready":s.local,"last_seen_ms":s.last_seen,
             "default_relay":std::env::var("YANBAN_RELAY").ok().and_then(|x|address(&x).ok()).or_else(||option_env!("YANBAN_DEFAULT_RELAY").and_then(|x|address(x).ok())),
-            "pending":s.invite.as_ref().map(|x|json!({"expires_ms":x.expires,"ready":online(&x.link),"relay":x.link.relay})),
-            "bound":s.binding.as_ref().map(|x|json!({"assistant":x.assistant,"since_ms":x.since,"relay":x.link.relay,"ready":online(&x.link)}))})
+            "pending":s.invite.as_ref().map(|x|json!({"expires_ms":x.expires,"ready":online(&s,&x.link),"relay":x.link.relay})),
+            "bound":s.binding.as_ref().map(|x|json!({"assistant":x.assistant,"since_ms":x.since,"relay":x.link.relay,"ready":online(&s,&x.link)})),
+            "relay":relay})
     }
     pub fn invite(&self, relay: Option<&str>) -> Result<Value> {
         let relay = relay.map(address).transpose()?;
@@ -195,10 +224,14 @@ impl Host {
         let mut s = self.state.lock().unwrap();
         if unbind {
             self.save(None)?;
-            s.binding = None;
+            if let Some(b) = s.binding.take() {
+                s.relay.remove(&tag(&b.link.key));
+            }
             s.last_seen = None;
         }
-        s.invite = None;
+        if let Some(i) = s.invite.take() {
+            s.relay.remove(&tag(&i.link.key));
+        }
         self.change.send_replace(());
         Ok(())
     }
@@ -214,7 +247,7 @@ impl Host {
         let mut s = self.state.lock().unwrap();
         s.revoke_expired();
         if !s.invite.as_ref().is_some_and(|i| i.link == *link) {
-            return Err(INVALID.into());
+            return Err(INVALID_CODE.into());
         }
         let mut paired = link.clone();
         getrandom::fill(&mut paired.key).map_err(|_| "系统随机数失败")?;
@@ -226,7 +259,10 @@ impl Host {
         self.save(Some(&b))?;
         let reply = json!({"key":b.link.key,"assistant":name,"since_ms":b.since});
         s.binding = Some(b);
-        s.invite = None;
+        // 换绑：清掉原 invite（及其中继信号），绑定以新密钥重新入列。
+        if let Some(old) = s.invite.take() {
+            s.relay.remove(&tag(&old.link.key));
+        }
         s.last_seen = Some(now_ms());
         self.change.send_replace(());
         Ok(reply)
@@ -252,7 +288,7 @@ impl Host {
         {
             let mut s = self.state.lock().unwrap();
             if !s.binding.as_ref().is_some_and(|b| b.link == *l) {
-                return Err(INVALID.into());
+                return Err(INVALID_REVOKED.into());
             }
             s.last_seen = Some(now_ms());
         }
@@ -260,8 +296,8 @@ impl Host {
         tokio::pin!(work);
         loop {
             tokio::select! {biased;
-                _=changes.changed()=>if !self.authorized(l){return Err(INVALID.into())},
-                r=&mut work=>return if self.authorized(l){r}else{Err(INVALID.into())},
+                _=changes.changed()=>if !self.authorized(l){return Err(INVALID_REVOKED.into())},
+                r=&mut work=>return if self.authorized(l){r}else{Err(INVALID_REVOKED.into())},
             }
         }
     }
@@ -273,7 +309,7 @@ impl Host {
             } else {
                 let (hosting, id) = relay::parse(&mut socket).await?;
                 if hosting {
-                    return Err(INVALID.to_owned());
+                    return Err(INVALID_CODE.to_owned());
                 }
                 id
             };
@@ -284,13 +320,13 @@ impl Host {
                 .links()
                 .find(|l| tag(&l.key) == id && l.relay.is_some() == remote.is_some())
                 .cloned()
-                .ok_or(INVALID)?;
+                .ok_or(INVALID_CODE)?;
             let mut wire = Channel::open(socket, &link.key, false).await?;
             let req = wire.receive().await?;
             Ok((wire, link, req))
         })
         .await
-        .map_err(|_| INVALID)??;
+        .map_err(|_| INVALID_CODE)??;
         let result = timeout(Duration::from_secs(310), self.handle(&link, req))
             .await
             .unwrap_or_else(|_| Err("操作超时，请先查询状态".into()));
@@ -300,7 +336,7 @@ impl Host {
         };
         timeout(Duration::from_secs(10), wire.send(&res))
             .await
-            .map_err(|_| INVALID)?
+            .map_err(|_| INVALID_CODE)?
     }
     async fn listen_relay(
         self: Arc<Self>,
@@ -308,23 +344,84 @@ impl Host {
         addr: String,
         mut changes: watch::Receiver<()>,
     ) {
+        // 首轮写 connecting；之后重连不再重置 connecting，避免 UI 在 connecting↔unreachable 间抖动。
+        {
+            let mut st = self.state.lock().unwrap();
+            let r = st.relay.entry(id).or_default();
+            r.state = "connecting";
+            r.last_try_ms = now_ms();
+        }
         loop {
             let join = timeout(Duration::from_secs(6), relay::join(&addr, id, true));
-            let Ok(Ok(mut s)) = (tokio::select! {_=changes.changed()=>break,r=join=>r}) else {
-                tokio::select! {_=changes.changed()=>break,_=sleep(Duration::from_secs(2))=>continue}
+            let joined = tokio::select! { _=changes.changed()=>None, r=join=>Some(r) };
+            let mut s = match joined {
+                None => {
+                    // 关停 / 换绑 / 再次邀请：清理本 tag 的中继信号，避免僵尸状态污染新配对码。
+                    self.state.lock().unwrap().relay.remove(&id);
+                    break;
+                }
+                Some(Ok(Ok(s))) => {
+                    // join 成功 → ready
+                    {
+                        let mut st = self.state.lock().unwrap();
+                        st.ready.push(id);
+                        let r = st.relay.entry(id).or_default();
+                        r.state = "ready";
+                        r.last_error = None;
+                        r.attempts = r.attempts.saturating_add(1);
+                        r.last_try_ms = now_ms();
+                    }
+                    s
+                }
+                Some(result) => {
+                    // join 失败（超时或 Relay 报错）→ unreachable，退避 2s 重试
+                    let last_error = match &result {
+                        Ok(Err(e)) => e.clone(),
+                        _ => "无法连接中继".to_string(),
+                    };
+                    {
+                        let mut st = self.state.lock().unwrap();
+                        let r = st.relay.entry(id).or_default();
+                        r.state = "unreachable";
+                        r.last_error = Some(last_error);
+                        r.attempts = r.attempts.saturating_add(1);
+                        r.last_try_ms = now_ms();
+                    }
+                    let changed = tokio::select! { _=changes.changed()=>true, _=sleep(Duration::from_secs(2))=>false };
+                    if changed {
+                        self.state.lock().unwrap().relay.remove(&id);
+                        break;
+                    }
+                    continue;
+                }
             };
-            self.state.lock().unwrap().ready.push(id);
-            let matched = tokio::select! {_=changes.changed()=>None,r=timeout(Duration::from_secs(28),relay::matched(&mut s))=>Some(r)};
+            let matched = tokio::select! { _=changes.changed()=>None, r=timeout(Duration::from_secs(28), relay::matched(&mut s))=>Some(r) };
             self.state.lock().unwrap().ready.retain(|v| *v != id);
             match matched {
-                None => break,
+                None => {
+                    // 关停 / 换绑：清信号后退出（这不是“对端离线”）
+                    self.state.lock().unwrap().relay.remove(&id);
+                    break;
+                }
                 Some(Ok(Ok(()))) => {
                     let host = self.clone();
                     tokio::spawn(async move {
                         let _ = host.serve(s, Some(id)).await;
                     });
                 }
-                _ => (),
+                other => {
+                    // 已拿到 READY 说明中继可达；28s 超时或 matched 失败 → 对端离线。
+                    let last_error = match other {
+                        Some(Err(_)) => "对端在 28 秒内未加入".to_string(),
+                        Some(Ok(Err(e))) => e,
+                        _ => "对端在 28 秒内未加入".to_string(),
+                    };
+                    let mut st = self.state.lock().unwrap();
+                    let r = st.relay.entry(id).or_default();
+                    r.state = "peer_offline";
+                    r.last_error = Some(last_error);
+                    r.last_try_ms = now_ms();
+                }
             }
         }
     }

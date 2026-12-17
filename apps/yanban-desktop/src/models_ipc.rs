@@ -4,6 +4,12 @@ use yanban_core::{model_registry::{Snapshot,DiscoveryContext},settings::Settings
 pub fn context(s:&Services)->DiscoveryContext{let mut c=crate::agents::registry_context();c.magpie=s.magpie.config().ok().flatten();c}
 #[tauri::command]
 pub fn model_registry(s:tauri::State<'_,Services>)->Result<Snapshot,String>{s.executor.models.snapshot()}
+/// Brand icons are compiled into the Rust binary; the UI keeps this map in
+/// memory so the picker never depends on network access or loose image files.
+#[tauri::command]
+pub fn brand_icons()->std::collections::BTreeMap<String,String>{yanban_core::branding::brand_icons()}
+#[tauri::command]
+pub fn brand_icon(slug:String)->String{yanban_core::branding::brand_icon_data_uri(&slug).to_string()}
 #[tauri::command]
 pub async fn discover_models(s:tauri::State<'_,Services>)->Result<Snapshot,String>{s.executor.models.discover(context(&s)).await}
 #[tauri::command]

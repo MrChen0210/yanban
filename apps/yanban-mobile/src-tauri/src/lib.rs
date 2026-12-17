@@ -585,7 +585,7 @@ pub fn run() {
             productivity_ipc::p1_state,productivity_ipc::p1_action,productivity_ipc::p1_platform,
             workbench_ipc::read_document,workbench_ipc::generate_document,workbench_ipc::edit_document,workbench_ipc::analyze_data,workbench_ipc::load_agents_rules,workbench_ipc::search_references,workbench_ipc::fetch_source,workbench_ipc::saved_references,workbench_ipc::save_references,workbench_ipc::export_bibtex,workbench_ipc::citation_target,workbench_ipc::provider_presets,workbench_ipc::configure_provider,workbench_ipc::verify_provider_model,workbench_ipc::prepare_image,workbench_ipc::save_generated_file,workbench_ipc::open_source_url,
             generation_ipc::stop_generation,generation_ipc::retry_generation,generation_ipc::compress_context,
-            models_ipc::model_registry,models_ipc::discover_models,models_ipc::preferences,models_ipc::save_preferences,models_ipc::test_model_connection,
+            models_ipc::model_registry,models_ipc::discover_models,models_ipc::preferences,models_ipc::save_preferences,models_ipc::test_model_connection,models_ipc::brand_icons,models_ipc::brand_icon,
             usage_ipc::usage_snapshot, usage_ipc::refresh_usage,
             connector_directory,save_connector,connect_connector,disconnect_connector,delete_connector,save_connector_secret,set_connector_policy,approve_connector_call,request_connector_call,call_connector_tool,
             catalog_ipc::catalog_settings, catalog_ipc::catalog_default_url, catalog_ipc::catalog_view, catalog_ipc::catalog_fetch, catalog_ipc::catalog_download, catalog_ipc::catalog_remove, catalog_ipc::catalog_use,

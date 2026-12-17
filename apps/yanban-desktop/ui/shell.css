@@ -1,0 +1,266 @@
+/* 研伴 v1.1 · 黛蓝 Claude 主题覆盖层（设计文档 §12.1 / §12.2）
+ * 层序：style → 各功能页 → visual（统一层） → compact（窄屏） → shell（本层） → agents（智能体选择页）
+ * 本层只覆盖 token 与布局数值，不改任何功能 JS。回滚 = 删除本文件并移除 index.html 引用。 */
+
+/* ===================== §12.1 黛蓝 token（覆盖 visual.css 同名变量） ===================== */
+:root{
+  --background:#FAFBFD;
+  --sidebar:#F4F6FA;
+  --surface:#FFFFFF;
+  --surface-hover:#EEF2F8;
+  --fill:#F0F3F9;
+  --user-bubble:#E7EEF8;
+  --border:#E2E7F0;
+  --rule:#EDF1F7;
+  --field:#C9D4E4;
+  --text:#1E2A3B;
+  --muted:#5B6B80;
+  --quiet:#6B7889;
+  --accent:#2E4A6E;
+  --accent-hover:#223A56;
+  --accent-soft:#E6EDF6;
+  --on-accent:#FFFFFF;
+  --ok:#2F7A55;
+  --warn:#9A7A24;
+  --err:#9C3B38;
+  --info:#2E5F97;
+  --danger:#9C3B38;
+  --ribbon:#7EA6D8;
+  --shadow:0 1px 2px rgba(20,35,55,.04);
+}
+:root[data-theme="dark"]{
+  --background:#121A24;
+  --sidebar:#0E151D;
+  --surface:#18222E;
+  --surface-hover:#212D3B;
+  --fill:#1C2836;
+  --user-bubble:#22303F;
+  --border:#2C3A4C;
+  --rule:#232F3E;
+  --field:#3B4C61;
+  --text:#E9EFF7;
+  --muted:#A3B3C6;
+  --quiet:#7F8FA2;
+  --accent:#8FB0D4;
+  --accent-hover:#A9C4E2;
+  --accent-soft:#1F2C3C;
+  --on-accent:#0E151D;
+  --ok:#6FD3A2;
+  --warn:#E0C070;
+  --err:#E89A96;
+  --info:#8FB0D4;
+  --danger:#D98D8A;
+  --ribbon:#3E6A9E;
+  --shadow:0 2px 6px rgba(0,0,0,.35);
+}
+
+/* ===================== §12.2 侧栏 ===================== */
+#sidebar{
+  width:200px;
+  padding:14px 10px 10px;
+  border-right:1px solid var(--rule);
+  flex:none;
+}
+/* 必须在此重写 186px：否则被 visual.css 的 @media(max-width:1100px){#sidebar{width:198px}} 顶回（反例 1） */
+@media (min-width:761px) and (max-width:1100px){
+  #sidebar{width:186px}
+}
+
+.brand{
+  height:32px;
+  gap:8px;
+  padding:0 6px;
+  margin-bottom:12px;
+  font-size:16px;
+  font-weight:600;
+}
+.brand .leaf{
+  width:26px;height:26px;padding:1px;
+  border:1px solid var(--border);
+  border-radius:9px 9px 9px 3px;
+  background:var(--surface);
+  color:var(--accent);
+}
+.brand .version{font-size:10px;color:var(--quiet);margin-left:2px;align-self:center;margin-top:0}
+
+.brand-action{
+  width:26px;height:26px;margin-left:auto;
+  border:0;border-radius:7px;background:transparent;color:var(--quiet);
+  display:grid;place-items:center;padding:0;
+}
+.brand-action:hover{background:var(--surface-hover);color:var(--text)}
+.brand-action .nav-icon{width:17px;height:17px;flex:0 0 17px}
+
+#new-task{
+  height:36px;
+  padding:0 10px;
+  gap:8px;
+  border:1px solid var(--border);
+  border-radius:9px;
+  background:var(--surface);
+  font-size:13px;
+  font-weight:500;
+  margin-bottom:10px;
+  display:flex;align-items:center;
+}
+#new-task > span{font-size:13px;font-weight:500;color:inherit;line-height:1}
+#new-task:hover{border-color:var(--accent);background:var(--surface)}
+#new-task .nav-icon{width:18px;height:18px;flex:0 0 18px}
+
+#sidebar > nav{display:grid;gap:2px;min-height:0}
+
+.nav-item{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  height:34px;
+  padding:0 10px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--muted);
+  font-size:13px;
+  font-weight:400;
+  text-align:left;
+}
+.nav-item:hover{background:var(--surface-hover);color:var(--text)}
+/* 必须 box-shadow:none：visual.css 有 inset 3px 色条，Claude 是纯浅底无条 */
+.nav-item.active{
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-weight:500;
+  box-shadow:none;
+}
+.nav-icon{width:18px;height:18px;flex:0 0 18px;stroke-width:1.6}
+
+.nav-beta{
+  margin-left:auto;
+  font-size:9px;
+  line-height:1.4;
+  padding:1px 5px;
+  border:1px solid var(--border);
+  border-radius:4px;
+  color:var(--quiet);
+  letter-spacing:.04em;
+}
+
+.legacy-nav{display:none}
+
+/* 桌面隐藏：手机专用入口 + 运行期由 workbench.js/productivity.js 注入的工作台入口（统一到「发现」页可达） */
+#phone-pair{display:none!important}
+#nav-workbench,#nav-productivity{display:none!important}
+
+/* 最近区 */
+.recent-label{
+  margin-top:16px;
+  padding:6px 10px;
+  font-size:11px;
+  font-weight:600;
+  color:var(--quiet);
+}
+.recent-label small{font-size:10px;font-weight:400}
+.recent-toolbar{gap:4px;padding:0 2px 4px}
+.recent-toolbar button,
+.recent-toolbar select{
+  height:26px;
+  padding:0 7px;
+  border:1px solid transparent;
+  border-radius:6px;
+  background:transparent;
+  color:var(--quiet);
+  font-size:11px;
+}
+.recent-toolbar button:hover,
+.recent-toolbar select:hover{border-color:var(--border);color:var(--muted)}
+.task-item{
+  height:30px;
+  padding:0 10px;
+  border-radius:7px;
+  font-size:12.5px;
+  color:var(--muted);
+}
+.sidebar-bottom{border-top:1px solid var(--rule);padding-top:6px;margin-top:6px}
+
+/* ===================== §12.2 主区 / 对话 ===================== */
+.chat-header{
+  height:52px;
+  padding:0 clamp(24px,4vw,56px);
+  border-bottom:1px solid var(--rule);
+  background:var(--background);
+}
+#task-title{font-size:14px;font-weight:500}
+
+.home-intro{margin-bottom:26px;text-align:center}
+.home-intro .leaf{width:28px;height:28px;color:var(--accent);opacity:.9}
+.home-intro h1{font-size:30px;font-weight:400;line-height:1.4;letter-spacing:-.01em}
+
+.main-stage{padding:0 28px 22px}
+
+.composer-shell,
+#stream,
+.composer-meta{width:min(100%,720px)}
+.composer{
+  border:1px solid var(--border);
+  border-radius:18px;
+  padding:13px 13px 9px;
+  background:var(--surface);
+  box-shadow:var(--shadow);
+}
+.composer:focus-within{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
+.composer textarea{font-size:14px;line-height:24px;min-height:66px;max-height:120px}
+.composer-controls{padding-top:6px;gap:8px}
+.icon-button{width:28px;height:28px;border-radius:8px}
+#send{width:30px;height:30px;border-radius:9px;background:var(--accent);color:var(--on-accent)}
+.composer-meta{margin-top:6px;font-size:11px;color:var(--quiet)}
+
+/* ===================== §12.2 面板 ===================== */
+.page-panel{
+  padding:34px max(28px,calc((100% - 780px)/2)) 40px;
+  background:var(--background);
+}
+.panel-content h1{font-size:26px;font-weight:500;letter-spacing:-.01em;margin-bottom:10px}
+.panel-eyebrow{font-size:11px;color:var(--quiet);margin-bottom:8px}
+.panel-description{font-size:13px;line-height:1.75;color:var(--muted);margin-bottom:24px}
+
+/* #panel-ecosystem 末尾入口（§11.4） */
+.eco-more{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--rule)}
+.eco-more .text-button{color:var(--accent);background:transparent;border-color:transparent}
+.eco-more .text-button:hover{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+
+/* 发现页入口卡（§11.3） */
+.discover-entries{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:24px}
+.discover-entry{
+  display:flex;flex-direction:column;gap:4px;text-align:left;
+  padding:14px 16px;border:1px solid var(--border);border-radius:12px;
+  background:var(--surface);cursor:pointer;
+}
+.discover-entry:hover{border-color:var(--accent);background:var(--surface-hover)}
+.discover-entry strong{font-size:14px;font-weight:600;color:var(--text)}
+.discover-entry small{font-size:12px;color:var(--muted);line-height:1.5}
+
+/* ===================== §12.2 手机端 #nav-eco 文案覆盖 ===================== */
+/* compact.css:30-31 原为「专家与专家团」，此处在更高层后置覆盖为「专家·技能·连接器」 */
+@media (max-width:760px){
+  #nav-eco{font-size:0}
+  #nav-eco:after{content:'专家·技能·连接器';font-size:14px}
+}
+
+/* 手机端：恢复 compact.css 的抽屉与尺寸。shell.css 作为最后加载的覆盖层，其 base 桌面规则
+ * （200px 侧栏 / 34px 行高 / 34px 页边）会覆盖 compact.css 更早的媒体规则，故在此重述关键项。 */
+@media (max-width:760px){
+  #sidebar{
+    width:min(87vw,350px);
+    padding:calc(12px + env(safe-area-inset-top,0px)) 14px calc(10px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));
+    border-right:0;
+  }
+  #new-task{min-height:45px;height:auto}
+  .nav-item{min-height:42px;height:auto;padding:8px 10px;font-size:14px}
+  .main-stage{padding:0 14px 10px}
+  .chat-header{height:auto;padding:0 14px}
+  .page-panel{padding:18px 15px 32px}
+  .brand{height:auto}
+  .composer-shell,.composer-meta{width:100%}
+  /* 手机端恢复「配对总控」入口（桌面已隐藏） */
+  #phone-pair{display:flex!important}
+}
+
