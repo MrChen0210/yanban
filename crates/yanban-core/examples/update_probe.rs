@@ -13,11 +13,12 @@ fn main() {
     let root = std::env::temp_dir().join(format!("yanban-update-probe-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let platform = if cfg!(target_os = "android") { "android" } else { "windows" };
+    let current = std::env::var("YANBAN_PROBE_CURRENT").unwrap_or_else(|_| yanban_core::VERSION.into());
     let updater = match Updater::open(
         root.clone(),
         Some(production_config()),
         platform,
-        yanban_core::VERSION,
+        &current,
         false,
     ) {
         Ok(u) => u,
@@ -41,6 +42,18 @@ fn main() {
                 println!("OK: 更新通道可达，清单已通过签名校验");
             } else {
                 println!("NOTE: 非预期阶段（错误：{:?}）", status.error);
+            }
+            if std::env::var("YANBAN_PROBE_DOWNLOAD").as_deref() == Ok("1") && status.phase == Phase::Available {
+                match rt.block_on(updater.download()) {
+                    Ok(done) => println!(
+                        "download phase={:?} downloaded={} total={}",
+                        done.phase, done.downloaded, done.total
+                    ),
+                    Err(error) => {
+                        eprintln!("download failed: {error}");
+                        std::process::exit(4);
+                    }
+                }
             }
         }
         Err(error) => {
