@@ -1,6 +1,13 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.yanban_mobile" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+        <!-- Keep the traditional adjustResize window behaviour so the soft
+             keyboard shrinks the WebView instead of covering the composer. -->
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+        <item name="android:windowBackground">#F3F8FF</item>
+        <item name="android:statusBarColor">#F3F8FF</item>
+        <item name="android:navigationBarColor">#F3F8FF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

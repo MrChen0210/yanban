@@ -23,7 +23,10 @@
   function syncView() {
     const panel = activePanel();
     const nav = sidebar.querySelector('.nav-item.active');
-    $('phone-title').textContent = panel ? nav?.textContent || '研伴' : current?.title || '研伴';
+    // 仅在对话页（is-chat）显示任务标题；首页（is-home）固定「研伴」，避免显示「新任务」。
+    if (panel) $('phone-title').textContent = nav?.textContent || '研伴';
+    else if ($('workspace').classList.contains('is-chat')) $('phone-title').textContent = current?.title || '研伴';
+    else $('phone-title').textContent = '研伴';
     if (panel) $('page-panel').scrollTop = 0;
     if (narrow.matches) {toggleDrawer(false); closeSheets();}
   }

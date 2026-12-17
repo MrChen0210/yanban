@@ -13,9 +13,13 @@
     --tabbar-h:56px;
     --accent:#245fcc;--background:#f3f8ff;--surface:#fff;--border:#cedef1;--field:#b5cbe4;--text:#192f49;
   }
-  html,body{height:100dvh;height:100svh}
+  /* 交给 #app 用 100dvh；避免 100svh 覆盖 100dvh 导致键盘时高度不收缩 */
+  html,body{height:100%}
   /* 三段纵向：workspace 占满，tabbar 贴底（自管底部安全区） */
   #app{flex-direction:column;height:100dvh;padding-bottom:0}
+  /* 键盘兜底：WebView 未随键盘收缩 100dvh 时，用 visualViewport 估出的 --kb-height 撑起底部内边距，
+     composer 与发送键随之上移；#app 为 border-box，内边距计入高度。 */
+  body.kbd-open #app{padding-bottom:calc(var(--bottom,0px) + var(--kb-height,0px))}
   #workspace{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 
   /* ---------- 顶部 AppBar：44 | 标题居中 | 44 ---------- */

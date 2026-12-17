@@ -9,7 +9,7 @@
     trace.ended = performance.now(); trace.reason = reason; clearTimeout(timer); clearTimeout(readyTimer);
     splash.classList.add('hidden'); splash.setAttribute('aria-hidden', 'true');
     document.removeEventListener('keydown', onKey);
-    if (!window.matchMedia?.('(pointer: coarse)').matches) document.getElementById('input')?.focus({ preventScroll: true });
+    if (!/Android/i.test(navigator.userAgent) && !window.matchMedia?.('(max-width: 760px)').matches && !window.matchMedia?.('(pointer: coarse)').matches) document.getElementById('input')?.focus({ preventScroll: true });
   }
   function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); finish('escape'); } }
   document.getElementById('startup-skip').onclick = () => finish('skip');

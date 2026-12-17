@@ -200,15 +200,55 @@
   if (overlay) new MutationObserver(syncActiveFromWorkspace).observe(overlay, { attributes: true, attributeFilter: ['class'] });
   syncActiveFromWorkspace();
 
-  /* ---------------- 6) 键盘弹出：聚焦输入时隐藏 tabbar、让位 composer ---------------- */
+  /* ---------------- 6) 键盘兜底：Tauri WebView 不随键盘收缩 100dvh 时，
+       用 visualViewport 估算键盘高度并撑起 #app 底部内边距，使 composer/发送键上移可见。
+       同时兼容“布局视口已自行收缩(100dvh 生效)”的设备，避免重复补偿；首页无键盘态不误判。 ---------------- */
+  const getVV = () => (window.visualViewport || null);
   const input = $('input');
+  let baseInner = window.innerHeight;
+  let baseVV = (() => { const v = getVV(); return v ? (v.height + v.offsetTop) : window.innerHeight; })();
+
+  function resetKeyboard() {
+    document.documentElement.style.setProperty('--kb-height', '0px');
+    document.body.classList.remove('kbd-open');
+    baseInner = Math.max(baseInner, window.innerHeight);
+    const v = getVV();
+    baseVV = Math.max(baseVV, v ? (v.height + v.offsetTop) : window.innerHeight);
+  }
+
+  function recomputeKeyboard() {
+    const curInner = window.innerHeight;
+    const v = getVV();
+    const curVV = v ? (v.height + v.offsetTop) : curInner;
+    const vvKb = Math.max(0, baseVV - curVV);          // 键盘在视觉视口上的占位
+    const layoutKb = Math.max(0, baseInner - curInner); // 布局视口已自行收缩（100dvh 已处理）的量
+    const kb = Math.max(0, vvKb - layoutKb);           // 仍需用底部内边距兜底的高度
+    const open = vvKb > 80;                            // 阈值 80px，避免无键盘态误判
+    if (!open) { baseVV = Math.max(baseVV, curVV); baseInner = Math.max(baseInner, curInner); }
+    document.documentElement.style.setProperty('--kb-height', (open ? Math.round(kb) : 0) + 'px');
+    document.body.classList.toggle('kbd-open', open && narrow.matches);
+  }
+
+  const vv = getVV();
+  if (vv) {
+    vv.addEventListener('resize', recomputeKeyboard, { passive: true });
+    vv.addEventListener('scroll', recomputeKeyboard, { passive: true });
+  }
+  window.addEventListener('resize', recomputeKeyboard);
+  window.addEventListener('orientationchange', () => {
+    baseInner = window.innerHeight;
+    const v = getVV();
+    baseVV = v ? (v.height + v.offsetTop) : window.innerHeight;
+    setTimeout(recomputeKeyboard, 350);
+  });
   if (input) {
-    input.addEventListener('focus', () => { if (narrow.matches) document.body.classList.add('kbd-open'); });
-    input.addEventListener('blur', () => document.body.classList.remove('kbd-open'));
+    input.addEventListener('focus', () => { if (narrow.matches) setTimeout(recomputeKeyboard, 300); });
+    input.addEventListener('blur', () => setTimeout(resetKeyboard, 60));
   }
   narrow.addEventListener('change', () => {
-    if (!narrow.matches) { document.body.classList.remove('kbd-open'); closeSessions(); }
+    if (!narrow.matches) { resetKeyboard(); closeSessions(); }
   });
+  recomputeKeyboard();
 
   // 供其它脚本/测试调用
   window.MobileShell = { openSessions, closeSessions, setActive };

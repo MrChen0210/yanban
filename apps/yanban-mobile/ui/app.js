@@ -1048,7 +1048,7 @@ async function init() {
     renderMagpie();
     starch.stages.interactiveMs = Math.round(performance.now() - perfStart);
     try { console.log('[yanban] 冷启动分段(ms)：', JSON.stringify(starch.stages)); } catch (_) {}
-    if (!matchMedia('(pointer: coarse)').matches) $('input').focus();
+    if (!/Android/i.test(navigator.userAgent) && !matchMedia('(max-width: 760px)').matches && !matchMedia('(pointer: coarse)').matches) $('input').focus();
     listenBackendEvents();
     if (/Android/i.test(navigator.userAgent) && app.xingchi_configured) window.ModelUI?.discover();
     setInterval(() => {
