@@ -38,9 +38,30 @@ pub fn hash_file(path: &Path) -> Result<String> {
     Ok(hex(&hash.finalize()))
 }
 pub fn canonical<T: Serialize>(v: &T) -> Result<Vec<u8>> {
-    // serde_json's default map is sorted; serialize Value recursively for stable field order.
-    serde_json::to_vec(&serde_json::to_value(v).map_err(|_| "无法序列化")?)
-        .map_err(|_| "无法序列化".into())
+    // The release tooling signs JSON with lexicographically sorted object keys.
+    // Sort explicitly so the canonical bytes do not depend on the serde_json
+    // `preserve_order` feature (which differs between build environments).
+    fn sorted(value: serde_json::Value) -> serde_json::Value {
+        match value {
+            serde_json::Value::Object(map) => {
+                let mut entries = map.into_iter().collect::<Vec<_>>();
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                let mut output = serde_json::Map::new();
+                for (key, value) in entries {
+                    output.insert(key, sorted(value));
+                }
+                serde_json::Value::Object(output)
+            }
+            serde_json::Value::Array(items) => {
+                serde_json::Value::Array(items.into_iter().map(sorted).collect())
+            }
+            other => other,
+        }
+    }
+    serde_json::to_vec(&sorted(
+        serde_json::to_value(v).map_err(|_| "无法序列化")?,
+    ))
+    .map_err(|_| "无法序列化".into())
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +99,14 @@ pub struct Artifact {
     pub sha256: String,
     pub signature: String,
 }
+/// Structured What's New content carried by newer update manifests.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReleaseNotes {
+    pub new: Vec<String>,
+    pub improved: Vec<String>,
+    pub fixed: Vec<String>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -87,6 +116,12 @@ pub struct Manifest {
     pub data_schema: u32,
     pub min_compatible_version: String,
     pub release_notes: String,
+    /// Structured notes; omitted from the canonical bytes when absent so old
+    /// signed manifests keep verifying byte-for-byte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_notes_sections: Option<ReleaseNotes>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_changelog_url: Option<String>,
     pub muse_protocol: String,
     pub published_at_ms: u64,
     pub artifacts: BTreeMap<String, Artifact>,

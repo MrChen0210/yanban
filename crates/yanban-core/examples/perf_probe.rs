@@ -89,4 +89,44 @@ fn main() {
     let _ = serde_json::to_vec(&s.snapshot().unwrap()).unwrap();
     println!("snapshot()+序列化(单次)≈{:.2}ms", t2.elapsed().as_secs_f64() * 1e3);
     let _ = std::fs::remove_dir_all(&dir);
+
+    // ---- M3 任务24 热点：embed / 向量点积 / 脱敏 / 内置技能表 ----
+    println!("\n== M3 任务24 热点 ==");
+    let doc = "地下水氟浓度与含水层水文地球化学过程有关，土壤浸提实验需要记录浓度与含量。".repeat(40);
+    let iters = 200;
+    let t = Instant::now();
+    for _ in 0..iters { std::hint::black_box(yanban_core::task20::embed_text(&doc)); }
+    println!("embed_text({}B) 平均≈{:.3}ms", doc.len(), t.elapsed().as_secs_f64() * 1e3 / iters as f64);
+
+    let q = yanban_core::task20::embed_text("地下水氟");
+    let blobs: Vec<Vec<u8>> = (0..2000).map(|i| {
+        yanban_core::task20::vector_to_blob(&yanban_core::task20::embed_text(&format!("文档{i} 地下水 土壤 实验 浓度")))
+    }).collect();
+    let t = Instant::now();
+    let mut acc = 0f32;
+    for blob in &blobs { acc += yanban_core::task20::cosine(&q, &yanban_core::task20::blob_to_vector(blob)); }
+    println!("向量扫描旧路径 blob_to_vector+cosine 2000行≈{:.2}ms (acc={acc:.2})", t.elapsed().as_secs_f64() * 1e3);
+    let t = Instant::now();
+    let mut acc = 0f32;
+    for blob in &blobs { acc += yanban_core::task20::dot_blob(&q, blob); }
+    println!("向量扫描新路径 dot_blob 零分配 2000行≈{:.2}ms (acc={acc:.2})", t.elapsed().as_secs_f64() * 1e3);
+
+    let session = yanban_core::redaction::Session::new();
+    let text = format!("联系 13800138000，邮箱 a@example.com，{}", "普通说明文字。".repeat(200));
+    let (redacted, _) = session.redact_text(&text).unwrap();
+    let iters = 200;
+    let t = Instant::now();
+    for _ in 0..iters { std::hint::black_box(session.redact_text(&text).unwrap()); }
+    println!("redact_text({}B) 平均≈{:.3}ms", text.len(), t.elapsed().as_secs_f64() * 1e3 / iters as f64);
+    let t = Instant::now();
+    for _ in 0..iters { std::hint::black_box(session.restore_text(&redacted)); }
+    println!("restore_text 单次扫描 平均≈{:.3}ms", t.elapsed().as_secs_f64() * 1e3 / iters as f64);
+
+    let iters = 1000;
+    let t = Instant::now();
+    for _ in 0..iters { std::hint::black_box(yanban_core::skills::builtin_skills_ref().len()); }
+    println!("builtin_skills_ref() 平均≈{:.4}ms", t.elapsed().as_secs_f64() * 1e3 / iters as f64);
+    let t = Instant::now();
+    for _ in 0..iters { std::hint::black_box(yanban_core::skills::builtin_skills().len()); }
+    println!("builtin_skills() 克隆整表 平均≈{:.4}ms", t.elapsed().as_secs_f64() * 1e3 / iters as f64);
 }

@@ -1,0 +1,11 @@
+{
+  "pages": ["pages/confirm/confirm"],
+  "window": {
+    "navigationBarTitleText": "研伴AI助手",
+    "navigationBarBackgroundColor": "#EEF3FA",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#FFFFFF"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

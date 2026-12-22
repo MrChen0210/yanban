@@ -29,12 +29,22 @@ use winreg::{enums::*, RegKey};
 
 pub type Result<T> = std::result::Result<T, String>;
 pub const NAME: &str = if cfg!(setup_acceptance) { "研伴安装验收" } else { "研伴" };
+/// On-disk install folder name stays ASCII for tool compatibility; display name remains 研伴.
+pub const DIR_NAME: &str = if cfg!(setup_acceptance) { "YanbanAcceptance" } else { "Yanban" };
 pub const ID: &str = if cfg!(setup_acceptance) { "cn.yanban.app.setup-acceptance" } else { "cn.yanban.app" };
 pub const VERSION: &str = env!("YANBAN_SETUP_VERSION");
 const DESKTOP: &str = "yanban-desktop.exe";
 const UNINSTALLER: &str = "Uninstall.exe";
 const METADATA: &str = "install.json";
 const PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/desktop-payload.bin"));
+const VOXCPM_PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm2-cli.bin"));
+const VOXCPM_DLL_PAYLOADS: [(&str, &[u8]); 5] = [
+    ("ggml-base.dll", include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm-ggml-base.dll.bin"))),
+    ("ggml-cpu.dll", include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm-ggml-cpu.dll.bin"))),
+    ("ggml.dll", include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm-ggml.dll.bin"))),
+    ("llama-common.dll", include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm-llama-common.dll.bin"))),
+    ("llama.dll", include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm-llama.dll.bin"))),
+];
 pub const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -49,6 +59,8 @@ pub struct Options {
     pub start: bool,
     pub pin_guide: bool,
     pub run_after_install: bool,
+    /// Silent in-place upgrade of an existing install (used by the updater).
+    pub upgrade: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -84,8 +96,8 @@ fn known(id: &windows::core::GUID) -> Result<PathBuf> {
 
 pub fn default_path(scope: Scope) -> Result<PathBuf> {
     match scope {
-        Scope::User => Ok(known(&FOLDERID_LocalAppData)?.join("Programs").join(NAME)),
-        Scope::Machine => Ok(known(&FOLDERID_ProgramFiles)?.join(NAME)),
+        Scope::User => Ok(known(&FOLDERID_LocalAppData)?.join("Programs").join(DIR_NAME)),
+        Scope::Machine => Ok(known(&FOLDERID_ProgramFiles)?.join(DIR_NAME)),
     }
 }
 
@@ -160,8 +172,17 @@ pub fn space(options: &Options) -> Result<Space> {
     if unsafe { GetDriveTypeW(wide(volume).as_ptr()) } != 3 {
         return Err("请选择本机固定磁盘".into());
     }
-    if path.exists() && fs::read_dir(path).map_err(|e| message("无法读取安装目录", e))?.next().is_some() {
-        return Err("安装目录必须为空，请新建或选择空目录".into());
+    if path.exists()
+        && fs::read_dir(path)
+            .map_err(|e| message("无法读取安装目录", e))?
+            .next()
+            .is_some()
+        && !options.upgrade
+    {
+        return Err("安装目录必须为空，请重新选择空目录".into());
+    }
+    if options.upgrade && !path.join("yanban-desktop.exe").exists() && !path.join("install.json").exists() {
+        return Err("升级目录中没有可更新的研伴安装".into());
     }
     let mut available = 0;
     if unsafe { GetDiskFreeSpaceExW(wide(nearest).as_ptr(), &mut available, null_mut(), null_mut()) } == 0 {
@@ -250,7 +271,10 @@ fn link_matches(path: &Path, exe: &Path) -> bool {
     read().is_ok_and(|target| same_path(&target, exe))
 }
 
-fn write_new(path: &Path, payload: &[u8]) -> Result<()> {
+fn write_new(path: &Path, payload: &[u8], replace: bool) -> Result<()> {
+    if replace && path.exists() {
+        fs::remove_file(path).map_err(|e| message("替换安装文件失败", e))?;
+    }
     let mut file = OpenOptions::new().create_new(true).write(true).open(path)
         .map_err(|e| message("创建安装文件失败", e))?;
     if let Err(e) = file.write_all(payload).and_then(|_| file.sync_all()) {
@@ -261,8 +285,8 @@ fn write_new(path: &Path, payload: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn copy_verified(path: &Path, bytes: &[u8]) -> Result<()> {
-    write_new(path, bytes)?;
+fn copy_verified(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+    write_new(path, bytes, replace)?;
     let verified = fs::read(path).is_ok_and(|installed| Sha256::digest(&installed) == Sha256::digest(bytes));
     if !verified {
         let _ = fs::remove_file(path);
@@ -291,11 +315,13 @@ pub fn install(options: &Options) -> Result<()> {
     if PAYLOAD.get(..2) != Some(b"MZ") { return Err("安装包未包含桌面程序，请使用完整构件".into()); }
     if options.scope == Scope::Machine && !elevated() { return Err("为所有用户安装需要管理员权限".into()); }
     validate(options)?;
-    for scope in if options.portable { Vec::new() } else { vec![Scope::User, Scope::Machine] } {
-        match hive(scope).open_subkey(registry_path()) {
-            Ok(_) => return Err("此电脑已有研伴安装。请使用应用内更新，或先在 Windows 设置中卸载".into()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
-            Err(e) => return Err(message("无法检查现有安装", e)),
+    if !options.upgrade {
+        for scope in if options.portable { Vec::new() } else { vec![Scope::User, Scope::Machine] } {
+            match hive(scope).open_subkey(registry_path()) {
+                Ok(_) => return Err("此电脑已有研伴安装，请使用应用内更新，或在 Windows 设置中卸载".into()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+                Err(e) => return Err(message("无法检查研伴安装", e)),
+            }
         }
     }
     let _com = Apartment::enter()?;
@@ -314,25 +340,37 @@ pub fn install(options: &Options) -> Result<()> {
     let mut shortcuts = Vec::new();
     let reg_hive = hive(options.scope);
     let mut registered = false;
-    let result = (|| {
+    let result: Result<()> = (|| {
         // All files are created exclusively in an empty app directory.
         let self_bytes = fs::read(std::env::current_exe().map_err(|e| message("无法定位安装器", e))?)
             .map_err(|e| message("无法读取卸载载荷", e))?;
         for (path, bytes) in [(&desktop, PAYLOAD), (&uninstaller, &self_bytes[..])] {
-            copy_verified(path, bytes)?;
+            copy_verified(path, bytes, options.upgrade)?;
             file_paths.push(path);
+        }
+        // 任务21：voxcpm2-cli 随包分发到 voice-engine/（载荷为空则不写，界面如实回退）
+        if VOXCPM_PAYLOAD.get(..2) == Some(b"MZ") {
+            let voice_dir = dir.join("voice-engine");
+            fs::create_dir_all(&voice_dir).map_err(|e| message("无法创建语音引擎目录", e))?;
+            let voice_cli = voice_dir.join("voxcpm2-cli.exe");
+            copy_verified(&voice_cli, VOXCPM_PAYLOAD, options.upgrade)?;
+            for (name, bytes) in VOXCPM_DLL_PAYLOADS {
+                if bytes.get(..2) == Some(b"MZ") {
+                    copy_verified(&voice_dir.join(name), bytes, options.upgrade)?;
+                }
+            }
         }
         let record = Record { scope: options.scope, desktop: options.desktop, start: options.start, portable: options.portable };
         let bytes = serde_json::to_vec(&record).map_err(|_| "无法生成安装记录")?;
-        write_new(&metadata, &bytes)?;
+        write_new(&metadata, &bytes, options.upgrade)?;
         file_paths.push(&metadata);
         if options.desktop { shortcuts.push(make_link(options.scope, true, dir)?); }
         if options.start { shortcuts.push(make_link(options.scope, false, dir)?); }
         if options.portable { return Ok(()); }
         let (key, disposition) = reg_hive.create_subkey_with_flags(registry_path(), KEY_WRITE)
-            .map_err(|e| message("无法添加 Windows 卸载入口", e))?;
-        if disposition != REG_CREATED_NEW_KEY { return Err("检测到另一个研伴安装，请重试".into()); }
-        registered = true;
+            .map_err(|e| message("无法打开 Windows 卸载注册表", e))?;
+        if !options.upgrade && disposition != REG_CREATED_NEW_KEY { return Err("检测到另一份研伴安装，已停止".into()); }
+        registered = disposition == REG_CREATED_NEW_KEY;
         write_registration(dir, &key).map_err(|e| message("无法写入 Windows 卸载入口", e))?;
         Ok(())
     })();
@@ -340,6 +378,7 @@ pub fn install(options: &Options) -> Result<()> {
         if registered { let _ = reg_hive.delete_subkey(registry_path()); }
         for path in shortcuts { let _ = fs::remove_file(path); }
         for path in file_paths { let _ = fs::remove_file(path); }
+        let _ = fs::remove_dir_all(dir.join("voice-engine"));
         if !was_present { let _ = fs::remove_dir(dir); }
     }
     result
@@ -413,6 +452,11 @@ pub fn uninstall(delete_data: bool) -> Result<()> {
                 if link_matches(&link, &desktop) { fs::remove_file(link).map_err(|e| message("无法删除快捷方式", e))?; }
             }
         }
+    }
+    // 1.3.2：卸载必须清掉随包分发的 voice-engine 目录，不留残留。
+    let voice_dir = dir.join("voice-engine");
+    if voice_dir.exists() {
+        fs::remove_dir_all(&voice_dir).map_err(|e| message("无法删除语音引擎，请先退出研伴", e))?;
     }
     queue_uninstaller_removal(&dir)?;
     if !record.portable { hive(record.scope).delete_subkey(registry_path()).map_err(|e| message("无法移除 Windows 卸载入口", e))?; }

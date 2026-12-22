@@ -3,7 +3,7 @@
 //! a `client.json` file exactly like the desktop shell does.
 //!
 //! What is REAL here: key/trust generation (CLI `init-local`), candidate signing
-//! (in-process with the CLI-generated release key, mirroring `candidate`), the
+//! (in-process with the CLI-generated release key, matching `candidate`), the
 //! SSH challenge + attestation (CLI `ssh-challenge` / `ssh-attestation`), the
 //! local HTTP channel (`serve-local`), the publish gate (`POST /publish`), the
 //! `Updater` check/download/verify transport.
@@ -145,7 +145,7 @@ fn end_to_end_publish_and_updater_check_download_via_client_json() {
     let base = format!("http://127.0.0.1:{port}");
 
     // build a local-test manifest whose artifact URLs point at this server, sign
-    // it with the CLI-generated release key (mirrors the `candidate` command).
+    // it with the CLI-generated release key (matches the `candidate` command).
     let now = now_ms();
     let mut m = Manifest {
         schema_version: 1,
@@ -154,6 +154,8 @@ fn end_to_end_publish_and_updater_check_download_via_client_json() {
         data_schema: 2,
         min_compatible_version: "1.0.0".into(),
         release_notes: "item5 drill".into(),
+        release_notes_sections: None,
+        full_changelog_url: None,
         muse_protocol: "muse-control/1".into(),
         published_at_ms: now - 500,
         rollback_sha256: hash_bytes(b"prev"),

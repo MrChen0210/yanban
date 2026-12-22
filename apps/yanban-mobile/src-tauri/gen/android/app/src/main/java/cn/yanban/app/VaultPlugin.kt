@@ -47,6 +47,8 @@ class VaultPlugin(private val host: Activity) : Plugin(host) {
     fun read(invoke: Invoke) = readVault(invoke, "yanban-vault-v1", "yanban.channels.v1")
     @Command
     fun readPairing(invoke: Invoke) = readVault(invoke, "yanban-pairing-v1", "yanban.pairing.v1")
+    @Command
+    fun readAssistant(invoke: Invoke) = readVault(invoke, "yanban-assistant-v1", "yanban.assistant.v1")
     private fun readVault(invoke: Invoke, store: String, alias: String) {
         try {
             val prefs = host.getSharedPreferences(store, Activity.MODE_PRIVATE)
@@ -65,6 +67,8 @@ class VaultPlugin(private val host: Activity) : Plugin(host) {
     fun write(invoke: Invoke) = writeVault(invoke, "yanban-vault-v1", "yanban.channels.v1")
     @Command
     fun writePairing(invoke: Invoke) = writeVault(invoke, "yanban-pairing-v1", "yanban.pairing.v1")
+    @Command
+    fun writeAssistant(invoke: Invoke) = writeVault(invoke, "yanban-assistant-v1", "yanban.assistant.v1")
     private fun writeVault(invoke: Invoke, store: String, alias: String) {
         try {
             val data = invoke.parseArgs(VaultWrite::class.java).data

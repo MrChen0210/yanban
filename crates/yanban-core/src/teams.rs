@@ -55,6 +55,20 @@ pub struct TeamRun {
     /// members | acceptance | complete | interrupted
     pub phase: String,
 }
+pub fn agency_teams() -> Vec<ExpertTeam> {
+    let m=|expert:&str,assignment:&str| TeamMember{expert_id:expert.into(),channel_id:"xingchi".into(),model:crate::DEFAULT_MODEL.into(),reasoning_effort:None,assignment:assignment.into()};
+    let picks=[("engineering","技术工程专家团","从架构、实现到审查的真实专家组队"),("product","产品设计专家团","需求、体验与交付标准一起把关"),("design","设计专家团","视觉、交互与品牌一致性"),("marketing","营销增长专家团","定位、内容与渠道投放协同"),("finance","金融投资专家团","财务测算、风险与合规一起审"),("research","研究与教育专家团","资料、证据与表达结构"),("sales","销售商务专家团","客户、方案与商务条款"),("security","安全审查专家团","威胁建模、安全审查与响应"),("legal","法务合规专家团","合同、合规与风险提示"),("hr","人力资源专家团","组织、招聘与员工关系"),("support","支持专家团","支持流程、知识与用户沟通")];
+    let all=crate::expert_catalog::agency_experts();
+    let mut teams=Vec::new();
+    for (dept,name,description) in picks {
+        let experts=all.iter().filter(|e|e.department==dept).take(4).collect::<Vec<_>>();
+        if experts.len()<3 {continue;}
+        let leader=experts[0];
+        let members=experts[1..4].iter().map(|e|m(&e.id,&format!("以{}身份完成分工，给出可核查的交付、依据与限制，不假装获得其他成员结果。",e.name))).collect::<Vec<_>>();
+        teams.push(ExpertTeam{schema_version:1,id:format!("agency-{dept}-team"),name:name.into(),description:format!("{description}；成员与团长均来自 agency-agents-zh 真实专家库，召唤前会按需下载对应专家。"),members,leader:m(&leader.id,"汇总全部成员交付，核对共同目标、分歧与验证证据，给出结论"),builtin:true});
+    }
+    teams
+}
 pub fn builtin_teams() -> Vec<ExpertTeam> {
     let m=|expert:&str,assignment:&str| TeamMember{expert_id:expert.into(),channel_id:"xingchi".into(),model:crate::DEFAULT_MODEL.into(),reasoning_effort:None,assignment:assignment.into()};
     vec![

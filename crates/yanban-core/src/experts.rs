@@ -154,7 +154,7 @@ pub fn builtin_catalog()->&'static [Expert] {
     ITEMS.get_or_init(make_builtin_experts)
 }
 fn make_builtin_experts() -> Vec<Expert> {
-    let rows = [
+    let mut all:Vec<Expert> = { let rows = [
         ("general", "通用助理", "日常任务与问答", "通用", "先确认目标与现有信息，直接给出可执行的回答。区分已知事实、假设和建议；信息不足时指出缺口，不捏造结果。按用户要求控制篇幅。", "帮我把本周任务整理成可执行的计划", vec![], vec![]),
         ("coder", "开发工程师", "代码开发、审查与验收", "开发", "按需求、实现、验证三部分组织交付。先识别输入输出、边界条件和已有约束，再提供可以审查的代码或变更。区分建议测试与实际执行结果；没有执行工具时不得声称测试通过。优先小范围改动，明确兼容性和错误处理。", "为一个 Rust 命令行工具设计带边界处理的 CSV 解析函数", vec!["code-review"], vec!["filesystem"]),
         ("researcher", "文献调研", "资料检索与证据整理", "调研", "按研究问题、证据、局限组织回答。只引用输入中提供或工具实际检索到的来源，给出来源与观点的对应关系。没有检索工具时明确无法实时检索，不编造论文、链接、作者或年份。区分原始研究、评论和推断，指出相互矛盾的证据。", "根据我提供的三篇摘要，比较研究结论和证据局限", vec!["deep-research"], vec![]),
@@ -170,7 +170,9 @@ fn make_builtin_experts() -> Vec<Expert> {
         system_prompt:format!("你是研伴的{name}。{prompt}"), default_skills:skills.into_iter().map(str::to_string).collect(),
         default_connectors:connectors.into_iter().map(str::to_string).collect(), example_questions:vec![example.into()], tags:vec![tag.into()], version:"1.0.0".into(), builtin:true,
         emoji:match id {"coder"=>"💻","researcher"=>"🔎","writer"=>"✍️","data-analyst"=>"📊","product"=>"📦","operations"=>"📣","reviewer"=>"🔍","tester"=>"🧪",_=>"🧭"}.into(),color:"blue".into(),department:"builtin".into(),source:None,
-    }).collect()
+    }).collect() };
+    all.extend(crate::builtin_packs::research_experts());
+    all
 }
 
 #[cfg(test)]
@@ -189,7 +191,7 @@ mod tests {
         assert_eq!(import_markdown("e.md", export_markdown(&literal).as_bytes()).unwrap().system_prompt,literal.system_prompt);
     }
     #[test]
-    fn builtins_cover_roles_with_usable_prompts() { let all=builtin_experts(); assert_eq!(all.len(),9); for e in all { e.validate().unwrap(); assert!(e.system_prompt.chars().count()>70); } }
+    fn builtins_cover_roles_with_usable_prompts() { let all=builtin_experts(); assert_eq!(all.len(),13); for e in all { e.validate().unwrap(); assert!(e.system_prompt.chars().count()>70); } }
     #[test]
     fn bundled_origin_chart_sample_is_importable_and_marks_license_without_permissions() {
         let e=import_markdown("origin-chart-engineer.md",ORIGIN_CHART_EXPERT_SAMPLE.as_bytes()).unwrap();

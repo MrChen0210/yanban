@@ -23,6 +23,24 @@ pub struct ContextUsage {
     pub compressed_messages: usize,
     pub recommend_compression: bool,
 }
+
+/// Five-category context accounting used by the composer ring and the 278px
+/// context panel. One Chinese character is treated as one token (conservative).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ContextBreakdown {
+    pub system_tokens: usize,
+    pub tools_tokens: usize,
+    pub conversation_tokens: usize,
+    pub connectors_tokens: usize,
+    pub skills_tokens: usize,
+    pub total_tokens: usize,
+    pub window_tokens: Option<usize>,
+    pub extended: bool,
+    pub extended_available: bool,
+    pub compacted_summary: String,
+    pub compacted_count: usize,
+    pub recommend_compression: bool,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Failure {
     pub category: String,
@@ -39,7 +57,9 @@ impl Failure {
         }
         let lower = detail.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
-        let (category, title, message, retryable, suggestion) = if has(&["session limit", "conversation limit", "context_length", "context window", "会话上限", "上下文超", "maximum context"]) {
+        let (category, title, message, retryable, suggestion) = if detail.contains("隐私脱敏失败") {
+            ("redaction", "隐私脱敏失败", "隐私脱敏失败，已拦截发送。", false, "本机脱敏引擎不可用，已阻止请求发出；请重启应用后重试。")
+        } else if has(&["session limit", "conversation limit", "context_length", "context window", "会话上限", "上下文超", "maximum context"]) {
             ("session_limit", "会话已达上限", "当前会话或上下文超过来源限制。", true, "先压缩上下文，或新建对话；也可在模型选择器切换已配置通道。")
         } else if has(&["quota", "insufficient", "credit", "balance", "billing", "额度", "余额"]) {
             ("quota", "额度不足", "当前通道可用额度不足。", true, "在来源账户检查额度，或在模型选择器切换其他已配置通道后重试。")

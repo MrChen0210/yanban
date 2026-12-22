@@ -11,6 +11,7 @@ pub struct DesktopEcosystem {
     directory: PathBuf,
     pub skills: crate::skill_store::SkillLibrary,
     pub local_reviews: crate::local_experts::ScriptReviews,
+    pub permissions: std::sync::Arc<crate::permission::PermissionGate>,
     pub connectors: std::sync::Arc<crate::connector_store::ConnectorHub>,
     pub catalog: crate::catalog::CatalogStore,
 }
@@ -36,15 +37,21 @@ impl DesktopEcosystem {
         }
         let needs_initial_snapshot = loaded.is_none();
         let skill_root = directory.parent().unwrap_or(&directory).join("skill-library-v1");
-        let connectors=std::sync::Arc::new(crate::connector_store::ConnectorHub::open(directory.parent().unwrap_or(&directory).join("connectors-v1"))?);
+        let permissions=std::sync::Arc::new(crate::permission::PermissionGate::open(directory.parent().unwrap_or(&directory).join("permission-v1"), crate::permission::PermissionMode::FullAccess)?);
+        let connectors=std::sync::Arc::new(crate::connector_store::ConnectorHub::open_with_permissions(directory.parent().unwrap_or(&directory).join("connectors-v1"), permissions.clone())?);
         let catalog=crate::catalog::CatalogStore::open(directory.parent().unwrap_or(&directory).join("catalog-cache-v1"))?;
-        let this = Self { store: Mutex::new(loaded.unwrap_or_default()), skills:crate::skill_store::SkillLibrary::open(skill_root)?, local_reviews:Default::default(), connectors, catalog, directory };
+        let this = Self { store: Mutex::new(loaded.unwrap_or_default()), skills:crate::skill_store::SkillLibrary::open(skill_root)?, local_reviews:Default::default(), permissions, connectors, catalog, directory };
         if needs_initial_snapshot { this.persist(&this.store.lock().map_err(|_| "生态状态不可用")?.snapshot())?; }
         Ok(this)
     }
 
     pub fn snapshot(&self) -> Result<EcosystemSnapshot, String> {
         Ok(self.store.lock().map_err(|_| "生态状态不可用")?.snapshot())
+    }
+
+    /// 生态数据目录（任务23：记忆/定时运行记录等与核心共享同一数据根）。
+    pub fn directory(&self) -> &std::path::Path {
+        &self.directory
     }
 
     pub fn store_library_search(&self, query: &str) -> Result<Vec<LibraryItem>, String> {
@@ -59,6 +66,11 @@ impl DesktopEcosystem {
         self.persist(&snapshot)?;
         *current = next;
         Ok(result)
+    }
+
+    pub fn skill_directives(&self, selection: &Selection, scopes: &[String], prompt: &str) -> Result<String, String> {
+        let store = self.store.lock().map_err(|_| "生态状态不可用")?;
+        store.skill_directives(selection, scopes, prompt)
     }
 
     pub fn task_context(&self, selection: &Selection, library_ids: &[String]) -> Result<String, String> {

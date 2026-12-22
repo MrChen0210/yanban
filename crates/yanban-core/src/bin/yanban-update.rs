@@ -150,8 +150,10 @@ fn run() -> Result<()> {
                 data_schema: 2,
                 min_compatible_version: "1.0.0".into(),
                 release_notes:
-                    "新增自动检查、断点下载、签名校验和更新状态。注意：本版本仅用于本地更新演练。"
+                    "本地自动检查、断点下载、签名校验和更新状态。注意：此版本仅用于本地更新演练。"
                         .into(),
+                release_notes_sections: None,
+                full_changelog_url: None,
                 muse_protocol: "muse-control/1".into(),
                 published_at_ms: now_ms() + 1000,
                 artifacts: BTreeMap::new(),
@@ -181,6 +183,8 @@ fn run() -> Result<()> {
                 data_schema: 2,
                 min_compatible_version: min_compatible.into(),
                 release_notes: release_notes.into(),
+                release_notes_sections: None,
+                full_changelog_url: None,
                 muse_protocol: "muse-control/1".into(),
                 published_at_ms: now_ms() + 1000,
                 artifacts: BTreeMap::new(),

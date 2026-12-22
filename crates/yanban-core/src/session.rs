@@ -1,4 +1,4 @@
-﻿//! Cross-platform conversation history snapshot shared by desktop and Android.
+//! Cross-platform conversation history snapshot shared by desktop and Android.
 //!
 //! Schema history:
 //! * v1 – status strings, single active request, no channel/parent metadata.
@@ -10,13 +10,15 @@
 //!        rejected without deleting the original file.
 //! * v3 – frozen expert system prompt and team run/member mapping. v1/v2 default
 //!        these fields; interrupted teams never restart model calls automatically.
+//! * v8 – per-round start/finish timestamps so the recent list can show the real
+//!        running duration instead of inventing one in the UI.
 
 use crate::agent::{TaskState, Verdict, MAX_DISPATCH_DEPTH};
 use crate::ecosystem::Selection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-pub const SESSION_SCHEMA_VERSION: u32 = 7;
+pub const SESSION_SCHEMA_VERSION: u32 = 8;
 pub const SESSION_MIN_SCHEMA_VERSION: u32 = 1;
 /// Keep recent conversation tasks bounded so the rolling snapshot stays small.
 pub const MAX_SESSION_TASKS: usize = 100;
@@ -86,12 +88,36 @@ pub struct SessionTask {
     pub system_prompt: String,
     #[serde(default)]
     pub team_run: Option<crate::teams::TeamRun>,
+    /// B24 model-generated compaction summary; the original messages remain in
+    /// `messages` and this field is only injected into the model context.
+    #[serde(default)]
+    pub compacted_summary: String,
+    /// Number of earliest messages covered by `compacted_summary`.
+    #[serde(default)]
+    pub compacted_count: usize,
+    /// Real token accounting for the context-ring five categories.
+    #[serde(default)]
+    pub context_system_tokens: usize,
+    #[serde(default)]
+    pub context_tools_tokens: usize,
+    #[serde(default)]
+    pub context_connectors_tokens: usize,
+    #[serde(default)]
+    pub context_skills_tokens: usize,
+    #[serde(default)]
+    pub context_extended: bool,
     pub selection: Selection,
     pub library_item_ids: Vec<String>,
     pub messages: Vec<ChatMessage>,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub revision: u64,
+    /// When the current/last model round started (None for legacy records).
+    #[serde(default)]
+    pub started_at_ms: Option<u64>,
+    /// When the current/last model round finished (success, failure or stop).
+    #[serde(default)]
+    pub finished_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +154,7 @@ impl SessionSnapshot {
         self.recent.validate()?;
         for task in &self.tasks {
             if task.context.before>task.messages.len()||task.context.summary.len()>8192||task.generation.text.len()+task.generation.reasoning.len()>crate::generation::RESPONSE_LIMIT||task.generation.message_index.is_some_and(|i|i>=task.messages.len())||!["","streaming","stopped","failed","completed"].contains(&task.generation.status.as_str()) {return Err("回复状态或压缩边界无效".into());}
+            if task.compacted_summary.len()>32768 {return Err("压缩摘要边界无效".into());}
             if self.schema_version >= 5 {
                 if !self.recent.projects.iter().any(|p| p.id == task.project_id) { return Err("对话引用了不存在的项目".into()); }
                 if task.group_id.as_ref().is_some_and(|id| !self.recent.groups.iter().any(|g| &g.id == id && g.project_id == task.project_id)) { return Err("对话分组与项目不一致".into()); }
@@ -168,7 +195,7 @@ impl SessionSnapshot {
 
     /// Upgrade an accepted older snapshot to the current schema version.
     pub fn upgraded(mut self) -> Self {
-        for task in &mut self.tasks{task.system_prompt=task.system_prompt.replace("当前仅作状态记录，未向模型提供工具调用","仅实际连接且策略允许的工具可调用；选择本身不构成授权");}
+        for task in &mut self.tasks{task.system_prompt=task.system_prompt.replace("当前仅作状态记录，未向模型提供工具调用","仅实际连接且策略允许的工具可调用；选择本身不构成授权");if task.compacted_count>task.messages.len(){task.compacted_count=0;task.compacted_summary.clear();task.context=Default::default();}}
         if self.schema_version < 5 {
             for task in &self.tasks { self.recent.retain_legacy_project(&task.project_id); }
         }
@@ -210,12 +237,21 @@ mod tests {
             schedule_id: None,
             system_prompt: String::new(),
             team_run: None,
+            compacted_summary: String::new(),
+            compacted_count: 0,
+            context_system_tokens: 0,
+            context_tools_tokens: 0,
+            context_connectors_tokens: 0,
+            context_skills_tokens: 0,
+            context_extended: false,
             selection: Selection::default(),
             library_item_ids: Vec::new(),
             messages: vec![ChatMessage { reasoning:String::new(),role: "user".into(), text: "你好".into(), attachments: Vec::new(), input_text: "你好上下文".into(), created_at_ms: 1 }],
             created_at_ms: 1,
             updated_at_ms: 2,
             revision: 1,
+            started_at_ms: Some(1),
+            finished_at_ms: Some(2),
         }
     }
 

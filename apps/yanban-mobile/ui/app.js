@@ -35,7 +35,7 @@ syncComposerSend();
 
 function countsText(counts) {
   if (!counts) return '';
-  const parts = [`运行 ${counts.running}/${current?.max_concurrent || 3}`, `排队 ${counts.queued}`];
+  const parts = [`运行 ${counts.running}`];
   if (counts.paused) parts.push(`暂停 ${counts.paused}`);
   return parts.join(' · ');
 }
@@ -58,8 +58,7 @@ function renderStatus() {
     span.append(`${label} `, strong);
     $('status-counts').append(span);
   };
-  add('运行', `${counts.running}/${current?.max_concurrent || 3}`);
-  add('排队', counts.queued);
+  add('运行', counts.running);
   if (counts.paused) add('暂停', counts.paused);
   $('recent-counts').textContent = countsText(counts);
   const state = current?.state || 'idle';

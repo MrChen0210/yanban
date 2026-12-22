@@ -1,0 +1,663 @@
+// Model settings, provider page, Magpie connection and the real update indicator.
+// Rendering only; CLI probing, provider persistence and secrets live in Rust.
+(() => {
+  'use strict';
+  const tauri = window.__TAURI__;
+  if (!tauri || !tauri.core || !tauri.core.invoke) return;
+  const invoke = tauri.core.invoke;
+  const $ = (selector) => document.querySelector(selector);
+  const esc = window.escHtml || ((text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
+  const toast = (message) => { if (typeof window.toast === 'function') window.toast(String(message)); };
+  const icon = (key) => (window.lobeIcon && window.LOBE_ICONS && window.LOBE_ICONS[key]) ? window.lobeIcon(key) : '';
+  const defsCache = { value: null };
+
+  let providers = [];
+  let providerDefs = [];
+  let selectedProviderId = '';
+  let providerModelQuery = '';
+  let providerPreferences = null;
+  let providerLoading = null;
+
+  function definitionFor(kind) {
+    return providerDefs.find((definition) => definition.kind === kind) || null;
+  }
+  function providerLogoFrom(definition) {
+    const key = definition && (window.LOBE_ICONS && window.LOBE_ICONS[definition.icon] ? definition.icon : definition.kind);
+    if (key && window.LOBE_ICONS && window.LOBE_ICONS[key]) return '<span class="prov-logo prov-logo-ico">' + icon(key) + '</span>';
+    return '<span class="prov-logo" style="background:' + esc((definition && definition.accent_color) || '#52687F') + '">' + esc((definition && (definition.kind === 'fx' ? 'fx' : definition.name.charAt(0))) || '?') + '</span>';
+  }
+  function providerLogo(provider) {
+    const definition = definitionFor(provider.kind) || provider;
+    return providerLogoFrom(definition);
+  }
+  function statusTextCn(provider) {
+    if (!provider.enabled && provider.status !== 'not_found') return '已停用';
+    return {
+      available: '可用', not_found: '未找到', not_logged_in: '未登录',
+      timeout: '检测超时', command_failed: '需要处理',
+      installed_unchecked: '已安装 · 未检测登录', unavailable: '不可用',
+      unsupported: '不可用', checking: '检测中…', disabled: '已停用'
+    }[provider.status] || '需要处理';
+  }
+  function switchUsable(provider) {
+    return provider.status !== 'not_found' && provider.status !== 'unavailable' && provider.status !== 'unsupported';
+  }
+  function switchHtml(provider) {
+    const usable = switchUsable(provider);
+    const on = usable && provider.enabled;
+    return '<button class="prov-switch' + (on ? ' on' : '') + '" data-provider-switch="' + esc(provider.instance_id) +
+      '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="启用 ' + esc(provider.label) + '"' +
+      (usable ? '' : ' disabled title="未找到，安装后可启用"') + '></button>';
+  }
+  function statusClass(provider) {
+    if (!provider.enabled && provider.status !== 'not_found') return '';
+    if (provider.status === 'available') return 'ok';
+    if (provider.status === 'not_record' ) return 'bad';
+    if (provider.status === 'not_found' || provider.status === 'unavailable' || provider.status === 'unsupported') return 'bad';
+    if (provider.status === 'not_logged_in' || provider.status === 'command_failed' || provider.status === 'timeout' || provider.status === 'installed_unchecked') return 'warn';
+    return '';
+  }
+  function versionLabel(version) {
+    if (!version) return '';
+    return /^v/i.test(version) ? version : 'v' + version;
+  }
+  function providerRow(provider) {
+    const selected = provider.instance_id === selectedProviderId;
+    const dim = !provider.enabled || !switchUsable(provider);
+    return '<div class="prov-row' + (selected ? ' sel' : '') + (dim ? ' dim' : '') + '" data-provider-row="' + esc(provider.instance_id) + '" tabindex="0" role="button" aria-label="' + esc(provider.label) + '">' +
+      providerLogo(provider) +
+      '<div class="prov-row-main"><div class="prov-row-name"><span class="nm">' + esc(provider.label) + '</span>' +
+      (provider.early_access ? '<span class="prov-tag">抢先体验</span>' : '') +
+      '</div><div class="prov-status"><span class="prov-dot ' + statusClass(provider) + '"></span><span>' + esc(statusTextCn(provider)) + '</span>' +
+      (provider.version ? '<span class="prov-ver">' + esc(versionLabel(provider.version)) + '</span>' : '') +
+      '</div></div>' + switchHtml(provider) + '</div>';
+  }
+  function renderProviderList(root) {
+    const list = root.querySelector('[data-prov-list]');
+    if (!list) return;
+    if (!providers.length) {
+      const defs = providerDefs.length ? providerDefs : [];
+      list.innerHTML = defs.map((definition) => '<div class="prov-row dim" data-provider-row="' + esc(definition.kind) + '">' + providerLogoFrom(definition) +
+        '<div class="prov-row-main"><div class="prov-row-name"><span class="nm">' + esc(definition.name) + '</span></div>' +
+        '<div class="prov-status"><span class="prov-dot"></span><span>正在检测…</span></div></div><button class="prov-switch" role="switch" aria-checked="false" aria-label="检测中" disabled></button></div>').join('') ||
+        '<div class="prov-noconfig" style="padding:18px">正在读取真实提供方状态…</div>';
+      return;
+    }
+    list.innerHTML = providers.map(providerRow).join('');
+  }
+  function isFavorite(provider, model) {
+    if (!providerPreferences || !model.channel_id) return false;
+    return (providerPreferences.favorite_models || []).some((favorite) => favorite.channel_id === model.channel_id && favorite.model === model.id);
+  }
+  function providerModelRows(provider) {
+    const query = providerModelQuery.trim().toLowerCase();
+    const models = (provider.models || []).filter((model) => !query || (model.name + ' ' + model.id + ' ' + model.provider).toLowerCase().indexOf(query) !== -1);
+    if (!models.length) return '<div class="prov-models-note" style="padding-bottom:16px">' + ((provider.models || []).length ? '没有匹配的模型' : '该提供方尚未报告任何模型') + '</div>';
+    return models.map((model) => {
+      const levels = (model.thinking_levels || []).map((level) => '<span class="prov-tag">' + esc(level) + '</span>').join('');
+      const brand = model.brand_icon && window.LOBE_ICONS[model.brand_icon] ? icon(model.brand_icon) : '';
+      const star = isFavorite(provider, model);
+      return '<div class="prov-model-row">' +
+        '<button class="prov-star' + (star ? ' on' : '') + '" data-provider-star="' + esc(model.id) + '" title="' + (model.channel_id ? (star ? '取消星标' : '星标') : '该 CLI 尚未接入模型选择器') + '" aria-label="' + (star ? '取消星标 ' : '星标 ') + esc(model.name) + '"' + (model.channel_id ? '' : ' disabled') + '>' +
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="' + (star ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9Z"/></svg></button>' +
+        '<span class="prov-ico">' + brand + '</span>' +
+        '<div class="prov-model-main"><div class="prov-model-name">' + esc(model.name) + '</div><div class="prov-model-slug">' + esc(model.id) + '</div></div>' +
+        levels + (model.supports_fast ? '<span class="prov-tag">Fast</span>' : '') + '</div>';
+    }).join('');
+  }
+  function failureDetail(provider) {
+    if (!provider.failure) return '';
+    const failure = provider.failure;
+    if (failure.kind === 'timeout') return '检测超时 · ' + esc(failure.operation || '');
+    if (failure.kind === 'command_failed') return '命令执行失败' + (failure.code !== null && failure.code !== undefined ? ' · exit ' + esc(failure.code) : '') + (failure.stderr_summary ? ' · ' + esc(failure.stderr_summary) : '');
+    if (failure.kind === 'not_logged_in') return '未登录';
+    if (failure.kind === 'not_installed') return '未安装';
+    return esc(failure.kind || '');
+  }
+  function renderProviderEditor(root) {
+    const editor = root.querySelector('[data-prov-editor]');
+    if (!editor) return;
+    if (!providers.length) { editor.innerHTML = '<div class="prov-noconfig" style="padding:18px">正在探测本机 CLI…</div>'; return; }
+    const provider = providers.find((item) => item.instance_id === selectedProviderId) || providers[0];
+    if (!provider) { editor.innerHTML = ''; return; }
+    selectedProviderId = provider.instance_id;
+    const envRows = (provider.env || []).map((entry, index) => '<div class="prov-field-row" data-env-row="' + index + '"><div class="fc" style="flex:1;flex-wrap:wrap">' +
+      '<input class="prov-input mono prov-env-key" data-env-key="' + index + '" value="' + esc(entry.key) + '" placeholder="KEY" aria-label="环境变量名">' +
+      '<input class="prov-input mono prov-env-val" data-env-val="' + index + '" type="' + (entry.secret ? 'password' : 'text') + '" value="' + esc(entry.value) + '" placeholder="value" aria-label="环境变量值">' +
+      '</div><button class="prov-env-x" data-env-del="' + index + '" title="删除" aria-label="删除环境变量">' + ((window.ICONS && window.ICONS.x) || '×') + '</button></div>').join('');
+    const modelCount = (provider.models || []).length;
+    editor.innerHTML =
+      '<div class="prov-sec-head">' + providerLogo(provider) + '<h2>' + esc(provider.label) + '</h2></div>' +
+      '<div class="prov-field-row"><div><div class="ft">Status</div><div class="fd">' + esc(provider.detail || '') + (failureDetail(provider) ? ' · ' + failureDetail(provider) : '') + '</div></div>' +
+      '<div class="fc"><span class="prov-status-val"><span class="prov-dot ' + statusClass(provider) + '"></span>' + esc(statusTextCn(provider)) + '</span></div></div>' +
+      '<div class="prov-field-row"><div><div class="ft">Display name</div><div class="fd">在列表与会话中显示的名称</div></div>' +
+      '<div class="fc"><input class="prov-input" data-provider-label value="' + esc(provider.label) + '" aria-label="显示名称"></div></div>' +
+      '<div class="prov-sub-head">安装</div>' +
+      '<div class="prov-field-row"><div><div class="ft">binaryPath</div><div class="fd">' + esc(provider.path_source || '留空则从 PATH 与已知安装目录查找') + '</div></div>' +
+      '<div class="fc"><input class="prov-input mono" data-provider-executable value="' + esc(provider.executable || '') + '" placeholder="自动发现" aria-label="可执行文件路径"></div></div>' +
+      '<div class="prov-field-row"><div><div class="ft">Version</div><div class="fd">' + esc(provider.models_source || '真实探测结果') + '</div></div>' +
+      '<div class="fc"><span class="prov-status-val">' + esc(provider.version ? versionLabel(provider.version) : '—') + ' · ' + esc(provider.executable_kind || '') + '</span></div></div>' +
+      '<div class="prov-sub-head">运行</div>' +
+      '<div class="prov-field-row"><div><div class="ft">Enabled</div><div class="fd">关闭后该提供方不参与模型选择</div></div>' +
+      '<div class="fc">' + switchHtml(provider) + '</div></div>' +
+      '<div class="prov-sub-head">环境变量</div>' +
+      (envRows || '<div class="prov-field-row"><div><div class="ft">环境变量</div><div class="fd">启动提供方进程时注入的环境变量；密钥类自动进入本机凭据库</div></div><div class="fc"><span class="prov-status-val">未设置</span></div></div>') +
+      '<div class="prov-field-row"><button class="prov-add-env" data-env-add>' + ((window.ICONS && window.ICONS.plus) || '+') + '<span>添加环境变量</span></button></div>' +
+      '<div class="prov-sub-head">模型</div>' +
+      '<div class="prov-models-note">' + esc(provider.models_source ? '来源：' + provider.models_source : '该提供方报告的真实模型目录') + '</div>' +
+      '<div class="prov-models-tools"><input class="prov-input" data-provider-model-search value="' + esc(providerModelQuery) + '" placeholder="搜索模型" aria-label="搜索模型"><span class="prov-model-count">' + modelCount + ' 个模型</span></div>' +
+      providerModelRows(provider);
+  }
+  function renderProviders(root) {
+    renderProviderList(root);
+    renderProviderEditor(root);
+  }
+  async function loadProviderDefs() {
+    if (!defsCache.value) defsCache.value = await invoke('provider_definitions');
+    providerDefs = defsCache.value || [];
+    return providerDefs;
+  }
+  async function loadProviders(force) {
+    if (providerLoading) return providerLoading;
+    providerLoading = (async () => {
+      const snapshot = await invoke(force ? 'provider_probe' : 'provider_list', force ? { force: true } : {});
+      providers = snapshot.providers || [];
+      try { providerPreferences = await invoke('preferences'); } catch (error) { providerPreferences = null; }
+      if (!selectedProviderId || !providers.some((provider) => provider.instance_id === selectedProviderId)) {
+        selectedProviderId = (providers.find((provider) => provider.enabled && provider.status === 'available') || providers[0] || {}).instance_id || '';
+      }
+      return providers;
+    })();
+    try { return await providerLoading; } finally { providerLoading = null; }
+  }
+  async function saveProviderEnvironment(root, provider) {
+    const rows = [...root.querySelectorAll('[data-env-row]')];
+    const env = rows.map((row) => ({
+      key: (row.querySelector('[data-env-key]') || {}).value || '',
+      value: (row.querySelector('[data-env-val]') || {}).value || '',
+      secret: false
+    })).filter((entry) => entry.key.trim());
+    if (env.some((entry) => !entry.key.trim())) return;
+    try {
+      const snapshot = await invoke('provider_update', { instanceId: provider.instance_id, env });
+      providers = snapshot.providers || [];
+      renderProviders(root);
+      toast('环境变量已保存');
+    } catch (error) { toast(error); }
+  }
+  function initProvUI(root) {
+    loadProviderDefs().then(() => { renderProviderList(root); }).catch((error) => toast(error));
+    renderProviders(root);
+    if (typeof window.refreshCustomProviderSection === 'function') window.refreshCustomProviderSection();
+    loadProviders(false).then(() => {
+      renderProviders(root);
+      if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
+    }).catch((error) => toast(error));
+    root.querySelectorAll('[data-prov-plus],[data-prov-add]').forEach((button) => {
+      button.onclick = () => { if (typeof window.openProvModal === 'function') window.openProvModal(root); };
+    });
+    const refresh = root.querySelector('[data-prov-refresh]');
+    if (refresh) {
+      refresh.onclick = async () => {
+        refresh.classList.add('spinning');
+        const label = refresh.querySelector('span');
+        if (label) label.textContent = '检查中…';
+        providers = providers.map((provider) => ({ ...provider, status: 'checking', status_label: 'Checking provider status' }));
+        renderProviders(root);
+        try {
+          await loadProviders(true);
+          renderProviders(root);
+          if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
+          if (label) label.textContent = '刚刚检查';
+          toast('已重新探测本机 CLI 与提供方状态');
+        } catch (error) { toast(error); }
+        finally { refresh.classList.remove('spinning'); }
+      };
+    }
+    root.onclick = async (event) => {
+      const toggle = event.target.closest('[data-provider-switch]');
+      if (toggle) {
+        event.stopPropagation();
+        const id = toggle.dataset.providerSwitch;
+        const target = providers.find((provider) => provider.instance_id === id);
+        if (!target) return;
+        toggle.disabled = true;
+        try {
+          const snapshot = await invoke('provider_toggle', { instanceId: id, enabled: !target.enabled });
+          providers = snapshot.providers || [];
+          renderProviders(root);
+          if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
+          toast(target.label + (!target.enabled ? ' 已启用' : ' 已停用'));
+        } catch (error) { toast(error); }
+        finally { toggle.disabled = false; }
+        return;
+      }
+      const row = event.target.closest('[data-provider-row]');
+      if (row) {
+        selectedProviderId = row.dataset.providerRow;
+        providerModelQuery = '';
+        renderProviders(root);
+        return;
+      }
+      const star = event.target.closest('[data-provider-star]');
+      if (star) {
+        const provider = providers.find((item) => item.instance_id === selectedProviderId);
+        const model = provider && (provider.models || []).find((item) => item.id === star.dataset.providerStar);
+        if (provider && model && model.channel_id) {
+          try {
+            providerPreferences = await invoke('model_favorite_toggle', { provider: model.channel_id, modelId: model.id });
+            renderProviderEditor(root);
+          } catch (error) { toast(error); }
+        }
+        return;
+      }
+      if (event.target.closest('[data-env-add]')) {
+        const provider = providers.find((item) => item.instance_id === selectedProviderId);
+        if (provider) {
+          provider.env = (provider.env || []).concat([{ key: '', value: '', secret: false }]);
+          renderProviderEditor(root);
+          const keys = root.querySelectorAll('[data-env-key]');
+          if (keys.length) keys[keys.length - 1].focus();
+        }
+        return;
+      }
+      const remove = event.target.closest('[data-env-del]');
+      if (remove) {
+        const provider = providers.find((item) => item.instance_id === selectedProviderId);
+        if (provider) {
+          const env = (provider.env || []).slice();
+          env.splice(Number(remove.dataset.envDel), 1);
+          invoke('provider_update', { instanceId: provider.instance_id, env }).then((snapshot) => {
+            providers = snapshot.providers || [];
+            renderProviders(root);
+            toast('环境变量已删除');
+          }).catch((error) => toast(error));
+        }
+      }
+    };
+    root.addEventListener('change', async (event) => {
+      const provider = providers.find((item) => item.instance_id === selectedProviderId);
+      if (!provider) return;
+      if (event.target.matches('[data-provider-label]')) {
+        const value = event.target.value.trim();
+        if (!value) return;
+        try {
+          const snapshot = await invoke('provider_update', { instanceId: provider.instance_id, label: value });
+          providers = snapshot.providers || [];
+          renderProviders(root);
+        } catch (error) { toast(error); }
+      } else if (event.target.matches('[data-provider-executable]')) {
+        try {
+          const snapshot = await invoke('provider_update', { instanceId: provider.instance_id, executable: event.target.value.trim() });
+          providers = snapshot.providers || [];
+          await invoke('provider_probe', { instanceId: provider.instance_id, force: true }).then((fresh) => { providers = fresh.providers || []; });
+          renderProviders(root);
+          toast('binaryPath 已保存并重新探测');
+        } catch (error) { toast(error); }
+      } else if (event.target.matches('[data-env-key]')) {
+        const index = Number(event.target.dataset.envKey);
+        if (provider.env && provider.env[index]) provider.env[index].key = event.target.value.trim();
+      } else if (event.target.matches('[data-env-val]')) {
+        const index = Number(event.target.dataset.envVal);
+        const row = event.target.closest('[data-env-row]');
+        if (provider.env && provider.env[index]) {
+          provider.env[index].key = ((row && row.querySelector('[data-env-key]')) || {}).value || provider.env[index].key;
+          provider.env[index].value = event.target.value;
+        }
+        await saveProviderEnvironment(root, provider);
+      }
+    });
+    root.addEventListener('input', (event) => {
+      if (!event.target.matches('[data-provider-model-search]')) return;
+      providerModelQuery = event.target.value;
+      const editor = root.querySelector('[data-prov-editor]');
+      const scroll = editor ? editor.scrollTop : 0;
+      renderProviderEditor(root);
+      if (editor) editor.scrollTop = scroll;
+      const input = root.querySelector('[data-provider-model-search]');
+      if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+    });
+    root.addEventListener('keydown', (event) => {
+      const row = event.target.closest && event.target.closest('[data-provider-row]');
+      if (row && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        selectedProviderId = row.dataset.providerRow;
+        providerModelQuery = '';
+        renderProviders(root);
+      }
+    });
+  }
+  window.initProvUI = initProvUI;
+  window.__providerRows = () => providers;
+
+  // ---------- add provider modal ----------
+  function magpieStateInit() {
+    return { mode: 'local', detect: 'idle', test: 'idle', remoteUrl: '', apiKey: '', detected: null, result: null, enabled: {}, error: '' };
+  }
+  function effortCount(model) { return (model.thinking_levels || []).length ? (model.thinking_levels || []).length + ' 档思考' : '无思考等级'; }
+  function currentMagpieResult(st) { return st.magpie && st.magpie.result ? st.magpie.result : null; }
+  function magpieModelPreview(st) {
+    const result = currentMagpieResult(st);
+    if (!result) return '<div class="mag-models-empty" style="font-size:12.5px;color:var(--sub);padding:8px 2px">测试连接后读取 Magpie 真实模型</div>';
+    return result.models.map((model, index) => {
+      const on = st.magpie.enabled[index] !== false;
+      const brand = model.brand_icon && window.LOBE_ICONS[model.brand_icon] ? icon(model.brand_icon) : '';
+      return '<div class="mag-model-row' + (model.default_import === false && !on ? ' dup-off' : '') + '"><span class="mag-model-ico">' + brand + '</span>' +
+        '<div class="mag-model-main"><div class="mag-model-name">' + esc(model.display_name) + '</div>' +
+        '<div class="mag-model-src">' + esc(model.provider) + (model.account_label ? ' · ' + esc(model.account_label) : '') + '</div>' +
+        (model.default_import === false ? '<span class="mag-dup-note">' + esc(model.dedupe_note || '与本地 CLI 同账号，默认跳过') + '</span>' : '') + '</div>' +
+        '<span class="mag-effort">' + effortCount(model) + '</span>' +
+        '<button class="prov-switch' + (on ? ' on' : '') + '" data-mag-model="' + index + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="导入 ' + esc(model.display_name) + '"></button></div>';
+    }).join('');
+  }
+  function magpieConfigHtml(st) {
+    const mg = st.magpie || (st.magpie = magpieStateInit());
+    const definition = definitionFor('magpie') || { kind: 'magpie', name: 'Magpie', icon: 'magpie', accent_color: '#16283F' };
+    let html = '<div class="mag-intro">' + providerLogoFrom(definition) +
+      '<div><div class="mag-intro-t">Magpie 多模型聚合通道</div><p>Magpie 聚合多个上游模型的通道，连接后自动导入全部模型</p></div></div>';
+    html += '<div class="mag-label">连接方式</div><div class="mag-seg" role="group" aria-label="连接方式">' +
+      '<button class="' + (mg.mode === 'local' ? 'sel' : '') + '" data-mag-mode="local" aria-pressed="' + (mg.mode === 'local') + '">本机 Magpie</button>' +
+      '<button class="' + (mg.mode === 'remote' ? 'sel' : '') + '" data-mag-mode="remote" aria-pressed="' + (mg.mode === 'remote') + '">远程地址</button></div>';
+    if (mg.mode === 'local') {
+      const detection = mg.detected;
+      const checking = mg.detect === 'checking';
+      const text = checking ? '正在检测本机 Magpie…' : detection && detection.found
+        ? '已检测到 Magpie 运行中 · <span class="mono">' + esc(detection.base_url) + '</span> · ' + detection.models.length + ' 个模型'
+        : '未检测到本机 Magpie' + (detection && detection.message ? ' · ' + esc(detection.message) : '');
+      html += '<div class="mag-detect"><span class="mag-dot' + (checking ? ' checking' : (detection && detection.found ? '' : ' bad')) + '"></span>' +
+        '<span class="mag-detect-t">' + text + '</span><button class="prov-btn" data-mag-redetect' + (checking ? ' disabled' : '') + '>重新检测</button></div>';
+    } else {
+      html += '<div class="mag-remote"><div class="prov-form-row"><div><div class="ft">地址</div><div class="fd">远程 Magpie 服务地址（HTTPS）</div></div>' +
+        '<input class="prov-input mono" id="magRemoteUrl" value="' + esc(mg.remoteUrl) + '" placeholder="https://magpie.example.com/v1" aria-label="远程 Magpie 地址"></div>' +
+        '<div class="prov-form-row"><div><div class="ft">API Key</div><div class="fd">密钥只进入本机凭据库，不落明文</div></div>' +
+        '<input class="prov-input mono" id="magApiKey" type="password" value="" placeholder="sk-…" aria-label="API Key" autocomplete="off"></div></div>';
+    }
+    let testButton;
+    if (mg.test === 'testing') testButton = '<button class="prov-btn mag-test" data-mag-test disabled><span class="mag-spin"></span>正在测试连接…</button>';
+    else if (mg.test === 'ok') testButton = '<button class="prov-btn mag-test ok" data-mag-test><span class="mag-check"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span>连接成功，导入 ' + (currentMagpieResult(st) ? currentMagpieResult(st).imported_count : 0) + ' 个模型</button>';
+    else if (mg.test === 'fail') testButton = '<button class="prov-btn mag-test" data-mag-test>重新测试连接</button><span class="mag-test-hint" style="color:var(--danger)">' + esc(mg.error || '连接失败') + '</span>';
+    else testButton = '<button class="prov-btn mag-test" data-mag-test>测试连接</button>';
+    html += '<div class="mag-test-row">' + testButton + (mg.test === 'ok' ? '<span class="mag-test-hint">真实目录已读取；添加后可在模型选择器使用</span>' : '') + '</div>';
+    const count = currentMagpieResult(st) ? currentMagpieResult(st).models.length : 0;
+    html += '<div class="mag-models-head"><span class="t">模型预览</span><span class="mag-models-sub">共 ' + count + ' 个模型 · 关闭的模型不会导入 · 与本地同账号 CLI 模型默认跳过</span></div>';
+    html += magpieModelPreview(st);
+    return html;
+  }
+  async function runMagpieDetect(st) {
+    if (st.magpie.test === 'testing') return;
+    st.magpie.detect = 'checking';
+    renderProvModal();
+    try {
+      const detected = await invoke('magpie_detect');
+      st.magpie.detected = detected;
+      st.magpie.detect = detected.found ? 'ok' : 'fail';
+      if (detected.found) {
+        st.magpie.result = { models: detected.models, imported_count: detected.models.filter((model) => model.default_import !== false).length, accounts: detected.accounts };
+        st.magpie.enabled = {};
+        detected.models.forEach((model, index) => { st.magpie.enabled[index] = model.default_import !== false; });
+      }
+    } catch (error) {
+      st.magpie.detect = 'fail';
+      st.magpie.error = String(error);
+    }
+    renderProvModal();
+  }
+  function bindMagpieConfig(body, st) {
+    const mg = st.magpie;
+    if (!mg) return;
+    body.querySelectorAll('[data-mag-mode]').forEach((button) => {
+      button.onclick = () => {
+        if (mg.mode === button.dataset.magMode) return;
+        collectProvModal();
+        mg.mode = button.dataset.magMode;
+        mg.test = 'idle';
+        mg.error = '';
+        renderProvModal();
+      };
+    });
+    const redetect = body.querySelector('[data-mag-redetect]');
+    if (redetect) redetect.onclick = () => runMagpieDetect(st);
+    const url = body.querySelector('#magRemoteUrl');
+    const key = body.querySelector('#magApiKey');
+    if (url) url.addEventListener('input', () => { mg.remoteUrl = url.value.trim(); });
+    if (key) key.addEventListener('input', () => { mg.apiKey = key.value; });
+    const test = body.querySelector('[data-mag-test]');
+    if (test) test.onclick = async () => {
+      mg.test = 'testing';
+      mg.error = '';
+      renderProvModal();
+      try {
+        const addr = mg.mode === 'local' ? ((mg.detected && mg.detected.base_url) || 'http://127.0.0.1:3425/v1') : mg.remoteUrl;
+        if (!addr) throw new Error('请填写远程 Magpie 地址');
+        const result = await invoke('magpie_connect', { addr, key: mg.mode === 'remote' ? mg.apiKey : null });
+        mg.result = result;
+        mg.test = 'ok';
+        mg.enabled = {};
+        result.models.forEach((model, index) => { mg.enabled[index] = model.default_import !== false; });
+        if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
+      } catch (error) {
+        mg.test = 'fail';
+        mg.error = String(error);
+      }
+      renderProvModal();
+    };
+    body.querySelectorAll('[data-mag-model]').forEach((button) => {
+      button.onclick = () => {
+        const index = Number(button.dataset.magModel);
+        mg.enabled[index] = !(mg.enabled[index] !== false);
+        renderProvModal();
+      };
+    });
+    if (mg.mode === 'local' && !mg.detected && mg.detect !== 'checking') runMagpieDetect(st);
+  }
+
+  let provModalState = null;
+  window.provModalState = provModalState;
+  function modalDefinitions() {
+    const showMore = provModalState && provModalState.showMore;
+    return (providerDefs.length ? providerDefs : []).filter((definition) => showMore || !definition.folded);
+  }
+  function modalSelectedDefinition() {
+    return (providerDefs.length ? providerDefs : []).find((definition) => definition.kind === provModalState.defKey) || null;
+  }
+  function renderProvModal() {
+    const st = provModalState;
+    if (!st) return;
+    window.provModalState = st;
+    const steps = $('#provSteps');
+    if (steps) steps.innerHTML = ['Provider', 'Identity', 'Config'].map((name, index) => '<div class="prov-step' + (index === st.step ? ' cur' : index < st.step ? ' done' : '') + '"><span class="prov-step-num">' + (index < st.step ? '✓' : index + 1) + '</span><span>' + name + '</span></div>').join('');
+    const body = $('#provStepBody');
+    if (!body) return;
+    let html = '';
+    if (st.step === 0) {
+      html = '<div class="prov-opt-grid">' + modalDefinitions().map((definition) => {
+        const selected = definition.kind === st.defKey;
+        return '<button class="prov-opt' + (selected ? ' sel' : '') + '" data-prov-opt="' + esc(definition.kind) + '">' + providerLogoFrom(definition) +
+          '<span class="onm">' + esc(definition.name) + '</span>' +
+          (definition.early_access ? '<span class="prov-tag">Early Access</span>' : '') +
+          '<span class="prov-opt-check"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span></button>';
+      }).join('') + '</div>';
+      const anyFolded = (providerDefs || []).some((definition) => definition.folded);
+      if (anyFolded && !st.showMore) html += '<button class="prov-show-more" data-prov-more>Show more</button>';
+    } else if (st.step === 1) {
+      const definition = modalSelectedDefinition();
+      html = '<div class="prov-form-row"><div><div class="ft">Label</div><div class="fd">这个实例的显示名称</div></div>' +
+        '<input class="prov-input" id="provLabel" value="' + esc(st.label || (definition ? definition.name : '')) + '" aria-label="Label"></div>' +
+        '<div class="prov-form-row"><div><div class="ft">Instance ID</div><div class="fd">唯一标识，仅小写字母、数字与连字符</div></div>' +
+        '<input class="prov-input mono" id="provInstanceId" value="' + esc(st.instanceId || (definition ? definition.kind : '')) + '" aria-label="Instance ID"></div>' +
+        '<div class="prov-form-row"><div><div class="ft">Accent color</div><div class="fd">列表中标识这个实例的颜色</div></div>' +
+        '<span class="prov-color-wrap"><input type="color" class="prov-color" id="provColor" value="' + st.color + '" aria-label="Accent color">' +
+        '<input class="prov-input mono" id="provColorHex" value="' + st.color + '" style="width:96px" aria-label="Accent color hex"></span></div>';
+    } else {
+      const definition = modalSelectedDefinition();
+      if (definition && definition.kind === 'magpie') {
+        html = magpieConfigHtml(st);
+      } else if (definition && definition.cli) {
+        html = '<div class="prov-form-row"><div><div class="ft">binaryPath</div><div class="fd">' + esc(definition.name) + ' CLI 的可执行文件路径，留空则从 PATH 与已知安装目录查找</div></div>' +
+          '<input class="prov-input mono" id="provBinary" value="' + esc(st.binaryPath) + '" placeholder="' + esc(definition.binary) + '" aria-label="可执行文件路径"></div>' +
+          '<div class="prov-form-row"><div><div class="ft">环境变量</div><div class="fd">添加后可在编辑器 Environment 中继续配置</div></div><span class="prov-status-val">未设置</span></div>';
+      } else {
+        html = '<div class="prov-noconfig">' + esc(definition ? definition.name : '') + ' 无需额外配置。<br>添加后将通过注册表发现可用的模型。</div>';
+      }
+    }
+    body.innerHTML = html;
+    const back = $('#provBack');
+    if (back) { back.style.display = st.step === 0 ? 'none' : ''; back.textContent = 'Back'; }
+    const next = $('#provNext');
+    if (next) next.textContent = st.step === 2 ? '添加实例' : 'Next';
+    body.querySelectorAll('[data-prov-opt]').forEach((element) => {
+      element.onclick = () => {
+        st.defKey = element.dataset.provOpt;
+        st.label = '';
+        st.instanceId = '';
+        st.binaryPath = '';
+        st.magpie = magpieStateInit();
+        renderProvModal();
+      };
+    });
+    const more = body.querySelector('[data-prov-more]');
+    if (more) more.onclick = () => { st.showMore = true; renderProvModal(); };
+    const color = body.querySelector('#provColor');
+    const hex = body.querySelector('#provColorHex');
+    if (color && hex) {
+      color.addEventListener('input', () => { st.color = color.value; hex.value = color.value; });
+      hex.addEventListener('change', () => {
+        if (/^#[0-9a-fA-F]{6}$/.test(hex.value.trim())) { st.color = hex.value.trim(); color.value = st.color; }
+      });
+    }
+    if (st.step === 2 && st.defKey === 'magpie') bindMagpieConfig(body, st);
+  }
+  function collectProvModal() {
+    const st = provModalState;
+    if (!st) return;
+    const label = $('#provLabel');
+    const instance = $('#provInstanceId');
+    const binary = $('#provBinary');
+    if (label) st.label = label.value.trim();
+    if (instance) st.instanceId = instance.value.trim();
+    if (binary) st.binaryPath = binary.value.trim();
+    const url = $('#magRemoteUrl');
+    const key = $('#magApiKey');
+    if (url && st.magpie) st.magpie.remoteUrl = url.value.trim();
+    if (key && st.magpie) st.magpie.apiKey = key.value;
+  }
+  window.openProvModal = function (root) {
+    provModalState = { step: 0, defKey: 'codex', showMore: false, label: '', instanceId: '', color: '#1F1F1F', binaryPath: '', magpie: magpieStateInit(), root };
+    window.provModalState = provModalState;
+    const overlay = $('#provOverlay');
+    if (overlay) overlay.classList.add('open');
+    renderProvModal();
+  };
+  window.closeProvModal = function () {
+    const overlay = $('#provOverlay');
+    if (overlay) overlay.classList.remove('open');
+  };
+  window.renderProvModal = renderProvModal;
+  window.bindMagpieConfig = bindMagpieConfig;
+
+  const cancelButton = $('#provCancel');
+  if (cancelButton) {
+    const clone = cancelButton.cloneNode(true);
+    cancelButton.replaceWith(clone);
+    clone.onclick = () => window.closeProvModal();
+  }
+  const overlay = $('#provOverlay');
+  if (overlay) overlay.addEventListener('click', (event) => { if (event.target === overlay) window.closeProvModal(); });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && overlay && overlay.classList.contains('open')) window.closeProvModal();
+  });
+  const backButton = $('#provBack');
+  if (backButton) {
+    const clone = backButton.cloneNode(true);
+    backButton.replaceWith(clone);
+    clone.onclick = () => {
+      collectProvModal();
+      if (provModalState && provModalState.step > 0) { provModalState.step--; renderProvModal(); }
+    };
+  }
+  const nextButton = $('#provNext');
+  if (nextButton) {
+    const clone = nextButton.cloneNode(true);
+    nextButton.replaceWith(clone);
+    clone.onclick = async () => {
+      const st = provModalState;
+      if (!st) return;
+      collectProvModal();
+      if (st.step < 2) { st.step++; renderProvModal(); return; }
+      const definition = modalSelectedDefinition();
+      if (!definition) return;
+      if (definition.kind === 'magpie' && (!st.magpie.result || st.magpie.test !== 'ok')) {
+        toast('请先测试连接，确认 Magpie 真实模型已导入');
+        return;
+      }
+      const label = st.label || definition.name;
+      const lower = ((st.instanceId || definition.kind).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')) || definition.kind;
+      try {
+        const snapshot = await invoke('provider_add', {
+          kind: definition.kind,
+          label,
+          instanceId: lower,
+          accentColor: st.color,
+          executable: definition.kind === 'magpie' ? null : (st.binaryPath || null)
+        });
+        providers = snapshot.providers || [];
+        selectedProviderId = providers.some((provider) => provider.instance_id === lower) ? lower : (providers.find((provider) => provider.kind === definition.kind) || {}).instance_id || '';
+        providerModelQuery = '';
+        window.closeProvModal();
+        const root = st.root;
+        if (root) renderProviders(root);
+        if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
+        toast('已添加提供方「' + label + '」');
+      } catch (error) { toast(error); }
+    };
+  }
+
+  // ---------- real update indicator ----------
+  const oldUpdate = $('#updateBtn');
+  if (oldUpdate) {
+    const button = oldUpdate.cloneNode(true);
+    oldUpdate.replaceWith(button);
+    const ico = button.querySelector('#updateIco');
+    const pct = button.querySelector('#updatePct');
+    const dot = button.querySelector('#updateDot');
+    const tip = button.querySelector('#updateTip');
+    const show = () => { button.classList.add('show'); button.removeAttribute('aria-hidden'); button.tabIndex = 0; };
+    const hide = () => { button.classList.remove('show'); button.setAttribute('aria-hidden', 'true'); button.tabIndex = -1; };
+    const setTip = (text) => { if (tip) tip.textContent = text; button.setAttribute('aria-label', text); };
+    const render = (status) => {
+      if (!status) return hide();
+      const phase = status.phase || '';
+      const available = status.available_version || '';
+      if (!available && !['available', 'downloading', 'pending_restart', 'pending_system', 'verifying', 'installing'].includes(phase)) { hide(); return; }
+      show();
+      if (dot) dot.hidden = phase !== 'available';
+      if (pct) pct.hidden = phase !== 'downloading';
+      if (phase === 'downloading') {
+        const percent = status.total ? Math.floor((status.downloaded || 0) / Math.max(1, status.total) * 100) : 0;
+        if (pct) pct.textContent = percent + '%';
+        setTip('正在下载 ' + available + '… ' + percent + '%');
+      } else if (phase === 'pending_restart' || phase === 'pending_system') {
+        setTip('下载完成，点击重启更新');
+      } else if (phase === 'available') {
+        setTip('发现 ' + available + ' 版本，点击升级');
+      } else {
+        setTip('正在准备 ' + available);
+      }
+      if (ico) ico.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13V3.5"/><path d="m7.5 8 4.5-4.5L16.5 8"/><path d="M4 16.5v2A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5v-2"/></svg>';
+    };
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      if (typeof window.closeSettings === 'function') window.closeSettings();
+      try {
+        const status = await invoke('update_status');
+        if (status.phase === 'available') { render(await invoke('download_update')); }
+        else if (status.phase === 'pending_restart' || status.phase === 'pending_system') { await invoke('install_update'); }
+        else if (status.available_version) { render(await invoke('download_update')); }
+      } catch (error) { toast(error); }
+    });
+    invoke('update_status').then(render).catch(() => hide());
+    if (tauri.event && tauri.event.listen) tauri.event.listen('update-status', (event) => render(event.payload)).catch(() => {});
+  }
+
+})();

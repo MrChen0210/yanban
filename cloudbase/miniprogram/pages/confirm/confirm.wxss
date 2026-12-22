@@ -1,0 +1,104 @@
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 96rpx 40rpx 48rpx;
+  box-sizing: border-box;
+  background: #ffffff;
+}
+.brand {
+  font-size: 28rpx;
+  color: #52687f;
+  letter-spacing: 2rpx;
+  margin-bottom: 64rpx;
+}
+.card {
+  width: 100%;
+  max-width: 620rpx;
+  background: #f7f9fc;
+  border: 1rpx solid #e3eaf5;
+  border-radius: 40rpx;
+  padding: 64rpx 48rpx 48rpx;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.logo {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: 28rpx;
+  background: #274b73;
+  color: #ffffff;
+  font-size: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 32rpx;
+}
+.title {
+  font-size: 40rpx;
+  font-weight: 600;
+  color: #1f2a37;
+  margin-bottom: 20rpx;
+}
+.desc {
+  font-size: 27rpx;
+  color: #52687f;
+  line-height: 1.7;
+  margin-bottom: 48rpx;
+}
+.primary {
+  width: 100%;
+  height: 92rpx;
+  line-height: 92rpx;
+  border-radius: 999rpx;
+  background: #2e6be6;
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 600;
+  margin-bottom: 20rpx;
+}
+.primary[disabled] {
+  opacity: .55;
+}
+.ghost {
+  width: 100%;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 999rpx;
+  background: transparent;
+  color: #52687f;
+  font-size: 29rpx;
+}
+.icon {
+  width: 112rpx;
+  height: 112rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64rpx;
+  font-weight: 700;
+  margin-bottom: 32rpx;
+}
+.icon.ok { background: #e8f5ee; color: #12805c; }
+.icon.warn { background: #fff4e5; color: #b76e00; }
+.spinner {
+  width: 64rpx;
+  height: 64rpx;
+  border: 6rpx solid #dbe5f3;
+  border-top-color: #2e6be6;
+  border-radius: 50%;
+  animation: spin .9s linear infinite;
+  margin-bottom: 32rpx;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.foot {
+  margin-top: auto;
+  padding-top: 64rpx;
+  font-size: 23rpx;
+  color: #98a7ba;
+}

@@ -13,8 +13,8 @@ pub struct AgencyPackage {pub schema_version:u32,pub revision:String,pub experts
 pub fn agency_package()->&'static AgencyPackage {static PACK:OnceLock<AgencyPackage>=OnceLock::new();PACK.get_or_init(||{use std::io::Read;let mut data=String::new();flate2::read::GzDecoder::new(&include_bytes!(concat!(env!("OUT_DIR"),"/experts.json.gz"))[..]).take(8*1024*1024).read_to_string(&mut data).expect("validated compressed agency package");serde_json::from_str(&data).expect("validated agency package")})}
 pub fn agency_experts()->&'static [Expert] {&agency_package().experts}
 #[derive(Clone,Serialize)]
-pub struct ExpertCard {pub id:String,pub name:String,pub description:String,pub emoji:String,pub department:String,pub department_name:String,pub tags:Vec<String>,pub version:String,pub builtin:bool,pub source_package:Option<String>,pub last_used_at_ms:Option<u64>}
-impl ExpertCard {pub fn new(e:&Expert,last:Option<u64>)->Self{Self{id:e.id.clone(),name:e.name.clone(),description:e.description.clone(),emoji:e.emoji.clone(),department:if e.department.is_empty(){"custom".into()}else{e.department.clone()},department_name:department_name(&e.department).into(),tags:e.tags.clone(),version:e.version.clone(),builtin:e.builtin,source_package:e.source.as_ref().map(|s|s.package.clone()),last_used_at_ms:last}}}
+pub struct ExpertCard {pub id:String,pub name:String,pub original_name:String,pub description:String,pub emoji:String,pub department:String,pub department_name:String,pub tags:Vec<String>,pub version:String,pub builtin:bool,pub source_package:Option<String>,pub last_used_at_ms:Option<u64>,pub usage_count:u64,pub downloaded:bool}
+impl ExpertCard {pub fn new(e:&Expert,last:Option<u64>)->Self{Self{id:e.id.clone(),name:e.name.clone(),original_name:e.source.as_ref().and_then(|s|s.path.rsplit('/').next()).map(|f|f.trim_end_matches(".md").to_string()).unwrap_or_default(),description:e.description.clone(),emoji:e.emoji.clone(),department:if e.department.is_empty(){"custom".into()}else{e.department.clone()},department_name:department_name(&e.department).into(),tags:e.tags.clone(),version:e.version.clone(),builtin:e.builtin,source_package:e.source.as_ref().map(|s|s.package.clone()),last_used_at_ms:last,usage_count:0,downloaded:false}}}
 /// Tolerant catalogue query. Unknown fields, `null` values, common field aliases
 /// and a whole-`null` payload all degrade to a well-formed default query instead
 /// of failing the paired-MCP call. Field-level mistakes never abort the search.
@@ -52,18 +52,18 @@ impl<'de> Deserialize<'de> for CatalogQuery {
 #[derive(Serialize)]
 pub struct CatalogPage {pub total:usize,pub matched:usize,pub offset:usize,pub matched_ids:Vec<String>,pub items:Vec<ExpertCard>}
 fn truncate_chars(s:&str,max:usize)->String{if s.chars().count()<=max{s.to_owned()}else{s.chars().take(max).collect()}}
-pub fn query_catalog<'a>(items:impl Iterator<Item=&'a Expert>,recent:&BTreeMap<String,u64>,q:&CatalogQuery)->Result<CatalogPage,String>{
+pub fn query_catalog<'a>(items:impl Iterator<Item=&'a Expert>,recent:&BTreeMap<String,u64>,usage:&BTreeMap<String,u64>,downloaded:&BTreeSet<String>,q:&CatalogQuery)->Result<CatalogPage,String>{
     // Reasonable fallbacks instead of hard errors: bound paging, keep only known
     // sort keys (unknown => name order), cap free-text lengths.
-    let sort=match q.sort.as_str(){"recent"|"name"|"department"=>q.sort.as_str(),_=>""};
+    let sort=match q.sort.as_str(){"recent"|"name"|"department"|"hot"|"latest"=>q.sort.as_str(),_=>""};
     let limit=if q.limit==0{40}else{q.limit.min(100)};
     let offset=q.offset.min(10_000);
     let search=truncate_chars(&q.search,256);
     let department=truncate_chars(&q.department,80);
     let words=search.to_lowercase().split_whitespace().map(str::to_owned).collect::<Vec<_>>();let all=items.collect::<Vec<_>>();let total=all.len();
-    let mut found=all.into_iter().filter(|e|(!q.mine||!e.builtin)&&(department.is_empty()||department==e.department)&&words.iter().all(|w|format!("{} {} {} {} {}",e.name,e.description,e.tags.join(" "),department_name(&e.department),e.department).to_lowercase().contains(w))).collect::<Vec<_>>();
-    found.sort_by(|a,b|{let primary=match sort{"recent"=>recent.get(&b.id).cmp(&recent.get(&a.id)),"department"=>a.department.cmp(&b.department),_=>std::cmp::Ordering::Equal};primary.then_with(||a.name.cmp(&b.name)).then_with(||a.id.cmp(&b.id))});
-    let matched=found.len();let matched_ids=found.iter().map(|e|e.id.clone()).collect();Ok(CatalogPage{total,matched,offset,matched_ids,items:found.into_iter().skip(offset).take(limit).map(|e|ExpertCard::new(e,recent.get(&e.id).copied())).collect()})
+    let mut found=all.into_iter().filter(|e|{let original=e.source.as_ref().map(|s|s.path.replace('/'," ")).unwrap_or_default();(!q.mine||!e.builtin)&&(department.is_empty()||department==e.department)&&words.iter().all(|w|format!("{} {} {} {} {} {}",e.name,e.description,e.tags.join(" "),department_name(&e.department),e.department,original).to_lowercase().contains(w))}).collect::<Vec<_>>();
+    found.sort_by(|a,b|{let primary=match sort{"recent"=>recent.get(&b.id).cmp(&recent.get(&a.id)),"hot"=>usage.get(&b.id).unwrap_or(&0).cmp(usage.get(&a.id).unwrap_or(&0)).then_with(||recent.get(&b.id).cmp(&recent.get(&a.id))),"latest"=>a.source.as_ref().map(|s|s.path.as_str()).cmp(&b.source.as_ref().map(|s|s.path.as_str())).reverse(),"department"=>a.department.cmp(&b.department),_=>std::cmp::Ordering::Equal};primary.then_with(||a.name.cmp(&b.name)).then_with(||a.id.cmp(&b.id))});
+    let matched=found.len();let matched_ids=found.iter().map(|e|e.id.clone()).collect();Ok(CatalogPage{total,matched,offset,matched_ids,items:found.into_iter().skip(offset).take(limit).map(|e|{let mut card=ExpertCard::new(e,recent.get(&e.id).copied());card.usage_count=*usage.get(&e.id).unwrap_or(&0);card.downloaded=downloaded.contains(&e.id);card}).collect()})
 }
 
 #[derive(Serialize)]

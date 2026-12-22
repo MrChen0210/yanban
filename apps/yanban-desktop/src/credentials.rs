@@ -5,6 +5,11 @@ use std::path::PathBuf;
 
 const FILE_NAME: &str = "xingchi-credentials-v1.json";
 
+/// Reuse the same Windows DPAPI protection for the auth refresh token.
+pub fn protect_secret(bytes: &[u8]) -> Result<Vec<u8>, String> { dpapi::protect(bytes) }
+pub fn unprotect_secret(bytes: &[u8]) -> Result<Vec<u8>, String> { dpapi::unprotect(bytes) }
+pub fn replace_secret_file(source: &std::path::Path, destination: &std::path::Path) -> Result<(), String> { dpapi::replace_file(source, destination) }
+
 #[derive(Serialize, Deserialize)]
 struct StoredCredentials {
     schema_version: u8,

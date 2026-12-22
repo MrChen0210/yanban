@@ -26,8 +26,15 @@ fn sample_task() -> SessionTask {
         archived_at_ms: None,
         title_override: None,
         schedule_id: None,
-            system_prompt: String::new(),
-            team_run: None,
+        system_prompt: String::new(),
+        team_run: None,
+        compacted_summary: String::new(),
+        compacted_count: 0,
+        context_system_tokens: 0,
+        context_tools_tokens: 0,
+        context_connectors_tokens: 0,
+        context_skills_tokens: 0,
+        context_extended: false,
         selection: Selection { expert_id: "coder".into(), skill_ids: vec!["code-review".into()], connector_ids: vec!["filesystem".into()] },
         library_item_ids: vec![],
         messages: vec![
@@ -37,11 +44,13 @@ fn sample_task() -> SessionTask {
         created_at_ms: 1,
         updated_at_ms: 2,
         revision: 1,
+        started_at_ms: Some(1),
+        finished_at_ms: Some(2),
     }
 }
 
 #[test]
-fn session_schema_6_is_identical_for_windows_and_android() {
+fn session_schema_8_is_identical_for_windows_and_android() {
     let snapshot = SessionSnapshot {
         paired_requests: Vec::new(),
         recent: Default::default(),
@@ -51,7 +60,7 @@ fn session_schema_6_is_identical_for_windows_and_android() {
         tasks: vec![sample_task()],
     };
     let value = serde_json::to_value(&snapshot).unwrap();
-    assert_eq!(value["schema_version"], 7);
+    assert_eq!(value["schema_version"], 8);
     assert_eq!(value["tasks"][0]["generation"]["text"], "");
     assert_eq!(value["tasks"][0]["context"]["before"], 0);
     assert!(value["tasks"][0]["failure"].is_null());
@@ -64,7 +73,7 @@ fn session_schema_6_is_identical_for_windows_and_android() {
     assert_eq!(value["tasks"][0]["selection"]["expert_id"], "coder");
     assert_eq!(value["tasks"][0]["messages"][0]["role"], "user");
     assert_eq!(value["tasks"][0]["verdict"]["passed"], true);
-    for key in ["task_id", "project_id", "title", "status", "channel_id", "model", "parent_task_id", "depth", "verdict", "acceptance_for", "pinned", "archived_at_ms", "title_override", "schedule_id", "selection", "library_item_ids", "messages", "created_at_ms", "updated_at_ms", "revision"] {
+    for key in ["task_id", "project_id", "title", "status", "channel_id", "model", "parent_task_id", "depth", "verdict", "acceptance_for", "pinned", "archived_at_ms", "title_override", "schedule_id", "selection", "library_item_ids", "messages", "created_at_ms", "updated_at_ms", "revision", "started_at_ms", "finished_at_ms"] {
         assert!(value["tasks"][0].get(key).is_some(), "missing session task field {key}");
     }
 

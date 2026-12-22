@@ -2,6 +2,7 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-env-changed=YANBAN_DESKTOP_PAYLOAD");
+    println!("cargo:rerun-if-env-changed=YANBAN_VOXCPM2_CLI");
     println!("cargo:rerun-if-env-changed=YANBAN_SETUP_PROFILE");
     println!("cargo:rerun-if-env-changed=YANBAN_SETUP_VERSION");
     println!("cargo:rustc-check-cfg=cfg(setup_acceptance)");
@@ -22,6 +23,36 @@ fn main() {
         fs::copy(source, payload).expect("copy desktop payload into installer");
     } else {
         fs::write(payload, []).expect("write empty development payload");
+    }
+    // 任务21：voxcpm2-cli 随包分发（可选载荷，未提供时为空，界面如实回退 SAPI）
+    let voxcpm = out.join("voxcpm2-cli.bin");
+    let voxcpm_source = env::var_os("YANBAN_VOXCPM2_CLI").map(PathBuf::from).or_else(|| {
+        let bundled = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"))
+            .join("../yanban-desktop/voice-engine/voxcpm2-cli.exe");
+        bundled.is_file().then_some(bundled)
+    });
+    if let Some(source) = voxcpm_source {
+        println!("cargo:rerun-if-changed={}", source.display());
+        fs::copy(source, voxcpm).expect("copy voxcpm2-cli into installer");
+    } else {
+        fs::write(voxcpm, []).expect("write empty voxcpm payload");
+    }
+    // 任务23：五个运行库随包；未提供时为空，安装器跳过（保留真实回退 SAPI）。
+    let dlls = ["ggml-base.dll", "ggml-cpu.dll", "ggml.dll", "llama-common.dll", "llama.dll"];
+    let voice_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"))
+        .join("../yanban-desktop/voice-engine");
+    for name in dlls {
+        let target = out.join(format!("voxcpm-{name}.bin"));
+        let source = env::var_os("YANBAN_VOXCPM2_CLI").map(PathBuf::from)
+            .and_then(|path| path.parent().map(|parent| parent.join(name)))
+            .filter(|path| path.is_file())
+            .unwrap_or_else(|| voice_dir.join(name));
+        if source.is_file() {
+            println!("cargo:rerun-if-changed={}", source.display());
+            fs::copy(&source, &target).unwrap_or_else(|error| panic!("copy {name} into installer: {error}"));
+        } else {
+            fs::write(&target, []).expect("write empty voxcpm dll payload");
+        }
     }
     #[cfg(windows)]
     {

@@ -54,21 +54,13 @@ pub struct Entry {
 }
 pub fn catalog() -> Vec<Entry> {
     [
+      ("github","GitHub","开发","仓库、Issue、PR 只读查询（与本地 Git 卡分开）","https://docs.github.com/en/rest","可保存细粒度只读 Token（系统加密，不回显），或按 GitHub 官方 OAuth 应用流程获取授权。无凭据时显示「受限」：启用公开只读模式仅访问公共仓库，不能访问私有数据。","官方 REST API；独立 Rust 只读适配，参考 github/github-mcp-server（MIT）；无凭据标记受限",true,"ready"),
       ("tencent-docs","腾讯文档","办公","在线文档与表格","https://docs.qq.com/open/","官方开放生态与 OAuth；需要开发者应用及用户授权。研伴尚未内置腾讯文档官方接入（无应用资格/OAuth 回调），暂为「待接入」；可配置已获准的 MCP 地址，使用本机安全引用。","官方开放生态已核实；待接入：无应用/授权，未内置读取用户文档",true,"pending_integration"),
-      ("qq-mail","QQ 邮箱","办公","邮件读取、搜索与整理","https://wx.mail.qq.com/","WorkBuddy 官方列有此条目，其扫码授权属于 WorkBuddy 应用，研伴不能复用。需本应用官方接入资格或自有 MCP 邮件服务；未授权前不读取邮件，暂为「待接入」。","官方邮箱服务存在；待接入：研伴尚无应用 OAuth 资格，默认未配置",true,"pending_integration"),
-      ("netease-mail","网易邮箱","办公","邮件搜索与整理","https://mail.163.com/","当前不内置网易邮箱 OAuth/IMAP 凭据。研伴尚未内置官方接入，暂为「待接入」；可使用组织审核的 MCP 邮件服务与本机安全凭据引用，连接状态以实际握手和工具发现为准。","待接入：无内置 OAuth/IMAP；未握手保持未配置",true,"pending_integration"),
-      ("xiaodou-mcp","小豆 MCP","资料库","其他资料库配对入口","","服务地址和授权由用户或组织提供。研伴只保存安全引用，连接状态以真实握手和工具发现为准。","目录项已加入；未提供地址时保持未配置",true,"byo_mcp"),
-      ("lexiang","腾讯乐享","办公","企业知识库检索","https://lexiangla.com/","需企业知识库账号、租户权限及官方 MCP/应用授权；使用组织提供的地址和安全引用。无账号时不连接。","WorkBuddy 官方连接器目录已核实；需企业授权",true,"byo_mcp"),
-      ("tapd","TAPD","办公","项目需求、缺陷与任务查询","https://www.tapd.cn/help/view#1120003271001000002","需 TAPD 企业管理员开通 API 账号及权限。接入企业提供的 MCP 服务，凭据通过环境变量引用，不复用 WorkBuddy 授权。","官方开放 API 入口及 WorkBuddy 目录条目已核实；需企业账号",true,"byo_mcp"),
-      ("tencent-drive","腾讯网盘","办公","云端文件与团队资料","https://pan.tencent.com/","需确认具体网盘产品的企业账号、应用资格与官方接口。当前没有研伴可用的授权服务，不模拟扫码登录。","WorkBuddy 目录存在此条目；本应用无可验证授权服务，不可用",false,"unavailable"),
-      ("tencent-meeting","腾讯会议","办公","会议、录制与纪要","https://meeting.tencent.com/","官方 Skill/开放平台需个人 Token 或企业应用授权；将授权 MCP 地址及环境变量引用填入配置。","官方授权接入说明已核实；无个人/企业资格不连接",true,"byo_mcp"),
-      ("wecom","企业微信","办公","企业应用与群机器人","https://developer.work.weixin.qq.com/document/path/90664","管理员创建企业应用或群机器人，按官方权限接入 MCP。Webhook URL 是密钥，必须放入安全引用，禁止粘贴到地址字段。发送消息逐次确认。","官方应用/机器人 API 已核实；需管理员或群资格",true,"byo_mcp"),
-      ("qq","QQ","沟通","QQ 开放平台机器人","https://q.qq.com/wiki/","仅官方审核的机器人应用与授权场景；不提供个人 QQ 聊天记录或模拟登录。当前没有合格应用，标记不可用。","机器人开放平台存在；当前无应用资格，不支持个人聊天读取",false,"unavailable"),
-      ("yuanbao","腾讯元宝","办公","腾讯元宝账号能力","https://yuanbao.tencent.com/","本次公开资料未核实可供第三方通用调用的元宝账号 API。不可用；不使用逆向接口、Cookie 或模拟登录。混元 API 与元宝账号不是同一服务。","未核实通用官方账号 API；不可用",false,"unavailable"),
-      ("tencent-cloud","腾讯云","云服务","云 API 与官方 MCP 生态","https://cloud.tencent.com/document/product/1278","为子账号授予最小只读 CAM 权限，配置官方/自有 MCP 服务，SecretId/SecretKey 仅以环境变量引用传递；创建/删除云资源需分别确认。","官方云 API 3.0 已核实；需要 CAM 账号及服务权限",true,"byo_mcp"),
+      ("qq-mail","QQ 邮箱","办公","邮件读取、搜索与整理","https://wx.mail.qq.com/","需本应用官方接入资格或自有 MCP 邮件服务；未授权前不读取邮件，暂为「待接入」。","官方邮箱服务存在；待接入：研伴尚无应用 OAuth 资格，默认未配置",true,"pending_integration"),
+      ("tencent-cloud","腾讯云 CloudBase","云服务","云函数、数据库与云存储","https://cloud.tencent.com/document/product/876","为子账号授予最小权限，绑定 CloudBase 环境后使用官方/自有 MCP 服务；SecretId/SecretKey 仅以环境变量引用传递，创建/删除云资源需分别确认。","官方 CloudBase 文档已核实；需要账号与环境绑定",true,"byo_mcp"),
+      ("firecrawl","Firecrawl","资料采集","搜索、抓取与整站爬取转 Markdown 喂知识库（可选，AGPL 代码不内置打包）","https://firecrawl.dev/","可选连接器：通过 MCP 云服务或自托管地址接入。云服务需在系统凭据库保存 Firecrawl API Key，地址默认 https://api.firecrawl.dev；自托管填写自己的 MCP 地址。未配置 Key 时如实标注未配置，不假装可用。","未配置：需 Firecrawl API Key 或自托管 MCP 地址；代码不随研伴打包",true,"byo_mcp"),
       ("filesystem","本地文件","本地","工作文件夹内列目录、读文件；写入与删除分别确认","https://modelcontextprotocol.io/specification/2025-11-25/server/tools","选择工作文件夹后测试连接。路径、链接和敏感文件均经 Rust 沙箱校验；模型只能调用已启用的工具。","内置 Rust MCP 服务，无需账号",true,"ready"),
       ("git","Git","开发","读取本机仓库与多分支信息（只读，本地 Git 卡与 GitHub 卡分开）","https://git-scm.com/docs","选择本机 Git 工作树后进行真实探测：真实检测仓库、当前分支与工作区状态。仅提供只读分支/当前分支/工作区状态工具，未连接时不显示工具，不提供 push 等破坏性操作。","本机 Git 连接器；状态与分支来自实际探测",true,"ready"),
-      ("github","GitHub","开发","仓库、Issue、PR 只读查询（远端，与本地 Git 卡分开）","https://docs.github.com/en/rest","可保存细粒度只读 Token（系统加密，不回显），或按 GitHub 官方 OAuth 应用流程获取授权。无凭据时显示「受限」：启用公开只读模式仅访问公共仓库，不能访问私有数据。","官方 REST API；独立 Rust 只读适配，参考 github/github-mcp-server（MIT）；无凭据标记受限",true,"ready"),
     ].into_iter().map(|(id,name,category,description,official_url,guide,api_status,available,readiness)|Entry{id:id.into(),name:name.into(),category:category.into(),description:description.into(),official_url:official_url.into(),guide:guide.into(),api_status:api_status.into(),available,readiness:readiness.into()}).collect()
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -278,6 +270,13 @@ pub fn local_tools() -> Vec<Tool> {
             json!({"path":{"type":"string"}}),
             &["path"],
             "destructive",
+        ),
+        tool(
+            "run_command",
+            "在工作文件夹内执行命令并返回 stdout/stderr；命令原文进入权限审批，删除/格式化/关机/注册表/网络外发/系统目录写入等危险命令不会被自动批准",
+            json!({"command":{"type":"string"},"cwd":{"type":"string"}}),
+            &["command"],
+            "write",
         ),
     ]
 }

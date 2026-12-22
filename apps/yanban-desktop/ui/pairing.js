@@ -8,15 +8,15 @@ window.mountPairing = (root) => {
     '<div id="pair-ask" hidden>解绑后，原助理将失去访问权。<button class="text-button" id="pair-revoke">确认解绑</button><button class="text-button" id="pair-keep">取消</button></div>'+
     '<div class="pair-tabs" role="group" aria-label="连接方式"><button id="pair-local" aria-pressed="true">本机直连</button><button id="pair-cloud" aria-pressed="false">跨设备中继</button></div>'+
     '<label id="pair-target" hidden>中继地址<input id="pair-address" placeholder="主机名或 IP:3473" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="260"></label>'+
-    '<p id="pair-hint"></p><div class="pair-ticket" id="pair-ticket" hidden><img id="pair-qr" alt="研伴一次性配对二维码"><div><strong>一次性配对码</strong><div id="pair-code" dir="ltr"></div><div id="pair-expiry"></div><button class="text-button" id="pair-copy">复制配对码</button></div></div>'+
+    '<p id="pair-hint"></p><div class="pair-ticket" id="pair-ticket" hidden><div><strong>接入指令</strong><div class="pair-instruction-note">指令含专属标识与连接地址、不含配对码。</div><button class="text-button" id="pair-copy-instruction">复制接入指令</button><strong style="margin-top:12px;display:block">8 位配对码</strong><div id="pair-code" dir="ltr"></div><div id="pair-expiry"></div><button class="text-button" id="pair-copy">复制配对码</button></div></div>'+
     '<div class="pair-footer"><button class="pair-primary" id="pair-begin">生成配对码</button><button id="pair-cancel" hidden class="text-button">取消配对</button><span role="status" id="pair-status"></span></div></section>'+
-    '<details class="pair-help"><summary>如何接入 MCP 助理</summary><p>在助理的 MCP 设置中添加标准输入输出服务，命令选 yanban-assistant.exe。也可以选择已安装的研伴桌面程序，参数填 --mcp-assistant。</p><p>让助理调用 pair，扫描二维码或输入配对码和助理名称，在助理端确认授权。跨设备手输时还要填写相同的中继地址。连接会自动恢复，研伴需保持运行。</p><p>换绑在新助理确认后生效。授权仅限研伴业务功能，涉及本机密钥、系统权限和安全确认的操作仍需本人处理。</p></details>');
+    '<details class="pair-help"><summary>如何接入 MCP 助理</summary><p>在助理的 MCP 设置中添加标准输入输出服务，命令选 yanban-assistant.exe。也可以选择已安装的研伴桌面程序，参数填 --mcp-assistant。</p><p>先复制接入指令发给助理（含专属标识与连接地址、不含配对码），再让助理调用 pair 并输入本页单独显示的 8 位配对码和助理名称，在助理端确认授权。配对码 5 分钟内有效，错码 5 次会锁定 10 分钟。跨设备手输时还要填写相同的中继地址。连接会自动恢复，研伴需保持运行。</p><p>换绑在新助理确认后生效。授权仅限研伴业务功能，涉及本机密钥、系统权限和安全确认的操作仍需本人处理。</p></details>');
   const legacy=document.createElement('details');legacy.className='pair-help';legacy.innerHTML='<summary>Muse 本机兼容接口</summary>';
   legacy.append(document.getElementById('muse-status').closest('.settings-card'),document.getElementById('settings-notice'));root.append(legacy);
-  let state=null, cloud=false, busy=false, generation=0, expiry=0, timer;
+  let state=null, cloud=false, busy=false, generation=0, expiry=0, timer, instruction='';
   const savedRelay=()=>{try{return localStorage.getItem('yanban-relay')||''}catch(_){return ''}};
   const setText=(key,value)=>{if($(key).textContent!==value)$(key).textContent=value;};
-  function erase(){expiry=0;$('ticket').hidden=true;$('qr').removeAttribute('src');setText('code','');}
+  function erase(){expiry=0;instruction='';$('ticket').hidden=true;setText('code','');}
   function render(s){
     if(!state){if(s.bound?.relay||!s.local_ready)cloud=true;}
     state=s;
@@ -36,13 +36,14 @@ window.mountPairing = (root) => {
     setText('begin',i?'重新生成':b?'换绑助理':'生成配对码');
     $('begin').disabled=busy||(!cloud&&!s.local_ready);
     if(i){setText('expiry',Math.max(0,Math.ceil((i.expires_ms-Date.now())/1000))+' 秒后失效');setText('status',i.ready?'等待助理确认':cloud?'正在连接中继…':'等待本机端口');}
-    else setText('status',!cloud&&!s.local_ready?'本机端口不可用':b?'再次配对将替换当前助理':'配对码 3 分钟内有效');
+    else setText('status',!cloud&&!s.local_ready?'本机端口不可用':b?'再次配对将替换当前助理':'配对码 5 分钟内有效');
   }
   async function refresh(){const current=generation;if(busy)return;try{const s=await invoke('pairing_status');if(current===generation&&!busy)render(s);}catch(e){setText('status',String(e));}}
   async function run(fn){if(busy)return;busy=true;generation++;$('begin').disabled=true;try{await fn();render(await invoke('pairing_status'));}catch(e){setText('status',String(e));}finally{busy=false;$('begin').disabled=!cloud&&!state?.local_ready;}}
   for(const key of ['local','cloud'])$(key).onclick=()=>run(async()=>{if((key==='cloud')===cloud)return;if(state?.pending)await invoke('pairing_clear',{unbind:false});erase();cloud=key==='cloud';});
-  $('begin').onclick=()=>run(async()=>{const addr=$('address').value.trim();if(cloud&&addr){try{localStorage.setItem('yanban-relay',addr)}catch(_){}}const r=await invoke('pairing_begin',{relay:cloud?addr:null});expiry=r.expires_ms;setText('code',r.code);$('qr').src=r.qr;$('ticket').hidden=false;});
+  $('begin').onclick=()=>run(async()=>{const addr=$('address').value.trim();if(cloud&&addr){try{localStorage.setItem('yanban-relay',addr)}catch(_){}}const r=await invoke('pairing_begin',{relay:cloud?addr:null});expiry=r.expires_ms;instruction=r.instruction||'';setText('code',r.code);$('ticket').hidden=false;});
   $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);setText('copy','已复制');}catch{setText('copy','请选中配对码复制');}setTimeout(()=>setText('copy','复制配对码'),2200);};
+  $('copy-instruction').onclick=async()=>{if(!instruction){setText('copy-instruction','请先生成配对');return}try{await navigator.clipboard.writeText(instruction);setText('copy-instruction','已复制接入指令');}catch{setText('copy-instruction','复制失败，请重试');}setTimeout(()=>setText('copy-instruction','复制接入指令'),2200);};
   $('unbind').onclick=()=>{$('ask').hidden=false;};$('keep').onclick=()=>{$('ask').hidden=true;};
   for(const key of ['cancel','revoke'])$(key).onclick=()=>run(async()=>{await invoke('pairing_clear',{unbind:key==='revoke'});erase();});
   window.PairingPage={open(){clearInterval(timer);refresh();timer=setInterval(()=>{if(!root.getClientRects().length){clearInterval(timer);return;}refresh();},1000);}};

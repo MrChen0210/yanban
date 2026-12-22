@@ -1,0 +1,12 @@
+{
+  "envId": "horizontal-louse",
+  "functionRoot": "./functions",
+  "functions": [
+    {
+      "name": "yanbanAuth",
+      "timeout": 20,
+      "memorySize": 256,
+      "runtime": "Nodejs18.15"
+    }
+  ]
+}

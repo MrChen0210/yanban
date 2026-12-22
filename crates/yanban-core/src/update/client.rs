@@ -1,3 +1,8 @@
+//! Legacy signed-channel updater retained for the core library's deterministic
+//! local-test drill harness and historical API consumers. The desktop shell uses
+//! `auto::AutoUpdater`. Production update traffic is restricted to the official
+//! GitHub release endpoints for this repository; loopback HTTP manifests exist
+//! only for local drills and are never used in production.
 use super::{gate::atomic_json, now_ms, protocol::*};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -11,35 +16,10 @@ use std::{
 /// GitHub API endpoint used to resolve the current release's asset URLs when
 /// the `releases/latest/download/...` alias is not reachable directly.
 const GITHUB_API_RELEASE: &str = "https://api.github.com/repos/MrChen0210/yanban/releases/latest";
-/// Public mirror that proxies GitHub release bytes. It only carries transport:
-/// the Ed25519 manifest/artifact signatures and the SHA-256 digest are still
-/// verified against the pinned trust roots exactly as for direct downloads.
-const GITHUB_MIRROR_PREFIX: &str = "https://gh-proxy.com/";
-const MIRROR_HOST: &str = "gh-proxy.com";
 const CHECK_ATTEMPTS: usize = 3;
 const CHECK_BACKOFF_MS: [u64; 2] = [300, 800];
 const MANIFEST_MAX: usize = 256 * 1024;
 const API_MAX: usize = 512 * 1024;
-
-/// True when `url` is a public mirror URL that wraps an official GitHub release
-/// URL for this repository, e.g.
-/// `https://gh-proxy.com/https://github.com/MrChen0210/yanban/releases/...`.
-fn is_mirror_url(url: &str) -> bool {
-    reqwest::Url::parse(url).ok().is_some_and(|u| {
-        u.scheme() == "https"
-            && u.host_str() == Some(MIRROR_HOST)
-            && u.path().starts_with(&format!("/https://github.com/{UPDATE_REPOSITORY}/releases/"))
-    })
-}
-
-/// Build a mirror transport URL for an official artifact/manifest URL. Only
-/// official GitHub release URLs for this repository are mirrored; anything else
-/// returns `None` so local-test channels keep their single, no-redirect path.
-fn mirror_of(url: &str) -> Option<String> {
-    validate_production_url(url)
-        .is_ok()
-        .then(|| format!("{GITHUB_MIRROR_PREFIX}{url}"))
-}
 
 fn is_production(url: &str) -> bool {
     validate_production_url(url).is_ok()
@@ -243,16 +223,16 @@ impl Updater {
                     && next.fragment().is_none()
                     && next.host_str().is_some_and(|host| {
                         host == "github.com"
-                            || host == MIRROR_HOST
+                            || host == "api.github.com"
                             || host.ends_with(".githubusercontent.com")
                     });
-                // Only the pinned GitHub release origin or a repository mirror
-                // may redirect, and only to GitHub / mirror HTTPS hosts. Local
-                // test channels keep their no-redirect behaviour.
-                let pinned_origin = attempt.previous().first().is_some_and(|initial| {
-                    validate_production_url(initial.as_str()).is_ok()
-                        || is_mirror_url(initial.as_str())
-                });
+                // Only the pinned official GitHub release origin may redirect,
+                // and only to official GitHub HTTPS hosts. Local test channels
+                // keep their no-redirect behaviour.
+                let pinned_origin = attempt
+                    .previous()
+                    .first()
+                    .is_some_and(|initial| validate_production_url(initial.as_str()).is_ok());
                 if allowed_target && pinned_origin {
                     attempt.follow()
                 } else {
@@ -316,13 +296,12 @@ impl Updater {
         Ok(url)
     }
 
-    /// Fetch and validate the release manifest. Direct first; only on failure
-    /// resolve the asset via the GitHub API, then fall back to the gh-proxy
-    /// mirror. Each transport is bounded and retried (300/800 ms backoff); every
-    /// failure records the endpoint and reason for diagnostics.
+    /// Fetch and validate the release manifest from the official endpoint.
+    /// Direct first; only on failure resolve the asset via the GitHub API.
+    /// Each transport is bounded and retried (300/800 ms backoff); every failure
+    /// records the endpoint and reason for diagnostics.
     async fn fetch_manifest(&self, endpoint: &str) -> Result<Vec<u8>> {
         let production = is_production(endpoint);
-        let mirror = mirror_of(endpoint);
         let accept = "application/octet-stream, application/json";
         let mut errors: Vec<String> = Vec::new();
         for attempt in 0..CHECK_ATTEMPTS {
@@ -338,19 +317,13 @@ impl Updater {
                     },
                     Err(e) => errors.push(format!("GitHub API 解析：{e}")),
                 }
-                if let Some(mirror) = &mirror {
-                    match self.fetch_bytes(mirror, 15, accept, MANIFEST_MAX).await {
-                        Ok(bytes) => return Ok(bytes),
-                        Err(e) => errors.push(format!("gh-proxy 镜像 [{mirror}]：{e}")),
-                    }
-                }
             }
             if attempt + 1 < CHECK_ATTEMPTS {
                 tokio::time::sleep(Duration::from_millis(CHECK_BACKOFF_MS[attempt])).await;
             }
         }
         Err(format!(
-            "更新通道连接失败（已尝试 {} 次直连/镜像）：{}",
+            "更新通道连接失败（已尝试 {} 次官方地址）：{}",
             CHECK_ATTEMPTS,
             errors.join("；")
         ))
@@ -467,37 +440,30 @@ impl Updater {
             j.status.phase = Phase::Downloading;
             j.status.error = None;
         })?;
-        // Artifacts use the same transport fallback as the manifest: the official
-        // URL first, then the repository mirror as a byte transport. Signature and
-        // SHA-256 are still checked below exactly as for a direct download.
-        let mut candidates = vec![a.url.clone()];
-        if let Some(mirror) = mirror_of(&a.url) {
-            candidates.push(mirror);
-        }
+        // Artifacts are downloaded only from the official release URL in the
+        // signed manifest. Signature and SHA-256 are checked below.
         let production = is_production(&a.url);
         let mut last = String::new();
         let mut attempt = 0u32;
-        'candidates: for candidate in &candidates {
-            for retry in 0..3 {
-                self.change(|j| {
-                    j.status.retries = attempt;
-                })?;
-                match self.download_attempt(&a, &path, candidate).await {
-                    Ok(()) => {
-                        last.clear();
-                        break 'candidates;
-                    }
-                    Err(e) => {
-                        last = format!("{candidate}：{e}");
-                        attempt += 1;
-                        if retry < 2 {
-                            let delay = if production {
-                                [300u64, 800][retry as usize]
-                            } else {
-                                250 * (retry as u64 + 1)
-                            };
-                            tokio::time::sleep(Duration::from_millis(delay)).await;
-                        }
+        for retry in 0..3 {
+            self.change(|j| {
+                j.status.retries = attempt;
+            })?;
+            match self.download_attempt(&a, &path, &a.url).await {
+                Ok(()) => {
+                    last.clear();
+                    break;
+                }
+                Err(e) => {
+                    last = format!("{}：{e}", a.url);
+                    attempt += 1;
+                    if retry < 2 {
+                        let delay = if production {
+                            [300u64, 800][retry as usize]
+                        } else {
+                            250 * (retry as u64 + 1)
+                        };
+                        tokio::time::sleep(Duration::from_millis(delay)).await;
                     }
                 }
             }
@@ -609,30 +575,38 @@ mod transport_tests {
     use super::*;
 
     #[test]
-    fn mirror_only_for_official_release_urls() {
-        assert!(mirror_of(
+    fn non_official_hosts_are_rejected() {
+        for bad in [
+            "https://example.com/MrChen0210/yanban/releases/latest/download/update-stable.json",
+            "https://proxy.example.com/https://github.com/MrChen0210/yanban/releases/latest/download/update-stable.json",
+            "http://github.com/MrChen0210/yanban/releases/latest/download/update-stable.json",
+            "https://github.com/other/yanban/releases/latest/download/update-stable.json",
+            "https://api.github.com/repos/MrChen0210/yanban/releases/latest",
+        ] {
+            assert!(validate_channel_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn official_release_urls_pass_production_gate() {
+        assert!(is_production(PRODUCTION_UPDATE_ENDPOINT));
+        assert!(validate_production_url(
             "https://github.com/MrChen0210/yanban/releases/download/v1.0.2/yanban-desktop.exe"
         )
-        .is_some_and(|m| m.starts_with(GITHUB_MIRROR_PREFIX)));
-        // Local test channels and foreign hosts must never be mirrored.
-        assert!(mirror_of("http://127.0.0.1:3481/stable.json").is_none());
-        assert!(mirror_of("https://example.com/MrChen0210/yanban/releases/x").is_none());
-    }
-
-    #[test]
-    fn mirror_url_detection_requires_repository_wrapper() {
-        let m = format!(
-            "{GITHUB_MIRROR_PREFIX}https://github.com/MrChen0210/yanban/releases/latest/download/update-stable.json"
-        );
-        assert!(is_mirror_url(&m));
-        assert!(!is_mirror_url("https://gh-proxy.com/https://evil.example/x"));
-        assert!(!is_mirror_url("http://gh-proxy.com/https://github.com/MrChen0210/yanban/releases/x"));
-    }
-
-    #[test]
-    fn production_gate_matches_channel_rules() {
-        assert!(is_production(PRODUCTION_UPDATE_ENDPOINT));
+        .is_ok());
         assert!(!is_production("http://127.0.0.1:3481/stable.json"));
         assert_eq!(CHECK_BACKOFF_MS, [300, 800]);
+    }
+
+    #[test]
+    fn updater_open_rejects_non_official_production_channel() {
+        let dir = std::env::temp_dir().join(format!("yanban-update-open-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut config = production_config();
+        config.endpoint =
+            "https://example.com/MrChen0210/yanban/releases/latest/download/update-stable.json"
+                .into();
+        assert!(Updater::open(dir.clone(), Some(config), "windows", "1.0.0", false).is_err());
+        let _ = fs::remove_dir_all(dir);
     }
 }

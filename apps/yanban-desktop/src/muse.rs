@@ -246,29 +246,15 @@ impl MuseBridge {
         match (method, parts.as_slice()) {
             ("GET", ["v1", "capabilities"]) => HttpResponse::json(200, self.capabilities()),
             ("POST", ["v1", "update-probe"]) => {
-                // Only accept one fixed-format challenge during a verified restart.
-                let Ok(v)=parse_json(body) else {return HttpResponse::error(400,"bad_request","验证标记无效")};
-                let marker=v["marker"].as_str().unwrap_or_default();
-                if !marker.strip_prefix("YB-RESTART-").is_some_and(|s|s.len()==8 && s.bytes().all(|b|b.is_ascii_hexdigit())) {
-                    return HttpResponse::error(400,"bad_request","验证标记无效");
-                }
-                let Some(state)=self.app.try_state::<crate::updates::Updates>() else {return HttpResponse::error(409,"not_ready","未进入重启验证")};
-                if state.engine.status().phase!=yanban_core::update::Phase::PostRestart
-                    || !state.probe_pending.swap(false,Ordering::AcqRel) {
-                    return HttpResponse::error(409,"not_ready","未进入重启验证");
-                }
-                let reply=tauri::async_runtime::block_on(async {
-                    tokio::time::timeout(Duration::from_secs(23),crate::agents::restart_probe(marker)).await
-                });
-                match reply {
-                    Ok(Ok(text)) if text.trim()==marker=>HttpResponse::json(200,serde_json::json!({"model":yanban_core::update::verify::PROBE_MODEL,"effort":"max","reply":text.trim()})),
-                    _=>HttpResponse::error(503,"probe_failed","星驰验证超时或回传不匹配"),
-                }
+                // Legacy signed-channel drill endpoint. The task-15 updater uses
+                // the real setup package + SHA-256 path, so this cannot be used
+                // to claim a restart proof anymore.
+                HttpResponse::error(410, "gone", "旧版更新验证端点已停用")
             }
             ("GET", ["v1", "threads"]) => match self.session.snapshot() {
                 Ok(snapshot) => HttpResponse::json(200, serde_json::json!({
                     "counts": snapshot.counts,
-                    "max_concurrent": snapshot.max_concurrent,
+                    "concurrency": "unlimited",
                     "max_dispatch_depth": snapshot.max_depth,
                     "current_task_id": snapshot.current_task_id,
                     "tasks": snapshot.tasks,
@@ -314,7 +300,7 @@ impl MuseBridge {
                 || self.app.get_webview_window("main").is_some_and(|w|w.title().is_ok()),
             "session_schema": yanban_core::session::SESSION_SCHEMA_VERSION,
             "abilities": ["capabilities", "threads.list", "threads.read", "threads.create", "threads.send", "threads.switch_model", "threads.pause", "threads.resume", "threads.cancel", "threads.verdict", "threads.dispatch"],
-            "limits": { "max_concurrent": yanban_core::MAX_CONCURRENT_TASKS, "max_dispatch_depth": yanban_core::MAX_DISPATCH_DEPTH },
+            "limits": { "concurrency": "unlimited", "max_dispatch_depth": yanban_core::MAX_DISPATCH_DEPTH },
             "signing": {
                 "algorithm": "hmac-sha256",
                 "canonical": "METHOD\\nPATH\\nTIMESTAMP_MS\\nNONCE\\nBODY",

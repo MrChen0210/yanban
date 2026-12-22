@@ -133,6 +133,30 @@ fn magpie_windows_map_provider_and_percent_exactly() {
     assert_eq!(b.total, Some(100.));
 }
 #[test]
+fn codex_primary_secondary_windows_use_5h_7d_labels() {
+    let mut g = presets(1);
+    apply_magpie(
+        &mut g,
+        (
+            Ok(json!({"data":[{"provider":"codex","windows":[
+                {"name":"primary","used":40},
+                {"name":"secondary","used":80}
+            ]}]})),
+            Err(FetchError::Unavailable),
+            Err(FetchError::Unavailable),
+        ),
+        1,
+    );
+    let labels: Vec<String> = group_mut(&mut g, "chatgpt-codex")
+        .buckets
+        .iter()
+        .map(|bucket| bucket.label.clone())
+        .collect();
+    assert!(labels.iter().any(|label| label.contains("5 小时")), "{labels:?}");
+    assert!(labels.iter().any(|label| label.contains("7 天")), "{labels:?}");
+}
+
+#[test]
 fn magpie_real_gateway_quota_numbers_are_read() {
     // Mirrors the live /v1/magpie/quotas shape: codearts windows report real
     // amount/limit/unit/remaining fields; they must surface as known numbers.
@@ -299,6 +323,7 @@ fn sensitive_source_strings_never_reach_cards() {
 async fn http_status_and_malformed_body_are_sanitized() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     for (status, body, expected) in [
+        (400, "{\"error\":\"invalid window\"}", FetchError::BadRequest),
         (401, "credential-value", FetchError::Auth),
         (404, "x", FetchError::Unsupported),
         (200, "not-json", FetchError::Invalid),
@@ -323,4 +348,13 @@ async fn http_status_and_malformed_body_are_sanitized() {
         );
         task.await.unwrap();
     }
+}
+
+#[test]
+fn magpie_cache_hit_rate_and_unlimited_quota_compat() {
+    // 新版 summary 缓存命中率三种位置；旧版无字段为 None。
+    assert_eq!(cache_hit_rate(&serde_json::json!({"cache_hit_rate": 0.42})), Some(0.42));
+    assert_eq!(cache_hit_rate(&serde_json::json!({"summary": {"cacheHitRate": 42.0}})), Some(42.0));
+    assert_eq!(cache_hit_rate(&serde_json::json!({"calls": 3})), None);
+    assert_eq!(FetchError::BadRequest.label(), "来源拒绝请求参数（400），额度未知");
 }

@@ -210,11 +210,13 @@ pub fn verify_webhook(
 pub fn network(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     let p = runtime_options().proxy;
     if p.is_empty() {
-        builder
+        // Direct mode must not silently inherit system/user proxy environment
+        // variables; B07 is explicit about the selected proxy mode.
+        builder.no_proxy()
     } else {
         match reqwest::Proxy::all(p) {
             Ok(p) => builder.proxy(p),
-            Err(_) => builder,
+            Err(_) => builder.no_proxy(),
         }
     }
 }

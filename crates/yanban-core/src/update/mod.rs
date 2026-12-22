@@ -1,9 +1,11 @@
 //! Shared update policy. Publication has a single, proof-validating write path.
+pub mod auto;
 pub mod client;
 pub mod gate;
 pub mod install;
 pub mod protocol;
 pub mod verify;
+pub use auto::*;
 pub use client::*;
 pub use protocol::*;
 

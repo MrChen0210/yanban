@@ -1,4 +1,4 @@
-use crate::install::{self, Options, Result, Scope, NAME, VERSION};
+use crate::install::{self, Options, Result, Scope, DIR_NAME, NAME, VERSION};
 use std::{cell::RefCell, mem::zeroed, path::PathBuf, ptr::{null, null_mut}, sync::mpsc, time::Duration};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
@@ -27,7 +27,7 @@ const DELETE: i32 = 114;
 const ERROR: i32 = 115;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Page { Welcome, Scope, Location, Shortcuts, Confirm, Working, Done, Remove, Removed }
+enum Page { Welcome, Scope, Location, Shortcuts, Confirm, Working, Done, Remove, Removed, Cancelled }
 
 struct Arguments {
     options: Options,
@@ -45,12 +45,14 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Arguments
     let mut silent = false;
     let mut uninstall = false;
     let mut run_after_install = true;
+    let mut upgrade = false;
     let mut data_choice = None;
     let mut iter = args.into_iter();
     while let Some(arg) = iter.next() {
         match arg.to_str() {
             Some("--silent" | "/S") => silent = true,
             Some("--uninstall") => uninstall = true,
+            Some("--upgrade") => upgrade = true,
             Some("--all-users") => scope = Scope::Machine,
             Some("--current-user") => scope = Scope::User,
             Some("--portable") => portable = true,
@@ -69,15 +71,25 @@ fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Arguments
     if data_choice.is_some() && !(silent && uninstall) {
         return Err("数据处理参数仅用于静默卸载".into());
     }
+    if upgrade && uninstall {
+        return Err("升级与卸载不能同时使用".into());
+    }
+    if upgrade {
+        // Existing shortcuts/taskbar entries are preserved; the updater never
+        // recreates them for an in-place upgrade.
+        desktop = false;
+        start = false;
+    }
     if portable && (!silent || dir.is_none() || scope!=Scope::User || desktop || start || run_after_install || uninstall) {
         return Err("便携模式需要 --silent --current-user --dir <空目录> --no-desktop --no-start-menu --no-launch".into());
     }
     let dir = match dir { Some(dir) => dir, None => install::default_path(scope)? };
-    Ok(Arguments { options: Options { portable, scope, dir, desktop, start, pin_guide: true, run_after_install }, silent, uninstall, data_choice })
+    Ok(Arguments { options: Options { portable, scope, dir, desktop, start, pin_guide: true, run_after_install, upgrade }, silent, uninstall, data_choice })
 }
 
 fn install_args(options: &Options) -> String {
-    format!(r#"--silent --all-users --dir "{}" --no-launch {} {}"#, options.dir.display(),
+    format!(r#"--silent --all-users --dir "{}" --no-launch {} {} {}"#, options.dir.display(),
+        if options.upgrade { "--upgrade" } else { "" },
         if options.desktop { "--desktop" } else { "--no-desktop" },
         if options.start { "--start-menu" } else { "--no-start-menu" })
 }
@@ -259,13 +271,22 @@ impl Wizard {
                 self.label(h, "", ERROR, [219, 285, 458, 72], 0);
             }
             Page::Removed => self.heading(h, "卸载完成", "研伴已从 Windows 的应用列表移除。"),
+            Page::Cancelled => {
+                if self.removing {
+                    self.heading(h, "卸载已取消", "研伴卸载向导已取消，本次卸载未完成。");
+                    self.label(h, "研伴仍保留在此电脑上。如需卸载，请重新运行卸载程序。", 0, [219, 144, 448, 57], 0);
+                } else {
+                    self.heading(h, "安装已取消", "研伴安装向导已取消，本次安装未完成。");
+                    self.label(h, "如需继续安装，请重新运行安装程序。", 0, [219, 144, 448, 57], 0);
+                }
+            }
         }
         if self.page != Page::Working {
             let back = matches!(self.page, Page::Scope | Page::Location | Page::Shortcuts | Page::Confirm);
             if back { self.button(h, "上一步", BACK, [219, 386, 96, 34], BS_PUSHBUTTON | WS_GROUP as i32); }
-            let done = matches!(self.page, Page::Done | Page::Removed);
+            let done = matches!(self.page, Page::Done | Page::Removed | Page::Cancelled);
             if !done { self.button(h, "取消", CANCEL, [458, 386, 96, 34], BS_PUSHBUTTON | WS_GROUP as i32); }
-            let text = match self.page { Page::Confirm => "安装", Page::Remove => "卸载", Page::Done | Page::Removed => "完成", _ => "下一步" };
+            let text = match self.page { Page::Confirm => "安装", Page::Remove => "卸载", Page::Done | Page::Removed => "完成", Page::Cancelled => "关闭", _ => "下一步" };
             let next = self.button(h, text, NEXT, [573, 386, 104, 34], BS_DEFPUSHBUTTON);
             SetFocus(next);
         }
@@ -339,6 +360,42 @@ impl Wizard {
         if let Err(error) = result { Self::set_text(h, ERROR, &error); }
     }
 
+    /// X / 取消 / Esc 共用：完成类页面直接关；写入中提示等待（安装线程无安全中止点，
+    /// 强行退出会留半成品）；其余页面先确认，确认后跳「已取消」页而不是直接关窗。
+    /// 返回 true 表示已处理（调用方不要再走默认关闭）。
+    unsafe fn request_cancel(&mut self, h: HWND) -> bool {
+        if matches!(self.page, Page::Done | Page::Removed | Page::Cancelled) {
+            DestroyWindow(h);
+            return true;
+        }
+        if self.pending.is_some() {
+            let text = if self.removing {
+                "研伴正在卸载，暂时无法取消。\r\n\r\n请等待卸载完成后再关闭向导。"
+            } else {
+                "研伴正在安装，暂时无法取消。\r\n\r\n请等待安装完成后再关闭向导，以免留下未完成的安装。"
+            };
+            MessageBoxW(h, install::wide(text).as_ptr(),
+                install::wide(if self.removing { "正在卸载研伴" } else { "正在安装研伴" }).as_ptr(),
+                MB_OK | MB_ICONINFORMATION);
+            InvalidateRect(h, null(), 1);
+            return true;
+        }
+        let (title, text) = if self.removing {
+            ("确认退出卸载", "确定要退出研伴卸载向导吗？\r\n\r\n卸载尚未完成，退出后本次卸载将被取消。")
+        } else {
+            ("确认退出安装", "确定要退出研伴安装向导吗？\r\n\r\n安装尚未完成，退出后本次安装将被取消。")
+        };
+        if MessageBoxW(h, install::wide(text).as_ptr(), install::wide(title).as_ptr(),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
+            self.page = Page::Cancelled;
+            self.exit_code = 3;
+            self.rebuild(h);
+        } else {
+            InvalidateRect(h, null(), 1);
+        }
+        true
+    }
+
     unsafe fn command(&mut self, h: HWND, id: i32, notification: u32) {
         if id == LOCATION && notification == EN_CHANGE && self.page == Page::Location {
             self.options.dir = PathBuf::from(Self::text(h, LOCATION));
@@ -346,11 +403,11 @@ impl Wizard {
             return;
         }
         if notification != 0 { return; }
-        if id == CANCEL || id == IDCANCEL { if self.pending.is_none() { DestroyWindow(h); } return; }
+        if id == CANCEL || id == IDCANCEL { self.request_cancel(h); return; }
         if id == BROWSE && self.page == Page::Location {
             match install::browse(h, &self.options) {
                 Ok(Some(path)) => {
-                    self.options.dir = if self.options.scope == Scope::Machine { path.join(NAME) } else { path };
+                    self.options.dir = if self.options.scope == Scope::Machine { path.join(DIR_NAME) } else { path };
                     Self::set_text(h, LOCATION, &self.options.dir.to_string_lossy());
                     self.refresh_space(h);
                 }
@@ -408,7 +465,7 @@ impl Wizard {
                     DestroyWindow(h);
                     return;
                 }
-                Page::Removed => { DestroyWindow(h); return; }
+                Page::Removed | Page::Cancelled => { DestroyWindow(h); return; }
                 Page::Working => return,
             };
         } else if id == BACK {
@@ -474,7 +531,7 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
                 wizard.command(h, (w & 0xffff) as i32, (w >> 16) as u32);
                 return 0;
             },
-            WM_CLOSE => if let Ok(wizard) = state.try_borrow() { if wizard.pending.is_some() { return 0; } },
+            WM_CLOSE => if let Ok(mut wizard) = state.try_borrow_mut() { wizard.request_cancel(h); return 0; },
             _ => {},
         }
     }

@@ -231,8 +231,8 @@ pub fn candidate_bases() -> Vec<(String, String)> {
 pub async fn fetch_gateway_models(base_url: &str, key: Option<&str>) -> Result<Vec<String>, String> {
     validate_base_url(base_url)?;
     let url = format!("{}/models", base_url.trim_end_matches('/'));
-    let client = reqwest::Client::builder()
-        .no_proxy()
+    let builder = if is_loopback_url(base_url) { reqwest::Client::builder().no_proxy() } else { crate::productivity::network(reqwest::Client::builder()) };
+    let client = builder
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(6))
         .build()
@@ -272,6 +272,157 @@ pub async fn fetch_gateway_models(base_url: &str, key: Option<&str>) -> Result<V
     Ok(models)
 }
 
+/// Full model metadata returned by the gateway catalogue. Thinking levels keep
+/// the gateway's original English names and order; no local mapping is applied.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayModel {
+    pub provider: String,
+    pub model_id: String,
+    pub display_name: String,
+    pub brand_icon: String,
+    pub thinking_levels: Vec<String>,
+    pub default_thinking_level: Option<String>,
+    pub supports_fast: bool,
+    #[serde(default)]
+    pub account_label: Option<String>,
+    /// Whether this row is imported by default. Only same-account local-CLI
+    /// duplicates turn this false; missing evidence always imports.
+    #[serde(default = "default_true")]
+    pub default_import: bool,
+    #[serde(default)]
+    pub dedupe_note: String,
+}
+fn default_true()->bool{true}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayAccount {
+    pub provider: String,
+    pub label: String,
+    pub user: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GatewayCatalog {
+    pub base_url: String,
+    pub models: Vec<GatewayModel>,
+    pub accounts: Vec<GatewayAccount>,
+}
+/// Evidence collected from a locally installed CLI. `configured` means the
+/// CLI reports a working login; `account` is only set when the CLI itself
+/// returns a verifiable account identifier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalCliEvidence {
+    pub cli: String,
+    pub installed: bool,
+    pub configured: bool,
+    pub account: Option<String>,
+    pub evidence: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GatewayError {
+    Unreachable(String),
+    Unauthorized,
+    Http(u16),
+    Invalid(String),
+}
+impl GatewayError {
+    pub fn message(&self)->String{
+        match self {
+            Self::Unreachable(reason)=>format!("地址不可达：{reason}"),
+            Self::Unauthorized=>"API Key 无效或未被 Magpie 授权（HTTP 401/403）".into(),
+            Self::Http(code)=>format!("Magpie 返回 HTTP {code}"),
+            Self::Invalid(reason)=>format!("Magpie 响应无效：{reason}"),
+        }
+    }
+}
+fn gateway_supports_fast(v:&Value)->bool{
+    for key in ["supports_fast","supportsFast","fast","fast_mode"]{if let Some(b)=v[key].as_bool(){return b;}}
+    v["capabilities"]["fast"].as_bool().or_else(||v["capabilities"]["supports_fast"].as_bool()).unwrap_or(false)
+}
+fn gateway_levels(v:&Value)->Vec<String>{
+    let mut out:Vec<String>=Vec::new();
+    let add=|out:&mut Vec<String>,value:&str|{let value=value.trim();if !value.is_empty()&&value.len()<=64&&!value.chars().any(char::is_control)&&!out.iter().any(|x|x==value){out.push(value.to_string());}};
+    if let Some(rows)=v["reasoning_levels"].as_array(){for row in rows{if let Some(s)=row.as_str(){add(&mut out,s);}}}
+    if out.is_empty(){if let Some(rows)=v["supported_reasoning_levels"].as_array(){for row in rows{if let Some(s)=row["effort"].as_str().or_else(||row.as_str()){add(&mut out,s);}}}}
+    out
+}
+pub fn parse_gateway_models(value:&Value)->Vec<GatewayModel>{
+    let rows=value["data"].as_array().or_else(||value["models"].as_array()).or_else(||value.as_array());
+    let mut out=Vec::new();
+    for row in rows.into_iter().flatten().take(MAX_MODELS){
+        let Some(id)=row["id"].as_str().or_else(||row.as_str()) else{continue};
+        if id.is_empty()||id.len()>160||id.chars().any(char::is_control){continue;}
+        let provider=row["provider"].as_str().or_else(||row["owned_by"].as_str()).or_else(||id.split_once('/').map(|(p,_)|p)).unwrap_or("").to_string();
+        let display=row["display_name"].as_str().or_else(||row["displayName"].as_str()).unwrap_or(id).to_string();
+        let mut levels=gateway_levels(row);
+        let default=row["default_reasoning_effort"].as_str().or_else(||row["default_thinking_level"].as_str()).or_else(||row["default_effort"].as_str()).filter(|d|levels.iter().any(|v|v==d)).map(str::to_string);
+        if levels.is_empty(){levels=Vec::new();}
+        let brand=crate::model_registry::brand_icon_for(&provider,id,&display,row["brand_icon"].as_str().or_else(||row["icon"].as_str()).filter(|s|!s.contains(':')));
+        let account_label=row["account_label"].as_str().or_else(||row["account"].as_str()).or_else(||row["label"].as_str()).map(str::to_string);
+        out.push(GatewayModel{provider,model_id:id.to_string(),display_name:display,brand_icon:brand,thinking_levels:levels,default_thinking_level:default,supports_fast:gateway_supports_fast(row),account_label,default_import:true,dedupe_note:String::new()});
+        if out.len()>=MAX_MODELS{break;}
+    }
+    out
+}
+fn cli_for_provider(provider:&str)->Option<&'static str>{
+    match provider.to_ascii_lowercase().as_str(){
+        "codex"|"openai"|"chatgpt"|"openai-codex"|"codex-cli"=>Some("codex"),
+        "claude"|"anthropic"|"claude-code"=>Some("claude"),
+        "antigravity"|"agy"=>Some("agy"),
+        "opencode"=>Some("opencode"),
+        _=>None,
+    }
+}
+fn same_account(local:&str,remote:&str)->bool{
+    let normalize=|s:&str|s.trim().to_ascii_lowercase();
+    let (l,r)=(normalize(local),normalize(remote));
+    !l.is_empty()&&!r.is_empty()&&l==r
+}
+/// Apply the owner's import rule using only verifiable evidence:
+/// installed + configured local CLI and an exactly matching account identifier
+/// => default uncheck. Any missing evidence keeps the model checked and states
+/// the reason, never guessing that accounts differ.
+pub fn apply_import_rules(models:&mut [GatewayModel],evidence:&[LocalCliEvidence]){
+    for model in models.iter_mut(){
+        let Some(cli)=cli_for_provider(&model.provider) else{model.default_import=true;model.dedupe_note="无对应本地 CLI，正常导入".into();continue;};
+        let Some(local)=evidence.iter().find(|e|e.cli==cli) else{model.default_import=true;model.dedupe_note=format!("未获得本地 {cli} 探测结果，按未去重导入");continue;};
+        if !local.installed{model.default_import=true;model.dedupe_note=format!("本地未安装 {cli}，正常导入");continue;}
+        if !local.configured{model.default_import=true;model.dedupe_note=format!("本地 {cli} 已安装但未配置成功，正常导入");continue;}
+        match (local.account.as_deref(),model.account_label.as_deref()){
+            (Some(l),Some(r)) if same_account(l,r)=>{model.default_import=false;model.dedupe_note=format!("本地 {cli} 已接通且账号相同（{r}），默认不导入");}
+            (Some(_),Some(r))=>{model.default_import=true;model.dedupe_note=format!("本地 {cli} 已接通但账号不同（Magpie：{r}），正常导入");}
+            _=>{model.default_import=true;model.dedupe_note=format!("本地 {cli} 已接通，但账号证据不足（{}），按未去重导入",local.evidence);}
+        }
+    }
+}
+async fn gateway_json(base_url:&str,path:&str,key:Option<&str>)->Result<Value,GatewayError>{
+    validate_base_url(base_url).map_err(GatewayError::Invalid)?;
+    let url=format!("{}{}",base_url.trim_end_matches('/'),path);
+    let builder=if is_loopback_url(base_url){reqwest::Client::builder().no_proxy()}else{crate::productivity::network(reqwest::Client::builder())};
+    let client=builder.connect_timeout(Duration::from_secs(2)).timeout(Duration::from_secs(8)).build().map_err(|_|GatewayError::Unreachable("无法创建客户端".into()))?;
+    let mut request=client.get(&url).header("Accept","application/json");
+    if let Some(key)=key.filter(|k|!k.is_empty()){request=request.bearer_auth(key);}
+    let response=request.send().await.map_err(|e|GatewayError::Unreachable(if e.is_timeout(){"连接超时".into()}else if e.is_connect(){"无法建立连接".into()}else{"网络错误".into()}))?;
+    let status=response.status();
+    if matches!(status.as_u16(),401|403){return Err(GatewayError::Unauthorized);}
+    if !status.is_success(){return Err(GatewayError::Http(status.as_u16()));}
+    response.json::<Value>().await.map_err(|_|GatewayError::Invalid("不是有效JSON".into()))
+}
+/// Fetch the full gateway catalogue and account list. Keeps provider, display
+/// name, original reasoning levels and Fast capability; fills import defaults.
+pub async fn fetch_gateway_catalog(base_url:&str,key:Option<&str>)->Result<GatewayCatalog,GatewayError>{
+    let models_value=gateway_json(base_url,"/models",key).await?;
+    let models=parse_gateway_models(&models_value);
+    if models.is_empty(){return Err(GatewayError::Invalid("模型列表为空".into()));}
+    let accounts=match gateway_json(base_url,"/magpie/accounts",key).await{
+        Ok(value)=>value["data"].as_array().map(|rows|rows.iter().take(64).filter_map(|row|{
+            let provider=row["provider"].as_str()?.to_string();
+            let label=row["label"].as_str().or_else(||row["user"].as_str()).unwrap_or("").to_string();
+            let user=row["user"].as_str().or_else(||row["label"].as_str()).unwrap_or("").to_string();
+            Some(GatewayAccount{provider,label,user})
+        }).collect()).unwrap_or_default(),
+        Err(_)=>Vec::new(),
+    };
+    Ok(GatewayCatalog{base_url:base_url.trim_end_matches('/').to_string(),models,accounts})
+}
 /// Probe every candidate gateway and return the first reachable one with a
 /// non-empty model catalogue. Never invents a connection: a failed probe yields
 /// `found: false` with the per-candidate reasons.
@@ -301,6 +452,19 @@ pub async fn discover_gateway() -> MagpieSuggestion {
     }
 }
 
+/// Like [`discover_gateway`] but returns the full catalogue (brands, thinking
+/// levels, accounts). The first reachable gateway wins; failed candidates are
+/// reported in the error instead of being silently treated as empty.
+pub async fn discover_gateway_catalog() -> Result<(GatewayCatalog, String), String> {
+    let mut reasons=Vec::new();
+    for (source,base) in candidate_bases(){
+        match fetch_gateway_catalog(&base,None).await{
+            Ok(catalog)=>return Ok((catalog,source)),
+            Err(error)=>reasons.push(format!("{source} [{base}]：{}",error.message())),
+        }
+    }
+    Err(format!("未检测到可用的本机 Magpie 网关：{}",reasons.join("；")))
+}
 pub fn validate_base_url(base_url: &str) -> Result<(), String> {
     let url = base_url.trim();
     if url.len() < 8 || url.len() > 512 {
@@ -421,5 +585,87 @@ mod tests {
         let bases = candidate_bases();
         assert_eq!(bases[0].1, DEFAULT_MAGPIE_BASE);
         assert!(bases.iter().all(|(_, base)| is_loopback_url(base)));
+    }
+
+    fn gateway_model(provider: &str, account: Option<&str>) -> GatewayModel {
+        GatewayModel {
+            provider: provider.into(),
+            model_id: format!("{provider}/m1"),
+            display_name: "M1".into(),
+            brand_icon: "openai".into(),
+            thinking_levels: vec!["low".into(), "high".into()],
+            default_thinking_level: Some("high".into()),
+            supports_fast: false,
+            account_label: account.map(str::to_string),
+            default_import: true,
+            dedupe_note: String::new(),
+        }
+    }
+
+    #[test]
+    fn import_rules_only_skip_with_exactly_matching_account_evidence() {
+        let mut models = vec![gateway_model("codex", Some("297***51@qq.com"))];
+        apply_import_rules(&mut models, &[LocalCliEvidence {
+            cli: "codex".into(), installed: true, configured: true,
+            account: Some("297***51@qq.com".into()), evidence: "codex login status".into(),
+        }]);
+        assert!(!models[0].default_import);
+        assert!(models[0].dedupe_note.contains("账号相同"));
+
+        let mut different = vec![gateway_model("codex", Some("other@example.com"))];
+        apply_import_rules(&mut different, &[LocalCliEvidence {
+            cli: "codex".into(), installed: true, configured: true,
+            account: Some("297***51@qq.com".into()), evidence: "codex login status".into(),
+        }]);
+        assert!(different[0].default_import);
+        assert!(different[0].dedupe_note.contains("账号不同"));
+    }
+
+    #[test]
+    fn import_rules_do_not_guess_when_evidence_is_missing() {
+        let mut models = vec![gateway_model("codex", Some("297***51@qq.com"))];
+        apply_import_rules(&mut models, &[LocalCliEvidence {
+            cli: "codex".into(), installed: true, configured: true,
+            account: None, evidence: "登录状态未返回账号".into(),
+        }]);
+        assert!(models[0].default_import, "missing account evidence must not dedupe");
+        assert!(models[0].dedupe_note.contains("证据不足"));
+
+        let mut not_installed = vec![gateway_model("codex", Some("297***51@qq.com"))];
+        apply_import_rules(&mut not_installed, &[LocalCliEvidence {
+            cli: "codex".into(), installed: false, configured: false,
+            account: None, evidence: "not found".into(),
+        }]);
+        assert!(not_installed[0].default_import);
+        assert!(not_installed[0].dedupe_note.contains("未安装"));
+
+        let mut no_cli = vec![gateway_model("codearts", None)];
+        apply_import_rules(&mut no_cli, &[]);
+        assert!(no_cli[0].default_import);
+    }
+
+    #[test]
+    fn gateway_model_parses_original_levels_and_brands() {
+        let value = serde_json::json!({"data":[{
+            "id":"codearts/deepseek-v4.1-flash-1017",
+            "display_name":"DeepSeek V4.1 Flash 1017",
+            "owned_by":"codearts",
+            "reasoning_levels":["none","low","medium","high","xhigh","max"],
+            "supported_reasoning_levels":[{"effort":"none"},{"effort":"low"}]
+        },{
+            "id":"workbuddy/deepseek-v4.1-flash",
+            "display_name":"DeepSeek V4.1 Flash",
+            "owned_by":"workbuddy",
+            "reasoning_levels":["none","low","high","max"]
+        }]});
+        let models = parse_gateway_models(&value);
+        assert_eq!(models[0].provider, "codearts");
+        assert_eq!(models[0].brand_icon, "codearts");
+        assert_eq!(models[0].thinking_levels, ["none","low","medium","high","xhigh","max"]);
+        assert_eq!(models[1].provider, "workbuddy");
+        // The model's own brand (DeepSeek) wins over the serving provider's
+        // house mark, so multi-brand Magpie rows are visually distinct.
+        assert_eq!(models[1].brand_icon, "deepseek");
+        assert_eq!(models[1].thinking_levels, ["none","low","high","max"]);
     }
 }

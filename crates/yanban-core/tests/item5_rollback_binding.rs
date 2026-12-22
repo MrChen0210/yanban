@@ -25,6 +25,8 @@ fn dummy_release() -> Release {
         data_schema: 2,
         min_compatible_version: "1.0.0".into(),
         release_notes: String::new(),
+        release_notes_sections: None,
+        full_changelog_url: None,
         muse_protocol: "muse-control/1".into(),
         published_at_ms: now_ms(),
         artifacts: BTreeMap::new(),

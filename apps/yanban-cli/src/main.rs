@@ -1,4 +1,4 @@
-﻿use std::env;
+use std::env;
 use yanban_core::agent::AgentScheduler;
 use yanban_core::*;
 
@@ -13,7 +13,7 @@ fn main() {
             for ch in provider_channels() {
                 println!("通道 {} {} {} model={}", ch.id, ch.name, ch.base_url, ch.default_model);
             }
-            println!("多Agent并发上限 {MAX_CONCURRENT_TASKS}");
+            println!("多Agent并发：不限，不排队；派发深度上限 {MAX_DISPATCH_DEPTH}");
         }
         Some("experts") => {
             for e in builtin_experts() {
@@ -31,7 +31,7 @@ fn main() {
             }
         }
         Some("demo") => {
-            // Mirrors the desktop scheduler: three slots plus FIFO promotion.
+            // Mirrors the desktop scheduler: every submission runs immediately.
             let mut s = AgentScheduler::new();
             let ids: Vec<u64> = (1..=5)
                 .map(|i| s.submit("xingchi", "gpt-6.3-astra", i))
@@ -42,12 +42,7 @@ fn main() {
                     t.task_id, t.parent_task_id, t.depth, t.state.label(), t.channel_id, t.model
                 );
             }
-            println!(
-                "running={} queued={} (max {})",
-                s.running_count(),
-                s.counts().queued,
-                MAX_CONCURRENT_TASKS
-            );
+            println!("running={} queued={} (unlimited)", s.running_count(), s.counts().queued);
             if let Some(&first) = ids.first() {
                 let _ = s.finish(first, true);
                 println!("after #{} done: running={} queued={}", first, s.running_count(), s.counts().queued);

@@ -1,25 +1,25 @@
-﻿//! Multi-agent scheduling core shared by the desktop shell and (future) Android.
+//! Multi-agent scheduling core shared by the desktop shell and (future) Android.
 //!
 //! Rules:
-//! * at most `MAX_CONCURRENT_TASKS` tasks are `running` at once, across windows,
-//!   projects, parent tasks and subtasks;
-//! * extra submissions wait in a single FIFO queue and are promoted in submit
-//!   order whenever a slot is released by completion, failure, pause or cancel;
-//! * a paused task never occupies a slot and is re-queued in its original order;
+//! * concurrency is unbounded: every submission starts running immediately and
+//!   there is no waiting queue or slot accounting;
+//! * pausing stops the task round; resuming starts it again without replaying
+//!   already stored messages;
 //! * cancel/interrupt and failure keep the task and its messages for recovery;
 //! * a task may dispatch subtasks at most `MAX_DISPATCH_DEPTH` levels deep;
-//! * a model switch made while queued/running/paused applies to the next round
-//!   of that task and is reported separately from the model actually running.
+//! * a model switch made while running applies to the next round of that task
+//!   and is reported separately from the model actually running.
 
 use serde::{Deserialize, Serialize};
 
-pub const MAX_CONCURRENT_TASKS: usize = 3;
 pub const MAX_DISPATCH_DEPTH: u8 = 2;
 pub const AGENT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskState {
+    /// Legacy only: old snapshots may still contain a queued task. New
+    /// submissions never enter this state and the queue itself was removed.
     Queued,
     Running,
     Paused,
@@ -207,10 +207,11 @@ impl AgentScheduler {
         counts
     }
 
-    /// Admit a task. A free slot starts it immediately, otherwise it queues.
+/// Admit a task. There is no concurrency cap: every task starts running at
+    /// once and no queue is maintained.
     pub fn submit(&mut self, channel_id: &str, model: &str, now_ms: u64) -> u64 {
         let id = self.allocate();
-        let state = if self.running_count() < MAX_CONCURRENT_TASKS { TaskState::Running } else { TaskState::Queued };
+        let state = TaskState::Running;
         self.tasks.push(AgentTask {
             reasoning_effort: (channel_id=="xingchi").then(||"persistent".into()), pending_effort: None,
             task_id: id,
@@ -258,27 +259,7 @@ impl AgentScheduler {
         self.next_id
     }
 
-    /// Release a slot and promote queued tasks in submission order.
-    fn promote(&mut self) {
-        while self.running_count() < MAX_CONCURRENT_TASKS {
-            let next = self
-                .tasks
-                .iter()
-                .filter(|task| task.state == TaskState::Queued)
-                .min_by_key(|task| (task.order, task.task_id))
-                .map(|task| task.task_id);
-            match next {
-                Some(id) => {
-                    if let Some(task) = self.task_mut(id) {
-                        task.state = TaskState::Running;
-                    }
-                }
-                None => break,
-            }
-        }
-    }
-
-    pub fn pause(&mut self, id: u64) -> Result<TaskState, String> {
+pub fn pause(&mut self, id: u64) -> Result<TaskState, String> {
         let task = self.task_mut(id).ok_or("找不到任务")?;
         match task.state {
             TaskState::Running | TaskState::Queued => {
@@ -286,63 +267,50 @@ impl AgentScheduler {
             }
             other => return Err(format!("{} 状态不能暂停", other.label())),
         }
-        self.promote();
         Ok(TaskState::Paused)
     }
 
-    /// Resume re-enters the queue at the original submission position; if a slot
-    /// is free it starts immediately. Already appended messages are never replayed.
+    /// Resume restarts the paused round immediately; already appended messages
+    /// are never replayed and no other task is displaced.
     pub fn resume(&mut self, id: u64) -> Result<TaskState, String> {
-        {
-            let task = self.task_mut(id).ok_or("找不到任务")?;
-            if task.state != TaskState::Paused {
-                return Err(format!("{} 状态不能恢复", task.state.label()));
-            }
-            task.state = TaskState::Queued;
+        let task = self.task_mut(id).ok_or("找不到任务")?;
+        if task.state != TaskState::Paused {
+            return Err(format!("{} 状态不能恢复", task.state.label()));
         }
-        self.promote();
-        Ok(self.task(id).map(|task| task.state).unwrap_or(TaskState::Queued))
+        task.state = TaskState::Running;
+        Ok(TaskState::Running)
     }
 
     pub fn cancel(&mut self, id: u64) -> Result<TaskState, String> {
-        {
-            let task = self.task_mut(id).ok_or("找不到任务")?;
-            match task.state {
-                TaskState::Queued | TaskState::Running | TaskState::Paused => {
-                    task.state = TaskState::Interrupted;
-                }
-                other => return Err(format!("{} 状态不能取消", other.label())),
+        let task = self.task_mut(id).ok_or("找不到任务")?;
+        match task.state {
+            TaskState::Queued | TaskState::Running | TaskState::Paused => {
+                task.state = TaskState::Interrupted;
             }
+            other => return Err(format!("{} 状态不能取消", other.label())),
         }
-        self.promote();
         Ok(TaskState::Interrupted)
     }
 
     /// Complete a running task. Results arriving after pause/cancel are ignored.
     pub fn finish(&mut self, id: u64, ok: bool) -> Result<TaskState, String> {
-        {
-            let task = self.task_mut(id).ok_or("找不到任务")?;
-            if task.state != TaskState::Running {
-                return Err(format!("{} 状态不能结束本轮", task.state.label()));
-            }
-            task.state = if ok { TaskState::Done } else { TaskState::Failed };
+        let task = self.task_mut(id).ok_or("找不到任务")?;
+        if task.state != TaskState::Running {
+            return Err(format!("{} 状态不能结束本轮", task.state.label()));
         }
-        self.promote();
-        Ok(self.task(id).map(|task| task.state).unwrap_or(TaskState::Done))
+        task.state = if ok { TaskState::Done } else { TaskState::Failed };
+        Ok(task.state)
     }
 
-    /// Re-open a terminal task for a new user/follow-up round. It re-enters the
-    /// normal queue (never bypassing the concurrency limit).
+    /// Re-open a terminal task for a new user/follow-up round. It starts running
+    /// immediately; no concurrency limit applies.
     pub fn reopen(&mut self, id: u64) -> Result<TaskState, String> {
-        {
-            let task = self.task_mut(id).ok_or("找不到任务")?;
-            if !task.state.is_terminal() {
-                return Err(format!("{} 状态不能开始新一轮", task.state.label()));
-            }
-            task.state = TaskState::Queued;
+        let task = self.task_mut(id).ok_or("找不到任务")?;
+        if !task.state.is_terminal() {
+            return Err(format!("{} 状态不能开始新一轮", task.state.label()));
         }
-        self.promote();
-        Ok(self.task(id).map(|task| task.state).unwrap_or(TaskState::Queued))
+        task.state = TaskState::Running;
+        Ok(TaskState::Running)
     }
 
     /// Re-open a finished dispatcher task for an acceptance round.
@@ -357,7 +325,7 @@ impl AgentScheduler {
         Ok(self.task(id).map(|task| task.state).unwrap_or(TaskState::Queued))
     }
 
-    /// Switch a task to another channel/model. While the task is active the
+/// Switch a task to another channel/model. While the task is running the
     /// switch is stored as pending and only the next round uses it.
     pub fn switch_model(&mut self, id: u64, channel_id: &str, model: &str, now_ms: u64) -> Result<bool, String> {
         if channel_id.trim().is_empty() || model.trim().is_empty() {
@@ -441,55 +409,44 @@ mod tests {
     }
 
     #[test]
-    fn fourth_task_queues_and_completion_promotes_in_order() {
-        let (mut scheduler, ids) = scheduler_with(4);
-        assert_eq!(scheduler.running_count(), 3);
-        assert_eq!(scheduler.task(ids[3]).unwrap().state, TaskState::Queued);
-        scheduler.finish(ids[0], true).unwrap();
-        assert_eq!(scheduler.task(ids[3]).unwrap().state, TaskState::Running);
-        assert_eq!(scheduler.counts().done, 1);
+    fn submissions_start_immediately_without_limit() {
+        let (scheduler, ids) = scheduler_with(64);
+        assert_eq!(scheduler.running_count(), 64);
         assert_eq!(scheduler.counts().queued, 0);
+        assert!(ids.iter().all(|id| scheduler.task(*id).unwrap().state == TaskState::Running));
     }
 
     #[test]
-    fn pause_releases_a_slot_and_resume_requeues_in_original_order() {
+    fn pause_and_resume_keep_all_other_tasks_running() {
         let (mut scheduler, ids) = scheduler_with(5);
-        // ids[0..3] running, ids[3], ids[4] queued.
         scheduler.pause(ids[0]).unwrap();
-        // The freed slot is filled immediately by the first queued task.
-        assert_eq!(scheduler.counts().running, 3);
+        assert_eq!(scheduler.counts().running, 4);
         assert_eq!(scheduler.counts().paused, 1);
-        assert_eq!(scheduler.task(ids[3]).unwrap().state, TaskState::Running);
         assert_eq!(scheduler.task(ids[0]).unwrap().state, TaskState::Paused);
-        // Pausing a queued task does not consume a slot either.
-        scheduler.pause(ids[4]).unwrap();
-        assert_eq!(scheduler.counts().running, 3);
-        // All three slots are busy, so the resumed task re-enters the queue at
-        // its original order instead of exceeding the limit.
         scheduler.resume(ids[0]).unwrap();
-        assert_eq!(scheduler.counts().running, 3);
-        assert_eq!(scheduler.task(ids[0]).unwrap().state, TaskState::Queued);
-        assert_eq!(scheduler.task(ids[4]).unwrap().state, TaskState::Paused);
-        scheduler.finish(ids[1], true).unwrap();
+        assert_eq!(scheduler.counts().running, 5);
+        assert_eq!(scheduler.counts().queued, 0);
         assert_eq!(scheduler.task(ids[0]).unwrap().state, TaskState::Running);
     }
 
     #[test]
-    fn failure_releases_a_slot_without_losing_the_task() {
+    fn failure_keeps_the_task_and_other_rounds() {
         let (mut scheduler, ids) = scheduler_with(4);
         scheduler.finish(ids[0], false).unwrap();
         assert_eq!(scheduler.task(ids[0]).unwrap().state, TaskState::Failed);
         assert_eq!(scheduler.task(ids[3]).unwrap().state, TaskState::Running);
         assert_eq!(scheduler.counts().running, 3);
+        assert_eq!(scheduler.counts().queued, 0);
         assert!(scheduler.task(ids[0]).is_some());
     }
 
     #[test]
-    fn cancel_interrupts_and_releases_slots() {
+    fn cancel_interrupts_without_touching_other_rounds() {
         let (mut scheduler, ids) = scheduler_with(4);
         scheduler.cancel(ids[1]).unwrap();
         assert_eq!(scheduler.task(ids[1]).unwrap().state, TaskState::Interrupted);
         assert_eq!(scheduler.task(ids[3]).unwrap().state, TaskState::Running);
+        assert_eq!(scheduler.counts().running, 3);
         assert_eq!(scheduler.cancel(ids[1]).unwrap_err().contains("不能取消"), true);
     }
 
@@ -507,10 +464,12 @@ mod tests {
     }
 
     #[test]
-    fn model_switch_on_queued_task_applies_before_start() {
+    fn model_switch_on_paused_task_applies_immediately() {
         let (mut scheduler, ids) = scheduler_with(4);
+        scheduler.pause(ids[3]).unwrap();
         assert!(!scheduler.switch_model(ids[3], "magpie", "m", 10).unwrap());
-        scheduler.finish(ids[0], true).unwrap();
+        assert_eq!(scheduler.active_model(ids[3]), Some(("magpie", "m")));
+        scheduler.resume(ids[3]).unwrap();
         let (channel, model) = scheduler.begin_round(ids[3]).unwrap();
         assert_eq!((channel.as_str(), model.as_str()), ("magpie", "m"));
     }
@@ -537,13 +496,13 @@ mod tests {
         scheduler.finish(grandchild, true).unwrap();
         let error = scheduler.dispatch(grandchild, "magpie", "m", 4, None).unwrap_err();
         assert!(error.contains("最大派发深度"));
-        // Dispatching from an active task is rejected instead of bypassing the queue.
+        // Dispatching from an active task is still rejected.
         let active = scheduler.submit("xingchi", "gpt-6.1-sol", 5);
         assert!(scheduler.dispatch(active, "magpie", "m", 6, None).is_err());
     }
 
     #[test]
-    fn acceptance_reopen_respects_concurrency_limit() {
+    fn acceptance_reopen_starts_immediately() {
         let (mut scheduler, ids) = scheduler_with(3);
         scheduler.finish(ids[0], true).unwrap();
         let child = scheduler.dispatch(ids[0], "magpie", "m", 10, None).unwrap();
@@ -557,11 +516,16 @@ mod tests {
 
     #[test]
     fn restart_marks_inflight_tasks_interrupted() {
-        let (mut scheduler, ids) = scheduler_with(4);
+        let mut scheduler = AgentScheduler::new();
+        let running = scheduler.submit("xingchi", "gpt-6.1-sol", 1);
+        // A legacy queued snapshot entry is also interrupted on restore.
+        let legacy = scheduler.submit("xingchi", "gpt-6.1-sol", 2);
+        scheduler.task_mut(legacy).unwrap().state = TaskState::Queued;
         scheduler.mark_restarted_tasks_interrupted();
-        assert_eq!(scheduler.task(ids[0]).unwrap().state, TaskState::Interrupted);
-        assert_eq!(scheduler.task(ids[3]).unwrap().state, TaskState::Interrupted);
+        assert_eq!(scheduler.task(running).unwrap().state, TaskState::Interrupted);
+        assert_eq!(scheduler.task(legacy).unwrap().state, TaskState::Interrupted);
         assert_eq!(scheduler.counts().running, 0);
+        assert_eq!(scheduler.counts().queued, 0);
     }
 }
 

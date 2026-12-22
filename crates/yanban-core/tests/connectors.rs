@@ -22,15 +22,21 @@ fn config(root: &std::path::Path) -> Config {
     c
 }
 #[test]
-fn catalog_is_honest_and_office_first() {
+fn catalog_is_honest_and_scoped_to_approved_connectors() {
     let c = catalog();
-    assert_eq!(c.len(), 15);
-    for id in ["qq-mail", "netease-mail", "xiaodou-mcp", "git", "github"] {
-        assert_eq!(c.iter().filter(|e| e.id == id).count(), 1);
+    assert_eq!(c.len(), 7);
+    for id in ["github", "tencent-docs", "qq-mail", "tencent-cloud", "firecrawl", "filesystem", "git"] {
+        assert_eq!(c.iter().filter(|e| e.id == id).count(), 1, "{id}");
     }
-    assert!(c.iter().take(6).any(|c| c.id == "tencent-docs"));
-    assert!(!c.iter().find(|c| c.id == "yuanbao").unwrap().available);
-    assert!(!c.iter().find(|c| c.id == "qq").unwrap().available);
+    // 任务13：连接器只保留 GitHub、腾讯文档、QQ邮箱、腾讯云 CloudBase（Firecrawl 可选）。
+    for removed in ["ima", "tencent-meeting", "tdx", "tencent-stock", "netease-mail", "tencent-drive"] {
+        assert!(c.iter().all(|e| e.id != removed), "{removed} 不应再出现在连接器目录");
+    }
+    let names: Vec<&str> = c.iter().map(|e| e.name.as_str()).collect();
+    for name in ["ima", "腾讯会议", "通达信", "腾讯自选股"] {
+        assert!(!names.contains(&name), "{name} 不应作为连接器名称出现");
+    }
+    assert_eq!(c.iter().find(|e| e.id == "tencent-cloud").unwrap().name, "腾讯云 CloudBase");
 }
 #[tokio::test]
 async fn git_only_exposes_verified_read_tools() {
@@ -392,15 +398,13 @@ async fn p0_platforms_pending_and_github_blocked_and_git_separated() {
     // GitHub 无凭据 → 受限（blocked），绝不显示已连接。
     assert_eq!(status("github"), Status::Blocked);
     // P0 文档/邮箱 → 待接入（带原因，不伪造连接）。
-    for id in ["tencent-docs", "qq-mail", "netease-mail"] {
+    for id in ["tencent-docs", "qq-mail"] {
         assert_eq!(status(id), Status::PendingIntegration, "{id} 应为待接入");
         assert_eq!(
             cards.iter().find(|c| c.entry.id == id).unwrap().entry.readiness,
             "pending_integration"
         );
     }
-    // 无可用官方接口 → 不可用。
-    assert_eq!(status("yuanbao"), Status::Unavailable);
     // 未连接不预置任何工具（Git/GitHub 卡都应为空）。
     assert!(git.tools.is_empty());
     assert!(gh.tools.is_empty());

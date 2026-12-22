@@ -13,10 +13,10 @@ fn old_ecosystem_migrates_and_custom_registry_is_used_in_system_role(){
     catalog.delete_expert(&expert.id).unwrap();assert_eq!(catalog.snapshot().selection.expert_id,"general");drop(restored);std::fs::remove_dir_all(p).unwrap();
 }
 #[test]
-fn four_members_queue_then_exactly_one_leader_accepts_all_results(){
+fn four_members_run_in_parallel_then_exactly_one_leader_accepts_all_results(){
     let catalog=EcosystemStore::default();let mut team=teams::builtin_teams().remove(0);team.members.push(team.members[0].clone());
     let (s,p)=session();let r=s.start_team(team,"交付可复算结果".into(),&catalog).unwrap();let parent=r.current_task_id.unwrap();let ids=r.team_run.unwrap().member_task_ids;
-    assert_eq!(r.counts.running,3);assert_eq!(r.counts.queued,1);
+    assert_eq!(r.counts.running,4);assert_eq!(r.counts.queued,0);
     for (i,id) in ids.iter().enumerate(){s.begin_round(*id).unwrap();s.finish(*id,&Ok(format!("交付{i}"))).unwrap();let r=s.select_task(parent).unwrap();assert_eq!(r.team_run.unwrap().phase,if i==3{"acceptance"}else{"members"});}
     let r=s.select_task(parent).unwrap();assert_eq!(r.messages.iter().filter(|m|m.text.contains("【专家团汇总验收】")).count(),1);let plan=s.begin_round(parent).unwrap();let text=plan.input.to_string();for i in 0..4{assert!(text.contains(&format!("交付{i}")));}
     s.finish(parent,&Ok("验收结论：通过\n理由：全部交付可复算".into())).unwrap();let r=s.select_task(parent).unwrap();assert_eq!(r.team_run.unwrap().phase,"complete");assert!(r.verdict.unwrap().passed);

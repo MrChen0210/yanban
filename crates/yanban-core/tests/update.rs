@@ -23,6 +23,8 @@ fn fixture() -> (SigningKey, SigningKey, SigningKey, Trust, Release) {
         data_schema: 2,
         min_compatible_version: "1.0.0".into(),
         release_notes: "修复与注意事项".into(),
+        release_notes_sections: None,
+        full_changelog_url: None,
         muse_protocol: "muse-control/1".into(),
         published_at_ms: now - 500,
         artifacts: BTreeMap::new(),

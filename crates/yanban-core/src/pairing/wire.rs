@@ -6,7 +6,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
 };
-const ERROR: &str = "配对无效、已撤销或连接中断";
+const ERROR: &str = "配对码已过期或无效，或授权已撤销";
 const LIMIT: usize = 16 * 1024 * 1024;
 const BLOCK: usize = 60 * 1024;
 const NOISE: &str = "Noise_NNpsk0_25519_ChaChaPoly_SHA256";

@@ -16,22 +16,57 @@ fn host(v: Memory) -> Arc<Host> {
     Host::new(
         Box::new(v),
         LOCAL_PORT,
-        Arc::new(|_, v| Box::pin(async move { Ok(v) })),
+        Arc::new(|_, v, _| Box::pin(async move { Ok(v) })),
     )
     .unwrap()
 }
 fn ticket(h: &Host) -> Link {
     let offer = h.invite(Some("127.0.0.1:3473")).unwrap();
-    assert!(offer["qr"]
-        .as_str()
-        .unwrap()
-        .starts_with("data:image/svg+xml;base64,"));
-    assert!(!h
-        .status()
-        .to_string()
-        .contains(offer["code"].as_str().unwrap()));
+    let code = offer["code"].as_str().unwrap();
+    assert_eq!(code.len(), 8);
+    assert!(code.bytes().all(|b| b.is_ascii_digit()), "配对码应为 8 位数字：{code}");
+    let qr = offer["qr"].as_str().expect("扫码直连应返回二维码");
+    assert!(qr.starts_with("data:image/svg+xml"), "二维码应为 SVG data URI");
+    let connect_link = offer["connect_link"].as_str().unwrap();
+    assert!(connect_link.starts_with("yanban://pair?") && connect_link.contains(code), "连接链接应含配对码");
+    let instruction = offer["instruction"].as_str().unwrap();
+    assert!(instruction.contains("专属标识") && instruction.contains("连接地址"));
+    assert!(!instruction.contains(code), "接入指令不得包含配对码");
+    assert!(instruction.contains(offer["invite_id"].as_str().unwrap()));
+    let expires = offer["expires_ms"].as_u64().unwrap();
+    let now = now_ms();
+    assert!(expires > now + TTL - 2_000 && expires <= now + TTL, "有效期应为 2 分钟");
+    assert!(!h.status().to_string().contains(code));
     h.state.lock().unwrap().invite.clone().unwrap().link
 }
+
+#[test]
+fn eight_digit_code_expiry_lockout_and_legacy_code_rejected() {
+    let h = host(Memory::default());
+    let offer = h.invite(Some("127.0.0.1:3473")).unwrap();
+    let code = offer["code"].as_str().unwrap().to_string();
+    assert!(code_key(&code).is_ok());
+    assert!(code_key("ABCDEFGHIJKLMNOPQRSTUVWX").is_err(), "旧 24 位码必须失效");
+    assert!(code_key("1234567").is_err());
+    assert!(code_key("123456789").is_err());
+    assert!(code_key("1234ABCD").is_err());
+    // 5 次错码后锁定 10 分钟，且生成新码被拒绝。
+    for _ in 0..MAX_ATTEMPTS {
+        h.state.lock().unwrap().register_failed_attempt();
+    }
+    let status = h.status();
+    assert_eq!(status["locked"], true);
+    assert_eq!(status["attempts_left"], 0);
+    assert!(h.invite(Some("127.0.0.1:3473")).is_err());
+    // 锁定过期后可重新生成。
+    h.state.lock().unwrap().locked_until = now_ms().saturating_sub(1);
+    assert!(h.invite(Some("127.0.0.1:3473")).is_ok());
+    // 只有错误码会累计；成功的确认清空计数。
+    let link = h.state.lock().unwrap().invite.clone().unwrap().link;
+    h.confirm(&link, &json!({"assistant":"OK","confirm":true})).unwrap();
+    assert_eq!(h.state.lock().unwrap().failed_attempts, 0);
+}
+
 #[test]
 fn expiry_cancel_reissue_and_confirmation() {
     let h = host(Memory::default());
@@ -75,8 +110,8 @@ fn exactly_one_claim_survives_and_rebinding_revokes_old_access() {
         .state
         .lock()
         .unwrap()
-        .binding
-        .as_ref()
+        .bindings
+        .first()
         .unwrap()
         .link
         .clone();
@@ -86,9 +121,35 @@ fn exactly_one_claim_survives_and_rebinding_revokes_old_access() {
     assert!(h.authorized(&old));
     h.confirm(&next, &json!({"assistant":"B","confirm":true}))
         .unwrap();
-    assert!(!h.authorized(&old));
+    assert!(h.authorized(&old), "previous assistant stays connected");
+    assert_eq!(h.binding_names().len(), 2);
+    assert_eq!(h.binding_name().as_deref(), Some("B"));
     h.clear(true).unwrap();
     assert!(host(v).status()["bound"].is_null());
+}
+
+#[tokio::test]
+async fn new_connection_wins_and_calls_auto_switch_active() {
+    let h = host(Memory::default());
+    let first = ticket(&h);
+    h.confirm(&first, &json!({"assistant":"Muse","confirm":true})).unwrap();
+    let second = ticket(&h);
+    h.confirm(&second, &json!({"assistant":"Dot","confirm":true})).unwrap();
+    assert_eq!(h.binding_name().as_deref(), Some("Dot"));
+    assert_eq!(h.binding_names(), vec!["Muse".to_string(), "Dot".to_string()]);
+    // Explicitly making Muse effective revokes Dot's takeover (still connected).
+    h.activate_assistant("Muse").unwrap();
+    assert_eq!(h.binding_name().as_deref(), Some("Muse"));
+    assert_eq!(h.binding_names().len(), 2);
+    // Revoking the effective assistant does not auto-promote Dot.
+    assert!(h.revoke_assistant("Muse").unwrap());
+    assert_eq!(h.binding_name(), None);
+    assert_eq!(h.binding_names(), vec!["Dot".to_string()]);
+    // 1.3.2：已连接助理发起调用，系统自动将其设为生效（不让用户手动切）。
+    let bindings = h.state.lock().unwrap().bindings.clone();
+    let dot = bindings.iter().find(|binding| binding.assistant == "Dot").unwrap().link.clone();
+    h.handle(&dot, json!({"name":"status","arguments":{}})).await.unwrap();
+    assert_eq!(h.binding_name().as_deref(), Some("Dot"));
 }
 #[tokio::test]
 async fn encrypted_channel_fragmentation_and_unmatched_keys() {
@@ -126,14 +187,25 @@ async fn relay_has_no_offline_mailbox() {
     let addr = listener.local_addr().unwrap().to_string();
     let server = tokio::spawn(relay::serve(listener));
     let id = tag(&random_bytes(32).unwrap().try_into().unwrap());
-    assert!(relay::join(&addr, id, false).await.is_err());
+    let offline = relay::join(&addr, id, false).await.unwrap_err();
+    assert_eq!(offline, "中继已连接，但对端不在线");
     let mut a = relay::join(&addr, id, true).await.unwrap();
     let b = relay::join(&addr, id, false).await.unwrap();
     relay::matched(&mut a).await.unwrap();
     drop(b);
     drop(a);
-    assert!(relay::join(&addr, id, false).await.is_err());
+    let offline = relay::join(&addr, id, false).await.unwrap_err();
+    assert_eq!(offline, "中继已连接，但对端不在线");
     server.abort();
+}
+
+#[tokio::test]
+async fn relay_unreachable_is_reported_separately_from_offline() {
+    let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = probe.local_addr().unwrap().to_string();
+    drop(probe);
+    let error = relay::join(&addr, [0u8; 16], false).await.unwrap_err();
+    assert!(error.starts_with("中继不可达"), "{error}");
 }
 
 #[test]

@@ -3,7 +3,7 @@ use crate::{builtin_experts, builtin_skills};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const ECOSYSTEM_SCHEMA_VERSION: u32 = 6;
+pub const ECOSYSTEM_SCHEMA_VERSION: u32 = 7;
 const MAX_PROMPT_BYTES: usize = 32 * 1024;
 const MAX_LIBRARY_TEXT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -74,6 +74,16 @@ pub struct ScheduledTask {
     #[serde(default)]
     pub last_result: Option<String>,
     pub revision: u64,
+    // 任务20 B12：名称/cron/间隔/下次运行/模型引用（旧数据默认空=单次）
+    #[serde(default)] pub name: String,
+    #[serde(default)] pub cron: String,
+    #[serde(default)] pub interval_ms: u64,
+    #[serde(default)] pub next_run_ms: u64,
+    #[serde(default)] pub model_ref: String,
+    #[serde(default)] pub missed_note: String,
+    // 任务23：真实时区偏移（东为正）与回退标注；旧数据 None 时按本地时区计算。
+    #[serde(default)] pub tz_offset_min: Option<i64>,
+    #[serde(default)] pub tz_fallback_note: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +110,12 @@ pub struct LibraryItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadedExpert {
+    pub expert: crate::Expert,
+    pub downloaded_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EcosystemSnapshot {
     pub schema_version: u32,
     pub selection: Selection,
@@ -114,6 +130,12 @@ pub struct EcosystemSnapshot {
     pub custom_teams: Vec<crate::teams::ExpertTeam>,
     #[serde(default)]
     pub expert_last_used_at_ms: BTreeMap<String,u64>,
+    /// Local summon counts for the "最热" sort. Only real local usage is stored.
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    pub expert_usage_counts: BTreeMap<String,u64>,
+    /// Downloaded agency-agents-zh experts cached locally for reuse/removal.
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    pub downloaded_experts: BTreeMap<String, DownloadedExpert>,
     /// Per-expert preferred model binding (channel/model + source thinking level).
     #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
     pub expert_models: BTreeMap<String, ExpertModelPref>,
@@ -136,6 +158,8 @@ impl Default for EcosystemSnapshot {
             local_experts: BTreeMap::new(),
             custom_teams: Vec::new(),
             expert_last_used_at_ms:BTreeMap::new(),
+            expert_usage_counts:BTreeMap::new(),
+            downloaded_experts:BTreeMap::new(),
             expert_models:BTreeMap::new(),
             installed_skills: Vec::new(), skill_policy: Default::default(),
         }
@@ -156,11 +180,18 @@ impl EcosystemStore {
         snapshot.schema_version = ECOSYSTEM_SCHEMA_VERSION;
         if snapshot.installed_skills.len()>crate::skills::MAX_INSTALLED {return Err("已安装技能超过100个".into());}
         let mut skill_ids=BTreeSet::new();
-        for item in &snapshot.installed_skills {item.skill.validate()?;if item.skill.builtin || builtin_skills().iter().any(|s|s.id==item.skill.id)||!skill_ids.insert(item.skill.id.clone()){return Err("安装技能 ID 重复或与内置冲突".into());}}
+        for item in &snapshot.installed_skills {item.skill.validate()?;if item.skill.builtin || crate::skills::builtin_skills_ref().iter().any(|s|s.id==item.skill.id)||!skill_ids.insert(item.skill.id.clone()){return Err("安装技能 ID 重复或与内置冲突".into());}}
         let mut ids = BTreeSet::new();
         for expert in &snapshot.custom_experts {
             expert.validate()?;
             if expert.builtin || !expert.id.starts_with("custom-") || !ids.insert(expert.id.clone()) { return Err("自定义专家 ID 无效或重复".into()); }
+        }
+        for (id, downloaded) in &snapshot.downloaded_experts {
+            if id != &downloaded.expert.id { return Err("下载专家缓存 ID 不匹配".into()); }
+            downloaded.expert.validate()?;
+            if downloaded.expert.source.as_ref().map(|s| s.package.as_str()) != Some("agency-agents-zh") {
+                return Err("下载专家缓存来源无效".into());
+            }
         }
         for (id, pref) in &snapshot.expert_models {
             if id.trim().is_empty() || id.len() > 80 { return Err("专家模型绑定 id 无效".into()); }
@@ -189,13 +220,16 @@ impl EcosystemStore {
 
     pub fn snapshot(&self) -> EcosystemSnapshot { self.snapshot.clone() }
 
-    pub fn expert_refs(&self)->impl Iterator<Item=&crate::Expert> {crate::experts::builtin_catalog().iter().chain(crate::expert_catalog::agency_experts()).chain(self.snapshot.custom_experts.iter())}
+    pub fn expert_refs(&self)->impl Iterator<Item=&crate::Expert> {let downloaded=&self.snapshot.downloaded_experts;crate::experts::builtin_catalog().iter().chain(crate::expert_catalog::agency_experts().iter().filter(move|e|!downloaded.contains_key(&e.id))).chain(downloaded.values().map(|d|&d.expert)).chain(self.snapshot.custom_experts.iter())}
     pub fn expert(&self,id:&str)->Option<&crate::Expert> {self.expert_refs().find(|e|e.id==id)}
     pub fn experts(&self) -> Vec<crate::Expert> { self.expert_refs().cloned().collect() }
-    pub fn expert_cards(&self)->Vec<crate::expert_catalog::ExpertCard>{self.expert_refs().map(|e|crate::expert_catalog::ExpertCard::new(e,self.snapshot.expert_last_used_at_ms.get(&e.id).copied())).collect()}
-    pub fn query_experts(&self,q:&crate::expert_catalog::CatalogQuery)->Result<crate::expert_catalog::CatalogPage,String>{crate::expert_catalog::query_catalog(self.expert_refs(),&self.snapshot.expert_last_used_at_ms,q)}
-    pub fn summon_expert(&mut self,id:&str,now:u64)->Result<(),String>{let selected=self.expert_selection(id)?;self.set_selection(selected)?;self.snapshot.expert_last_used_at_ms.insert(id.into(),now);Ok(())}
-    pub fn teams(&self) -> Vec<crate::teams::ExpertTeam> { let mut all=crate::teams::builtin_teams(); all.extend(self.snapshot.custom_teams.clone()); all }
+    pub fn expert_cards(&self)->Vec<crate::expert_catalog::ExpertCard>{let downloaded=self.snapshot.downloaded_experts.keys().cloned().collect::<BTreeSet<_>>();self.expert_refs().map(|e|{let mut card=crate::expert_catalog::ExpertCard::new(e,self.snapshot.expert_last_used_at_ms.get(&e.id).copied());card.usage_count=*self.snapshot.expert_usage_counts.get(&e.id).unwrap_or(&0);card.downloaded=downloaded.contains(&e.id);card}).collect()}
+    pub fn query_experts(&self,q:&crate::expert_catalog::CatalogQuery)->Result<crate::expert_catalog::CatalogPage,String>{let downloaded=self.snapshot.downloaded_experts.keys().cloned().collect::<BTreeSet<_>>();crate::expert_catalog::query_catalog(self.expert_refs(),&self.snapshot.expert_last_used_at_ms,&self.snapshot.expert_usage_counts,&downloaded,q)}
+    pub fn summon_expert(&mut self,id:&str,now:u64)->Result<(),String>{let selected=self.expert_selection(id)?;self.set_selection(selected)?;self.snapshot.expert_last_used_at_ms.insert(id.into(),now);*self.snapshot.expert_usage_counts.entry(id.into()).or_insert(0)+=1;Ok(())}
+    pub fn record_downloaded_expert(&mut self,expert:crate::Expert,now:u64)->Result<(),String>{expert.validate()?;let id=expert.id.clone();self.snapshot.downloaded_experts.insert(id,DownloadedExpert{expert,downloaded_at_ms:now});Ok(())}
+    pub fn remove_downloaded_expert(&mut self,id:&str)->Result<(),String>{self.snapshot.downloaded_experts.remove(id).map(|_|()).ok_or("该专家没有本地下载缓存".into())}
+    pub fn downloaded_expert(&self,id:&str)->Option<&crate::Expert>{self.snapshot.downloaded_experts.get(id).map(|d|&d.expert)}
+    pub fn teams(&self) -> Vec<crate::teams::ExpertTeam> { let mut all=crate::teams::builtin_teams(); all.extend(crate::teams::agency_teams()); all.extend(self.snapshot.custom_teams.clone()); all }
     pub fn expert_selection(&self, id: &str) -> Result<Selection, String> {
         let e=self.expert(id).ok_or("找不到专家")?;
         let mut skills=e.default_skills.clone();
@@ -255,11 +289,11 @@ impl EcosystemStore {
     pub fn directives(&self,selection:&Selection)->Result<String,String> {
         let mut base=selection.clone();base.skill_ids.clear();
         let text=directives_for_expert(&base,self.expert(&selection.expert_id).ok_or("找不到所选专家")?)?;
-        Ok(text+self.skill_directives(selection,&[])?.as_str())
+        Ok(text+self.skill_directives(selection,&[],"")?.as_str())
     }
     pub fn skills(&self)->Vec<crate::Skill>{let mut all=builtin_skills();all.extend(self.snapshot.installed_skills.iter().map(|s|s.skill.clone()));all}
     pub fn install_skill(&mut self,item:crate::skills::InstalledSkill,replace:bool)->Result<(),String>{
-        item.skill.validate()?;if builtin_skills().iter().any(|s|s.id==item.skill.id){return Err("不能覆盖内置技能".into());}
+        item.skill.validate()?;if crate::skills::builtin_skills_ref().iter().any(|s|s.id==item.skill.id){return Err("不能覆盖内置技能".into());}
         if let Some(i)=self.snapshot.installed_skills.iter().position(|s|s.skill.id==item.skill.id){if !replace{return Err("技能 ID 已安装，拒绝重复安装".into());}self.snapshot.installed_skills[i]=item;}
         else{if self.snapshot.installed_skills.len()>=crate::skills::MAX_INSTALLED{return Err("安装技能上限100个".into());}self.snapshot.installed_skills.push(item);}Ok(())
     }
@@ -274,12 +308,33 @@ impl EcosystemStore {
     pub fn select_agent_skill(&mut self,id:&str,agent:&str,selected:bool)->Result<(),String>{
         crate::skills::validate_scope(agent)?;if !self.skills().iter().any(|s|s.id==id){return Err("找不到技能".into());}let set=self.snapshot.skill_policy.selected_agents.entry(agent.into()).or_default();if selected{set.insert(id.into());}else{set.remove(id);}Ok(())
     }
-    pub fn skill_directives(&self,selection:&Selection,scopes:&[String])->Result<String,String>{
-        let mut text=String::from("\n<yanban-skills>\n");let skills=self.skills();let mut ids:BTreeSet<String>=selection.skill_ids.iter().cloned().collect();
+    pub fn skill_directives(&self,selection:&Selection,scopes:&[String],prompt:&str)->Result<String,String>{
+        let mut text=String::from("\n<yanban-skills>\n");
+        // 任务24 优化：按 id 在静态内置表/已安装列表中借用查找，不再整表克隆。
+        let find_skill=|id:&str| crate::skills::builtin_skills_ref().iter().find(|s|s.id==id)
+            .or_else(|| self.snapshot.installed_skills.iter().map(|i|&i.skill).find(|s|s.id==id));let mut ids:BTreeSet<String>=selection.skill_ids.iter().cloned().collect();
         let mut all_scopes=vec![format!("expert:{}",selection.expert_id)];all_scopes.extend_from_slice(scopes);
         for scope in &all_scopes{if let Some(add)=self.snapshot.skill_policy.selected_agents.get(scope){ids.extend(add.iter().cloned());}}
-        for id in ids {let skill=skills.iter().find(|s|s.id==id).ok_or("选择中包含未知技能")?;
-            if !self.snapshot.skill_policy.enabled(&id,None)||all_scopes.iter().any(|a|!self.snapshot.skill_policy.enabled(&id,Some(a))){continue;}
+        let enabled = |id:&str| self.snapshot.skill_policy.enabled(id,None)&&all_scopes.iter().all(|a|self.snapshot.skill_policy.enabled(id,Some(a)));
+        // using-superpowers: every conversation starts with the trigger check.
+        if enabled("superpowers-using-superpowers") {
+            let using=crate::builtin_packs::using_superpowers_instruction();
+            if !using.is_empty() {
+                text.push_str("【Superpowers · 每对话开头判断】\n");
+                text.push_str(using);
+                text.push('\n');
+            }
+        }
+        // Code requests get ONE merged directive (Superpowers process + Ponytail
+        // restraint + ECC security), so the three packs never double-trigger.
+        if crate::builtin_packs::looks_like_code_work(prompt) {
+            let merged=crate::builtin_packs::merged_coding_directive(&|id|enabled(id));
+            if !merged.trim().is_empty() { text.push_str(&merged); }
+        }
+        for id in ids {let skill=find_skill(&id).ok_or("选择中包含未知技能")?;
+            if !enabled(&id){continue;}
+            // Pack skills already participate through the always-on/merged blocks.
+            if crate::builtin_packs::is_pack_skill(&id){continue;}
             text.push_str(&format!("技能「{}」 v{}（{}）\n触发：{}\n{}\n",skill.name,skill.version,skill.description,skill.trigger,skill.instructions));
             if !skill.scripts.is_empty(){text.push_str("脚本属于未授权资源；不得自动运行、不得用外部命令绕过权限确认与受限沙箱。\n");}
             if text.len()>256*1024{return Err("选中技能指令超过256KiB，请减少选择".into());}
@@ -291,6 +346,7 @@ impl EcosystemStore {
     pub fn portable_snapshot(&self) -> EcosystemSnapshot {
         let mut snapshot = self.snapshot();
         crate::local_experts::exclude_private(&mut snapshot);
+        snapshot.downloaded_experts.clear();
         // Defense in depth: even if a credential slipped into a stored row, never
         // let it leave the device inside a sync payload.
         for item in &mut snapshot.library { item.text = redact_secrets(&item.text); }
@@ -321,8 +377,8 @@ impl EcosystemStore {
         }
         selection.skill_ids.sort();
         selection.skill_ids.dedup();
-        selection.connector_ids.sort();
-        selection.connector_ids.dedup();
+        let mut seen_connectors = BTreeSet::new();
+        selection.connector_ids.retain(|id| seen_connectors.insert(id.clone()));
         self.snapshot.selection = selection;
         Ok(())
     }
@@ -356,15 +412,51 @@ impl EcosystemStore {
         let mut verifier = self.clone(); verifier.set_selection(normalized.clone())?; normalized = verifier.snapshot.selection;
         let available: BTreeSet<_> = self.snapshot.library.iter().filter(|item| item.deleted_at_ms.is_none()).map(|item| item.item_id.as_str()).collect();
         if library_item_ids.iter().any(|id| !available.contains(id.as_str())) { return Err("定时任务选择了不存在的资料".into()); }
-        let schedule = ScheduledTask { schedule_id: self.id("schedule"), project_id, prompt: prompt.into(), timezone, run_at_ms, enabled: true, selection: normalized, library_item_ids, last_run_at_ms: None, last_status: None, last_result: None, revision: 1 };
+        let (tz_offset_min, tz_parsed) = crate::task20::resolve_timezone(&timezone);
+        let tz_fallback_note = if tz_parsed { String::new() } else { format!("时区「{}」无法解析，已回退系统本地时区（UTC{:+}）", timezone, tz_offset_min as f64 / 60.0) };
+        let schedule = ScheduledTask { schedule_id: self.id("schedule"), project_id, prompt: prompt.into(), timezone, run_at_ms, enabled: true, selection: normalized, library_item_ids, last_run_at_ms: None, last_status: None, last_result: None, revision: 1, name: String::new(), cron: String::new(), interval_ms: 0, next_run_ms: run_at_ms, model_ref: String::new(), missed_note: String::new(), tz_offset_min: Some(tz_offset_min), tz_fallback_note };
         self.snapshot.schedules.push(schedule.clone());
         Ok(schedule)
     }
 
+    /// B12 定时本体：名称+计划(cron/间隔/单次)+模型引用；启停/改计划即时重算 next_run。
+    pub fn add_schedule_v2(&mut self, name: String, project_id: String, prompt: String, timezone: String, cron: String, interval_ms: u64, run_at_ms: u64, model_ref: String, selection: Selection, library_item_ids: Vec<String>, now: u64, tz_offset_min: i64) -> Result<ScheduledTask, String> {
+        let mut job = self.add_schedule(project_id, prompt, timezone, run_at_ms, selection, library_item_ids)?;
+        job.name = name.chars().take(80).collect(); job.cron = cron.trim().into(); job.interval_ms = interval_ms; job.model_ref = model_ref;
+        // 时区字段能解析则按它计算；不能解析时使用调用方传入的真实本地偏移。
+        let offset = match crate::task20::timezone_offset_min(&job.timezone) {
+            Some(value) => value,
+            None => { job.tz_fallback_note = format!("时区「{}」无法解析，已回退系统本地时区（UTC{:+}）", job.timezone, tz_offset_min as f64 / 60.0); tz_offset_min }
+        };
+        job.tz_offset_min = Some(offset);
+        job.next_run_ms = Self::plan_next(&job, now, offset)?.unwrap_or(run_at_ms);
+        if let Some(stored) = self.snapshot.schedules.iter_mut().find(|j| j.schedule_id == job.schedule_id) { *stored = job.clone(); }
+        Ok(job)
+    }
+    pub fn plan_of(job: &ScheduledTask) -> crate::task20::SchedulePlan {
+        if !job.cron.trim().is_empty() { crate::task20::SchedulePlan::Cron { expr: job.cron.clone() } }
+        else if job.interval_ms > 0 { crate::task20::SchedulePlan::Interval { every_ms: job.interval_ms } }
+        else { crate::task20::SchedulePlan::Once { run_at_ms: job.run_at_ms } }
+    }
+    pub fn plan_next(job: &ScheduledTask, after: u64, tz_offset_min: i64) -> Result<Option<u64>, String> {
+        crate::task20::plan_next_ms(&Self::plan_of(job), after, tz_offset_min)
+    }
+    pub fn update_schedule_plan(&mut self, id: &str, cron: String, interval_ms: u64, run_at_ms: u64, now: u64, tz_offset_min: i64) -> Result<ScheduledTask, String> {
+        let job = self.snapshot.schedules.iter_mut().find(|job| job.schedule_id == id).ok_or("找不到定时任务")?;
+        job.cron = cron.trim().into(); job.interval_ms = interval_ms; if run_at_ms > 0 { job.run_at_ms = run_at_ms; }
+        let offset = job.tz_offset_min.unwrap_or(tz_offset_min);
+        let next = Self::plan_next(job, now, offset)?;
+        job.next_run_ms = next.unwrap_or(job.run_at_ms); job.revision += 1;
+        Ok(job.clone())
+    }
     pub fn set_schedule_enabled(&mut self, id: &str, enabled: bool) -> Result<(), String> {
         let job = self.snapshot.schedules.iter_mut().find(|job| job.schedule_id == id).ok_or("找不到定时任务")?;
-        if enabled && job.last_run_at_ms.is_some() { return Err("单次定时任务已触发，请创建新的任务".into()); }
-        job.enabled = enabled; job.revision += 1; Ok(())
+        let periodic = !job.cron.trim().is_empty() || job.interval_ms > 0;
+        if enabled && !periodic && job.last_run_at_ms.is_some() { return Err("单次定时任务已触发，请创建新的任务".into()); }
+        job.enabled = enabled; job.revision += 1;
+        let offset = job.tz_offset_min.unwrap_or_else(crate::task20::local_tz_offset_min);
+        if enabled { if let Ok(Some(next)) = Self::plan_next(job, crate::task20::now_ms(), offset) { job.next_run_ms = next; } }
+        Ok(())
     }
 
     pub fn delete_schedule(&mut self, id: &str) -> Result<(), String> {
@@ -374,12 +466,20 @@ impl EcosystemStore {
         Ok(())
     }
 
-    /// One-shot schedules are atomically claimed by disabling them before returning.
+    /// 到点领取：单次领取即停用；周期领取后按计划重算 next_run（休眠错过
+    /// 只补最近一次并标注），保持启用。调度粒度由桌面 1s 轮询（细于 30s 规格）。
     pub fn claim_due(&mut self, now_ms: u64) -> Vec<ScheduledTask> {
         let mut due = Vec::new();
         for job in &mut self.snapshot.schedules {
-            if job.enabled && job.run_at_ms <= now_ms {
-                job.enabled = false;
+            let due_at = if job.next_run_ms > 0 { job.next_run_ms } else { job.run_at_ms };
+            if job.enabled && due_at <= now_ms && due_at > 0 {
+                let plan = Self::plan_of(job);
+                let periodic = !matches!(plan, crate::task20::SchedulePlan::Once { .. });
+                job.missed_note = if now_ms > due_at + 120_000 { crate::task20::missed_compensation(&plan, due_at, now_ms).unwrap_or("").into() } else { String::new() };
+                if periodic {
+                    let offset = job.tz_offset_min.unwrap_or_else(crate::task20::local_tz_offset_min);
+                    job.next_run_ms = crate::task20::plan_next_ms(&plan, now_ms, offset).ok().flatten().unwrap_or(now_ms + 60_000);
+                } else { job.enabled = false; }
                 job.last_run_at_ms = Some(now_ms);
                 job.last_status = Some("执行中".into());
                 job.revision += 1;

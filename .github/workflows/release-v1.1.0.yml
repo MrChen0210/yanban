@@ -11,6 +11,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Decode release payload
         run: python3 release/stage2/decode_release_payload.py
+      - name: Generate update-stable.json and SHA256SUMS.txt
+        run: |
+          VERSION=1.1.0
+          SETUP=$(ls release/stage2/out/*-setup.exe | head -n1)
+          node tools/build-update-manifest.js \
+            --version "$VERSION" \
+            --setup "$SETUP" \
+            --notes-file release/stage2/RELEASE_NOTES.md \
+            --full-changelog "https://github.com/MrChen0210/yanban/releases/tag/v$VERSION" \
+            --output release/stage2/update-stable.json \
+            --sums release/stage2/SHA256SUMS.txt
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

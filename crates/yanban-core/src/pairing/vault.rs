@@ -9,6 +9,17 @@ pub trait Vault: Send + Sync {
 
 pub struct FileVault(pub PathBuf);
 const ERROR: &str = "无法访问配对安全存储";
+
+/// Seal arbitrary local secret bytes with the same OS protection used for the
+/// long-term pairing bindings. Used by the device registry so device keys never
+/// sit in SQLite as plaintext.
+pub fn seal_bytes(data: &[u8]) -> Result<Vec<u8>> {
+    protect(data, true)
+}
+
+pub fn unseal_bytes(data: &[u8]) -> Result<Vec<u8>> {
+    protect(data, false)
+}
 #[cfg(windows)]
 fn protect(data: &[u8], seal: bool) -> Result<Vec<u8>> {
     use std::ptr::{null, null_mut};

@@ -42,9 +42,23 @@ pub fn expert_detail(expert_id:String,services:tauri::State<'_,Services>)->Resul
 #[tauri::command]
 pub fn expert_sample()->String{core::experts::ORIGIN_CHART_EXPERT_SAMPLE.to_string()}
 #[derive(Serialize)]
-pub struct SummonedExpert {snapshot:Snapshot,ecosystem:EcosystemSnapshot}
+pub struct SummonedExpert {snapshot:Snapshot,ecosystem:EcosystemSnapshot,downloaded:bool,example_question:Option<String>}
 #[tauri::command]
-pub fn summon_expert(expert_id:String,services:tauri::State<'_,Services>)->Result<SummonedExpert,String>{
+pub async fn summon_expert(expert_id:String,services:tauri::State<'_,Services>)->Result<SummonedExpert,String>{
+    let source_expert=catalog(&services)?.expert(&expert_id).cloned().ok_or("找不到专家")?;
+    let mut downloaded_now=false;
+    let effective_expert=if core::expert_remote::requires_download(&source_expert){
+        match services.eco.snapshot()?.downloaded_experts.get(&expert_id).map(|d|d.expert.clone()){
+            Some(cached)=>cached,
+            None=>{
+                // Real online download; failure must abort the summon, never fake success.
+                let downloaded=core::expert_remote::download(&source_expert).await?;
+                services.eco.update(|s|s.record_downloaded_expert(downloaded.clone(),ecosystem::now_ms()))?;
+                downloaded_now=true;
+                downloaded
+            }
+        }
+    }else{source_expert};
     services.eco.update(|s|s.summon_expert(&expert_id,ecosystem::now_ms()))?;
     let mut snapshot=services.session.new_task()?;
     // If the expert has a saved preferred model, prefill the fresh task with it.
@@ -55,7 +69,31 @@ pub fn summon_expert(expert_id:String,services:tauri::State<'_,Services>)->Resul
             if let Some(id)=snapshot.current_task_id{ snapshot=services.session.switch_configured(id,&ch,&model,effort)?; }
         }
     }
-    Ok(SummonedExpert{snapshot,ecosystem:services.eco.snapshot()?})
+    let example=effective_expert.example_questions.first().cloned();
+    Ok(SummonedExpert{snapshot,ecosystem:services.eco.snapshot()?,downloaded:downloaded_now,example_question:example})
+}
+
+#[derive(Serialize)]
+pub struct ExpertDownloadResult {pub expert_id:String,pub downloaded:bool,pub cached:bool,pub message:String}
+#[tauri::command]
+pub async fn download_expert(expert_id:String,services:tauri::State<'_,Services>)->Result<ExpertDownloadResult,String>{
+    let source_expert=catalog(&services)?.expert(&expert_id).cloned().ok_or("找不到专家")?;
+    if !core::expert_remote::requires_download(&source_expert){
+        return Ok(ExpertDownloadResult{expert_id,downloaded:false,cached:false,message:"该专家无需在线下载".into()});
+    }
+    if services.eco.snapshot()?.downloaded_experts.contains_key(&expert_id){
+        return Ok(ExpertDownloadResult{expert_id,downloaded:false,cached:true,message:"已使用本地缓存".into()});
+    }
+    let downloaded=core::expert_remote::download(&source_expert).await?;
+    services.eco.update(|s|s.record_downloaded_expert(downloaded,ecosystem::now_ms()))?;
+    let _=services.app.emit("ecosystem-updated",());
+    Ok(ExpertDownloadResult{expert_id,downloaded:true,cached:true,message:"在线下载完成，已缓存到本地".into()})
+}
+#[tauri::command]
+pub fn delete_expert_cache(expert_id:String,services:tauri::State<'_,Services>)->Result<(),String>{
+    services.eco.update(|s|s.remove_downloaded_expert(&expert_id))?;
+    let _=services.app.emit("ecosystem-updated",());
+    Ok(())
 }
 
 #[tauri::command]
@@ -132,10 +170,32 @@ pub fn delete_expert_team(team_id:String,services:tauri::State<'_,Services>)->Re
     let _=services.app.emit("ecosystem-updated",()); Ok(())
 }
 #[tauri::command]
-pub fn start_expert_team(team:ExpertTeam,goal:String,services:tauri::State<'_,Services>)->Result<Snapshot,String> {
+pub async fn start_expert_team(team:ExpertTeam,goal:String,services:tauri::State<'_,Services>)->Result<Snapshot,String> {
     for member in team.members.iter().chain(std::iter::once(&team.leader)) {
         resolve_channel(&services,&member.channel_id,Some(member.model.clone()),member.reasoning_effort.clone())?;
     }
+    // 任务23：专家团逐个成员走下载路径；未缓存真下载、已缓存命中缓存，失败如实中止。
+    let catalog_now=catalog(&services)?;
+    let mut unique=std::collections::BTreeSet::new();
+    for member in team.members.iter().chain(std::iter::once(&team.leader)){if unique.insert(member.expert_id.clone()){}}
+    let mut stats=serde_json::Map::new();
+    for expert_id in unique {
+        let Some(source_expert)=catalog_now.expert(&expert_id).cloned() else { return Err(format!("专家团引用了不存在的专家：{expert_id}")); };
+        if !core::expert_remote::requires_download(&source_expert){stats.insert(expert_id,serde_json::json!({"status":"builtin"}));continue;}
+        if services.eco.snapshot()?.downloaded_experts.contains_key(&expert_id){stats.insert(expert_id,serde_json::json!({"status":"cached"}));continue;}
+        let _=services.app.emit("yanban://expert/team-download",serde_json::json!({"expert_id":expert_id,"status":"downloading"}));
+        match core::expert_remote::download(&source_expert).await {
+            Ok(downloaded)=>{
+                services.eco.update(|s|s.record_downloaded_expert(downloaded,ecosystem::now_ms()))?;
+                stats.insert(expert_id,serde_json::json!({"status":"downloaded"}));
+            }
+            Err(error)=>{
+                let _=services.app.emit("yanban://expert/team-download",serde_json::json!({"expert_id":expert_id,"status":"failed","error":error}));
+                return Err(format!("专家团成员 {expert_id} 下载失败：{error}；未启动团队（不假装成功）"));
+            }
+        }
+    }
+    let _=services.app.emit("yanban://expert/team-download",serde_json::json!({"status":"complete","members":stats}));
     let snapshot=services.session.start_team(team,goal,&catalog(&services)?)?;
     let _=services.app.emit("task-updated",()); Ok(snapshot)
 }

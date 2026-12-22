@@ -755,6 +755,8 @@ fn collect_skills(
             version: version(value(&info, &["version"]).unwrap_or("1.0.0")),
             instructions: body,
             category: "本地专家".into(),
+            original_name: String::new(),
+            license: String::new(),
             scripts: vec![],
             resources: vec![],
             builtin: false,

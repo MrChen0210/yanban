@@ -1,5 +1,5 @@
 //! Shared device-local persistence, policy, approvals and bounded execution.
-use crate::{connectors::*, mcp};
+use crate::{connectors::*, mcp, permission::{PermissionGate, PermissionMode}};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
@@ -51,6 +51,7 @@ struct Live {
 }
 pub struct ConnectorHub {
     directory: PathBuf,
+    pub permissions: Arc<PermissionGate>,
     saved: Mutex<Saved>,
     live: Mutex<BTreeMap<String, Live>>,
     clients: AsyncMutex<BTreeMap<String, Arc<AsyncMutex<mcp::Client>>>>,
@@ -60,7 +61,13 @@ pub struct ConnectorHub {
     writes: Semaphore,
 }
 impl ConnectorHub {
+    /// Tests and standalone tools get a full-access gate unless they pass an
+    /// explicit one; the desktop shell always uses `open_with_permissions`.
     pub fn open(directory: PathBuf) -> Result<Self, String> {
+        let permissions = Arc::new(PermissionGate::open(directory.join("permission-v1"), PermissionMode::FullAccess)?);
+        Self::open_with_permissions(directory, permissions)
+    }
+    pub fn open_with_permissions(directory: PathBuf, permissions: Arc<PermissionGate>) -> Result<Self, String> {
         std::fs::create_dir_all(&directory).map_err(|_| "连接器目录不可写")?;
         let path = directory.join("config.json");
         let saved = if path.exists() {
@@ -81,6 +88,7 @@ impl ConnectorHub {
         };
         Ok(Self {
             directory,
+            permissions,
             saved: Mutex::new(saved),
             live: Mutex::new(BTreeMap::new()),
             clients: AsyncMutex::new(BTreeMap::new()),
@@ -109,6 +117,10 @@ impl ConnectorHub {
     }
     pub async fn save(&self, c: Config) -> Result<(), String> {
         c.validate()?;
+        let shield = crate::agent_shield::scan_connector_config(&c);
+        if shield.verdict == "block" {
+            return Err(crate::agent_shield::message(&shield));
+        }
         self.disconnect(&c.id).await?;
         let mut s = self.lock()?;
         let mut next = s.clone();
@@ -209,10 +221,11 @@ impl ConnectorHub {
                 let (status, message) = if !entry.available || entry.readiness == "unavailable" {
                     (
                         Status::Unavailable,
-                        live_message(&l).unwrap_or_else(|| {
-                            "该平台暂无可验证的官方接口/接入资格，标记不可用；不使用逆向或模拟登录。"
-                                .into()
-                        }),
+                        if entry.api_status.contains("暂未支持") {
+                            entry.api_status.clone()
+                        } else {
+                            live_message(&l).unwrap_or_else(|| entry.api_status.clone())
+                        },
                     )
                 } else if entry.readiness == "pending_integration" && c.is_none() {
                     (
@@ -319,6 +332,11 @@ impl ConnectorHub {
             return Err("该平台待接入：研伴尚未内置腾讯文档/QQ 邮箱/网易邮箱官方接入，请查看接入指引；如已有已获准的 MCP 服务，可在配置中填入地址后测试。".into());
         }
         let c = self.config(id)?;
+        let shield = crate::agent_shield::scan_connector_config(&c);
+        if shield.verdict == "block" {
+            self.set_live(id, Status::Blocked, &crate::agent_shield::message(&shield), None);
+            return Err(crate::agent_shield::message(&shield));
+        }
         self.set_live(id, Status::Connecting, "正在握手并发现真实工具", None);
         let result =
             tokio::time::timeout(Duration::from_millis(c.timeout_ms), self.connect_inner(&c))
@@ -484,6 +502,7 @@ impl ConnectorHub {
             .collect()
     }
     pub fn revoke_task(&self, task: &str) {
+        self.permissions.cancel_task(task);
         if let Ok(mut all) = self.approvals.lock() {
             for a in all.iter_mut().filter(|a| a.task_id == task) {
                 a.decision = Some(false);
@@ -554,6 +573,20 @@ impl ConnectorHub {
         call_id: &str,
         approval: Option<&str>,
     ) -> Result<Value, String> {
+        self.call_internal(id, tool, args, project, task, call_id, approval, false).await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn call_internal(
+        &self,
+        id: &str,
+        tool: &str,
+        args: Value,
+        project: &str,
+        task: &str,
+        call_id: &str,
+        approval: Option<&str>,
+        permission_approved: bool,
+    ) -> Result<Value, String> {
         let t = self
             .tools(&[id.into()], project, task)
             .into_iter()
@@ -561,7 +594,7 @@ impl ConnectorHub {
             .ok_or("连接器未连接、已停用或工具未启用")?
             .1;
         validate_args(&t, &args)?;
-        if t.risk() != "read" {
+        if !permission_approved && t.risk() != "read" {
             let token = approval.ok_or("写与破坏性操作必须分别确认本次调用")?;
             let mut all = self.approvals.lock().map_err(|_| "授权锁")?;
             let pos = all
@@ -597,6 +630,11 @@ impl ConnectorHub {
                 .any(|(_, t)| t.name == tool)
             {
                 return Err("执行前策略已变更，拒绝调用".into());
+            }
+            if cfg.transport == "builtin" && tool == "run_command" {
+                let command = args.get("command").and_then(Value::as_str).ok_or("command 必须是字符串")?.to_string();
+                let cwd = args.get("cwd").and_then(Value::as_str).map(str::to_string);
+                return mcp::run_command_async(std::path::Path::new(&cfg.root), &command, cwd.as_deref()).await;
             }
             if cfg.transport == "github" {
                 return mcp::github_call(tool, &args, self.token(&cfg)?.as_deref()).await;
@@ -691,39 +729,21 @@ impl ConnectorHub {
         task: &str,
         call_id: &str,
     ) -> Value {
-        let risk = self
+        let found = self
             .tools(&[id.into()], project, task)
-            .iter()
-            .find(|(_, t)| t.name == tool)
-            .map(|(_, t)| t.risk().to_string())
-            .unwrap_or("read".into());
-        let mut approved = None;
-        if risk != "read" {
-            match self.request_approval(id, tool, args.clone(), task, &risk) {
-                Ok(a) => loop {
-                    let decision = self.approvals.lock().ok().and_then(|all| {
-                        all.iter().find(|v| v.token == a.token).map(|v| v.decision)
-                    });
-                    match decision {
-                        Some(Some(true)) => {
-                            approved = Some(a.token.clone());
-                            break;
-                        }
-                        Some(Some(false)) | None => {
-                            return json!({"isError":true,"content":[{"type":"text","text":"用户拒绝本次操作"}]})
-                        }
-                        _ => {}
-                    }
-                    if now() > a.expires_at_ms {
-                        return json!({"isError":true,"content":[{"type":"text","text":"等待确认超时，未执行"}]});
-                    }
-                    tokio::time::sleep(Duration::from_millis(150)).await;
-                },
-                Err(e) => return json!({"isError":true,"content":[{"type":"text","text":e}]}),
-            }
+            .into_iter()
+            .find(|(_, t)| t.name == tool);
+        let risk = found.as_ref().map(|(_, t)| t.risk().to_string()).unwrap_or("read".into());
+        let root = self.config(id).ok().map(|config| PathBuf::from(config.root));
+        let allowed = self
+            .permissions
+            .authorize(task, id, tool, &args, &risk, root.as_deref())
+            .await;
+        if let Err(denied) = allowed {
+            return json!({"isError":true,"content":[{"type":"text","text":denied.message}],"permission_denied":true});
         }
         match self
-            .call(id, tool, args, project, task, call_id, approved.as_deref())
+            .call_internal(id, tool, args, project, task, call_id, None, true)
             .await
         {
             Ok(v) => v,

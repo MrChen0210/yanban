@@ -1,4 +1,5 @@
-// Android IPC shell. Shared executor modules and yanban-core own business logic.
+﻿// Android IPC shell. Shared executor modules and yanban-core own business logic.
+#![recursion_limit = "1024"]
 use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +14,8 @@ mod agents;
 mod generation_ipc;
 #[path = "../../../yanban-desktop/src/models_ipc.rs"]
 mod models_ipc;
+#[path = "../../../yanban-desktop/src/providers_ipc.rs"]
+mod providers_ipc;
 #[path = "../../../yanban-desktop/src/productivity_ipc.rs"]
 mod productivity_ipc;
 #[path = "../../../yanban-desktop/src/workbench_ipc.rs"]
@@ -24,6 +27,8 @@ mod ecosystem { pub use yanban_core::ecosystem_store::*; }
 mod magpie;
 #[path = "../../../yanban-desktop/src/muse.rs"]
 mod muse;
+#[path = "../../../yanban-desktop/src/assistant.rs"]
+mod assistant;
 #[path = "../../../yanban-desktop/src/pairing_ipc.rs"]
 mod pairing_ipc;
 mod session { pub use yanban_core::session_store::*; }
@@ -100,7 +105,11 @@ struct Services {
     eco: Arc<DesktopEcosystem>,
     magpie: Arc<DesktopMagpie>,
     executor: Arc<Executor>,
+    providers: Arc<core::local_agent::ProviderHub>,
     muse: Arc<MuseBridge>,
+    task6: Arc<core::task6::Task6Store>,
+    artifacts: Arc<core::artifacts::ArtifactStore>,
+    data_dir: std::path::PathBuf,
 }
 
 #[tauri::command]
@@ -288,12 +297,25 @@ fn resolve_channel(services: &Services, channel_id: &str, model: Option<String>,
     Ok((channel_id, model, effort))
 }
 
+fn sync_permission_mode(services: &Services, raw: Option<String>) -> Result<(), String> {
+    let Some(raw) = raw.filter(|value| !value.trim().is_empty()) else { return Ok(()); };
+    let mode = yanban_core::permission::PermissionMode::from_key(&raw)?;
+    services.eco.permissions.set_mode(mode);
+    let mut prefs = services.executor.models.settings.get()?;
+    if prefs.permission_mode != mode.key() {
+        prefs.permission_mode = mode.key().into();
+        services.executor.models.settings.save(prefs)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn submit_task(
     message: String,
     channel_id: Option<String>,
     model: Option<String>,
     reasoning_effort: Option<String>,
+    permission_mode: Option<String>,
     attachments: Option<Vec<Attachment>>,
     expert_id: Option<String>,
     skill_ids: Option<Vec<String>>,
@@ -303,6 +325,7 @@ fn submit_task(
     task_id: Option<u64>,
     services: tauri::State<'_, Services>,
 ) -> Result<Snapshot, String> {
+    sync_permission_mode(&services, permission_mode)?;
     let (channel_id, model, effort) = resolve_channel(&services, channel_id.as_deref().unwrap_or(""), model, reasoning_effort)?;
     let reasoning_effort = effort;
     let saved = services.eco.snapshot()?.selection;
@@ -366,12 +389,14 @@ fn dispatch_subtask(
     channel_id: Option<String>,
     model: Option<String>,
     reasoning_effort: Option<String>,
+    permission_mode: Option<String>,
     expert_id: Option<String>,
     skill_ids: Option<Vec<String>>,
     connector_ids: Option<Vec<String>>,
     library_item_ids: Option<Vec<String>>,
     services: tauri::State<'_, Services>,
 ) -> Result<Snapshot, String> {
+    sync_permission_mode(&services, permission_mode)?;
     let (channel_id, model, effort) = resolve_channel(&services, channel_id.as_deref().unwrap_or(""), model, reasoning_effort)?;
     let saved = services.eco.snapshot()?.selection;
     let selection = Selection {
@@ -557,10 +582,20 @@ pub fn run() {
             let eco = Arc::new(DesktopEcosystem::open(data_dir.join("ecosystem-v1")).map_err(std::io::Error::other)?);
             let magpie = Arc::new(DesktopMagpie::open(data_dir.join("channels-v1")).map_err(std::io::Error::other)?);
             let settings=Arc::new(core::settings::Store::open(data_dir.join("settings-v1")).map_err(std::io::Error::other)?);
+            let artifacts=Arc::new(core::artifacts::ArtifactStore::open(&data_dir.join("yanban.db"), settings.clone()).map_err(std::io::Error::other)?);
             let models=core::model_registry::Hub::new(settings);
-            let executor = Executor::start(app.handle().clone(), session.clone(), eco.clone(), magpie.clone(), models.clone());
-            workbench_ipc::restore_provider_keys(&eco);
+    let update_settings=models.settings.clone();
+            let magpie_config = magpie.config().ok().flatten();
+            let provider_store=Arc::new(core::local_agent::ProviderStore::open(data_dir.join("yanban.db")).map_err(std::io::Error::other)?);
+            provider_store.ensure_defaults(magpie_config.is_some(),magpie_config.as_ref().map(|config|config.name.as_str()).unwrap_or("Magpie")).map_err(std::io::Error::other)?;
+            let providers=core::local_agent::ProviderHub::new(provider_store);
+            let usage = core::usage::Hub::with_events(None);
+            let task6 = Arc::new(core::task6::Task6Store::open(data_dir.join("yanban.db")).map_err(std::io::Error::other)?);
+            let knowledge = Arc::new(core::knowledge_store::KnowledgeStore::open(data_dir.join("knowledge-v1")).map_err(std::io::Error::other)?);
+            let executor = Executor::start(app.handle().clone(), session.clone(), eco.clone(), magpie.clone(), models.clone(), providers.clone(), usage, knowledge, artifacts.clone(), None, None, data_dir.clone());
+            workbench_ipc::restore_provider_keys(&eco,&models);
             let mut discovery=agents::registry_context();discovery.magpie=magpie.config().ok().flatten();
+            providers_ipc::apply_provider_env(&mut discovery,&providers,&eco);
             tauri::async_runtime::spawn(async move {let _=models.discover(discovery).await;});
             let muse = MuseBridge::new(
                 app.handle().clone(),
@@ -573,8 +608,8 @@ pub fn run() {
             .map_err(std::io::Error::other)?;
             let port = parse_port(std::env::var("YANBAN_MUSE_PORT").ok().as_deref());
             muse.start(port);
-            app.manage(Services { app: app.handle().clone(), session, eco, magpie, executor, muse, p1 });
-            updates::setup(app.handle(),!cfg!(target_os="android")).map_err(std::io::Error::other)?;
+app.manage(Services { app: app.handle().clone(), session, eco, magpie, executor, providers, muse, task6, p1, artifacts, data_dir: data_dir.clone() });
+    updates::setup(app.handle(),update_settings).map_err(std::io::Error::other)?;
             pairing_ipc::setup(app.handle());
             spawn_schedule_runner(app.handle().clone());
             productivity_ipc::start(app.handle().clone());

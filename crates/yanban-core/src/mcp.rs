@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path, PathBuf},
     time::Duration,
 };
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 const LIMIT: usize = 1024 * 1024;
 pub enum Client {
     Stdio {
@@ -76,7 +76,11 @@ impl Client {
             }
         } else {
             Self::Http {
-                client: reqwest::Client::builder()
+                client: if crate::magpie::is_loopback_url(&c.url) {
+                    reqwest::Client::builder().no_proxy()
+                } else {
+                    crate::productivity::network(reqwest::Client::builder())
+                }
                     .redirect(reqwest::redirect::Policy::none())
                     .timeout(Duration::from_millis(c.timeout_ms))
                     .build()
@@ -355,7 +359,160 @@ pub fn safe_path(root: &Path, path: &str, create: bool) -> Result<PathBuf, Strin
     }
     Ok(target)
 }
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+const COMMAND_OUTPUT_LIMIT: usize = 64 * 1024;
+
+fn validate_command(command: &str) -> Result<(), String> {
+    if command.trim().is_empty() {
+        return Err("command 不能为空".into());
+    }
+    if command.len() > 8192 {
+        return Err("command 超过 8KiB 上限".into());
+    }
+    if command.contains('\0') {
+        return Err("command 不能包含 NUL 字符".into());
+    }
+    Ok(())
+}
+
+fn command_dir(root: &Path, cwd: Option<&str>) -> Result<PathBuf, String> {
+    let dir = safe_path(root, cwd.filter(|value| !value.trim().is_empty()).unwrap_or("."), false)?;
+    if !dir.is_dir() {
+        return Err("命令工作目录不是文件夹".into());
+    }
+    Ok(dir)
+}
+
+fn command_payload(exit_code: Option<i32>, stdout: &[u8], stderr: &[u8], cwd: &Path) -> Value {
+    let out_truncated = stdout.len() > COMMAND_OUTPUT_LIMIT;
+    let err_truncated = stderr.len() > COMMAND_OUTPUT_LIMIT;
+    let stdout_text = String::from_utf8_lossy(&stdout[..stdout.len().min(COMMAND_OUTPUT_LIMIT)]).to_string();
+    let stderr_text = String::from_utf8_lossy(&stderr[..stderr.len().min(COMMAND_OUTPUT_LIMIT)]).to_string();
+    json!({"content":[{"type":"text","text":json!({
+        "exit_code": exit_code,
+        "stdout": stdout_text,
+        "stderr": stderr_text,
+        "truncated": out_truncated || err_truncated,
+        "cwd": cwd.to_string_lossy()
+    }).to_string()}],"isError":false})
+}
+
+/// Synchronous command runner used by the built-in `--mcp-filesystem` server.
+pub fn local_run_command(root: &Path, command: &str, cwd: Option<&str>) -> Result<Value, String> {
+    validate_command(command)?;
+    let dir = command_dir(root, cwd)?;
+    let mut cmd = if cfg!(windows) {
+        let mut cmd = std::process::Command::new("cmd.exe");
+        cmd.args(["/D", "/S", "/C", command]);
+        cmd
+    } else {
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", command]);
+        cmd
+    };
+    cmd.current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd.spawn().map_err(|_| "命令启动失败")?;
+    let stdout_handle = child.stdout.take();
+    let stderr_handle = child.stderr.take();
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(reader) = stdout_handle {
+            let _ = reader.take((COMMAND_OUTPUT_LIMIT + 1) as u64).read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(reader) = stderr_handle {
+            let _ = reader.take((COMMAND_OUTPUT_LIMIT + 1) as u64).read_to_end(&mut buf);
+        }
+        buf
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if started.elapsed() > COMMAND_TIMEOUT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = out_thread.join();
+                    let _ = err_thread.join();
+                    return Err("命令执行超过10秒，已终止".into());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = out_thread.join();
+                let _ = err_thread.join();
+                return Err("命令执行状态不可用".into());
+            }
+        }
+    };
+    let stdout = out_thread.join().unwrap_or_default();
+    let stderr = err_thread.join().unwrap_or_default();
+    Ok(command_payload(status.code(), &stdout, &stderr, &dir))
+}
+
+/// Async command runner with drop-kill semantics so stopping a task also stops
+/// the child process instead of leaving it behind.
+pub async fn run_command_async(root: &Path, command: &str, cwd: Option<&str>) -> Result<Value, String> {
+    validate_command(command)?;
+    let dir = command_dir(root, cwd)?;
+    let mut cmd = if cfg!(windows) {
+        let mut cmd = tokio::process::Command::new("cmd.exe");
+        cmd.args(["/D", "/S", "/C", command]);
+        cmd
+    } else {
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.args(["-c", command]);
+        cmd
+    };
+    cmd.current_dir(&dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd.spawn().map_err(|_| "命令启动失败")?;
+    let stdout = child.stdout.take().ok_or("命令 stdout 不可用")?;
+    let stderr = child.stderr.take().ok_or("命令 stderr 不可用")?;
+    let combined = async {
+        let read_out = async {
+            let mut buf = Vec::new();
+            stdout.take((COMMAND_OUTPUT_LIMIT + 1) as u64).read_to_end(&mut buf).await.map(|_| buf)
+        };
+        let read_err = async {
+            let mut buf = Vec::new();
+            stderr.take((COMMAND_OUTPUT_LIMIT + 1) as u64).read_to_end(&mut buf).await.map(|_| buf)
+        };
+        let (out, err, status) = tokio::join!(read_out, read_err, child.wait());
+        Ok::<_, String>((out.map_err(|_| "读取命令输出失败")?, err.map_err(|_| "读取命令输出失败")?, status.map_err(|_| "命令等待失败")?))
+    };
+    let (stdout, stderr, status) = tokio::time::timeout(COMMAND_TIMEOUT, combined)
+        .await
+        .map_err(|_| "命令执行超过10秒，已终止".to_string())??;
+    Ok(command_payload(status.code(), &stdout, &stderr, &dir))
+}
+
 pub fn local_call(root: &Path, name: &str, args: &Value) -> Result<Value, String> {
+    if name == "run_command" {
+        let command = args["command"].as_str().ok_or("command 必须是字符串")?;
+        let cwd = args["cwd"].as_str();
+        return local_run_command(root, command, cwd);
+    }
     let path = args["path"].as_str().ok_or("path 必须是字符串")?;
     let p = safe_path(root, path, name == "write_file")?;
     let data = match name {
@@ -535,7 +692,7 @@ pub async fn github_call(name: &str, args: &Value, token: Option<&str>) -> Resul
     Ok(json!({"content":[{"type":"text","text":data.to_string()}],"isError":false}))
 }
 pub async fn github_get(route: &str, token: Option<&str>) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::productivity::network(reqwest::Client::builder())
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15))
         .build()

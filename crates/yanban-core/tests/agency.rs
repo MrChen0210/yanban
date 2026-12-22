@@ -8,7 +8,7 @@ fn packaged_experts_are_complete_valid_unique_and_licensed(){
 }
 #[test]
 fn directory_filters_sorts_pages_and_tracks_real_summons(){
-    let mut store=EcosystemStore::default();let first=store.query_experts(&CatalogQuery{department:"marketing".into(),sort:"name".into(),limit:10,..Default::default()}).unwrap();assert_eq!(first.total,337);assert_eq!(first.matched,44);assert_eq!(first.items.len(),10);assert_eq!(first.matched_ids.len(),44);assert!(first.items.iter().all(|e|e.department=="marketing"&&e.last_used_at_ms.is_none()));
+    let mut store=EcosystemStore::default();let first=store.query_experts(&CatalogQuery{department:"marketing".into(),sort:"name".into(),limit:10,..Default::default()}).unwrap();assert_eq!(first.total,341);assert_eq!(first.matched,44);assert_eq!(first.items.len(),10);assert_eq!(first.matched_ids.len(),44);assert!(first.items.iter().all(|e|e.department=="marketing"&&e.last_used_at_ms.is_none()));
     let id=first.items[0].id.clone();store.summon_expert(&id,12345).unwrap();let recent=store.query_experts(&CatalogQuery{sort:"recent".into(),..Default::default()}).unwrap();assert_eq!(recent.items[0].id,id);assert_eq!(recent.items[0].last_used_at_ms,Some(12345));
     let found=store.query_experts(&CatalogQuery{search:first.items[0].name.clone(),..Default::default()}).unwrap();assert!(found.matched_ids.contains(&id));assert_eq!(store.query_experts(&CatalogQuery{mine:true,..Default::default()}).unwrap().matched,0);// Unknown sort keys must fall back (name order) and never error.
 assert!(store.query_experts(&CatalogQuery{sort:"fake-popularity".into(),..Default::default()}).is_ok());

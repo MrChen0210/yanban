@@ -1,4 +1,7 @@
 //! Bounded, cross-platform imports. Git objects are read without checkout filters or hooks.
+//! 任务24 上游机制吸收：xingkongliang/skills-manager（MIT）「同步卸载拒绝删除
+//! 本地改过的技能副本，除非明确要求删除」——研伴以 remove_package_guarded 落地，
+//! Rust 重实现，未搬运上游代码。
 use crate::skills::*;
 use std::{collections::{BTreeMap,BTreeSet}, fs, io::{Read,Write}, path::{Path,PathBuf}, sync::{Mutex,atomic::{AtomicBool,Ordering}}, time::{Duration,Instant}};
 use serde::{Deserialize,Serialize};
@@ -23,7 +26,9 @@ impl SkillLibrary {
     pub fn location(&self)->String{self.root.display().to_string()}
     fn put(&self,files:&Files,source:SkillSource,now:u64)->Result<InstalledSkill,String>{
         let skill=parse(files.get("SKILL.md").ok_or("包内需有且仅有一个根 SKILL.md")?)?;
-        if builtin_skills().iter().any(|s|s.id==skill.id){return Err("内置技能 ID 不能被覆盖".into());}
+        if builtin_skills_ref().iter().any(|s|s.id==skill.id){return Err("内置技能 ID 不能被覆盖".into());}
+        let scan=crate::agent_shield::scan_skill_files(&files.iter().map(|(p,b)|(p.clone(),b.clone())).collect::<Vec<_>>());
+        if scan.verdict=="block"{return Err(crate::agent_shield::message(&scan));}
         if files.len()>MAX_FILES{return Err("包文件数超过 256".into());}
         let mut total=0;let mut manifest=Vec::new();let mut case=BTreeSet::new();
         for (p,b) in files {
@@ -101,6 +106,20 @@ impl SkillLibrary {
         if semver::Version::parse(&next.skill.version).map_err(|_|"新版本无效")?<previous{if next.content_sha256!=old.content_sha256{let _=self.remove_package(&next);}else{let _=self.remove_repo(&next.source);}return Err("版本回退被拒绝".into());}
         next.installed_at_ms=old.installed_at_ms;Ok(next)
     }
+    /// Recompute the manifest digest from the on-disk package. Used by B09 to
+    /// skip skills the user edited locally instead of overwriting their changes.
+    pub fn local_digest(&self,item:&InstalledSkill)->Result<String,String>{
+        if item.content_sha256.len()!=64 || !item.content_sha256.bytes().all(|b|b.is_ascii_hexdigit()){return Err("技能包指纹无效".into());}
+        let dir=self.root.join("packages").join(&item.content_sha256);
+        if !dir.is_dir(){return Err("技能包目录不存在".into());}
+        let mut files=Files::new();read_directory(&dir,&dir,&mut files,0)?;
+        let mut manifest=Vec::new();
+        for(p,b)in &files{
+            let script=validate_file(p,b)?||item.skill.scripts.contains(p);
+            manifest.push(SkillFile{path:p.clone(),bytes:b.len(),sha256:hash(b),script});
+        }
+        Ok(hash(&serde_json::to_vec(&manifest).map_err(|_|"清单序列化失败")?))
+    }
     fn clone_files(&self,url:&str,subdirectory:&str)->Result<(Files,String,String),String>{
         let parsed=reqwest::Url::parse(url).map_err(|_|"Git 仅支持无凭据 HTTPS 仓库 URL")?;
         if parsed.scheme()!="https" || parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some() || parsed.query().is_some() || parsed.fragment().is_some(){return Err("Git 仅支持无凭据 HTTPS URL，不接收令牌或本地协议".into());}
@@ -126,6 +145,21 @@ impl SkillLibrary {
         })();let _=tx.send(());let _=watcher.join();
         // The bare clone is retained only after validation succeeds, with no hook/filter execution.
         if result.is_err(){let _=fs::remove_dir_all(&path);}result
+    }
+    /// 任务24（skills-manager 机制）：本地改过的副本拒绝直接删除。
+    /// force=false 且磁盘内容指纹与安装时不一致（或目录已损坏）时返回 Err 且
+    /// 不删任何文件；force=true 才真删。包目录不存在视为无副本可删，直接清理。
+    pub fn remove_package_guarded(&self,item:&InstalledSkill,force:bool)->Result<(),String>{
+        if !force {
+            let dir=self.root.join("packages").join(&item.content_sha256);
+            if dir.is_dir() {
+                match self.local_digest(item) {
+                    Ok(digest) if digest==item.content_sha256 => {}
+                    _ => return Err(format!("技能「{}」的本地副本已被修改，拒绝直接删除；确认要连同修改一起删除请再次确认强制卸载",item.skill.name)),
+                }
+            }
+        }
+        self.remove_package(item)
     }
     pub fn remove_package(&self,item:&InstalledSkill)->Result<(),String>{
         if item.content_sha256.len()!=64 || !item.content_sha256.bytes().all(|b|b.is_ascii_hexdigit()){return Err("包指纹无效".into());}
@@ -187,3 +221,43 @@ fn read_tree(tree:&gix::Tree<'_>,prefix:&str,files:&mut Files,depth:usize)->Resu
     Ok(())
 }
 fn disk_bytes(root:&Path)->u64 {let mut total=0;let mut stack=vec![root.to_path_buf()];let mut count=0;while let Some(p)=stack.pop(){if let Ok(es)=fs::read_dir(p){for e in es.flatten(){count+=1;if count>4096{return u64::MAX;}if let Ok(m)=e.metadata(){if m.is_dir(){stack.push(e.path());}else{total+=m.len();}}}}}total}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("yanban-skill-store-{name}-{stamp:x}"))
+    }
+
+    #[test]
+    fn guarded_remove_refuses_locally_edited_copy_until_forced() {
+        // 任务24 skills-manager 机制：改过的副本拒绝直接删，force 才删。
+        let root = temp_root("guarded");
+        let library = SkillLibrary::open(root.clone()).unwrap();
+        let markdown = "---\nid: guarded-demo\nname: Guarded Demo\ndescription: demo skill\nversion: 1.0.0\ntrigger: demo\ncategory: test\n---\nDo the demo thing.\n";
+        let item = library
+            .import_folder(&[("SKILL.md".into(), markdown.as_bytes().to_vec())], 1)
+            .unwrap();
+        let package = root.join("packages").join(&item.content_sha256);
+        assert!(package.join("SKILL.md").is_file());
+        // 未改动：guarded 删除直接成功。
+        let item2 = library
+            .import_folder(&[("SKILL.md".into(), markdown.replace("demo thing", "demo thing two").as_bytes().to_vec())], 2)
+            .unwrap();
+        library.remove_package_guarded(&item2, false).unwrap();
+        assert!(!root.join("packages").join(&item2.content_sha256).exists());
+        // 本地改过：拒绝且文件保留；force 后真删。
+        std::fs::write(package.join("SKILL.md"), format!("{markdown}\nlocal edit\n")).unwrap();
+        let error = library.remove_package_guarded(&item, false).unwrap_err();
+        assert!(error.contains("本地副本已被修改"), "{error}");
+        assert!(package.join("SKILL.md").is_file(), "edited copy must survive refusal");
+        library.remove_package_guarded(&item, true).unwrap();
+        assert!(!package.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

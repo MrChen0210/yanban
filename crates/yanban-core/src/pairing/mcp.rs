@@ -21,6 +21,8 @@ fn parse_invite(v: &Value) -> Result<Link> {
             }
         }
         code
+    } else if let Some(code) = raw.strip_prefix("YANBAN:").or_else(|| raw.strip_prefix("yanban:")) {
+        code.trim()
     } else {
         raw
     };
@@ -33,32 +35,43 @@ fn parse_invite(v: &Value) -> Result<Link> {
         relay,
     })
 }
-async fn exchange(l: &Link, name: &str, args: Value) -> Result<Value> {
+/// Open one fresh encrypted channel to the peer, keeping the three failure
+/// causes distinguishable: relay unreachable, peer offline, invalid/expired
+/// code or revoked authorization. No code details are echoed to the caller.
+async fn connect_channel(l: &Link) -> Result<Channel> {
     let id = tag(&l.key);
-    let mut ch = timeout(Duration::from_secs(10), async {
-        let s = if let Some(address) = &l.relay {
-            let mut connected = None;
-            // Retry only registration races, never replay a dispatched operation.
-            for _ in 0..12 {
-                if let Ok(s) = relay::join(address, id, false).await {
-                    connected = Some(s);
-                    break;
+    if let Some(address) = &l.relay {
+        let mut last = "中继已连接，但对端不在线".to_string();
+        // Retry only relay registration races, never replay a dispatched operation.
+        for _ in 0..12 {
+            match relay::join(address, id, false).await {
+                Ok(s) => {
+                    return Channel::open(s, &l.key, true)
+                        .await
+                        .map_err(|_| "配对码已过期或无效，或授权已撤销".into())
                 }
-                sleep(Duration::from_millis(180)).await;
+                Err(error) if error.starts_with("中继不可达") => {
+                    return Err(format!("无法连接中继：{error}"))
+                }
+                Err(error) => last = error,
             }
-            connected.ok_or("中继不可达、研伴离线或配对无效")?
-        } else {
-            let mut s = TcpStream::connect(("127.0.0.1", l.port))
-                .await
-                .map_err(|_| "请先启动本机研伴")?;
-            s.set_nodelay(true).ok();
-            relay::header(&mut s, false, id).await?;
-            s
-        };
-        Channel::open(s, &l.key, true).await
-    })
-    .await
-    .map_err(|_| "连接研伴超时")??;
+            sleep(Duration::from_millis(180)).await;
+        }
+        return Err(last);
+    }
+    let mut s = TcpStream::connect(("127.0.0.1", l.port))
+        .await
+        .map_err(|_| "研伴未运行或本机配对端口不可用（对端不在线）")?;
+    s.set_nodelay(true).ok();
+    relay::header(&mut s, false, id).await?;
+    Channel::open(s, &l.key, true)
+        .await
+        .map_err(|_| "配对码已过期或无效，或授权已撤销".into())
+}
+async fn exchange(l: &Link, name: &str, args: Value) -> Result<Value> {
+    let mut ch = timeout(Duration::from_secs(10), connect_channel(l))
+        .await
+        .map_err(|_| "连接研伴超时")??;
     ch.send(&json!({"name":name,"arguments":args})).await?;
     let reply = timeout(Duration::from_secs(325), ch.receive())
         .await
@@ -76,7 +89,7 @@ fn tools() -> Vec<Value> {
     let mut next = submit.clone();
     next["task_id"] = id.clone();
     vec![
-        tool("pair","确认授予本助理研伴全部业务功能权限。仅在用户明确同意后输入一次性码或完整二维码内容。跨机手输时另填 relay 主机:端口。",json!({"code":text,"assistant":{"type":"string","maxLength":48},"confirm":{"type":"boolean","const":true},"port":{"type":"integer"},"relay":text}),vec!["code","assistant","confirm"]),
+        tool("pair","确认授予本助理研伴全部业务功能权限。仅在用户明确同意后输入研伴界面单独显示的 8 位配对码；接入指令中的专属标识与连接地址用于核对连接目标，指令本身不含配对码。跨机手输时另填 relay 主机:端口。",json!({"code":text,"assistant":{"type":"string","maxLength":48},"confirm":{"type":"boolean","const":true},"port":{"type":"integer"},"relay":text}),vec!["code","assistant","confirm"]),
         tool("status","验证当前配对并读取能力与版本",json!({}),vec![]),
         tool("list_windows","列出项目与任务窗口、状态、并发及排队数",json!({}),vec![]),
         tool("new_window","创建窗口并派发首条指令，返回 task_id。request_id 用于重复请求去重。",submit,vec!["prompt","request_id"]),

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>研伴帮助中心</title>
+<style>
+:root{--side:#EEF3FA;--main:#FFFFFF;--ink:#2C3A4D;--sub:#63768D;--line:#D8E2EF;--accent:#274B73;--active:#DFEAF7}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;background:var(--main);color:var(--ink);min-height:100vh}
+.layout{display:flex;min-height:100vh}
+nav{width:238px;flex:0 0 auto;background:var(--side);border-right:1px solid var(--line);padding:26px 18px;position:sticky;top:0;height:100vh;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;color:var(--accent)}
+.brand svg{width:30px;height:30px}
+.brand strong{font-size:17px;letter-spacing:.5px}
+nav a{display:block;padding:8px 11px;border-radius:8px;color:var(--sub);text-decoration:none;font-size:13.5px;margin:2px 0}
+nav a:hover{background:var(--active);color:var(--ink)}
+nav .group{font-size:11.5px;color:#8FA3B8;padding:14px 11px 4px;letter-spacing:.6px}
+main{flex:1;max-width:860px;padding:42px 48px 80px}
+h1{font-size:26px;font-weight:600;margin-bottom:8px;color:var(--accent)}
+.sub{color:var(--sub);font-size:14px;margin-bottom:30px}
+section{margin:28px 0;scroll-margin-top:24px}
+h2{font-size:17px;font-weight:600;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+p,li{font-size:14px;line-height:1.85;color:var(--sub)}
+ul{padding-left:20px}
+li b{color:var(--ink);font-weight:600}
+kbd{font-family:Consolas,monospace;background:var(--side);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:12px;color:var(--ink)}
+.note{background:#F5F9FF;border:1px solid #DFEAF7;border-radius:10px;padding:12px 14px;margin-top:10px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand"><svg viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M26 6c-9 6-15 14-15 23 0 8 6 15 15 17 9-2 15-9 15-17 0-9-6-17-15-23Z"/><path d="M26 16v22M20 27c4-1 8 1 11 4"/></svg><strong>研伴帮助中心</strong></div>
+  <a href="#start">快速开始</a>
+  <a href="#chat">对话与任务</a>
+  <a href="#projects">项目</a>
+  <a href="#plugins">专家 · 技能 · 连接器</a>
+  <a href="#schedule">定时任务</a>
+  <a href="#library">资料库</a>
+  <a href="#settings">设置</a>
+  <a href="#tray">托盘与关闭行为</a>
+  <a href="#update">自动更新</a>
+  <a href="#data">数据与隐私</a>
+  <a href="#support">故障排查与支持</a>
+</nav>
+<main>
+  <h1>研伴帮助中心</h1>
+  <p class="sub">本地打包文档，离线可查看。覆盖主要功能入口与常见问题处理方式。</p>
+
+  <section id="start">
+    <h2>快速开始</h2>
+    <ul>
+      <li><b>选择模型</b>：在输入框上方的模型选择器中选通道、模型与思考等级；来源未提供等级时会明确标注。</li>
+      <li><b>发送任务</b>：输入内容后按 <kbd>Enter</kbd> 发送（可在设置中改为 <kbd>Ctrl+Enter</kbd>），<kbd>Shift+Enter</kbd> 换行。</li>
+      <li><b>附件</b>：支持拖入文件或粘贴图片，发送后随消息保存。</li>
+    </ul>
+  </section>
+
+  <section id="chat">
+    <h2>对话与任务</h2>
+    <ul>
+      <li>左侧「最近使用」查看历史任务，可搜索、置顶、归档与删除。</li>
+      <li>任务运行时显示状态与工具调用；可暂停、继续、取消，或切换下一轮使用的模型。</li>
+      <li>权限四档：监督、自动接受编辑、自动、完全访问，工具执行前通过权限闸门。</li>
+    </ul>
+  </section>
+
+  <section id="projects">
+    <h2>项目</h2>
+    <ul>
+      <li>在「项目」页新建项目，填写描述与项目指令；项目会话独立归组。</li>
+      <li>项目文件与指令会在该项目的任务中自动带入上下文。</li>
+    </ul>
+  </section>
+
+  <section id="plugins">
+    <h2>专家 · 技能 · 连接器</h2>
+    <ul>
+      <li><b>专家</b>：选择单个专家或专家团参与任务；本地专家可导入、预览与编辑。</li>
+      <li><b>技能</b>：内置技能库与市场搜索安装；安装前经过 AgentShield 安全扫描。</li>
+      <li><b>连接器</b>：GitHub、腾讯文档、QQ 邮箱、CloudBase、Firecrawl 等，按各家授权方式连接。</li>
+    </ul>
+  </section>
+
+  <section id="schedule">
+    <h2>定时任务</h2>
+    <ul>
+      <li>在设置「定时」分区创建任务，设定时间与执行内容；启用后到点自动执行。</li>
+      <li>运行结果落入对话，并可按设置发送桌面通知。</li>
+    </ul>
+  </section>
+
+  <section id="library">
+    <h2>资料库与知识库</h2>
+    <ul>
+      <li>导入文本、文档或文件夹，知识库会在本机建立全文索引。</li>
+      <li>对话时会按相关性召回并标注来源；文件内容不会自动上传。</li>
+    </ul>
+  </section>
+
+  <section id="settings">
+    <h2>设置</h2>
+    <ul>
+      <li>通用：语言、主题、字体大小、链接打开方式、关闭按钮行为、网络代理、开机自启等。</li>
+      <li>外观、个性化、记忆与进化、智能体、模型、助理、浏览器、设备连接、对话流、数据管理与关于。</li>
+      <li>设置立即保存到本机，重启后保持；保存失败会提示中文原因并回滚界面。</li>
+    </ul>
+  </section>
+
+  <section id="tray">
+    <h2>托盘与关闭行为</h2>
+    <ul>
+      <li>运行期间托盘图标始终存在；左键单击或双击恢复并置顶主窗口。</li>
+      <li>右键菜单「打开研伴」「退出」；「退出」直接结束程序。</li>
+      <li>关闭按钮行为三选一：每次询问、最小化到托盘、直接关闭。选择「最小化到托盘」时任务与配对连接继续运行。</li>
+      <li><kbd>Alt+F4</kbd> 与点击关闭按钮遵循同一设置。</li>
+    </ul>
+  </section>
+
+  <section id="update">
+    <h2>自动更新</h2>
+    <ul>
+      <li>启动后约 3 秒自动检查 GitHub 官方更新通道，发现新版本时左下角头像行出现蓝色升级图标与红点。</li>
+      <li>点击图标下载并显示环形进度；下载完成变为绿色重启图标，点击后静默安装并重启。</li>
+      <li>更新包会对照 Release 的 SHA256SUMS 校验，校验失败会拒绝安装并给出原因。</li>
+      <li>重启后显示「更新日志」弹窗；勾选「不再提示」后同一版本不再弹出。</li>
+      <li>检查失败只提示一次；断网、清单缺失与校验失败会区分原因。</li>
+    </ul>
+  </section>
+
+  <section id="data">
+    <h2>数据与隐私</h2>
+    <ul>
+      <li>所有出站模型请求发送前强制脱敏，密钥、密码、手机号、邮箱、身份证号、银行卡号等替换为占位符，原文不出本机。</li>
+      <li>脱敏映射只存在内存，任务结束即销毁；审计记录只有类型、数量与时间。</li>
+      <li>密钥类信息只存放在 Windows 凭据库，配置文件与数据库不保存明文。</li>
+    </ul>
+  </section>
+
+  <section id="support">
+    <h2>故障排查与支持</h2>
+    <ul>
+      <li>模型不可用：先在设置 → 模型通道刷新目录，确认登录状态与网络代理。</li>
+      <li>更新失败：在「关于」页点击检查更新查看具体原因；断网时请检查网络或代理设置。</li>
+      <li>联系支持：在「关于」或「获取帮助」生成诊断包，诊断包只在本机生成且日志已脱敏，打开反馈渠道后由你确认发送。</li>
+    </ul>
+    <div class="note">诊断包不会自动上传；如不希望提供日志，可在发送前自行解压检查内容。</div>
+  </section>
+</main>
+</div>
+</body>
+</html>

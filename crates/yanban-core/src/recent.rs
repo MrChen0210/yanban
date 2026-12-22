@@ -1,4 +1,4 @@
-//! Shared recent-conversation preferences, locations and presentation rules.
+﻿//! Shared recent-conversation preferences, locations and presentation rules.
 use crate::session_store::TaskSummary;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -24,7 +24,18 @@ pub struct RecentPreferences {
     pub utc_offset_minutes: i32,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecentProject { pub id: String, pub name: String }
+#[serde(default)]
+pub struct RecentProject {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub instructions: String,
+    pub created_at_ms: u64,
+    pub updated_at_ms: u64,
+}
+impl Default for RecentProject {
+    fn default() -> Self { Self { id:String::new(), name:String::new(), description:String::new(), instructions:String::new(), created_at_ms:0, updated_at_ms:0 } }
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentGroup { pub id: String, pub name: String, pub project_id: String }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,7 +51,7 @@ pub struct RecentState {
 impl Default for RecentState {
     fn default() -> Self {
         Self { schema_version: 1, revision: 0, next_location_id: 1, preferences: RecentPreferences::default(),
-            projects: vec![RecentProject { id: "default-project".into(), name: "默认项目".into() }], groups: Vec::new() }
+            projects: vec![RecentProject { id: "default-project".into(), name: "默认项目".into(), ..Default::default() }], groups: Vec::new() }
     }
 }
 #[derive(Debug, Serialize)]
@@ -76,6 +87,7 @@ impl RecentState {
         for p in &self.projects {
             if p.id.is_empty() || !ids.insert(p.id.as_str()) { return Err("项目 ID 无效或重复".into()); }
             checked_name(&p.name)?;
+            if p.description.len()>1024 || p.instructions.len()>256*1024 { return Err("项目描述或指令超过上限".into()); }
         }
         if !ids.contains("default-project") { return Err("缺少默认项目".into()); }
         if self.preferences.project_id.as_ref().is_some_and(|id| !ids.contains(id.as_str())) { return Err("筛选项目不存在".into()); }
@@ -89,7 +101,7 @@ impl RecentState {
     /// Legacy snapshots already carried project_id. Preserve those identities.
     pub fn retain_legacy_project(&mut self, id: &str) {
         if !self.projects.iter().any(|p| p.id == id) {
-            self.projects.push(RecentProject { id: id.into(), name: id.chars().take(80).collect() });
+            self.projects.push(RecentProject { id: id.into(), name: id.chars().take(80).collect(), ..Default::default() });
         }
     }
     pub fn create_project(&mut self, name: &str) -> Result<String, String> {
@@ -97,7 +109,7 @@ impl RecentState {
         if self.projects.len() >= 100 { return Err("项目数量达到上限 100".into()); }
         if self.projects.iter().any(|p| p.name == name) { return Err("已有同名项目，请选择已有项目".into()); }
         let id = self.location_id("project");
-        self.projects.push(RecentProject { id: id.clone(), name }); Ok(id)
+        self.projects.push(RecentProject { id: id.clone(), name, ..Default::default() }); Ok(id)
     }
     pub fn create_group(&mut self, project_id: &str, name: &str) -> Result<String, String> {
         let name = checked_name(name)?;

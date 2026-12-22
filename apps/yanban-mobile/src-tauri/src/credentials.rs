@@ -46,6 +46,22 @@ impl yanban_core::pairing::vault::Vault for PairVault {
         Ok(())
     }
 }
+#[cfg(target_os="android")]
+pub struct AssistantVault;
+#[cfg(target_os="android")]
+impl yanban_core::pairing::vault::Vault for AssistantVault {
+    fn read(&self) -> Result<Option<Vec<u8>>, String> {
+        let response: NativeRead = NATIVE.get().ok_or("系统凭据存储未就绪")?
+            .run_mobile_plugin("readAssistant", serde_json::json!({})).map_err(|_|"无法解锁助理配置")?;
+        Ok((!response.data.is_empty()).then(||response.data.into_bytes()))
+    }
+    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+        let _: serde_json::Value = NATIVE.get().ok_or("系统凭据存储未就绪")?
+            .run_mobile_plugin("writeAssistant", serde_json::json!({"data":std::str::from_utf8(bytes).map_err(|_|"助理配置无效")?}))
+            .map_err(|_|"无法保存助理配置")?;
+        Ok(())
+    }
+}
 #[derive(Deserialize)]
 struct NativeRead { data: String }
 

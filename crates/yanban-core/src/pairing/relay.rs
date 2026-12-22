@@ -14,12 +14,17 @@ type Waiters = Arc<Mutex<HashMap<Tag, oneshot::Sender<TcpStream>>>>;
 pub(super) async fn join(address: &str, tag: Tag, hosting: bool) -> Result<TcpStream> {
     let mut socket = TcpStream::connect(address)
         .await
-        .map_err(|_| "无法连接中继")?;
+        .map_err(|_| "中继不可达：无法建立连接")?;
     socket.set_nodelay(true).ok();
     header(&mut socket, hosting, tag).await?;
     let expected = if hosting { READY } else { MATCHED };
     if socket.read_u8().await.ok() != Some(expected) {
-        return Err("目标不在线或配对码失效".into());
+        return Err(if hosting {
+            "中继注册失败或已有同名会话"
+        } else {
+            "中继已连接，但对端不在线"
+        }
+        .into());
     }
     Ok(socket)
 }
