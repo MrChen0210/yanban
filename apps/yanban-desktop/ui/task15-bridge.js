@@ -25,7 +25,15 @@
   }
 
   function notifyUpdateError(status) {
-    if (!status || status.phase !== 'failed' || !status.error) return;
+    if (!status || !status.error) return;
+    if (status.phase === 'pending_restart' && status.error_kind === 'install_failed') {
+      const key = 'install|' + status.error;
+      if (notifiedErrors.has(key)) return;
+      notifiedErrors.add(key);
+      toast(status.error);
+      return;
+    }
+    if (status.phase !== 'failed') return;
     const key = (status.error_kind || '') + '|' + status.error;
     if (notifiedErrors.has(key)) return;
     notifiedErrors.add(key);
@@ -110,7 +118,7 @@
       } else {
         const speed = downloadSpeed(status);
         // 两行常显（不只是悬停）：上行百分比、下行速度
-        if (pct) { pct.hidden = false; pct.textContent = percent + '%' + (speed ? '\n' + speed : ''); }
+        if (pct) { pct.hidden = false; pct.textContent = percent + '%\n' + (speed || '测速中'); }
         setTip('正在下载 ' + available + '… ' + percent + '%' + (speed ? ' · ' + speed : ''));
       }
       return;
@@ -119,13 +127,13 @@
     if (pct) pct.hidden = true;
     if (phase === 'pending_restart' || phase === 'pending_system') {
       if (ico) ico.innerHTML = ICON_RESTART;
-      setTip('下载完成，点击重启更新');
+      setTip(status.error ? status.error : '下载完成，点击重启更新');
       return;
     }
     if (ico) ico.innerHTML = phase === 'installing' ? ICON_RESTART : ICON_UP;
     if (phase === 'available') setTip('发现 ' + available + ' 版本，点击升级');
     else if (phase === 'installing') setTip('正在重启更新…');
-    else if (phase === 'failed') setTip('更新失败，点击重试');
+    else if (phase === 'failed') setTip(status.error ? '更新失败：' + status.error : '更新失败，点击重试');
     else setTip('正在准备 ' + available);
   }
   async function activateUpdate(event) {

@@ -473,18 +473,28 @@ fn shell_command(path: &str, args: &[String]) -> Command {
         }
         let mut command = Command::new("cmd.exe");
         command.args(["/D", "/S", "/C", &line]);
+        hide_console(&mut command);
         return command;
     }
     if cfg!(windows) && extension == "ps1" {
         let mut command = Command::new("powershell.exe");
         command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path]);
         command.args(args);
+        hide_console(&mut command);
         return command;
     }
     let mut command = Command::new(path);
     command.args(args);
+    hide_console(&mut command);
     command
 }
+
+#[cfg(windows)]
+fn hide_console(command: &mut Command) {
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+}
+#[cfg(not(windows))]
+fn hide_console(_command: &mut Command) {}
 
 fn quote_cmd_arg(value: &str) -> String {
     if value.is_empty() {

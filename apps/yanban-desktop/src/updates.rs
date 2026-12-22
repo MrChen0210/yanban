@@ -97,6 +97,14 @@ pub fn setup(app: &tauri::AppHandle, settings: Arc<SettingsStore>) -> Result<(),
         "windows"
     };
     let engine = AutoUpdater::open(root.clone(), config, platform, yanban_core::VERSION)?;
+    // Surface a failed restart-update in the UI instead of silently leaving
+    // the restart icon: the helper drops this marker before relaunching.
+    let marker = root.join("helper-failure.txt");
+    if let Ok(message) = std::fs::read_to_string(&marker) {
+        let _ = std::fs::remove_file(&marker);
+        engine.note_install_failure(message.trim());
+        append_log(&root, "上次重启更新失败已提示用户");
+    }
     app.manage(Updates {
         engine: engine.clone(),
         data: data.clone(),
@@ -128,7 +136,7 @@ pub fn setup(app: &tauri::AppHandle, settings: Arc<SettingsStore>) -> Result<(),
             let _ = a.emit("update-status", startup_engine.status());
         }
         loop {
-            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+            tokio::time::sleep(Duration::from_secs(3600)).await;
             if startup_engine.config.is_some() {
                 let proxy = proxy_of(&startup_settings);
                 let _ = startup_engine.check(&proxy).await;
@@ -487,19 +495,29 @@ pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), Strin
     if process_alive(pid) {
         write_log("parent still alive after 90s; starting setup anyway");
     }
-    use std::os::windows::process::CommandExt;
     let scope_arg = upgrade_scope_arg(dir);
     write_log(&format!("setup scope {scope_arg}"));
-    let output = std::process::Command::new(setup)
-        .args(["--silent", scope_arg, "--upgrade", "--no-launch", "--no-desktop", "--no-start-menu"])
-        .arg("--dir")
-        .arg(dir)
-        .creation_flags(0x08000000)
-        .output();
+    // Launch setup through ShellExecuteExW, never CreateProcess: an unsigned
+    // *setup.exe without an asInvoker manifest is caught by Windows installer
+    // detection, and CreateProcess then fails with ERROR_ELEVATION_REQUIRED
+    // (740) without showing UAC -- the owner\'s 1.3.3 restart loop. The shell
+    // path either starts it directly (manifest present) or prompts once.
+    // Machine scope still elevates inside setup via its own runas call.
+    let params = format!(
+        "--silent {scope_arg} --upgrade --no-launch --no-desktop --no-start-menu --dir \"{}\"",
+        dir.display()
+    );
+    let result = shell_execute_wait(setup, &params, 600_000);
     let launch = dir.join("yanban-desktop.exe");
-    match output {
-        Ok(output) if output.status.success() => {
+    let fail_marker = setup
+        .parent()
+        .map(|parent| parent.join("helper-failure.txt"));
+    match result {
+        Ok(0) => {
             write_log("setup completed; launching new version");
+            if let Some(marker) = &fail_marker {
+                let _ = std::fs::remove_file(marker);
+            }
             std::process::Command::new(&launch)
                 .current_dir(dir)
                 .spawn()
@@ -509,31 +527,77 @@ pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), Strin
                 })?;
             Ok(())
         }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            write_log(&format!(
-                "setup failed exit={} stdout={} stderr={}",
-                output.status.code().unwrap_or(-1),
-                stdout.trim(),
-                stderr.trim()
-            ));
+        Ok(code) => {
+            let message = format!(
+                "上次重启更新未完成：安装程序退出码 {code}（若取消了管理员确认，请重试并点「是」），可点击重试"
+            );
+            write_log(&format!("setup failed exit={code}"));
+            if let Some(marker) = &fail_marker {
+                let _ = std::fs::write(marker, &message);
+            }
             let _ = std::process::Command::new(&launch)
                 .current_dir(dir)
                 .spawn();
-            Err(format!(
-                "安装程序失败（退出码 {}），已尝试恢复研伴",
-                output.status.code().unwrap_or(-1)
-            ))
+            Err(message)
         }
         Err(error) => {
+            let message = format!("上次重启更新未完成：安装程序启动失败（{error}），可点击重试");
             write_log(&format!("setup spawn failed: {error}"));
+            if let Some(marker) = &fail_marker {
+                let _ = std::fs::write(marker, &message);
+            }
             let _ = std::process::Command::new(&launch)
                 .current_dir(dir)
                 .spawn();
-            Err("安装程序启动失败，已尝试恢复研伴".into())
+            Err(message)
         }
     }
+}
+
+/// ShellExecuteExW + wait + exit code. Returns the child exit code.
+#[cfg(windows)]
+fn shell_execute_wait(exe: &Path, params: &str, timeout_ms: u32) -> Result<i32, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    let wide = |text: &std::ffi::OsStr| {
+        text.encode_wide().chain(Some(0)).collect::<Vec<u16>>()
+    };
+    let verb = wide(std::ffi::OsStr::new("open"));
+    let file = wide(exe.as_os_str());
+    let args = wide(std::ffi::OsStr::new(params));
+    unsafe {
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS,
+            lpVerb: verb.as_ptr(),
+            lpFile: file.as_ptr(),
+            lpParameters: args.as_ptr(),
+            nShow: SW_HIDE,
+            ..Default::default()
+        };
+        if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
+            return Err(format!("ShellExecuteExW {}", std::io::Error::last_os_error()));
+        }
+        let done = WaitForSingleObject(info.hProcess, timeout_ms) == 0;
+        let mut code: u32 = 1;
+        let read = GetExitCodeProcess(info.hProcess, &mut code) != 0;
+        CloseHandle(info.hProcess);
+        if !done {
+            return Err("安装程序超时".into());
+        }
+        if !read {
+            return Err("无法读取安装程序退出码".into());
+        }
+        Ok(code as i32)
+    }
+}
+
+#[cfg(not(windows))]
+fn shell_execute_wait(_exe: &Path, _params: &str, _timeout_ms: u32) -> Result<i32, String> {
+    Err("仅 Windows 支持".into())
 }
 
 #[cfg(test)]

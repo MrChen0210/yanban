@@ -12,21 +12,21 @@
 
   const style = document.createElement('style');
   style.textContent = [
-    '.t20-all{position:fixed;inset:0 0 0 var(--side-w,288px);background:var(--card,#fff);z-index:90;overflow:auto;padding:36px 48px;display:none}',
+    '.t20-all{position:fixed;inset:0 0 0 var(--side-w,288px);background:var(--card,#fff);z-index:90;overflow:auto;padding:40px 24px 64px;display:none}',
     '@media(max-width:760px){.t20-all{inset:0;padding:20px 16px}}',
-    '.t20-all.open{display:block}.t20-all h1{font-size:26px;margin:0 0 18px;color:#191919}',
-    '.t20-all-bar{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}',
-    '.t20-all-search{flex:1;min-width:180px;height:36px;border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:0 12px;font:inherit}',
-    '.t20-tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}',
-    '.t20-tab{border:1px solid var(--border,#e5e7eb);background:#fff;border-radius:999px;padding:5px 14px;cursor:pointer;font:inherit;font-size:13.5px}',
-    '.t20-tab.on{background:#191919;color:#fff;border-color:#191919}',
-    '.t20-group{font-size:13px;color:#8a8a8a;margin:18px 0 8px}',
-    '.t20-card{background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:14px;overflow:hidden}',
-    '.t20-row{display:flex;align-items:center;gap:12px;padding:13px 16px;cursor:pointer;border-bottom:1px solid #f0f0f0}',
-    '.t20-row:last-child{border-bottom:none}.t20-row:hover{background:#f7f9fc}',
-    '.t20-row-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px;color:#1e1e1e}',
+    '.t20-all.open{display:block}.t20-all-inner{max-width:760px;margin:0 auto}.t20-all-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.t20-all h1{font-size:28px;font-weight:600;letter-spacing:-.01em;margin:0;color:#191919}',
+    '.t20-all-bar{display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap}',
+    '.t20-all-search{flex:1;min-width:180px;height:40px;border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:0 14px;font:inherit;background:#fafafa;outline:none}.t20-all-search:focus{background:#fff;border-color:#b9c8dd}',
+    '.t20-tabs{display:flex;gap:4px;margin:10px 0 6px;flex-wrap:wrap}',
+    '.t20-tab{border:none;background:transparent;border-radius:999px;padding:5px 12px;cursor:pointer;font:inherit;font-size:13.5px;color:#6b7280}.t20-tab:hover{background:#f0f3f8;color:#191919}',
+    '.t20-tab.on{background:#eef3fa;color:#191919;font-weight:600}',
+    '.t20-group{font-size:12.5px;font-weight:600;color:#9a9a9a;margin:26px 0 4px;padding:0 12px}',
+    '.t20-card{background:transparent}',
+    '.t20-row{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;cursor:pointer}',
+    '.t20-row:hover{background:#f5f8fc}.t20-row:focus-visible{outline:2px solid #b9c8dd;outline-offset:-2px}',
+    '.t20-row-main{flex:1;min-width:0}.t20-row-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;color:#1e1e1e}.t20-row-sub{font-size:12.5px;color:#9a9a9a;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.t20-row-meta{font-size:12.5px;color:#8a8a8a;white-space:nowrap}',
-    '.t20-row-menu{border:none;background:transparent;cursor:pointer;font-size:16px;color:#8a8a8a;padding:2px 8px;border-radius:8px}',
+    '.t20-row-menu{border:none;background:transparent;cursor:pointer;font-size:16px;color:#8a8a8a;padding:2px 8px;border-radius:8px;opacity:0}.t20-row:hover .t20-row-menu,.t20-row:focus-within .t20-row-menu{opacity:1}@media(hover:none){.t20-row-menu{opacity:1}}',
     '.t20-row-menu:hover{background:#f0f0f0}',
     '.t20-menu{position:fixed;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,.14);z-index:130;padding:6px;min-width:170px}',
     '.t20-menu button{display:block;width:100%;text-align:left;border:none;background:transparent;padding:8px 12px;border-radius:8px;cursor:pointer;font:inherit;font-size:13.5px}',
@@ -108,16 +108,16 @@
     rows.forEach((t) => { const g = groupOf(t); let bucket = groups.find((x) => x.name === g); if (!bucket) { bucket = { name: g, rows: [] }; groups.push(bucket); } bucket.rows.push(t); });
     const order = ['置顶', '今天', '昨天', '最近 7 天', '最近 30 天', '更早'];
     groups.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
-    page.innerHTML = '<h1>全部对话</h1><div class="t20-all-bar">' +
+    page.innerHTML = '<div class="t20-all-inner"><div class="t20-all-head"><h1>全部对话</h1><span><button class="t20-btn black" id="t20AllNew">新建对话</button> <button class="t20-btn" id="t20AllClose">关闭</button></span></div><div class="t20-all-bar">' +
       '<input class="t20-all-search" id="t20AllSearch" placeholder="搜索对话（支持拼音首字母）" value="' + esc(allQuery) + '" aria-label="搜索对话">' +
-      '<select id="t20AllSort" aria-label="排序"><option value="recent">最近更新</option><option value="title">按标题</option></select>' +
-      '<button class="t20-btn black" id="t20AllNew">新建对话</button><button class="t20-btn" id="t20AllClose">关闭</button></div>' +
+      '<select id="t20AllSort" aria-label="排序"><option value="recent">最近更新</option><option value="title">按标题</option></select></div>' +
       '<div class="t20-tabs" role="tablist">' + tabs.map(([k, label]) => '<button class="t20-tab' + (allFilter === k ? ' on' : '') + '" data-filter="' + k + '" role="tab">' + label + ' ' + counts[k] + '</button>').join('') + '</div>' +
       (rows.length ? groups.map((g) => '<div class="t20-group">' + g.name + '</div><div class="t20-card">' + g.rows.map((t) =>
-        '<div class="t20-row" tabindex="0" data-id="' + t.id + '"><span class="t20-row-title">' + (t.pinned ? '📌 ' : '') + esc(t.title || '未命名对话') + (t.unread ? ' · 未读' : '') + '</span>' +
-        '<span class="t20-row-meta">' + esc(t.model || '') + '</span><span class="t20-row-meta">' + relTime(t.updated_at_ms || t.created_at_ms || Date.now()) + '</span>' +
+        '<div class="t20-row" tabindex="0" data-id="' + t.id + '"><span class="t20-row-main"><span class="t20-row-title">' + esc(t.title || '未命名对话') + '</span>' +
+        (t.model || t.unread || t.pinned ? '<span class="t20-row-sub" style="display:block">' + [t.pinned ? '置顶' : '', t.unread ? '未读' : '', t.model || ''].filter(Boolean).map(esc).join(' · ') + '</span>' : '') + '</span>' +
+        '<span class="t20-row-meta">' + relTime(t.updated_at_ms || t.created_at_ms || Date.now()) + '</span>' +
         '<button class="t20-row-menu" data-menu="' + t.id + '" aria-label="对话菜单">⋯</button></div>').join('') + '</div>').join('')
-        : '<p style="color:#8a8a8a">没有符合条件的对话。' + (allQuery || allFilter !== 'all' ? ' <button class="t20-btn" id="t20AllClear">清除筛选</button>' : '') + '</p>');
+        : '<p style="color:#8a8a8a;padding:32px 12px;text-align:center">没有符合条件的对话。' + (allQuery || allFilter !== 'all' ? ' <button class="t20-btn" id="t20AllClear">清除筛选</button>' : '') + '</p>') + '</div>';
     $('#t20AllSort').value = allSort;
     $('#t20AllSearch').oninput = (e) => { allQuery = e.target.value.trim(); const pos = e.target.selectionStart; renderAll(); const s = $('#t20AllSearch'); s.focus(); s.setSelectionRange(pos, pos); };
     $('#t20AllSort').onchange = (e) => { allSort = e.target.value; renderAll(); };

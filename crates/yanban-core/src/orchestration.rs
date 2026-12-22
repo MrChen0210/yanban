@@ -1768,14 +1768,21 @@ fn command_for(executable: &str) -> Result<Command, String> {
         let mut command = Command::new("cmd.exe");
         command.args(["/D", "/S", "/C"]);
         command.arg(executable);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
         return Ok(command);
     }
     if cfg!(windows) && extension == "ps1" {
         let mut command = Command::new("powershell.exe");
         command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", executable]);
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
         return Ok(command);
     }
-    Ok(Command::new(executable))
+    let mut command = Command::new(executable);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    Ok(command)
 }
 
 fn apply_env(command: &mut Command, env: &BTreeMap<String, String>) {

@@ -612,52 +612,6 @@
     };
   }
 
-  // ---------- real update indicator ----------
-  const oldUpdate = $('#updateBtn');
-  if (oldUpdate) {
-    const button = oldUpdate.cloneNode(true);
-    oldUpdate.replaceWith(button);
-    const ico = button.querySelector('#updateIco');
-    const pct = button.querySelector('#updatePct');
-    const dot = button.querySelector('#updateDot');
-    const tip = button.querySelector('#updateTip');
-    const show = () => { button.classList.add('show'); button.removeAttribute('aria-hidden'); button.tabIndex = 0; };
-    const hide = () => { button.classList.remove('show'); button.setAttribute('aria-hidden', 'true'); button.tabIndex = -1; };
-    const setTip = (text) => { if (tip) tip.textContent = text; button.setAttribute('aria-label', text); };
-    const render = (status) => {
-      if (!status) return hide();
-      const phase = status.phase || '';
-      const available = status.available_version || '';
-      if (!available && !['available', 'downloading', 'pending_restart', 'pending_system', 'verifying', 'installing'].includes(phase)) { hide(); return; }
-      show();
-      if (dot) dot.hidden = phase !== 'available';
-      if (pct) pct.hidden = phase !== 'downloading';
-      if (phase === 'downloading') {
-        const percent = status.total ? Math.floor((status.downloaded || 0) / Math.max(1, status.total) * 100) : 0;
-        if (pct) pct.textContent = percent + '%';
-        setTip('正在下载 ' + available + '… ' + percent + '%');
-      } else if (phase === 'pending_restart' || phase === 'pending_system') {
-        setTip('下载完成，点击重启更新');
-      } else if (phase === 'available') {
-        setTip('发现 ' + available + ' 版本，点击升级');
-      } else {
-        setTip('正在准备 ' + available);
-      }
-      if (ico) ico.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13V3.5"/><path d="m7.5 8 4.5-4.5L16.5 8"/><path d="M4 16.5v2A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5v-2"/></svg>';
-    };
-    button.addEventListener('click', async (event) => {
-      event.stopPropagation();
-      event.preventDefault();
-      if (typeof window.closeSettings === 'function') window.closeSettings();
-      try {
-        const status = await invoke('update_status');
-        if (status.phase === 'available') { render(await invoke('download_update')); }
-        else if (status.phase === 'pending_restart' || status.phase === 'pending_system') { await invoke('install_update'); }
-        else if (status.available_version) { render(await invoke('download_update')); }
-      } catch (error) { toast(error); }
-    });
-    invoke('update_status').then(render).catch(() => hide());
-    if (tauri.event && tauri.event.listen) tauri.event.listen('update-status', (event) => render(event.payload)).catch(() => {});
-  }
+  // 更新指示器由 task15-bridge.js 单独渲染（两行百分比+速度），此处不再重复绑定，避免覆盖。
 
 })();

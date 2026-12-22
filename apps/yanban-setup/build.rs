@@ -60,6 +60,29 @@ fn main() {
             .join("../yanban-desktop/icons/icon.ico");
         println!("cargo:rerun-if-changed={}", icon.display());
         let mut resource = tauri_winres::WindowsResource::new();
+        // asInvoker manifest: without it Windows installer detection treats
+        // this unsigned *setup.exe as requiring elevation, and the updater
+        // helper's CreateProcess fails with ERROR_ELEVATION_REQUIRED (740)
+        // without ever showing UAC (owner's 1.3.3 restart-update loop).
+        // Elevation for machine installs stays explicit via ShellExecuteExW
+        // "runas" in install::elevate, so exactly one UAC prompt appears.
+        resource.set_manifest(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+</assembly>"#,
+        );
         resource
             .set_icon_with_id(icon.to_str().expect("icon path"), "1")
             .set("ProductName", "研伴安装器")

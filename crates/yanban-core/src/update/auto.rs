@@ -1211,6 +1211,24 @@ impl AutoUpdater {
         })
     }
 
+    /// Record why the last restart-update failed while keeping the
+    /// downloaded artifact retryable (PendingRestart), so the UI can show
+    /// the reason instead of a bare restart icon.
+    pub fn note_install_failure(&self, message: &str) {
+        if message.is_empty() {
+            return;
+        }
+        let message = message.to_string();
+        let _ = self.edit(|journal| {
+            if journal.status.phase == AutoPhase::PendingRestart
+                || journal.status.phase == AutoPhase::Failed
+            {
+                journal.status.error = Some(message);
+                journal.status.error_kind = Some("install_failed".into());
+            }
+        });
+    }
+
     pub fn change_phase_pending(&self) -> Result<(), String> {
         self.edit(|journal| {
             journal.status.phase = AutoPhase::PendingRestart;

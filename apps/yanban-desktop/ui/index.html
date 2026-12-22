@@ -229,7 +229,7 @@ button{font:inherit;background:none;border:none;cursor:pointer;color:inherit}
 .avatar img{width:100%;height:100%;display:block;object-fit:cover;object-position:50% 30%;border-radius:8px}
 .nickname{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;font-weight:500;letter-spacing:normal;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 更新图标（头像行右端）：自动检索 → 下载 → 重启更新；未检测到新版时不占位，用量图标贴右端 */
-.update-btn{margin-left:-6px;margin-right:-36px;position:relative;flex:0 0 auto;min-width:32px;height:32px;padding:0 7px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:5px;color:#2F6BFF;cursor:pointer;opacity:0;transform:scale(.8);pointer-events:none;transition:opacity .35s ease,transform .35s cubic-bezier(.34,1.4,.64,1),background .15s ease,margin-right .35s ease}
+.update-btn{margin-left:-6px;margin-right:-36px;position:relative;flex:0 0 auto;min-width:32px;min-height:32px;height:auto;padding:0 7px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:5px;color:#2F6BFF;cursor:pointer;opacity:0;transform:scale(.8);pointer-events:none;transition:opacity .35s ease,transform .35s cubic-bezier(.34,1.4,.64,1),background .15s ease,margin-right .35s ease}
 .update-btn.show{opacity:1;transform:scale(1);pointer-events:auto;margin-right:0}
 .update-btn.show:hover{background:var(--border)}
 .update-btn:active{transform:scale(.92)}
@@ -238,7 +238,7 @@ button{font:inherit;background:none;border:none;cursor:pointer;color:inherit}
 .update-ico{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
 .update-ico svg{display:block}
 .update-dot{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#E5484D;border:1.5px solid var(--side)}
-.update-pct{font-size:11px;line-height:1.15;font-weight:500;color:var(--icon);font-variant-numeric:tabular-nums;white-space:pre-line;text-align:center}
+.update-pct{display:block;font-size:11px;line-height:1.15;font-weight:500;color:var(--icon);font-variant-numeric:tabular-nums;white-space:pre-line;text-align:center}
 .update-tip{position:absolute;right:-2px;bottom:calc(100% + 9px);background:#1F1F1F;color:#fff;font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:70;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .update-tip::after{content:"";position:absolute;right:14px;top:100%;border:5px solid transparent;border-top-color:#1F1F1F;border-bottom:none}
 .update-btn.show:hover .update-tip,.update-btn.show:focus-visible .update-tip{opacity:1;visibility:visible;transform:translateY(0)}
