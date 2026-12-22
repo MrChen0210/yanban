@@ -55,6 +55,26 @@
     if (tip) tip.textContent = text;
     if (button) button.setAttribute('aria-label', text);
   }
+  // 当前下载速度：用相邻两次状态轮询的已下载字节差估算，指数平滑避免跳动。
+  let speedSample = null; // { downloaded, at }
+  let speedBps = 0;
+  function formatSpeed(bps) {
+    if (!bps || bps < 1) return '';
+    if (bps < 1024) return Math.round(bps) + ' B/s';
+    if (bps < 1024 * 1024) return (bps / 1024).toFixed(bps < 10 * 1024 ? 1 : 0) + ' KB/s';
+    return (bps / 1024 / 1024).toFixed(1) + ' MB/s';
+  }
+  function downloadSpeed(status) {
+    const now = Date.now();
+    const downloaded = status.downloaded || 0;
+    if (speedSample && downloaded >= speedSample.downloaded && now > speedSample.at) {
+      const instant = (downloaded - speedSample.downloaded) * 1000 / (now - speedSample.at);
+      speedBps = speedBps ? speedBps * 0.6 + instant * 0.4 : instant;
+    }
+    speedSample = { downloaded, at: now };
+    return formatSpeed(speedBps);
+  }
+  function resetSpeed() { speedSample = null; speedBps = 0; }
   function showButton() {
     if (!button) return;
     button.classList.add('show');
@@ -84,9 +104,14 @@
       if (ico) ico.innerHTML = ringSvg();
       const ring = ico ? ico.querySelector('#updateRing') : null;
       if (ring) ring.style.strokeDashoffset = (RING_C * (1 - percent / 100)).toFixed(2);
-      setTip(phase === 'verifying' ? '正在校验更新…' : '正在下载 ' + available + '… ' + percent + '%');
+      if (phase === 'verifying') { resetSpeed(); setTip('正在校验更新…'); }
+      else {
+        const speed = downloadSpeed(status);
+        setTip('正在下载 ' + available + '… ' + percent + '%' + (speed ? ' · ' + speed : ''));
+      }
       return;
     }
+    resetSpeed();
     if (pct) pct.hidden = true;
     if (phase === 'pending_restart' || phase === 'pending_system') {
       if (ico) ico.innerHTML = ICON_RESTART;
