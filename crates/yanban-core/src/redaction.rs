@@ -37,6 +37,13 @@ pub enum Kind {
     Email,
     IdCard,
     BankCard,
+    Passport,
+    Iban,
+    Birthday,
+    Mac,
+    Serial,
+    Ssn,
+    Custom,
 }
 
 impl Kind {
@@ -49,6 +56,13 @@ impl Kind {
             Self::Email => "EMAIL",
             Self::IdCard => "ID",
             Self::BankCard => "BANK",
+            Self::Passport => "PASSPORT",
+            Self::Iban => "IBAN",
+            Self::Birthday => "BIRTHDAY",
+            Self::Mac => "MAC",
+            Self::Serial => "SERIAL",
+            Self::Ssn => "SSN",
+            Self::Custom => "CUSTOM",
         }
     }
 
@@ -61,6 +75,13 @@ impl Kind {
             Self::Email => "邮箱",
             Self::IdCard => "身份证号",
             Self::BankCard => "银行卡号",
+            Self::Passport => "护照号",
+            Self::Iban => "IBAN 账号",
+            Self::Birthday => "出生日期",
+            Self::Mac => "MAC 地址",
+            Self::Serial => "序列号",
+            Self::Ssn => "社会安全号",
+            Self::Custom => "自定义词",
         }
     }
 
@@ -72,6 +93,13 @@ impl Kind {
             Self::Email => "email",
             Self::IdCard => "id_card",
             Self::BankCard => "bank_card",
+            Self::Passport => "passport",
+            Self::Iban => "iban",
+            Self::Birthday => "birthday",
+            Self::Mac => "mac",
+            Self::Serial => "serial",
+            Self::Ssn => "ssn",
+            Self::Custom => "custom",
         }
     }
 
@@ -83,6 +111,13 @@ impl Kind {
             Self::IdCard => 60,
             Self::BankCard => 50,
             Self::Phone => 40,
+            Self::Passport => 65,
+            Self::Iban => 55,
+            Self::Birthday => 45,
+            Self::Mac => 35,
+            Self::Serial => 45,
+            Self::Ssn => 60,
+            Self::Custom => 80,
         }
     }
 }
@@ -203,6 +238,31 @@ fn rules() -> &'static Vec<Rule> {
                 Kind::Password,
                 1,
             ),
+            // 1.3.4 Magpie 脱敏类别补齐（Rust 重实现）：护照/IBAN/出生日期/
+            // MAC/序列号/SSN，全部强制开启、无类别开关（主人规矩优先于
+            // Magpie 的可关闭设计）。IBAN 走 mod-97、SSN 走号段校验，
+            // 护照/生日/序列号只认明确上下文，减少误伤。Magpie 默认关闭的
+            // 主目录用户名/user@host/IP/存储桶未纳入：误伤代码与路径严重，
+            // 且 Magpie 本身默认关。
+            (
+                r#"(?i)(?:passport(?:\s*(?:no\.?|number|num|#))?|护照(?:号码|号)?)\s*(?:[:：=]\s*)?(?:是\s*)?["']?([A-Z0-9]{6,9})\b"#,
+                Kind::Passport,
+                1,
+            ),
+            (r"\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?)\b", Kind::Iban, 0),
+            (
+                r"(?:生日|出生日期|出生年月日|出生于|出生|(?i:date\s+of\s+birth|birth\s*date|birthday|dob))\s*(?:[:：=]\s*)?(?:是\s*|为\s*)?(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日?)",
+                Kind::Birthday,
+                1,
+            ),
+            (r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b", Kind::Mac, 0),
+            (r"\b[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}\b", Kind::Mac, 0),
+            (
+                r#"(?i)(?:serial\s*(?:number|num|no\.?|#)?|s/n|序列号)\s*[:#=：]\s*["']?([A-Za-z0-9][A-Za-z0-9-]{4,39})"#,
+                Kind::Serial,
+                1,
+            ),
+            (r"\b(\d{3}-\d{2}-\d{4})\b", Kind::Ssn, 1),
             (
                 r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}\b",
                 Kind::Email,
@@ -290,6 +350,45 @@ fn secret_value_is_safe(value: &str) -> bool {
         && !trimmed.contains(['(', ')', '[', ']', '{', '}', ';', '"', '\''])
 }
 
+/// IBAN mod-97 校验（ISO 13616）：校验不过的字母数字串不脱敏。
+pub fn valid_iban(value: &str) -> bool {
+    let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
+    if !(15..=34).contains(&compact.len()) {
+        return false;
+    }
+    let rearranged = format!("{}{}", &compact[4..], &compact[..4]);
+    let mut remainder = 0u32;
+    for ch in rearranged.chars() {
+        let digits = if ch.is_ascii_digit() {
+            ch.to_string()
+        } else if ch.is_ascii_uppercase() {
+            ((ch as u32) - ('A' as u32) + 10).to_string()
+        } else {
+            return false;
+        };
+        for d in digits.bytes() {
+            remainder = (remainder * 10 + (d - b'0') as u32) % 97;
+        }
+    }
+    remainder == 1
+}
+
+/// 美国 SSN 号段校验：area 001-665/667-899、group 01-99、serial 0001-9999。
+pub fn valid_ssn(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('-').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    let (Ok(area), Ok(group), Ok(serial)) = (
+        parts[0].parse::<u32>(),
+        parts[1].parse::<u32>(),
+        parts[2].parse::<u32>(),
+    ) else {
+        return false;
+    };
+    ((1..=665).contains(&area) || (667..=899).contains(&area)) && group >= 1 && serial >= 1
+}
+
 fn rule_value_ok(kind: Kind, value: &str) -> bool {
     match kind {
         Kind::Password => password_value_is_safe(value),
@@ -298,6 +397,16 @@ fn rule_value_ok(kind: Kind, value: &str) -> bool {
         Kind::BankCard => valid_bank_card(value),
         Kind::Phone => value.len() == 11 && value.starts_with('1'),
         Kind::Email => value.contains('@') && value.contains('.'),
+        Kind::Passport => (6..=9).contains(&value.len()),
+        Kind::Iban => valid_iban(value),
+        Kind::Birthday => value.chars().filter(|c| c.is_ascii_digit()).count() >= 8,
+        Kind::Mac => {
+            let hex: String = value.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+            hex.len() == 12 && !hex.chars().all(|c| c == '0') && !hex.eq_ignore_ascii_case("ffffffffffff")
+        }
+        Kind::Serial => value.len() >= 5,
+        Kind::Ssn => valid_ssn(value),
+        Kind::Custom => !value.trim().is_empty(),
     }
 }
 
@@ -316,6 +425,12 @@ fn overlaps(a_start: usize, a_end: usize, b_start: usize, b_end: usize) -> bool 
 }
 
 fn detect(text: &str) -> Vec<Finding> {
+    detect_with_words(text, &[])
+}
+
+/// 自定义脱敏词（Magpie Masked words）：用户自己的词一律替换，
+/// 大小写不敏感、整段字面匹配；词表只存本机。
+fn detect_with_words(text: &str, words: &[String]) -> Vec<Finding> {
     let mut candidates: Vec<Finding> = Vec::new();
     for rule in rules() {
         for captures in rule.regex.captures_iter(text) {
@@ -365,6 +480,39 @@ fn detect(text: &str) -> Vec<Finding> {
             });
         }
     }
+    if !words.is_empty() {
+        let lower = text.to_lowercase();
+        for word in words {
+            let needle = word.trim().to_lowercase();
+            if needle.chars().count() < 2 {
+                continue;
+            }
+            let mut from = 0usize;
+            while let Some(pos) = lower[from..].find(&needle) {
+                let start = from + pos;
+                let end = start + needle.len();
+                // to_lowercase 可能改变字节长度（个别 Unicode）；仅当切片
+                // 与原文等长对齐时接受，避免错位替换。
+                if end <= text.len()
+                    && text.is_char_boundary(start)
+                    && text.is_char_boundary(end)
+                    && text[start..end].to_lowercase() == needle
+                {
+                    candidates.push(Finding {
+                        kind: Kind::Custom,
+                        start,
+                        end,
+                        value: text[start..end].to_string(),
+                        priority: Kind::Custom.priority(),
+                    });
+                }
+                from = end.max(start + 1);
+                if from >= lower.len() {
+                    break;
+                }
+            }
+        }
+    }
     // 同一段文本可能同时命中身份证与银行卡；按优先级与长度保留最准确的一条。
     candidates.sort_by(|a, b| {
         a.start
@@ -396,12 +544,18 @@ struct Mapping {
 /// 单个任务内的脱敏会话。原值映射只存在本对象内存里。
 pub struct Session {
     mapping: Mutex<Mapping>,
+    custom_words: Vec<String>,
 }
 
 impl Session {
     pub fn new() -> Arc<Self> {
+        Self::with_words(Vec::new())
+    }
+
+    pub fn with_words(custom_words: Vec<String>) -> Arc<Self> {
         Arc::new(Self {
             mapping: Mutex::new(Mapping::default()),
+            custom_words,
         })
     }
 
@@ -425,7 +579,7 @@ impl Session {
     /// 脱敏一段文本，返回替换后的文本和每类命中次数（仅类型/数量可入库）。
     pub fn redact_text(&self, text: &str) -> Result<(String, Vec<(Kind, usize)>), String> {
         catch_unwind(AssertUnwindSafe(|| {
-            let findings = detect(text);
+            let findings = detect_with_words(text, &self.custom_words);
             if findings.is_empty() {
                 return Ok((text.to_string(), Vec::new()));
             }
@@ -710,6 +864,9 @@ impl RedactionStore {
                         kind TEXT NOT NULL,
                         count INTEGER NOT NULL,
                         at_ms INTEGER NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS redaction_words(
+                        word TEXT PRIMARY KEY
                     );",
                 )
                 .map_err(|_| "创建脱敏记录表失败")?;
@@ -735,6 +892,44 @@ impl RedactionStore {
                 .map_err(|_| "写入脱敏记录失败")?;
         }
         Ok(())
+    }
+
+    /// 自定义脱敏词（用户在本机填写，只存本机库，不出站）。
+    pub fn words(&self) -> Result<Vec<String>, String> {
+        let _guard = self.lock.lock().map_err(|_| "脱敏记录锁不可用")?;
+        let connection = Connection::open(&self.path).map_err(|_| "脱敏记录库不可用")?;
+        let mut statement = connection
+            .prepare("SELECT word FROM redaction_words ORDER BY word")
+            .map_err(|_| "读取自定义脱敏词失败")?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|_| "读取自定义脱敏词失败")?;
+        Ok(rows.filter_map(|row| row.ok()).collect())
+    }
+
+    pub fn set_words(&self, words: &[String]) -> Result<Vec<String>, String> {
+        let cleaned: Vec<String> = words
+            .iter()
+            .map(|word| word.trim().to_string())
+            .filter(|word| word.chars().count() >= 2 && word.len() <= 128)
+            .take(500)
+            .collect();
+        let _guard = self.lock.lock().map_err(|_| "脱敏记录锁不可用")?;
+        let mut connection = Connection::open(&self.path).map_err(|_| "脱敏记录库不可用")?;
+        let tx = connection
+            .transaction()
+            .map_err(|_| "写入自定义脱敏词失败")?;
+        tx.execute("DELETE FROM redaction_words", [])
+            .map_err(|_| "写入自定义脱敏词失败")?;
+        for word in &cleaned {
+            tx.execute(
+                "INSERT OR IGNORE INTO redaction_words(word) VALUES(?1)",
+                params![word],
+            )
+            .map_err(|_| "写入自定义脱敏词失败")?;
+        }
+        tx.commit().map_err(|_| "写入自定义脱敏词失败")?;
+        Ok(cleaned)
     }
 
     pub fn list(&self, limit: usize) -> Result<Vec<RedactionLogEntry>, String> {
@@ -773,6 +968,13 @@ fn kind_label(key: &str) -> &'static str {
         "email" => "邮箱",
         "id_card" => "身份证号",
         "bank_card" => "银行卡号",
+        "passport" => "护照号",
+        "iban" => "IBAN 账号",
+        "birthday" => "出生日期",
+        "mac" => "MAC 地址",
+        "serial" => "序列号",
+        "ssn" => "社会安全号",
+        "custom" => "自定义词",
         _ => "敏感信息",
     }
 }
@@ -827,7 +1029,7 @@ impl RedactionHub {
         if let Some(existing) = sessions.get(&key) {
             return Ok((key, existing.clone()));
         }
-        let session = Session::new();
+        let session = Session::with_words(self.custom_words());
         sessions.insert(key, session.clone());
         Ok((key, session))
     }
@@ -874,6 +1076,37 @@ impl RedactionHub {
         }
     }
 
+    pub fn custom_words(&self) -> Vec<String> {
+        match &self.store {
+            Some(store) => store.words().unwrap_or_default(),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn set_custom_words(&self, words: &[String]) -> Result<Vec<String>, String> {
+        match &self.store {
+            Some(store) => store.set_words(words),
+            None => Err("脱敏记录库不可用".into()),
+        }
+    }
+
+    /// 「试一试」预览（Magpie Try it）：用一次性会话脱敏样例文本，
+    /// 不写脱敏记录、不保留映射，返回占位后的文本与类型计数。
+    pub fn preview(&self, text: &str) -> Result<(String, Vec<(String, usize)>), String> {
+        if self.fault.load(Ordering::Relaxed) {
+            return Err(REDACTION_FAILED.to_string());
+        }
+        let session = Session::with_words(self.custom_words());
+        let (masked, counts) = session.redact_text(&text.chars().take(4000).collect::<String>())?;
+        Ok((
+            masked,
+            counts
+                .into_iter()
+                .map(|(kind, count)| (kind.label().to_string(), count))
+                .collect(),
+        ))
+    }
+
     pub fn list(&self, limit: usize) -> Result<Vec<RedactionLogEntry>, String> {
         match &self.store {
             Some(store) => store.list(limit),
@@ -891,7 +1124,7 @@ impl RedactionHub {
             enabled: true,
             mode: "强制开启".into(),
             title: "发送前隐私脱敏".into(),
-            description: "所有出站模型请求发送前在本机识别并替换密钥、密码、手机号、邮箱、身份证号、银行卡号；原文不出本机。此功能强制开启，没有关闭开关。".into(),
+            description: "所有出站模型请求发送前在本机识别并替换密钥、密码、手机号、邮箱、身份证号、银行卡号、护照号、IBAN、出生日期、MAC 地址、序列号、社会安全号与自定义词；原文不出本机。此功能强制开启，没有关闭开关。".into(),
             log_note: "脱敏记录只保留类型、数量和时间，不保存原值或占位符映射。".into(),
         }
     }
@@ -1148,5 +1381,39 @@ mod tests {
         assert!(!text.contains("{{SECRET_1}}"));
         hub.finish(7);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn magpie_categories_mask_and_restore() {
+        // 1.3.4 Magpie 类别补齐：护照/IBAN/生日/MAC/序列号/SSN。
+        let session = Session::new();
+        let text = "护照号 E12345678，IBAN DE89370400440532013000，生日 1990-05-06，MAC 3C:7A:9F:12:34:56，序列号: SN-8842-XY，SSN 078-05-1120";
+        let (masked, counts) = session.redact_text(text).unwrap();
+        for raw in ["E12345678", "DE89370400440532013000", "1990-05-06", "3C:7A:9F:12:34:56", "SN-8842-XY", "078-05-1120"] {
+            assert!(!masked.contains(raw), "leaked {raw}: {masked}");
+        }
+        assert_eq!(counts.iter().map(|(_, n)| n).sum::<usize>(), 6, "{masked}");
+        assert_eq!(session.restore_text(&masked), text);
+        // 校验不过的不误伤：假 IBAN、无效 SSN 号段、普通日期。
+        let plain = redact_text("编号 DE12370400440532013000，代码 666-05-1120，日期 2026-12-22");
+        assert!(plain.contains("2026-12-22"), "{plain}");
+        assert!(plain.contains("666-05-1120"), "{plain}");
+    }
+
+    #[test]
+    fn custom_words_mask_case_insensitive_and_preview() {
+        let session = Session::with_words(vec!["玄武项目".into(), "CodenameX".into()]);
+        let (masked, _) = session
+            .redact_text("玄武项目用 codenamex 代号")
+            .unwrap();
+        assert!(!masked.contains("玄武项目"));
+        assert!(!masked.to_lowercase().contains("codenamex"));
+        assert_eq!(
+            session.restore_text(&masked),
+            "玄武项目用 codenamex 代号"
+        );
+        let hub = RedactionHub::memory();
+        let (preview, counts) = hub.preview("手机 13800138000").unwrap();
+        assert!(!preview.contains("13800138000"));
+        assert_eq!(counts, vec![("手机号".to_string(), 1)]);
     }
 }

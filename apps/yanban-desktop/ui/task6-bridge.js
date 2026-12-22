@@ -511,7 +511,14 @@
       smRow('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger" id="task6DataClear">清空数据</button>') +
       '</div>' +
       '<div class="sm-section"><h3>隐私脱敏</h3>' +
-      smRow('发送前脱敏', '所有出站模型请求强制在本机识别并替换密钥、密码、手机号、邮箱、身份证号、银行卡号；原文不出本机，没有关闭开关。', '<span class="sm-value">已强制开启</span>') +
+      smRow('发送前脱敏', '所有出站模型请求强制在本机识别并替换密钥、密码、手机号、邮箱、身份证号、银行卡号、护照号、IBAN、出生日期、MAC 地址、序列号与自定义词；原文不出本机，没有关闭开关。', '<span class="sm-value">已强制开启</span>') +
+      '<div class="wb-card"><div class="wb-cap">试一试脱敏</div><div class="wb-row"><div style="flex:1"><div class="wb-desc">粘贴一段文字，在本机预览发送前会替换成什么；不发送、不保存。</div>' +
+      '<textarea id="redactTryInput" rows="3" style="width:100%;margin-top:8px" placeholder="例如：我的手机 13800138000，密钥 sk-…"></textarea>' +
+      '<div style="margin-top:8px"><button class="sm-btn" id="redactTryBtn">预览脱敏结果</button></div>' +
+      '<div id="redactTryOut" class="wb-desc" style="margin-top:8px;white-space:pre-wrap;word-break:break-all"></div></div></div></div>' +
+      '<div class="wb-card"><div class="wb-cap">自定义脱敏词</div><div class="wb-row"><div style="flex:1"><div class="wb-desc">你自己的词（项目代号、内部名称等）一律替换，一行一个，只存本机。</div>' +
+      '<textarea id="redactWordsInput" rows="3" style="width:100%;margin-top:8px" placeholder="一行一个词"></textarea>' +
+      '<div style="margin-top:8px"><button class="sm-btn" id="redactWordsSave">保存自定义词</button></div></div></div></div>' +
       '<div class="wb-card" id="redactionLogCard"><div class="wb-cap">脱敏记录</div><div id="redactionLogList"><div class="wb-row"><div><div class="wb-label">读取中</div><div class="wb-desc">只显示类型、数量和时间。</div></div></div></div></div>' +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">归档任务</div>' +
@@ -535,6 +542,24 @@
         redactionList.innerHTML = '<div class="wb-row"><div><div class="wb-label">读取失败</div><div class="wb-desc">' + escHtml(String(error)) + '</div></div></div>';
       });
     }
+    const tryBtn = $('#redactTryBtn', root);
+    if (tryBtn) tryBtn.onclick = async () => {
+      const out = $('#redactTryOut', root);
+      try {
+        const r = await invoke('redaction_preview', { text: $('#redactTryInput', root).value || '' });
+        out.textContent = (r.masked || '') + (r.counts && r.counts.length ? '\n（已替换：' + r.counts.map((c) => c[0] + ' ×' + c[1]).join('、') + '）' : '\n（未发现需要脱敏的内容）');
+      } catch (error) { out.textContent = String(error); }
+    };
+    const wordsInput = $('#redactWordsInput', root);
+    if (wordsInput) invoke('redaction_words_get').then((words) => { wordsInput.value = (words || []).join('\n'); }).catch(() => {});
+    const wordsSave = $('#redactWordsSave', root);
+    if (wordsSave) wordsSave.onclick = async () => {
+      try {
+        const saved = await invoke('redaction_words_set', { words: (wordsInput.value || '').split(/\r?\n/) });
+        wordsInput.value = (saved || []).join('\n');
+        toast('自定义脱敏词已保存（' + (saved || []).length + ' 个）');
+      } catch (error) { toast(String(error)); }
+    };
     const exportButton = $('#task6DataExport', root);
     if (exportButton) exportButton.onclick = async () => {
       exportButton.disabled = true;
@@ -741,10 +766,10 @@
         queue.push(String(text || ''));
         renderQueueNote();
         toast('已加入发送队列，当前任务完成后自动发送');
-        return;
+        return true;
       }
       if (running && flow.queue === 'immediate') {
-        try { await invoke('cancel_task', { taskId: current.id }); } catch (error) { toast(String(error)); return; }
+        try { await invoke('cancel_task', { taskId: current.id }); } catch (error) { toast(String(error)); return false; }
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
       return baseSend(text);

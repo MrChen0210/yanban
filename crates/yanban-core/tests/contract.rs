@@ -35,6 +35,7 @@ fn sample_task() -> SessionTask {
         context_connectors_tokens: 0,
         context_skills_tokens: 0,
         context_extended: false,
+        auto_resumed: false,
         selection: Selection { expert_id: "coder".into(), skill_ids: vec!["code-review".into()], connector_ids: vec!["filesystem".into()] },
         library_item_ids: vec![],
         messages: vec![

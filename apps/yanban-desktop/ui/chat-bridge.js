@@ -124,6 +124,8 @@
   extraStyle.textContent = [
     '.run-count{margin-left:6px;font-size:11px;line-height:1.4;color:var(--run-ink);background:var(--run-bg);border:1px solid rgba(74,144,217,.28);border-radius:999px;padding:1px 7px;display:none;white-space:nowrap}',
     '.msg-asst.msg-error .who span{color:var(--danger)}',
+    '.msg-asst .who-ico{display:inline-flex;width:16px;height:16px;align-items:center;justify-content:center;font-size:16px;line-height:1}',
+    '.msg-asst .who-ico svg{width:16px;height:16px}',
     '.msg-asst.msg-error .body{color:var(--danger)}',
     '.recent-item.is-flash{animation:bridge-flash .5s ease}',
     '@keyframes bridge-flash{0%{background:var(--run-bg)}100%{background:transparent}}',
@@ -764,11 +766,12 @@
     if (typeof window.focusComposer === 'function') window.focusComposer();
   }
 
-  function messageNode(text, model, effort, isError) {
+  function messageNode(text, model, effort, isError, channel) {
     const node = document.createElement('div');
     node.className = 'msg-asst' + (isError ? ' msg-error' : '');
-    node.innerHTML = '<div class="who"><svg width="16" height="16" viewBox="0 0 32 32"><g stroke="#D97757" stroke-width="3.4" stroke-linecap="round"><path d="M16 2v28M2 16h28M6 6l20 20M26 6L6 26"/></g></svg><span></span></div><div class="body"></div>';
-    node.querySelector('.who span').textContent = model + (effort ? ' · ' + effort : '');
+    // 回复头图标按实际回复模型的品牌（DeepSeek 显示 DeepSeek），与渠道无关，发送时定格
+    node.innerHTML = '<div class="who"><span class="who-ico">' + modelIcon(channel || selected.channel, model) + '</span><span class="who-name"></span></div><div class="body"></div>';
+    node.querySelector('.who-name').textContent = model + (effort ? ' · ' + effort : '');
     node.querySelector('.body').textContent = text;
     node.dataset.greeting = '正在处理…';
     return node;
@@ -788,7 +791,7 @@
         node.textContent = message.text;
         chat.appendChild(node);
       } else if (message.role === 'assistant' || message.role === 'error') {
-        const node = messageNode(message.text, modelLabel, effortLabel, message.role === 'error');
+        const node = messageNode(message.text, modelLabel, effortLabel, message.role === 'error', task.channel_id);
         node.dataset.index = message.index;
         const flow = window.__yanbanFlow || {};
         if (flow.display === 'detailed' && message.reasoning) {
@@ -806,7 +809,7 @@
     });
     const generation = result.generation;
     if (task.state === 'running' && generation && generation.text) {
-      const node = messageNode(generation.text, modelLabel, effortLabel, false);
+      const node = messageNode(generation.text, modelLabel, effortLabel, false, task.channel_id);
       node.dataset.taskId = String(task.id);
       chat.appendChild(node);
       live = {
@@ -890,7 +893,7 @@
     const modelLabel = displayModel(task.channel_id, task.model) || task.model || task.channel_id;
     const flow = window.__yanbanFlow || {};
     const welcomeOn = flow.welcome !== false;
-    const node = messageNode(welcomeOn ? '' : '正在思考…', modelLabel, zhFor(task.reasoning_effort), false);
+    const node = messageNode(welcomeOn ? '' : '正在思考…', modelLabel, zhFor(task.reasoning_effort), false, task.channel_id);
     node.dataset.taskId = String(task.id);
     node.dataset.greeting = '正在处理…';
     chat.appendChild(node);
@@ -924,7 +927,7 @@
     const chat = $('#chat');
     if (!chat) return;
     const modelLabel = window.state.model || '';
-    chat.appendChild(messageNode(message, modelLabel, window.state.effort || '', true));
+    chat.appendChild(messageNode(message, modelLabel, window.state.effort || '', true, selected.channel));
     if (typeof window.scrollBottom === 'function') window.scrollBottom();
   }
 
@@ -1059,7 +1062,7 @@
 
   async function sendMessage(text) {
     const prompt = String(text || '').trim();
-    if (!prompt) return;
+    if (!prompt) return false;
     try { await catalogReady; } catch (error) { /* handled below */ }
 
     if (!selected.channel || !selected.modelId) {
@@ -1068,7 +1071,7 @@
     if (!selected.channel || !selected.modelId) {
       appendError('没有可用模型通道。请先确认本机 Magpie（127.0.0.1:3425）或星驰通道可用。');
       toast('没有可用模型通道');
-      return;
+      return false;
     }
 
     if (currentTaskId !== null) {
@@ -1122,13 +1125,13 @@
     } catch (error) {
       appendError('请求失败：' + String(error));
       toastError(error);
-      return;
+      return false;
     }
 
     const task = result.tasks.find((item) => item.id === result.current_task_id);
     if (!task) {
       appendError('后端没有返回任务记录');
-      return;
+      return false;
     }
     currentTaskId = task.id;
     currentTitle = task.title;
@@ -1141,6 +1144,7 @@
     ensureRun(task);
     renderRecents();
     if (typeof window.focusComposer === 'function') window.focusComposer();
+    return true;
   }
 
   window.openRecent = function (title) {

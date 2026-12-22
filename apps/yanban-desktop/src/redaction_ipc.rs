@@ -35,3 +35,33 @@ pub fn redaction_fault_test(
         .set_fault_for_test(enabled);
     Ok(enabled)
 }
+
+#[derive(serde::Serialize)]
+pub struct RedactionPreview {
+    pub masked: String,
+    pub counts: Vec<(String, usize)>,
+}
+
+/// 「试一试」：在本机预览脱敏效果，不发送、不写记录。
+#[tauri::command]
+pub fn redaction_preview(
+    text: String,
+    services: tauri::State<'_, Services>,
+) -> Result<RedactionPreview, String> {
+    let (masked, counts) = services.executor.models.redaction.preview(&text)?;
+    Ok(RedactionPreview { masked, counts })
+}
+
+#[tauri::command]
+pub fn redaction_words_get(services: tauri::State<'_, Services>) -> Vec<String> {
+    services.executor.models.redaction.custom_words()
+}
+
+/// 自定义脱敏词：只增不减保护面（没有「永不脱敏」名单，与强制脱敏规矩一致）。
+#[tauri::command]
+pub fn redaction_words_set(
+    words: Vec<String>,
+    services: tauri::State<'_, Services>,
+) -> Result<Vec<String>, String> {
+    services.executor.models.redaction.set_custom_words(&words)
+}

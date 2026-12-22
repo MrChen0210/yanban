@@ -64,6 +64,8 @@ pub struct UsagePoint {
     pub at_ms: u64,
     pub label: String,
     pub requests: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
     pub total_tokens: u64,
 }
 
@@ -289,14 +291,20 @@ impl UsageEventStore {
                 if !model.is_empty() && !trow.models.contains(&model) { trow.models.push(model.clone()); }
                 trow.last_at_ms = trow.last_at_ms.max(at_ms);
             }
-            let bucket = day_start(at_ms);
+            // 时间轴柱状图：今天/24 小时按小时分桶，其余按天（与 Magpie 用量页一致）
+            let hourly = matches!(range, "today" | "24h");
+            let bucket = if hourly { hour_start(at_ms) } else { day_start(at_ms) };
             let point = series.entry(bucket).or_insert_with(|| UsagePoint {
                 at_ms: bucket.max(0) as u64,
-                label: day_label(bucket),
+                label: if hourly { hour_label(bucket) } else { day_label(bucket) },
                 requests: 0,
+                input_tokens: 0,
+                output_tokens: 0,
                 total_tokens: 0,
             });
             point.requests += 1;
+            point.input_tokens = point.input_tokens.saturating_add(input);
+            point.output_tokens = point.output_tokens.saturating_add(output);
             point.total_tokens = point.total_tokens.saturating_add(total);
         }
         let mut channels: Vec<UsageChannelSummary> = channels.into_values().collect();
@@ -375,6 +383,27 @@ fn day_start(at_ms: u64) -> i64 {
         .unwrap_or(0)
 }
 
+fn hour_start(at_ms: u64) -> i64 {
+    use chrono::{Local, TimeZone, Timelike};
+    let Some(at) = Local.timestamp_millis_opt(at_ms.min(i64::MAX as u64) as i64).single() else {
+        return 0;
+    };
+    at.date_naive()
+        .and_hms_opt(at.hour(), 0, 0)
+        .and_then(|value| Local.from_local_datetime(&value).single())
+        .map(|value| value.timestamp_millis().max(0))
+        .unwrap_or(0)
+}
+
+fn hour_label(at_ms: i64) -> String {
+    use chrono::{Local, TimeZone};
+    Local
+        .timestamp_millis_opt(at_ms)
+        .single()
+        .map(|value| value.format("%H:00").to_string())
+        .unwrap_or_default()
+}
+
 fn day_label(at_ms: i64) -> String {
     use chrono::{Local, TimeZone};
     Local
@@ -423,6 +452,9 @@ mod tests {
         assert_eq!(all.requests, 4);
         assert_eq!(month.total_tokens, 10 + 1 + 20 + 1 + 30 + 1);
         assert_eq!(all.channels.len(), 1);
+        assert_eq!(all.series.iter().map(|p| p.input_tokens).sum::<u64>(), 100);
+        assert_eq!(all.series.iter().map(|p| p.output_tokens).sum::<u64>(), 4);
+        assert!(today.series.iter().all(|p| p.label.ends_with(":00")));
         assert_eq!(all.channels[0].channel_id, "magpie");
         let raw = std::fs::read(dir.join("yanban.db")).unwrap();
         let text = String::from_utf8_lossy(&raw);

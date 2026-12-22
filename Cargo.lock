@@ -8358,14 +8358,14 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "yanban-cli"
-version = "1.3.3"
+version = "1.3.4"
 dependencies = [
  "yanban-core",
 ]
 
 [[package]]
 name = "yanban-core"
-version = "1.3.3"
+version = "1.3.4"
 dependencies = [
  "base64 0.22.1",
  "calamine",
@@ -8403,7 +8403,7 @@ dependencies = [
 
 [[package]]
 name = "yanban-desktop"
-version = "1.3.3"
+version = "1.3.4"
 dependencies = [
  "audio-stretch",
  "base64 0.22.1",
@@ -8428,7 +8428,7 @@ dependencies = [
 
 [[package]]
 name = "yanban-mobile"
-version = "1.3.3"
+version = "1.3.4"
 dependencies = [
  "chrono",
  "futures-util",
@@ -8444,7 +8444,7 @@ dependencies = [
 
 [[package]]
 name = "yanban-setup"
-version = "1.3.3"
+version = "1.3.4"
 dependencies = [
  "serde",
  "serde_json",

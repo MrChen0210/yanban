@@ -225,7 +225,15 @@ pub fn notes_from_text(text: &str) -> ReleaseNotes {
                 section = 2;
             } else if heading.contains("修复") {
                 section = 3;
-            } else if heading.contains("资产") || heading.contains("校验") || heading.contains("验证") {
+            } else if heading.contains("资产")
+                || heading.contains("校验")
+                || heading.contains("验证")
+                || heading.contains("状态说明")
+                || heading.contains("已知限制")
+                || heading.contains("安装说明")
+                || heading.contains("协议")
+            {
+                // 状态/限制/安装/协议不是修复项，不进 What's New 的修复栏
                 section = 0;
             }
             continue;
@@ -1449,5 +1457,10 @@ mod tests {
         assert_eq!(notes.new, vec!["托盘", "单实例"]);
         assert_eq!(notes.improved, vec!["启动速度"]);
         assert_eq!(notes.fixed, vec!["空白窗口"]);
+        // 状态说明/已知限制/协议不是修复项，不得混进 fixed
+        let notes = notes_from_text(
+            "## 修复\n- 卡死\n## 状态说明\n- 手机版尚未发布\n## 已知限制\n- 设备连接即将推出\n协议：MITNC-1.0\n",
+        );
+        assert_eq!(notes.fixed, vec!["卡死"]);
     }
 }

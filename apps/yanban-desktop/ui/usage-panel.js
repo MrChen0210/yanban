@@ -16,6 +16,8 @@
   oldButton.replaceWith(button);
   let data = null;
   let history = null;
+  let detail = null;
+  let sortBy = 'tokens';
   let busy = false;
   let mode = 'used';
   let range = 'today';
@@ -66,27 +68,97 @@
     return rows.filter((row) => row.channel_id === groupId || row.channel_id.startsWith(groupId + ':') || (groupId === 'magpie' && row.channel_id.startsWith('magpie')));
   }
 
+  /* 使用情况（照 Magpie 用量页信息组织）：KPI 瓦片 → 时间轴堆叠柱 →
+     按通道 / 按模型占比列表。数据全是本机 usage_events 真实聚合，
+     缓存/推理来自 usage_detail 明细；没有的维度如实标暂无数据。 */
+  function shareRow(name, sub, tokens, total, iconKey) {
+    const pct = total > 0 ? Math.max(1.5, 100 * tokens / total) : 0;
+    return '<div class="usage-share-row">' +
+      '<span class="usage-card-ico" style="width:24px;height:24px;flex-basis:24px">' + icon(iconKey) + '</span>' +
+      '<div class="usage-share-who"><strong>' + esc(name) + '</strong><span>' + esc(sub) + '</span></div>' +
+      '<div class="usage-share-bar" title="' + (total > 0 ? Math.round(100 * tokens / total) + '% 的 token' : '') + '"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
+      '<div class="usage-share-num"><b>' + fmt(tokens) + '</b></div></div>';
+  }
+  function channelIcon(channelId) {
+    const id = String(channelId || '');
+    if (id.startsWith('magpie:')) return id.slice(7) || 'magpie';
+    return groupIcon(id);
+  }
   function historyCard() {
     if (!history) {
-      return '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-ico">' + icon('magpie') + '</span><span class="usage-card-name">本期用量</span>' +
-        '<span class="usage-card-side"><span class="usage-dot gray"></span>暂无数据</span></div><div class="usage-q-meta">正在读取本机 usage_events…</div></section>';
+      return '<section class="usage-card"><div class="usage-q-meta">正在读取本机 usage_events…</div></section>';
     }
     const rangeLabel = history.range_label || (RANGES.find((item) => item[0] === range) || ['', range])[1];
-    const historyTitle = range === 'today' ? '今日汇总' : '本期用量';
     if (!history.has_data) {
-      return '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-ico">' + icon('magpie') + '</span><span class="usage-card-name">' + historyTitle + ' · ' + esc(rangeLabel) + '</span>' +
-        '<span class="usage-card-side"><span class="usage-dot gray"></span>暂无数据</span></div>' +
-        '<div class="usage-q-meta">本机 usage_events 在该时间范围内没有真实模型调用记录。' + esc(history.source) + '</div></section>';
+      return '<section class="usage-card"><div class="usage-q-meta">该时间范围（' + esc(rangeLabel) + '）内没有真实模型调用记录。经研伴发起的调用会记在这里。</div>' +
+        '<div class="usage-q-meta">' + esc(history.source) + '</div></section>';
     }
-    const rows = (history.channels || []).map((row) =>
-      '<div class="usage-model" style="display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0"><strong style="display:block;font-size:12.5px;color:var(--ink)">' + esc(row.channel_id) + '</strong>' +
-      '<span style="font-size:11.5px;color:var(--sub)">' + fmt(row.requests) + ' 请求 · ' + (row.reported_requests ? fmt(row.total_tokens) + ' tokens' : 'token 暂无数据') + ' · 失败 ' + fmt(row.failed) + '</span></div></div>').join('');
-    return '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-ico">' + icon('magpie') + '</span><span class="usage-card-name">' + historyTitle + ' · ' + esc(rangeLabel) + '</span>' +
-      '<span class="usage-card-side"><span class="usage-dot"></span>真实记录</span></div>' +
-      '<div class="usage-grid" style="margin-top:10px"><div class="usage-q"><div class="usage-q-label">请求</div><div class="usage-q-value">' + fmt(history.requests) + ' 次 · 失败 ' + fmt(history.failed) + '</div></div>' +
-      '<div class="usage-q"><div class="usage-q-label">Token</div><div class="usage-q-value">' + (history.reported_requests ? fmt(history.total_tokens) : '暂无数据') + '（' + fmt(history.reported_requests) + '/' + fmt(history.requests) + ' 次报告）</div></div></div>' +
-      (rows ? '<details class="usage-models" open><summary>各通道 · ' + history.channels.length + ' 个</summary>' + rows + '</details>' : '<div class="usage-q-meta">没有按通道记录的调用</div>') +
-      '<div class="usage-q-meta">' + esc(history.source) + '</div></section>';
+    const total = Math.max(1, history.total_tokens);
+    const cacheRead = detail ? detail.cache_read_tokens : null;
+    const reasoning = detail ? detail.reasoning_tokens : null;
+    const hitRate = cacheRead && history.input_tokens > 0
+      ? Math.round(1000 * cacheRead / (history.input_tokens + cacheRead)) / 10 : null;
+    const tile = (value, label, sub) =>
+      '<div class="usage-kpi"><b>' + value + '</b><span>' + label + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+    let html = '<section class="usage-card usage-overview">' +
+      '<div class="usage-kpis">' +
+      tile(history.reported_requests ? fmt(history.total_tokens) : '暂无数据', 'Token',
+        '输入 ' + fmt(history.input_tokens) + ' · 输出 ' + fmt(history.output_tokens) +
+        (history.reported_requests < history.requests ? ' · ' + fmt(history.reported_requests) + '/' + fmt(history.requests) + ' 次报告' : '')) +
+      tile(cacheRead === null ? '暂无数据' : fmt(cacheRead), '缓存读',
+        hitRate === null ? '来源未报告缓存' : '命中率 ' + hitRate + '%') +
+      tile(reasoning === null ? '暂无数据' : fmt(reasoning), '推理', '含在输出内') +
+      tile(fmt(history.requests), '调用', history.failed ? fmt(history.failed) + ' 次失败' : '全部成功') +
+      '</div>';
+    // 时间轴：输入（下）+ 输出（上）堆叠柱，今天/24h 按小时、其余按天
+    const series = history.series || [];
+    if (series.length) {
+      const peak = Math.max(1, ...series.map((pt) => pt.total_tokens));
+      const every = series.length <= 8 ? 1 : Math.ceil(series.length / 6);
+      html += '<div class="usage-chart"><div class="usage-chart-peak">' + fmt(peak) + '</div><div class="usage-bars">' +
+        series.map((pt) => {
+          const inH = 100 * Math.max(0, pt.total_tokens - pt.output_tokens) / peak;
+          const outH = 100 * pt.output_tokens / peak;
+          const title = pt.label + ' · ' + fmt(pt.total_tokens) + ' tokens · ' + fmt(pt.requests) + ' 次调用';
+          return '<div class="usage-col" title="' + esc(title) + '"><i class="out" style="height:' + outH.toFixed(1) + '%"></i><i class="in" style="height:' + inH.toFixed(1) + '%"></i></div>';
+        }).join('') + '</div><div class="usage-chart-labels">' +
+        series.map((pt, i) => '<span>' + (i % every === 0 ? esc(pt.label) : '') + '</span>').join('') +
+        '</div><div class="usage-chart-legend"><span class="usage-dot" style="background:#2F6BFF"></span>输入<span class="usage-dot" style="background:#9DB9F2;margin-left:10px"></span>输出</div></div>';
+    }
+    const sortRows = (rows) => rows.slice().sort((a, b) =>
+      sortBy === 'requests' ? b.requests - a.requests : b.total_tokens - a.total_tokens);
+    html += '<div class="usage-list-head"><span>按智能体 / 通道</span>' +
+      '<span class="usage-seg usage-sort" role="group" aria-label="排序">' +
+      '<button type="button" data-usage-sort="tokens" class="' + (sortBy === 'tokens' ? 'on' : '') + '">按 Token</button>' +
+      '<button type="button" data-usage-sort="requests" class="' + (sortBy === 'requests' ? 'on' : '') + '">按调用</button></span></div>' +
+      sortRows(history.channels || []).map((row) => shareRow(
+        row.channel_id,
+        fmt(row.requests) + ' 次调用' + (row.failed ? ' · ' + fmt(row.failed) + ' 次失败' : '') +
+          ' · 输入 ' + fmt(row.input_tokens) + ' · 输出 ' + fmt(row.output_tokens),
+        row.total_tokens, total, channelIcon(row.channel_id))).join('');
+    // Magpie 用量页下方四个窗口：智能体 / 模型 / 账号 / 网关密钥。
+    // 研伴 usage_events 只记录通道与模型，没有账号、密钥维度：
+    // 这两个窗口如实显示暂无数据，不造假（见报告）。
+    html += '<div class="usage-list-head"><span>按模型</span></div>' +
+      ((history.models || []).length
+        ? sortRows(history.models).map((row) => shareRow(
+            row.model || row.channel_id,
+            row.channel_id + ' · ' + fmt(row.requests) + ' 次调用' + (row.failed ? ' · ' + fmt(row.failed) + ' 次失败' : '') +
+              ' · 输入 ' + fmt(row.input_tokens) + ' · 输出 ' + fmt(row.output_tokens),
+            row.total_tokens, total, channelIcon(row.channel_id))).join('')
+        : '<div class="usage-empty">暂无数据</div>');
+    html += '<div class="usage-list-head"><span>按账号</span></div>' +
+      '<div class="usage-empty">暂无数据 · 本机用量记录不区分账号</div>';
+    html += '<div class="usage-list-head"><span>按密钥</span></div>' +
+      '<div class="usage-empty">暂无数据 · 本机用量记录不区分密钥</div>';
+    if (detail && (detail.by_task || []).length) {
+      html += '<div class="usage-list-head"><span>按任务</span></div>' +
+        detail.by_task.slice(0, 8).map((row) => shareRow(
+          row.task_key, fmt(row.requests) + ' 次调用 · 输入 ' + fmt(row.input_tokens) + ' · 输出 ' + fmt(row.output_tokens),
+          row.total_tokens, total, 'magpie')).join('');
+    }
+    html += '<div class="usage-q-meta">' + esc(history.source) + ' · ' + esc(rangeLabel) + '</div></section>';
+    return html;
   }
 
   function render() {
@@ -101,6 +173,7 @@
       '<button type="button" data-usage-mode="used" class="' + (mode === 'used' ? 'on' : '') + '" aria-pressed="' + (mode === 'used') + '">已用</button>' +
       '<button type="button" data-usage-mode="remain" class="' + (mode === 'remain' ? 'on' : '') + '" aria-pressed="' + (mode === 'remain') + '">剩余</button></div></div>';
     html += historyCard();
+    if (groups.length) html += '<div class="usage-list-head" style="padding:14px 2px 0"><span>额度与余额</span></div>';
     groups.forEach((group) => {
       const hasData = (group.buckets || []).some((bucket) => known(bucket));
       const measured = historyForGroup(group.id);
@@ -117,7 +190,6 @@
       '<button type="button" class="usage-refresh" id="usage-upload-now" style="width:auto;padding:0 10px;margin-top:8px">立即上行</button></section>';
     html += '<div class="usage-foot">Magpie 卡读取 Magpie /v1/magpie/quotas 与 /v1/magpie/usage；CLI 卡读取 CLI 自身会话记录；自定义供应商读取各自余额接口。接口未报告的数字显示「暂无数据」。</div>';
     panel.innerHTML = html;
-    if (window.__t21 && window.__t21.renderUsageDetail) { window.__t21.renderUsageDetail(range).then((detailHtml) => { if (open) panel.insertAdjacentHTML('beforeend', detailHtml); }).catch(() => {}); }
     fillUploadStatus();
     const refresh = panel.querySelector('#usageRefresh');
     if (refresh) refresh.onclick = (event) => { event.stopPropagation(); refreshData(); };
@@ -132,6 +204,9 @@
     });
     panel.querySelectorAll('[data-usage-mode]').forEach((item) => {
       item.onclick = (event) => { event.stopPropagation(); mode = item.dataset.usageMode; render(); };
+    });
+    panel.querySelectorAll('[data-usage-sort]').forEach((item) => {
+      item.onclick = (event) => { event.stopPropagation(); sortBy = item.dataset.usageSort; render(); };
     });
   }
 
@@ -162,6 +237,11 @@
       history = await invoke('usage_history', { range });
     } catch (error) {
       history = null;
+    }
+    try {
+      detail = await invoke('usage_detail', { range });
+    } catch (error) {
+      detail = null;
     }
   }
 

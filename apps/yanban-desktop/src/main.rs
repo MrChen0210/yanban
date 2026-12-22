@@ -1195,7 +1195,7 @@ fn main() {
             permission_ipc::permission_pending,permission_ipc::permission_seen,permission_ipc::permission_audit_list,permission_ipc::permission_audit_path,
             models_ipc::magpie_detect,models_ipc::magpie_connect,
             usage_ipc::usage_snapshot, usage_ipc::refresh_usage, usage_ipc::usage_history, usage_ipc::usage_test_seed,
-            redaction_ipc::redaction_info, redaction_ipc::redaction_log_list, redaction_ipc::redaction_fault_test,
+            redaction_ipc::redaction_info, redaction_ipc::redaction_log_list, redaction_ipc::redaction_fault_test, redaction_ipc::redaction_preview, redaction_ipc::redaction_words_get, redaction_ipc::redaction_words_set,
             orchestration_ipc::orchestration_agents, orchestration_ipc::orchestration_run_create,
             orchestration_ipc::orchestration_run_get, orchestration_ipc::orchestration_run_list,
             orchestration_ipc::orchestration_task_retry, orchestration_ipc::orchestration_task_reassign,

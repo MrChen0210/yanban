@@ -387,14 +387,17 @@ pub fn pause(&mut self, id: u64) -> Result<TaskState, String> {
         Self { tasks, next_id, next_order }
     }
 
-    /// After a restart no request is actually in flight: running tasks are
-    /// reported as interrupted instead of silently looking alive.
-    pub fn mark_restarted_tasks_interrupted(&mut self) {
+    /// 1.3.4 自动恢复：重启后退出时仍在运行/排队的任务回到 Running，
+    /// 由执行器接手续跑；返回被恢复的任务 id。暂停/失败/已中断不动。
+    pub fn auto_resume_restarted_tasks(&mut self) -> Vec<u64> {
+        let mut resumed = Vec::new();
         for task in &mut self.tasks {
             if matches!(task.state, TaskState::Running | TaskState::Queued) {
-                task.state = TaskState::Interrupted;
+                task.state = TaskState::Running;
+                resumed.push(task.task_id);
             }
         }
+        resumed
     }
 }
 
@@ -515,17 +518,18 @@ mod tests {
     }
 
     #[test]
-    fn restart_marks_inflight_tasks_interrupted() {
+    fn restart_auto_resumes_inflight_tasks() {
         let mut scheduler = AgentScheduler::new();
         let running = scheduler.submit("xingchi", "gpt-6.1-sol", 1);
-        // A legacy queued snapshot entry is also interrupted on restore.
         let legacy = scheduler.submit("xingchi", "gpt-6.1-sol", 2);
         scheduler.task_mut(legacy).unwrap().state = TaskState::Queued;
-        scheduler.mark_restarted_tasks_interrupted();
-        assert_eq!(scheduler.task(running).unwrap().state, TaskState::Interrupted);
-        assert_eq!(scheduler.task(legacy).unwrap().state, TaskState::Interrupted);
-        assert_eq!(scheduler.counts().running, 0);
-        assert_eq!(scheduler.counts().queued, 0);
+        let paused = scheduler.submit("xingchi", "gpt-6.1-sol", 3);
+        scheduler.pause(paused).unwrap();
+        let resumed = scheduler.auto_resume_restarted_tasks();
+        assert_eq!(resumed, vec![running, legacy]);
+        assert_eq!(scheduler.task(running).unwrap().state, TaskState::Running);
+        assert_eq!(scheduler.task(legacy).unwrap().state, TaskState::Running);
+        assert_eq!(scheduler.task(paused).unwrap().state, TaskState::Paused);
     }
 }
 

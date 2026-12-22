@@ -126,7 +126,14 @@
 
   function showLogin() {
     const overlay = $('#loginOverlay');
-    if (!overlay || otherSurfaceOpen()) return;
+    if (!overlay) return;
+    // 登录入口就在设置页里：先关设置再开登录，不能因设置开着就静默返回
+    const settings = $('#settingsOverlay');
+    if (settings && settings.classList.contains('open')) {
+      if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
+      else settings.classList.remove('open');
+    }
+    if (otherSurfaceOpen()) return;
     setLoginMode('pwd');
     loginError('');
     overlay.classList.add('open');

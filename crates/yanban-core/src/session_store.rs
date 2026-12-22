@@ -64,6 +64,7 @@ pub struct TaskSummary {
     /// Effective extra system-prompt context (personalization, project
     /// instructions, local memories and ecosystem directives) for this task.
     pub system_prompt: String,
+    pub auto_resumed: bool,
 }
 
 #[derive(Serialize)]
@@ -171,6 +172,7 @@ struct TaskData {
     context_connectors_tokens: usize,
     context_skills_tokens: usize,
     context_extended: bool,
+    auto_resumed: bool,
 }
 
 impl TaskData {
@@ -995,7 +997,7 @@ impl Session {
     }
     fn continue_partial(&mut self,id:u64){
         if let Some(d)=self.data.iter_mut().find(|d|d.id==id){
-            if !d.generation.text.is_empty()&&d.messages.last().is_none_or(|m|m.role!="user"){
+            if (!d.generation.text.is_empty()||d.messages.last().is_some_and(|m|m.role=="assistant"))&&d.messages.last().is_none_or(|m|m.role!="user"){
                 let text="请从已保留的部分回复结束处继续，避免重复已完成内容。工具操作仅在仍有必要时调用，写入与删除仍需重新确认。".to_string();
                 d.messages.push(Message{reasoning:String::new(),role:"user".into(),input_text:text.clone(),text,attachments:vec![],created_at_ms:now_ms(),index:d.messages.len()});
             }
@@ -1022,7 +1024,7 @@ impl Session {
             title: data.map_or_else(|| "新任务".into(), |task| task.display_title()),
             tasks: summaries,
             messages: data.map_or_else(Vec::new, |task| task.messages.clone()),
-            status: if data.is_some_and(|d|d.team_run.as_ref().is_some_and(|r|r.phase=="members")) { "等待成员完成".into() } else { current_task.map_or_else(|| "尚未开始".into(), |task| task.state.label().into()) },
+            status: if data.is_some_and(|d|d.auto_resumed) && current_task.is_some_and(|t|t.state==TaskState::Running) { "已自动恢复，继续执行中".into() } else if data.is_some_and(|d|d.team_run.as_ref().is_some_and(|r|r.phase=="members")) { "等待成员完成".into() } else { current_task.map_or_else(|| "尚未开始".into(), |task| task.state.label().into()) },
             state: current_task.map_or_else(|| "idle".into(), |task| task.state.key().into()),
             running: counts.running > 0,
             counts,
@@ -1139,7 +1141,7 @@ impl Session {
                 archived_at_ms: task.archived_at_ms,
                 schedule_id: task.schedule_id,
                 system_prompt: task.system_prompt,
-                team_run: task.team_run.map(|mut run| { if run.phase=="members" || run.phase=="acceptance" { run.phase="interrupted".into(); } run }),
+                team_run: task.team_run,
                 compacted_summary: task.compacted_summary,
                 compacted_count: task.compacted_count,
                 context_system_tokens: task.context_system_tokens,
@@ -1147,13 +1149,29 @@ impl Session {
                 context_connectors_tokens: task.context_connectors_tokens,
                 context_skills_tokens: task.context_skills_tokens,
                 context_extended: task.context_extended,
+                auto_resumed: task.auto_resumed,
             });
         }
         let mut scheduler = AgentScheduler::restore(agents);
         scheduler.reserve_id(snapshot.next_task_id);
-        scheduler.mark_restarted_tasks_interrupted();
+        // 1.3.4 自动恢复（主人拍板，照 t3code）：退出时仍在运行/排队的
+        // 任务重开后自动续跑，执行器轮询 Running 任务即会接手。已落盘的
+        // 部分回复先保留、再追加「从断点继续」指令，不重复已完成内容；
+        // 工具写入/删除仍走权限四档重新确认，不绕过。用户手动暂停的
+        // 任务保持暂停；此前已失败/已中断的任务不自动重发。
+        let resumed_ids = scheduler.auto_resume_restarted_tasks();
         let current = snapshot.current_task_id.filter(|id| data.iter().any(|task| task.id == *id));
         let mut session=Self { paired_requests: snapshot.paired_requests, recent: snapshot.recent, scheduler, data, current };
+        for id in resumed_ids {
+            session.preserve_partial(id,"stopped");
+            session.continue_partial(id);
+            if let Some(d)=session.data.iter_mut().find(|d|d.id==id){
+                d.auto_resumed=true;
+                d.finished_at_ms=None;
+                d.failure=None;
+            }
+        }
+        // 非运行任务的流式残留仍只保留部分结果，不续跑。
         let ids=session.data.iter().filter(|d|d.generation.status=="streaming").map(|d|d.id).collect::<Vec<_>>();
         for id in ids{session.preserve_partial(id,"stopped");}
         Ok(session)
@@ -1190,6 +1208,7 @@ impl Session {
                 context_connectors_tokens: data.context_connectors_tokens,
                 context_skills_tokens: data.context_skills_tokens,
                 context_extended: data.context_extended,
+                auto_resumed: data.auto_resumed,
                 selection: data.selection.clone(),
                 library_item_ids: data.library_item_ids.clone(),
                 messages: data
@@ -1322,7 +1341,7 @@ impl Session {
                     context_tools_tokens: 0,
                     context_connectors_tokens: 0,
                     context_skills_tokens: 0,
-                    context_extended: false,
+                    context_extended: false, auto_resumed: false,
                 });
                 id
             }
@@ -1401,7 +1420,7 @@ impl Session {
             context_tools_tokens: 0,
             context_connectors_tokens: 0,
             context_skills_tokens: 0,
-            context_extended: false,
+            context_extended: false, auto_resumed: false,
         });
         self.touch(parent_id);
         self.prune();
@@ -1593,7 +1612,7 @@ fn summary(data: &TaskData, agent: &AgentTask) -> TaskSummary {
         id: data.id,
         title: data.display_title(),
         state: agent.state.key().into(),
-        state_label: if data.team_run.as_ref().is_some_and(|r|r.phase=="members") { "等待成员".into() } else { agent.state.label().into() },
+        state_label: if data.auto_resumed && agent.state == TaskState::Running { "已自动恢复".into() } else if data.team_run.as_ref().is_some_and(|r|r.phase=="members") { "等待成员".into() } else { agent.state.label().into() },
         started_at_ms: data.started_at_ms,
         finished_at_ms: data.finished_at_ms,
         duration_ms: data.started_at_ms.zip(data.finished_at_ms).map(|(started, finished)| finished.saturating_sub(started)),
@@ -1609,6 +1628,7 @@ fn summary(data: &TaskData, agent: &AgentTask) -> TaskSummary {
         acceptance_for: agent.acceptance_for,
         team_run: data.team_run.clone(),
         system_prompt: data.system_prompt.clone(),
+        auto_resumed: data.auto_resumed,
     }
 }
 
@@ -1679,7 +1699,7 @@ mod tests {
         session.finish(id,&Err("网络超时".into())).unwrap();let s=session.snapshot().unwrap();assert_eq!(s.failure.unwrap().category,"network");assert_eq!(s.messages.iter().filter(|m|m.text=="第二部分").count(),1);
         drop(session);let session=DesktopSession::open(directory.clone()).unwrap();assert_eq!(session.snapshot().unwrap().generation.text,"第二部分");
         session.retry_generation(id,None).unwrap();session.begin_round(id).unwrap();let c=session.begin_generation(id).unwrap();session.stream_delta(id,c,&crate::generation::Delta{text:"重启前".into(),..Default::default()}).unwrap();session.checkpoint_generation().unwrap();
-        drop(session);let session=DesktopSession::open(directory.clone()).unwrap();let s=session.snapshot().unwrap();assert_eq!(s.state,"interrupted");assert_eq!(s.messages.last().unwrap().text,"重启前");fs::remove_dir_all(directory).unwrap();
+        drop(session);let session=DesktopSession::open(directory.clone()).unwrap();let s=session.snapshot().unwrap();assert_eq!(s.state,"running");assert!(s.tasks.iter().any(|t|t.auto_resumed&&t.state_label=="已自动恢复"));assert!(s.messages.iter().any(|m|m.text=="重启前"));assert!(s.messages.last().unwrap().text.contains("从已保留的部分回复"));fs::remove_dir_all(directory).unwrap();
     }
     #[test]
     fn compression_retains_history_system_latest_question_and_reduces_input(){
@@ -1757,7 +1777,7 @@ mod tests {
         let parallel=session.snapshot().unwrap().current_task_id.unwrap();assert_eq!(session.snapshot().unwrap().state,"running");
         session.switch_configured(parallel,"codex-cli","parallel-model",Some("ultra".into())).unwrap();
         let p=session.begin_round(parallel).unwrap();assert_eq!(p.model,"parallel-model");assert_eq!(p.reasoning_effort.as_deref(),Some("ultra"));
-        drop(session);let restored=DesktopSession::open(directory.clone()).unwrap();let t=restored.thread(parallel).unwrap();assert_eq!(t.task.reasoning_effort.as_deref(),Some("ultra"));assert_eq!(t.task.state,"interrupted");
+        drop(session);let restored=DesktopSession::open(directory.clone()).unwrap();let t=restored.thread(parallel).unwrap();assert_eq!(t.task.reasoning_effort.as_deref(),Some("ultra"));assert_eq!(t.task.state,"running");assert!(t.task.auto_resumed);
         std::fs::remove_dir_all(directory).unwrap();
     }
 
@@ -1765,7 +1785,7 @@ mod tests {
     fn pending_selection_survives_restart_without_replaying(){
         let directory=temp_dir();let session=DesktopSession::open(directory.clone()).unwrap();let id=session.submit(request("round",true)).unwrap().current_task_id.unwrap();session.begin_round(id).unwrap();
         session.switch_configured(id,"codex-cli","m",Some("high".into())).unwrap();drop(session);
-        let reopened=DesktopSession::open(directory.clone()).unwrap();let snapshot=reopened.snapshot().unwrap();assert_eq!(snapshot.state,"interrupted");assert_eq!(snapshot.pending_channel_id.as_deref(),Some("codex-cli"));assert_eq!(snapshot.pending_effort.as_deref(),Some("high"));assert_eq!(snapshot.messages.len(),1);std::fs::remove_dir_all(directory).unwrap();
+        let reopened=DesktopSession::open(directory.clone()).unwrap();let snapshot=reopened.snapshot().unwrap();assert_eq!(snapshot.state,"running");assert_eq!(snapshot.pending_channel_id.as_deref(),Some("codex-cli"));assert_eq!(snapshot.pending_effort.as_deref(),Some("high"));assert_eq!(snapshot.messages.len(),1);std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -1847,7 +1867,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_survives_reopen_and_running_tasks_become_interrupted() {
+    fn conversation_survives_reopen_and_running_tasks_auto_resume() {
         let directory = temp_dir();
         let id;
         {
@@ -1860,7 +1880,7 @@ mod tests {
         let snapshot = reopened.snapshot().unwrap();
         let task = snapshot.tasks.iter().find(|task| task.id == id).unwrap();
         assert_eq!(task.state, "done");
-        assert!(snapshot.tasks.iter().any(|task| task.state == "interrupted"));
+        assert!(snapshot.tasks.iter().any(|task| task.state == "running" && task.auto_resumed && task.state_label == "已自动恢复"));
         let thread = reopened.thread(id).unwrap();
         assert_eq!(thread.messages[1].text, "持久回复");
         std::fs::remove_dir_all(directory).ok();
@@ -2061,7 +2081,7 @@ mod tests {
                 context_tools_tokens: 0,
                 context_connectors_tokens: 0,
                 context_skills_tokens: 0,
-                context_extended: false,
+                context_extended: false, auto_resumed: false,
             });
         }
         // Task 1 will be pruned; task 101 must not keep a dangling parent.

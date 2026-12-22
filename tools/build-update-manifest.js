@@ -43,10 +43,11 @@ function parseNotes(text) {
       if (/新功能|新增|重点/.test(line)) section = 'new';
       else if (/优化|改进/.test(line)) section = 'improved';
       else if (/修复/.test(line)) section = 'fixed';
-      else if (/资产|校验|验证/.test(line)) section = null;
+      else if (/资产|校验|验证|状态说明|已知限制|安装说明|协议/.test(line)) section = null;
       continue;
     }
     if (section === null) continue;
+    if (/^协议[:：]/.test(line)) continue;
     const bullet = line.replace(/^[-*•]\s*/, '').trim();
     if (bullet) notes[section].push(bullet);
   }

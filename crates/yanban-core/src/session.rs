@@ -9,7 +9,7 @@
 //!        on the next persisted mutation, and unsupported newer versions are
 //!        rejected without deleting the original file.
 //! * v3 – frozen expert system prompt and team run/member mapping. v1/v2 default
-//!        these fields; interrupted teams never restart model calls automatically.
+//!        these fields; since 1.3.4 interrupted teams auto-resume on restart.
 //! * v8 – per-round start/finish timestamps so the recent list can show the real
 //!        running duration instead of inventing one in the UI.
 
@@ -106,6 +106,9 @@ pub struct SessionTask {
     pub context_skills_tokens: usize,
     #[serde(default)]
     pub context_extended: bool,
+    /// 1.3.4：上次退出时任务在运行、重开后已自动恢复续跑。
+    #[serde(default)]
+    pub auto_resumed: bool,
     pub selection: Selection,
     pub library_item_ids: Vec<String>,
     pub messages: Vec<ChatMessage>,
@@ -244,6 +247,7 @@ mod tests {
             context_connectors_tokens: 0,
             context_skills_tokens: 0,
             context_extended: false,
+            auto_resumed: false,
             selection: Selection::default(),
             library_item_ids: Vec::new(),
             messages: vec![ChatMessage { reasoning:String::new(),role: "user".into(), text: "你好".into(), attachments: Vec::new(), input_text: "你好上下文".into(), created_at_ms: 1 }],

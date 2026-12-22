@@ -269,10 +269,12 @@
         $('button', chip).onclick = () => { refs.splice(i, 1); renderChips(); };
         row.appendChild(chip);
       });
+      row.classList.toggle('on', row.children.length > 0);
     });
+    $$('.composer textarea').forEach((ta) => ta.dispatchEvent(new Event('input', { bubbles: true })));
   }
   async function addFile(file) {
-    if (file.size > 100 * 1024 * 1024) { toast('附件超过单文件 100MB 上限：' + file.name); return; }
+    if (file.size > 100 * 1024 * 1024) { toast('附件超过单文件 100MB 上限：' + file.name); return false; }
     const buf = new Uint8Array(await file.arrayBuffer());
     let binary = ''; const chunk = 0x8000;
     for (let i = 0; i < buf.length; i += chunk) binary += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
@@ -280,8 +282,28 @@
       const att = await invoke('attachment_add', { name: file.name, base64: btoa(binary) });
       refs.push({ name: att.name, text: att.text || '' }); renderChips();
       toast(att.deduplicated ? '附件已存在（哈希去重）：' + att.name : '已添加附件：' + att.name);
-    } catch (e) { toast(String(e)); }
+      return true;
+    } catch (e) { toast(String(e)); return false; }
   }
+  async function addFiles(files) {
+    const list = Array.from(files || []);
+    const results = await Promise.all(list.map(addFile));
+    return results.filter(Boolean).length;
+  }
+  // 发送组装：按钮与 Enter 共用同一条路。compose 只拼文本不清空队列，
+  // 提交成功后由 commit 移除本次用掉的附件；失败则文本与附件都保留可重试。
+  function composeMessage(text) {
+    const snapshot = refs.slice();
+    if (!snapshot.length || String(text).includes('【附件引用】')) return { text: String(text), refs: snapshot };
+    return { text: '【附件引用】\n' + snapshot.map((r) => '《' + r.name + '》\n' + r.text).join('\n\n') + '\n\n' + text, refs: snapshot };
+  }
+  function commitRefs(snapshot) {
+    (snapshot || []).forEach((ref) => { const i = refs.indexOf(ref); if (i >= 0) refs.splice(i, 1); });
+    renderChips();
+  }
+  window.__t20AddFiles = addFiles;
+  window.__t20Compose = composeMessage;
+  window.__t20CommitRefs = commitRefs;
   document.addEventListener('dragover', (e) => { if (e.target.closest('.composer,#chat')) e.preventDefault(); });
   document.addEventListener('drop', (e) => {
     if (!e.target.closest('.composer,#chat')) return;
@@ -293,15 +315,7 @@
     const files = Array.from(e.clipboardData.files || []);
     if (files.length) { e.preventDefault(); files.forEach(addFile); }
   });
-  // 发送前把附件/引用文本拼进消息（真随消息落库）
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('.send-btn') || e.target.closest('.send-btn').dataset.t20Pause) return;
-    const ta = composerTextarea();
-    if (ta && refs.length && !ta.value.includes('【附件引用】')) {
-      ta.value = '【附件引用】\n' + refs.map((r) => '《' + r.name + '》\n' + r.text).join('\n\n') + '\n\n' + ta.value;
-      refs.length = 0; renderChips();
-    }
-  }, true);
+  // 发送组装统一走 composeMessage（见上），按钮/Enter 同路，不再靠点击捕获拼接。
 
   let pop = null; let popItems = []; let popIndex = 0; let popTa = null; let popTrigger = '';
   function closePop() { if (pop) { pop.remove(); pop = null; } }
