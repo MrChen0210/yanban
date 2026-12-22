@@ -372,9 +372,14 @@ pub fn window_close_choice(
 }
 
 fn process_alive(pid: u32) -> bool {
-    let output = std::process::Command::new("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-        .output();
+    let mut command = std::process::Command::new("tasklist");
+    command.args(["/FI", &format!("PID eq {pid}"), "/NH"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = command.output();
     match output {
         Ok(output) => {
             let text = String::from_utf8_lossy(&output.stdout);
@@ -382,6 +387,68 @@ fn process_alive(pid: u32) -> bool {
         }
         Err(_) => false,
     }
+}
+
+/// Picks the setup scope flag for an in-place upgrade of `dir`.
+///
+/// The default install is machine scope under Program Files; passing
+/// `--current-user` there never elevates and the silent install fails
+/// writing into the protected directory (the 1.3.2 "正在重启更新…" hang).
+/// Machine installs (recorded in install.json) and any directory under a
+/// protected root (Program Files / ProgramData / Windows) must go through
+/// `--all-users` so setup elevates via UAC; plain user directories keep
+/// `--current-user` and never prompt.
+fn upgrade_scope_arg(dir: &Path) -> &'static str {
+    let recorded_machine = std::fs::read(dir.join("install.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|value| {
+            value
+                .get("scope")
+                .and_then(|scope| scope.as_str())
+                .map(|scope| scope.eq_ignore_ascii_case("machine"))
+        })
+        .unwrap_or(false);
+    if recorded_machine || dir_needs_admin(dir) {
+        "--all-users"
+    } else {
+        "--current-user"
+    }
+}
+
+fn dir_needs_admin(dir: &Path) -> bool {
+    for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramData", "SystemRoot"] {
+        if let Some(root) = std::env::var_os(var) {
+            let root = PathBuf::from(root);
+            if !root.as_os_str().is_empty() && path_starts_with(dir, &root) {
+                return true;
+            }
+        }
+    }
+    // Fallback when the environment is stripped: match well-known protected
+    // folder names as whole path components (any drive).
+    dir.components().any(|component| {
+        let name = component.as_os_str().to_string_lossy();
+        name.eq_ignore_ascii_case("Program Files")
+            || name.eq_ignore_ascii_case("Program Files (x86)")
+            || name.eq_ignore_ascii_case("ProgramData")
+            || name.eq_ignore_ascii_case("Windows")
+    })
+}
+
+fn path_starts_with(path: &Path, root: &Path) -> bool {
+    let mut path_parts = path.components();
+    for root_part in root.components() {
+        match path_parts.next() {
+            Some(part)
+                if part
+                    .as_os_str()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&root_part.as_os_str().to_string_lossy()) => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// Runs in the detached helper process after the UI exits. The setup package is
@@ -421,8 +488,10 @@ pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), Strin
         write_log("parent still alive after 90s; starting setup anyway");
     }
     use std::os::windows::process::CommandExt;
+    let scope_arg = upgrade_scope_arg(dir);
+    write_log(&format!("setup scope {scope_arg}"));
     let output = std::process::Command::new(setup)
-        .args(["--silent", "--current-user", "--upgrade", "--no-launch", "--no-desktop", "--no-start-menu"])
+        .args(["--silent", scope_arg, "--upgrade", "--no-launch", "--no-desktop", "--no-start-menu"])
         .arg("--dir")
         .arg(dir)
         .creation_flags(0x08000000)
@@ -464,5 +533,53 @@ pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), Strin
                 .spawn();
             Err("安装程序启动失败，已尝试恢复研伴".into())
         }
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("yanban-scope-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn machine_record_and_program_files_use_all_users() {
+        let dir = temp_dir("machine");
+        std::fs::write(
+            dir.join("install.json"),
+            br#"{"scope":"Machine","desktop":true,"start":true}"#,
+        )
+        .unwrap();
+        assert_eq!(upgrade_scope_arg(&dir), "--all-users");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            upgrade_scope_arg(Path::new(r"C:\Program Files\Yanban")),
+            "--all-users"
+        );
+        assert_eq!(
+            upgrade_scope_arg(Path::new(r"D:\Program Files (x86)\Yanban")),
+            "--all-users"
+        );
+    }
+
+    #[test]
+    fn user_install_uses_current_user() {
+        let dir = temp_dir("user");
+        std::fs::write(
+            dir.join("install.json"),
+            br#"{"scope":"User","desktop":false,"start":false}"#,
+        )
+        .unwrap();
+        assert_eq!(upgrade_scope_arg(&dir), "--current-user");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            upgrade_scope_arg(Path::new(r"C:\Users\chen\AppData\Local\Programs\Yanban")),
+            "--current-user"
+        );
     }
 }

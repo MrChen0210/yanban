@@ -56,8 +56,14 @@ fn collect_log_files(data_dir: &Path) -> Vec<PathBuf> {
 }
 
 fn system_info() -> String {
-    let os_version = std::process::Command::new("cmd")
-        .args(["/C", "ver"])
+    let mut ver_command = std::process::Command::new("cmd");
+    ver_command.args(["/C", "ver"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        ver_command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let os_version = ver_command
         .output()
         .ok()
         .and_then(|output| String::from_utf8(output.stdout).ok())

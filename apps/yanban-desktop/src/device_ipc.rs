@@ -17,7 +17,14 @@ pub struct DeviceService {
 }
 
 fn windows_version() -> String {
-    let output = std::process::Command::new("cmd").args(["/C", "ver"]).output();
+    let mut command = std::process::Command::new("cmd");
+    command.args(["/C", "ver"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW：启动时不弹黑窗
+    }
+    let output = command.output();
     match output {
         Ok(output) => {
             let text = String::from_utf8_lossy(&output.stdout).trim().to_string();

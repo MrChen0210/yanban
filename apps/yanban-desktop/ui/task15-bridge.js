@@ -100,13 +100,17 @@
     if (button) button.classList.toggle('ready', phase === 'pending_restart' || phase === 'pending_system');
     if (phase === 'downloading' || phase === 'verifying') {
       const percent = status.total ? Math.max(0, Math.min(100, Math.floor((status.downloaded || 0) / Math.max(1, status.total) * 100))) : 0;
-      if (pct) { pct.hidden = false; pct.textContent = percent + '%'; }
       if (ico) ico.innerHTML = ringSvg();
       const ring = ico ? ico.querySelector('#updateRing') : null;
       if (ring) ring.style.strokeDashoffset = (RING_C * (1 - percent / 100)).toFixed(2);
-      if (phase === 'verifying') { resetSpeed(); setTip('正在校验更新…'); }
-      else {
+      if (phase === 'verifying') {
+        resetSpeed();
+        if (pct) { pct.hidden = false; pct.textContent = percent + '%'; }
+        setTip('正在校验更新…');
+      } else {
         const speed = downloadSpeed(status);
+        // 两行常显（不只是悬停）：上行百分比、下行速度
+        if (pct) { pct.hidden = false; pct.textContent = percent + '%' + (speed ? '\n' + speed : ''); }
         setTip('正在下载 ' + available + '… ' + percent + '%' + (speed ? ' · ' + speed : ''));
       }
       return;
@@ -118,7 +122,7 @@
       setTip('下载完成，点击重启更新');
       return;
     }
-    if (ico) ico.innerHTML = ICON_UP;
+    if (ico) ico.innerHTML = phase === 'installing' ? ICON_RESTART : ICON_UP;
     if (phase === 'available') setTip('发现 ' + available + ' 版本，点击升级');
     else if (phase === 'installing') setTip('正在重启更新…');
     else if (phase === 'failed') setTip('更新失败，点击重试');

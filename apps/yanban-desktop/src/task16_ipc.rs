@@ -834,9 +834,13 @@ pub fn notification_open_system_settings(services: tauri::State<'_, Services>) -
     let prefs = prefs(&services)?;
     #[cfg(windows)]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", "ms-settings:notifications"])
-            .spawn()
+        {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("cmd")
+                .args(["/C", "start", "", "ms-settings:notifications"])
+                .creation_flags(0x08000000) // CREATE_NO_WINDOW：只隐藏 cmd 本身
+                .spawn()
+        }
             .map_err(|_| err(&prefs, "无法打开 Windows 通知设置", "Cannot open Windows notification settings"))?;
         Ok(())
     }

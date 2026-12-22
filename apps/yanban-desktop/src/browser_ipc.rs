@@ -725,7 +725,16 @@ impl BrowserController {
         if !Path::new(&item.path).exists() {
             return Err("下载文件不存在".into());
         }
-        std::process::Command::new("cmd").args(["/C", "start", "", &item.path]).spawn().map_err(|error| format!("打开文件失败：{error}"))?;
+        {
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/C", "start", "", &item.path]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(0x08000000); // CREATE_NO_WINDOW：只隐藏 cmd 本身
+            }
+            command.spawn()
+        }.map_err(|error| format!("打开文件失败：{error}"))?;
         Ok(json!({"opened": true, "path": item.path}))
     }
 
@@ -1192,8 +1201,14 @@ fn launch_external_browser(browser: &str, url: &str) -> Result<bool, String> {
     if alias.is_empty() {
         return Ok(false);
     }
-    let located = std::process::Command::new("where.exe")
-        .arg(alias)
+    let mut where_command = std::process::Command::new("where.exe");
+    where_command.arg(alias);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        where_command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let located = where_command
         .output()
         .ok()
         .filter(|output| output.status.success())

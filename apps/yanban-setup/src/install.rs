@@ -328,7 +328,14 @@ pub fn install(options: &Options) -> Result<()> {
     let dir = &options.dir;
     let was_present = dir.exists();
     if options.scope == Scope::Machine {
-        fs::create_dir(dir).map_err(|e| message("无法创建受保护安装目录", e))?;
+        // In-place upgrade: the protected directory already exists; only
+        // create it for a fresh install (create_dir on an existing path
+        // fails with os error 183 and wedged every machine-scope update).
+        if was_present {
+            if !dir.is_dir() { return Err("安装位置不是目录".into()); }
+        } else {
+            fs::create_dir(dir).map_err(|e| message("无法创建受保护安装目录", e))?;
+        }
     } else {
         fs::create_dir_all(dir).map_err(|e| message("无法创建安装目录", e))?;
     }
@@ -360,7 +367,15 @@ pub fn install(options: &Options) -> Result<()> {
                 }
             }
         }
-        let record = Record { scope: options.scope, desktop: options.desktop, start: options.start, portable: options.portable };
+        // Upgrade passes desktop/start=false to preserve existing shortcuts;
+        // keep the previous record's flags so uninstall still cleans them up.
+        let previous = if options.upgrade { read_record(dir).ok() } else { None };
+        let record = Record {
+            scope: options.scope,
+            desktop: previous.as_ref().map_or(options.desktop, |r| r.desktop),
+            start: previous.as_ref().map_or(options.start, |r| r.start),
+            portable: options.portable,
+        };
         let bytes = serde_json::to_vec(&record).map_err(|_| "无法生成安装记录")?;
         write_new(&metadata, &bytes, options.upgrade)?;
         file_paths.push(&metadata);

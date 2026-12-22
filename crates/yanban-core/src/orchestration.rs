@@ -1977,13 +1977,17 @@ pub fn detect_worktree_setup_scripts(workdir: &Path) -> Vec<String> {
 }
 
 async fn run_git_capture(cwd: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .current_dir(cwd)
         .args(no_hooks_args(args))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let output = command
         .output()
         .await
         .map_err(|_| "无法启动 git")?;
@@ -1998,13 +2002,17 @@ async fn run_git_capture(cwd: &str, args: &[&str]) -> Result<String, String> {
 }
 
 async fn run_git_capture_status(cwd: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .current_dir(cwd)
         .args(no_hooks_args(args))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let output = command
         .output()
         .await
         .map_err(|_| "无法启动 git")?;

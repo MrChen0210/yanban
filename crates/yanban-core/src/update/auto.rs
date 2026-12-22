@@ -439,13 +439,39 @@ impl AutoUpdater {
             journal.status.error = Some("上次检查或下载被中断，可重新检查".into());
             journal.status.error_kind = Some("interrupted".into());
         }
-        if journal.status.phase == AutoPhase::Installing
-            && journal.status.available_version.as_deref() == Some(current)
-        {
-            journal.status.phase = AutoPhase::Complete;
-            journal.status.available_version = None;
-            journal.status.error = None;
-            journal.status.error_kind = None;
+        if journal.status.phase == AutoPhase::Installing {
+            if journal.status.available_version.as_deref() == Some(current) {
+                journal.status.phase = AutoPhase::Complete;
+                journal.status.available_version = None;
+                journal.status.error = None;
+                journal.status.error_kind = None;
+            } else {
+                // The previous install attempt never landed (helper failed,
+                // UAC declined, power loss). Leaving Installing in place
+                // wedges the updater forever: check() early-returns and the
+                // UI has no retry path. Recover to a retryable state.
+                let artifact_ok = journal.release.as_ref().is_some_and(|release| {
+                    release.sha256.as_deref().is_some_and(|expected| {
+                        verify_sha256(&root.join("setup.part"), expected).is_ok()
+                    })
+                });
+                if artifact_ok {
+                    let size = journal
+                        .release
+                        .as_ref()
+                        .map(|release| release.setup_size)
+                        .unwrap_or(0);
+                    journal.status.phase = AutoPhase::PendingRestart;
+                    journal.status.downloaded = size;
+                    journal.status.total = size;
+                    journal.status.error = Some("上次重启更新未完成，可点击重试".into());
+                    journal.status.error_kind = Some("interrupted".into());
+                } else {
+                    journal.status.phase = AutoPhase::Failed;
+                    journal.status.error = Some("上次重启更新未完成，可重新下载".into());
+                    journal.status.error_kind = Some("interrupted".into());
+                }
+            }
         }
         if journal.status.phase == AutoPhase::Complete {
             journal.status.available_version = None;
@@ -1333,6 +1359,85 @@ mod tests {
         assert_eq!(parse_sha256sums(&format!("{good} *setup.exe\n"), "setup.exe"), Some(good));
         assert_eq!(parse_sha256sums("bad  other.exe", "setup.exe"), None);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn installing_journal(available: &str, sha256: Option<String>) -> Journal {
+        Journal {
+            status: AutoStatus {
+                current_version: "1.3.2".into(),
+                channel: "stable".into(),
+                platform: "windows".into(),
+                phase: AutoPhase::Installing,
+                available_version: Some(available.into()),
+                downloaded: 0,
+                total: 7,
+                release_notes: String::new(),
+                notes: ReleaseNotes { new: vec![], improved: vec![], fixed: vec![] },
+                published_at: String::new(),
+                full_changelog_url: String::new(),
+                error: None,
+                error_kind: None,
+                automatic: true,
+            },
+            release: Some(PreparedRelease {
+                version: available.into(),
+                notes: ReleaseNotes { new: vec![], improved: vec![], fixed: vec![] },
+                release_notes_text: String::new(),
+                published_at: String::new(),
+                full_changelog_url: String::new(),
+                setup_name: "yanban-setup.exe".into(),
+                setup_size: 7,
+                setup_urls: vec![],
+                sums_urls: vec![],
+                sha256,
+                signed: None,
+            }),
+        }
+    }
+
+    fn open_with_journal(tag: &str, journal: &Journal, artifact: Option<&[u8]>) -> (PathBuf, AutoStatus) {
+        let root = std::env::temp_dir().join(format!("yanban-recover-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("state-v2.json"), serde_json::to_vec(journal).unwrap()).unwrap();
+        if let Some(bytes) = artifact {
+            fs::write(root.join("setup.part"), bytes).unwrap();
+        }
+        let updater = AutoUpdater::open(root.clone(), None, "windows", "1.3.2").unwrap();
+        (root, updater.status())
+    }
+
+    #[test]
+    fn installing_recovery_with_valid_artifact_returns_to_pending_restart() {
+        let journal = installing_journal("1.3.3", Some(hash_bytes(b"payload")));
+        let (root, status) = open_with_journal("pending", &journal, Some(b"payload"));
+        assert_eq!(status.phase, AutoPhase::PendingRestart);
+        assert_eq!(status.available_version.as_deref(), Some("1.3.3"));
+        assert_eq!(status.downloaded, 7);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn installing_recovery_without_valid_artifact_fails_retryable() {
+        // Artifact missing entirely.
+        let journal = installing_journal("1.3.3", Some(hash_bytes(b"payload")));
+        let (root, status) = open_with_journal("missing", &journal, None);
+        assert_eq!(status.phase, AutoPhase::Failed);
+        assert_eq!(status.available_version.as_deref(), Some("1.3.3"));
+        fs::remove_dir_all(root).unwrap();
+        // Artifact present but corrupted.
+        let (root, status) = open_with_journal("corrupt", &journal, Some(b"tampered!"));
+        assert_eq!(status.phase, AutoPhase::Failed);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn installing_recovery_when_version_landed_completes() {
+        let journal = installing_journal("1.3.2", Some(hash_bytes(b"payload")));
+        let (root, status) = open_with_journal("complete", &journal, Some(b"payload"));
+        assert_eq!(status.phase, AutoPhase::Complete);
+        assert_eq!(status.available_version, None);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

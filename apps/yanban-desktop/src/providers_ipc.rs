@@ -410,12 +410,15 @@ pub async fn cli_install(kind: String, services: tauri::State<'_, Services>) -> 
         _ => return Err("该智能体暂不支持自动安装".into()),
     };
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
+    let mut install_command = tokio::process::Command::new(npm);
+    install_command
+        .args(["install", "-g", package])
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    install_command.creation_flags(0x08000000); // CREATE_NO_WINDOW：后台安装不弹黑窗
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(600),
-        tokio::process::Command::new(npm)
-            .args(["install", "-g", package])
-            .stdin(std::process::Stdio::null())
-            .output(),
+        install_command.output(),
     )
     .await
     .map_err(|_| "安装超时，请检查网络后重试".to_string())?

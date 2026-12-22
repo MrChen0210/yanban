@@ -657,20 +657,29 @@ fn powershell(script: &str) -> std::process::Command {
     command
 }
 
+// Installed SAPI voices/recognizers do not change while the app runs; cache
+// the PowerShell enumeration per process instead of re-running it on every
+// voice_status call (settings open, voice open, each voice_set).
 fn sapi_voices() -> Vec<String> {
-    let output = powershell("Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }; $s.Dispose()").output();
-    match output {
-        Ok(output) => String::from_utf8_lossy(&output.stdout).lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect(),
-        Err(_) => Vec::new(),
-    }
+    static CACHE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        let output = powershell("Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }; $s.Dispose()").output();
+        match output {
+            Ok(output) => String::from_utf8_lossy(&output.stdout).lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect(),
+            Err(_) => Vec::new(),
+        }
+    }).clone()
 }
 
 fn recognition_names() -> Vec<String> {
-    let output = powershell("Add-Type -AssemblyName System.Speech; [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | ForEach-Object { $_.Name }").output();
-    match output {
-        Ok(output) => String::from_utf8_lossy(&output.stdout).lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect(),
-        Err(_) => Vec::new(),
-    }
+    static CACHE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        let output = powershell("Add-Type -AssemblyName System.Speech; [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers() | ForEach-Object { $_.Name }").output();
+        match output {
+            Ok(output) => String::from_utf8_lossy(&output.stdout).lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect(),
+            Err(_) => Vec::new(),
+        }
+    }).clone()
 }
 
 fn has_cjk(text: &str) -> bool {
