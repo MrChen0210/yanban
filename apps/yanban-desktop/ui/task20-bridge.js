@@ -47,6 +47,7 @@
     '.t20-pop-item.on,.t20-pop-item:hover{background:#eef3fa}.t20-pop-kind{font-size:11.5px;color:#8a8a8a;margin-left:auto}',
     '.t20-chip{display:inline-flex;align-items:center;gap:6px;background:#eef3fa;border-radius:999px;padding:4px 6px 4px 12px;font-size:13px;margin:2px 4px 2px 0}',
     '.t20-chip button{border:none;background:transparent;cursor:pointer;color:#6b7280}',
+    '.t20-chip-pending{opacity:.65}.t20-chip-failed{background:#fdecec;color:#9b1c1c}',
     '.t20-gen{align-self:flex-start;font-size:13px;color:#7f7f7f;margin:6px 0}',
     '.t20-dispatch{align-self:flex-start;background:#eef3fa;border-radius:12px;padding:9px 14px;font-size:13.5px;margin:6px 0;display:flex;gap:10px;align-items:center}',
     '.send-btn.t20-pause{background:#191919!important;color:#fff!important}',
@@ -259,10 +260,33 @@
 
   /* ---------- @ / 唤起 + 拖放粘贴附件 ---------- */
   const refs = []; // {name, text}
+  const pendingRefs = []; // 正在解析 {name}
+  const failedRefs = []; // 解析失败 {name,error}，可见可移除，不随消息发出
+  const idleWaiters = [];
   window.__t20Refs = refs;
+  function notifyIdle() {
+    if (pendingRefs.length) return;
+    idleWaiters.splice(0).forEach((resolve) => resolve());
+  }
+  function waitAttachmentsIdle() {
+    if (!pendingRefs.length) return Promise.resolve();
+    return new Promise((resolve) => idleWaiters.push(resolve));
+  }
   function renderChips() {
     $$('.composer .chip-row').forEach((row) => {
       $$('.t20-chip', row).forEach((c) => c.remove());
+      pendingRefs.forEach((ref) => {
+        const chip = document.createElement('span'); chip.className = 't20-chip t20-chip-pending';
+        chip.textContent = '正在解析：' + ref.name;
+        row.appendChild(chip);
+      });
+      failedRefs.forEach((ref, i) => {
+        const chip = document.createElement('span'); chip.className = 't20-chip t20-chip-failed';
+        chip.innerHTML = esc('解析失败：' + ref.name) + '<button aria-label="移除失败附件">×</button>';
+        chip.title = ref.error || '';
+        $('button', chip).onclick = () => { failedRefs.splice(i, 1); renderChips(); };
+        row.appendChild(chip);
+      });
       refs.forEach((ref, i) => {
         const chip = document.createElement('span'); chip.className = 't20-chip';
         chip.innerHTML = esc(ref.name) + '<button aria-label="移除附件">×</button>';
@@ -274,16 +298,25 @@
     $$('.composer textarea').forEach((ta) => ta.dispatchEvent(new Event('input', { bubbles: true })));
   }
   async function addFile(file) {
-    if (file.size > 100 * 1024 * 1024) { toast('附件超过单文件 100MB 上限：' + file.name); return false; }
-    const buf = new Uint8Array(await file.arrayBuffer());
-    let binary = ''; const chunk = 0x8000;
-    for (let i = 0; i < buf.length; i += chunk) binary += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
+    const pending = { name: file.name || '附件' };
+    pendingRefs.push(pending); renderChips();
     try {
+      if (file.size > 100 * 1024 * 1024) throw new Error('附件超过单文件 100MB 上限：' + file.name);
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let binary = ''; const chunk = 0x8000;
+      for (let i = 0; i < buf.length; i += chunk) binary += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
       const att = await invoke('attachment_add', { name: file.name, base64: btoa(binary) });
-      refs.push({ name: att.name, text: att.text || '' }); renderChips();
+      refs.push({ name: att.name, text: att.text || '', kind: att.kind || '' });
       toast(att.deduplicated ? '附件已存在（哈希去重）：' + att.name : '已添加附件：' + att.name);
       return true;
-    } catch (e) { toast(String(e)); return false; }
+    } catch (e) {
+      failedRefs.push({ name: pending.name, error: String(e) });
+      toast('附件解析失败：' + pending.name + '（' + String(e) + '）');
+      return false;
+    } finally {
+      const i = pendingRefs.indexOf(pending); if (i >= 0) pendingRefs.splice(i, 1);
+      renderChips(); notifyIdle();
+    }
   }
   async function addFiles(files) {
     const list = Array.from(files || []);
@@ -295,7 +328,17 @@
   function composeMessage(text) {
     const snapshot = refs.slice();
     if (!snapshot.length || String(text).includes('【附件引用】')) return { text: String(text), refs: snapshot };
-    return { text: '【附件引用】\n' + snapshot.map((r) => '《' + r.name + '》\n' + r.text).join('\n\n') + '\n\n' + text, refs: snapshot };
+    // 图片不拼进文本（信封 base64 会污染气泡与草稿），走结构化 attachments 视觉载荷；
+    // 文本里只留一行标记说明本条带了哪张图。
+    const textRefs = snapshot.filter((r) => r.kind !== 'image');
+    const imageRefs = snapshot.filter((r) => r.kind === 'image');
+    let out = String(text);
+    if (imageRefs.length) out += '\n\n' + imageRefs.map((r) => '【图片附件《' + r.name + '》，原图随本条消息发送给支持视觉的模型】').join('\n');
+    if (textRefs.length) out = '【附件引用】\n' + textRefs.map((r) => '《' + r.name + '》\n' + r.text).join('\n\n') + '\n\n' + out;
+    return { text: out, refs: snapshot };
+  }
+  function imageAttachments() {
+    return refs.filter((r) => r.kind === 'image').map((r) => ({ name: r.name, text: r.text }));
   }
   function commitRefs(snapshot) {
     (snapshot || []).forEach((ref) => { const i = refs.indexOf(ref); if (i >= 0) refs.splice(i, 1); });
@@ -304,15 +347,25 @@
   window.__t20AddFiles = addFiles;
   window.__t20Compose = composeMessage;
   window.__t20CommitRefs = commitRefs;
+  window.__t20PendingCount = () => pendingRefs.length;
+  window.__t20WaitIdle = waitAttachmentsIdle;
+  window.__t20ImageAttachments = imageAttachments;
   document.addEventListener('dragover', (e) => { if (e.target.closest('.composer,#chat')) e.preventDefault(); });
   document.addEventListener('drop', (e) => {
     if (!e.target.closest('.composer,#chat')) return;
     e.preventDefault();
     Array.from(e.dataTransfer.files || []).forEach(addFile);
   });
+  // 粘贴只在这里处理一次：files 优先（含图片），files 为空时才从 items 取图片，
+  // 避免输入框级与文档级两个监听把同一张图片添加两次。
   document.addEventListener('paste', (e) => {
     if (!e.target.closest('.composer')) return;
-    const files = Array.from(e.clipboardData.files || []);
+    let files = Array.from((e.clipboardData && e.clipboardData.files) || []);
+    if (!files.length) {
+      files = Array.from((e.clipboardData && e.clipboardData.items) || [])
+        .filter((item) => item.type && item.type.indexOf('image') === 0)
+        .map((item) => item.getAsFile()).filter(Boolean);
+    }
     if (files.length) { e.preventDefault(); files.forEach(addFile); }
   });
   // 发送组装统一走 composeMessage（见上），按钮/Enter 同路，不再靠点击捕获拼接。

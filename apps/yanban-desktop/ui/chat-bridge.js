@@ -1113,7 +1113,7 @@
         model: selected.modelId,
         reasoningEffort: selected.effortId,
         permissionMode: PERMISSION_KEYS[window.state.perm] || 'full_access',
-        attachments: browserAttachments.slice(),
+        attachments: browserAttachments.concat(window.__t20ImageAttachments ? window.__t20ImageAttachments() : []),
         expertId: (window.__yanbanSelection && window.__yanbanSelection.expertId) || 'general',
         skillIds: (window.__yanbanSelection && window.__yanbanSelection.skillIds) || [],
         connectorIds: (window.__yanbanSelection && window.__yanbanSelection.connectorIds) || null,
@@ -1123,6 +1123,8 @@
         projectId: window.activeProjectId || null
       });
     } catch (error) {
+      // 提交未入队：撤掉乐观用户气泡，草稿由输入框保留在可见处重试，不重复显示
+      userNode.remove();
       appendError('请求失败：' + String(error));
       toastError(error);
       return false;
@@ -1130,6 +1132,7 @@
 
     const task = result.tasks.find((item) => item.id === result.current_task_id);
     if (!task) {
+      userNode.remove();
       appendError('后端没有返回任务记录');
       return false;
     }

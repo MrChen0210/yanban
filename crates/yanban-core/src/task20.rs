@@ -419,7 +419,9 @@ impl Task20Store {
         let files: Vec<ProjectFile> = scored.into_iter().map(|(_, file)| file).collect();
         let mut out = String::new(); let mut truncated = false;
         for f in &files {
-            let block = format!("\n【项目文件 {}】\n{}", f.name, f.text);
+            // 项目文件图片不把 base64 内嵌进上下文文本；普通对话图片附件走视觉载荷
+            let shown = if f.text.contains(crate::vision::PREFIX) { format!("【图片文件 {}，普通对话中作为图片附件发送时模型才能看到原图】", f.name) } else { f.text.clone() };
+            let block = format!("\n【项目文件 {}】\n{}", f.name, shown);
             if out.chars().count() + block.chars().count() > max_chars {
                 let room = max_chars.saturating_sub(out.chars().count());
                 if room > 40 { out.push_str(&block.chars().take(room).collect::<String>()); }
@@ -436,15 +438,23 @@ impl Task20Store {
         if name.trim().is_empty() { return Err("附件名不能为空".into()); }
         let sha = hex::encode(Sha256::digest(bytes));
         let kind = attachment_kind(name, bytes)?;
+        // 图片附件必须带真实视觉载荷（vision 信封），不能只给模型一段描述文字；
+        // 不支持的格式/超限在添加时明确拦截，不假装已发送给视觉模型。
+        let image_text = if kind == "image" {
+            Some(crate::vision::image_data(name, bytes).map_err(|e| format!("图片附件无法发送给视觉模型：{e}（支持 PNG/JPEG/WebP，单张不超过 4MiB）"))?)
+        } else { None };
         let c = self.conn()?;
         if let Ok(existing) = c.query_row("SELECT id,name,path,size_bytes,kind,text FROM attachments WHERE sha256=?1", [&sha],
             |r| Ok(AttachmentView { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, sha256: sha.clone(), size_bytes: r.get::<_, i64>(3)? as u64, kind: r.get(4)?, text: r.get(5)?, deduplicated: true })) {
+            // 旧记录图片 text 可能只是描述文字，命中去重时用本次字节重新生成视觉载荷
+            let mut existing = existing;
+            if let Some(text) = image_text { existing.text = text; }
             return Ok(existing);
         }
         let safe: String = name.chars().map(|ch| if ch.is_alphanumeric() || "._-".contains(ch) { ch } else { '_' }).collect();
         let path = self.attach_dir.join(format!("{}-{}", &sha[..16], safe));
         std::fs::write(&path, bytes).map_err(|_| "写入附件目录失败")?;
-        let text = extract_text(name, bytes, &kind);
+        let text = image_text.unwrap_or_else(|| extract_text(name, bytes, &kind));
         let id = format!("att-{}", &sha[..16]);
         c.execute("INSERT INTO attachments VALUES(?1,?2,?3,?4,?5,?6,?7)",
             params![id, name, path.display().to_string(), sha, bytes.len() as i64, kind, text]).map_err(|_| "登记附件失败")?;
@@ -501,7 +511,7 @@ pub fn attachment_kind(name: &str, bytes: &[u8]) -> Result<String, String> {
 pub fn extract_text(name: &str, bytes: &[u8], kind: &str) -> String {
     match kind {
         "text" => String::from_utf8_lossy(bytes).chars().take(200_000).collect(),
-        "image" => format!("【图片附件 {name}，{} 字节，随消息发送给支持视觉的模型】", bytes.len()),
+        "image" => crate::vision::image_data(name, bytes).unwrap_or_else(|e| format!("【图片附件 {name} 无法发送给视觉模型：{e}】")),
         "pdf" | "office" => crate::documents::read(name, bytes).map(|d| d.text().chars().take(200_000).collect()).unwrap_or_else(|e| format!("【{name} 文本提取失败：{e}，原文件已存附件目录】")),
         _ => String::new(),
     }
@@ -580,6 +590,15 @@ mod tests {
         let again = store.attachment_add("说明.md", "地下水氟含量数据".as_bytes()).unwrap();
         assert!(again.deduplicated && again.sha256 == f.sha256);
         assert!(store.attachment_add("x.bin", &[0u8, 159, 146, 150]).is_err());
+        // 图片附件带真实视觉载荷（信封含 base64 原图），不是一段描述文字
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec(); png.extend([0u8; 8]); png.extend(10u32.to_be_bytes()); png.extend(20u32.to_be_bytes());
+        let img = store.attachment_add("图.png", &png).unwrap();
+        assert_eq!(img.kind, "image");
+        assert!(img.text.contains(crate::vision::PREFIX) && img.text.contains("data:image/png;base64,"), "图片须带视觉载荷");
+        let content = crate::vision::content(&img.text).unwrap();
+        assert_eq!(content[0]["type"], "image_url");
+        // 不支持的格式明确拦截，不假装发送成功
+        assert!(store.attachment_add("图.gif", b"GIF89a123456").unwrap_err().contains("无法发送给视觉模型"));
         assert_eq!(known_context_window("codearts/deepseek-v4.1-flash-1017"), Some(1_048_576));
         assert_eq!(fmt_tokens(1_048_576), "1.05M"); assert_eq!(fmt_tokens(256_000), "256K");
         let _ = std::fs::remove_dir_all(dir);

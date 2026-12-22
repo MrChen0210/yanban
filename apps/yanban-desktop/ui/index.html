@@ -788,7 +788,7 @@ body.sm-dragging{user-select:none;-webkit-user-select:none;cursor:move}
 .sm-item:hover{background:var(--hover)}
 .sm-item.active{background:var(--sel);font-weight:500}
 .sm-item svg{flex:0 0 auto;color:var(--icon);width:16px;height:16px}
-.sm-beta{font-size:11px;line-height:1.25;color:var(--sub);border:1px solid var(--border);border-radius:999px;padding:1px 7px;background:var(--card);flex:0 0 auto}
+.sm-beta{margin-left:auto;font-size:11px;line-height:1.25;color:var(--sub);border:1px solid var(--border);border-radius:999px;padding:1px 7px;background:var(--card);flex:0 0 auto}
 .sm-group-label{font-size:12px;color:var(--sub);padding:16px 10px 6px}
 .sm-group-label:first-child{padding-top:2px}
 .sm-sep{height:1px;background:var(--hover);margin:12px 0}
@@ -3801,17 +3801,12 @@ function buildComposer(wrap,onSend){
   }
   ta.focus();
  });
- ta.addEventListener('paste',function(e){
-  var items=(e.clipboardData&&e.clipboardData.items)||[],imgs=[];
-  for(var i=0;i<items.length;i++){
-   if(items[i].type.indexOf('image')===0){var f=items[i].getAsFile();if(f)imgs.push(f)}
-  }
-  if(imgs.length&&window.__t20AddFiles){e.preventDefault();window.__t20AddFiles(imgs)}
- });
+ /* 粘贴附件（含图片）统一由 task20-bridge 文档级监听处理一次，
+    这里不再单独监听，避免同一张图片被添加两次。 */
 
  ta.addEventListener('input',function(){
   if(followText&&ta.value)clearFollow();
-  var has=ta.value.trim().length>0||!!(window.__t20Refs&&window.__t20Refs.length);
+  var has=ta.value.trim().length>0||!!(window.__t20Refs&&window.__t20Refs.length)||!!(window.__t20PendingCount&&window.__t20PendingCount());
   send.classList.toggle('disabled',!has);
   send.disabled=!has;
   send.setAttribute('aria-disabled',has?'false':'true');
@@ -3829,19 +3824,43 @@ function buildComposer(wrap,onSend){
  var submitting=false;
  async function submit(){
   if(submitting)return;
-  var v=ta.value.trim();
+  var raw=ta.value;
+  var v=raw.trim();
   var hasRefs=!!(window.__t20Refs&&window.__t20Refs.length);
-  if(!v&&!hasRefs)return;
+  var hasPending=!!(window.__t20PendingCount&&window.__t20PendingCount());
+  if(!v&&!hasRefs&&!hasPending)return;
+  submitting=true;send.classList.add('disabled');send.disabled=true;send.setAttribute('aria-disabled','true');
+  /* 附件还在解析：等解析结束再组装提交，按钮/Enter 都不漏当前附件；
+     解析失败有失败 chip 可见，失败的附件不随消息发出。 */
+  if(hasPending&&window.__t20WaitIdle){
+   toast('附件正在解析，解析完成后自动发送');
+   await window.__t20WaitIdle();
+   hasRefs=!!(window.__t20Refs&&window.__t20Refs.length);
+   if(!v&&!hasRefs){
+    submitting=false;
+    send.disabled=false;send.classList.remove('disabled');send.setAttribute('aria-disabled','false');
+    ta.focus();
+    return;
+   }
+  }
   if(!v)v='请查看附件内容';
   var composed=window.__t20Compose?window.__t20Compose(v):{text:v,refs:[]};
-  submitting=true;send.classList.add('disabled');send.disabled=true;send.setAttribute('aria-disabled','true');
   var ok=false;
   try{ok=(await onSend(composed.text))!==false}catch(err){ok=false}
   submitting=false;
   if(!ok){
-   /* 提交未入队：文本与附件都保留，改完可直接重试，不重复创建 */
+   /* 提交未入队：文本与附件都保留可直接重试，不重复创建。
+      首页提交会先切到对话页，失败时把草稿搬到当前可见输入框，
+      不能让原文字留在隐藏的首页框里；附件队列全局共享、chip 两边都显示。 */
+   var visible=(state.view==='chat'&&window.__dockTa)?window.__dockTa:ta;
+   if(visible!==ta){
+    visible.value=raw;
+    ta.value='';
+    ta.dispatchEvent(new Event('input',{bubbles:true}));
+    visible.dispatchEvent(new Event('input',{bubbles:true}));
+   }
    send.disabled=false;send.classList.remove('disabled');send.setAttribute('aria-disabled','false');
-   ta.focus();
+   visible.focus();
    return;
   }
   if(window.__t20CommitRefs)window.__t20CommitRefs(composed.refs);
@@ -3858,6 +3877,7 @@ function buildComposer(wrap,onSend){
 }
 var homeTa=buildComposer($('#homeComposerWrap'),function(text){return window.sendMessage(text)});
 var dockTa=buildComposer($('#dockComposerWrap'),function(text){return window.sendMessage(text)});
+window.__homeTa=homeTa;window.__dockTa=dockTa;
 function focusComposer(){setTimeout(function(){(state.view==='chat'?dockTa:homeTa).focus()},30)}
 
 /* ---------- control row: t3code 模型 / 权限（源码规格 + 手感） ---------- */
@@ -4959,7 +4979,7 @@ var SM_GROUPS=[
    {id:'providers',label:'模型',icon:'model'},
   {id:'assistant',label:'助理',icon:'assistant'},
   {id:'browser',label:'浏览器',icon:'browser',badge:'Beta'},
-  {id:'devices',label:'设备连接（即将推出）',icon:'devices'},
+  {id:'devices',label:'设备连接',icon:'devices',badge:'即将推出'},
   {id:'flow',label:'对话流',icon:'flow'}]},
  {title:'数据与安全',items:[
   {id:'data',label:'数据管理',icon:'database'}]},

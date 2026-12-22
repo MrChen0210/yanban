@@ -329,6 +329,11 @@ fn convert_responses_body(body: &Value) -> Value {
         "usage": body["usage"].clone()
     })
 }
+fn data_uri_parts(url: &str) -> Option<(&str, &str)> {
+    let rest = url.strip_prefix("data:")?;
+    let (mime, data) = rest.split_once(";base64,")?;
+    if mime.starts_with("image/") && !data.is_empty() { Some((mime, data)) } else { None }
+}
 fn anthropic_message_parts(messages: Vec<Value>) -> (Option<String>, Vec<Value>) {
     let mut system: Vec<String> = Vec::new();
     let mut output: Vec<Value> = Vec::new();
@@ -361,7 +366,12 @@ fn anthropic_message_parts(messages: Vec<Value>) -> (Option<String>, Vec<Value>)
         let content = match &message["content"] {
             Value::String(text) => json!(text),
             Value::Array(parts) => Value::Array(parts.iter().filter_map(|part| {
-                if part["type"] == "text" { Some(json!({"type":"text","text":part["text"]})) } else { None }
+                if part["type"] == "text" { Some(json!({"type":"text","text":part["text"]})) }
+                else if part["type"] == "image_url" {
+                    // Anthropic 视觉格式：base64 source，不能把图片 part 静默丢掉
+                    let url = part["image_url"]["url"].as_str().unwrap_or("");
+                    data_uri_parts(url).map(|(mime, data)| json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}}))
+                } else { None }
             }).collect()),
             _ => json!(message["content"].as_str().unwrap_or("")),
         };
@@ -431,8 +441,18 @@ fn gemini_contents(messages: Vec<Value>) -> (Option<Value>, Vec<Value>) {
             contents.push(json!({"role":"model","parts":parts}));
             continue;
         }
-        let text = message["content"].as_str().unwrap_or("");
-        contents.push(json!({"role":"user","parts":[{"text":text}]}));
+        // Gemini 视觉格式：inlineData；content 为 parts 数组时逐 part 转换，不丢图片
+        let parts: Vec<Value> = match &message["content"] {
+            Value::Array(parts) => parts.iter().filter_map(|part| {
+                if part["type"] == "text" { Some(json!({"text": part["text"]})) }
+                else if part["type"] == "image_url" {
+                    let url = part["image_url"]["url"].as_str().unwrap_or("");
+                    data_uri_parts(url).map(|(mime, data)| json!({"inlineData":{"mimeType":mime,"data":data}}))
+                } else { None }
+            }).collect(),
+            _ => vec![json!({"text": message["content"].as_str().unwrap_or("")})],
+        };
+        contents.push(json!({"role":"user","parts":parts}));
     }
     let system = if system.is_empty() { None } else { Some(json!({"parts":[{"text":system.join("\n\n")}]})) };
     (system, contents)
@@ -853,6 +873,19 @@ mod tests {
         let models = parse_gemini_models(&gemini);
         assert_eq!(models[0].id, "gemini-x");
         assert_eq!(models[0].context_window, Some(1048576));
+    }
+    #[test]
+    fn anthropic_and_gemini_bodies_carry_real_image_bytes() {
+        let messages = vec![json!({"role":"user","content":[
+            {"type":"text","text":"读图"},
+            {"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgo="}}]})];
+        let anthropic = anthropic_body("m", messages.clone(), None, &json!([]), false, 0);
+        assert_eq!(anthropic["messages"][0]["content"][1]["type"], "image");
+        assert_eq!(anthropic["messages"][0]["content"][1]["source"]["media_type"], "image/png");
+        assert_eq!(anthropic["messages"][0]["content"][1]["source"]["data"], "iVBORw0KGgo=");
+        let gemini = gemini_body("m", messages, None, &json!([]), 0);
+        assert_eq!(gemini["contents"][0]["parts"][1]["inlineData"]["mimeType"], "image/png");
+        assert_eq!(gemini["contents"][0]["parts"][1]["inlineData"]["data"], "iVBORw0KGgo=");
     }
     #[test]
     fn responses_body_is_normalized_to_chat_tool_calls() {

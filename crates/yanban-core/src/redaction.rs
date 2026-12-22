@@ -618,6 +618,10 @@ impl Session {
     ) -> Result<Value, String> {
         match value {
             Value::String(text) => {
+                // 图片 data URI 是视觉载荷本身，脱敏占位会破坏 base64；整串原样保留
+                if text.starts_with("data:image/") {
+                    return Ok(Value::String(text.clone()));
+                }
                 let (redacted, found) = self.redact_text(text)?;
                 for (kind, count) in found {
                     *counts.entry(kind).or_insert(0) += count;

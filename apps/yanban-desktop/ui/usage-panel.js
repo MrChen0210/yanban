@@ -94,10 +94,14 @@
         '<div class="usage-q-meta">' + esc(history.source) + '</div></section>';
     }
     const total = Math.max(1, history.total_tokens);
-    const cacheRead = detail ? detail.cache_read_tokens : null;
+    const cacheRead = detail && detail.cache_read_tokens != null ? detail.cache_read_tokens : null;
     const reasoning = detail ? detail.reasoning_tokens : null;
-    const hitRate = cacheRead && history.input_tokens > 0
+    // cacheRead===0 是来源明确报告的零命中，不是未报告；只有 null/缺失才标未报告
+    const hitRate = cacheRead !== null && (history.input_tokens + cacheRead) > 0
       ? Math.round(1000 * cacheRead / (history.input_tokens + cacheRead)) / 10 : null;
+    const cacheSub = cacheRead === null ? '来源未报告缓存'
+      : cacheRead === 0 ? '零命中'
+      : hitRate === null ? '命中率暂无数据' : '命中率 ' + hitRate + '%';
     const tile = (value, label, sub) =>
       '<div class="usage-kpi"><b>' + value + '</b><span>' + label + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
     let html = '<section class="usage-card usage-overview">' +
@@ -105,8 +109,7 @@
       tile(history.reported_requests ? fmt(history.total_tokens) : '暂无数据', 'Token',
         '输入 ' + fmt(history.input_tokens) + ' · 输出 ' + fmt(history.output_tokens) +
         (history.reported_requests < history.requests ? ' · ' + fmt(history.reported_requests) + '/' + fmt(history.requests) + ' 次报告' : '')) +
-      tile(cacheRead === null ? '暂无数据' : fmt(cacheRead), '缓存读',
-        hitRate === null ? '来源未报告缓存' : '命中率 ' + hitRate + '%') +
+      tile(cacheRead === null ? '暂无数据' : fmt(cacheRead), '缓存读', cacheSub) +
       tile(reasoning === null ? '暂无数据' : fmt(reasoning), '推理', '含在输出内') +
       tile(fmt(history.requests), '调用', history.failed ? fmt(history.failed) + ' 次失败' : '全部成功') +
       '</div>';

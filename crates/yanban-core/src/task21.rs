@@ -198,7 +198,8 @@ pub struct UsageDetail {
     pub range: String,
     pub requests: u64,
     pub total_tokens: u64,
-    pub cache_read_tokens: u64,
+    /// None=来源未报告缓存；Some(0)=明确报告零命中，两者不能混
+    pub cache_read_tokens: Option<u64>,
     pub cache_write_tokens: u64,
     pub reasoning_tokens: u64,
     pub by_model: Vec<UsageDetailRow>,
@@ -742,11 +743,12 @@ impl Task21Store {
         for row in rows.flatten() {
             let (ch, model, task, sub, agent, input, output, cr, cw, reasoning, first, ok, at) = row;
             let u = |v: Option<i64>| v.unwrap_or(0).max(0) as u64;
+            let cr_reported = cr.is_some();
             let (input, output, cr, cw, reasoning) = (u(input), u(output), u(cr), u(cw), u(reasoning));
             let reported = input + output + cr + cw + reasoning > 0;
             detail.requests += 1;
             detail.total_tokens += input + output + reasoning;
-            detail.cache_read_tokens += cr;
+            if cr_reported { detail.cache_read_tokens = Some(detail.cache_read_tokens.unwrap_or(0) + cr); }
             detail.cache_write_tokens += cw;
             detail.reasoning_tokens += reasoning;
             let mut add = |map: &mut BTreeMap<String, UsageDetailRow>, key: String, ftkey: String| {
@@ -1018,7 +1020,7 @@ mod tests {
         assert_eq!(detail.by_model.len(), 2);
         assert_eq!(detail.by_task[0].requests, 2);
         assert_eq!(detail.by_subtask.len(), 1);
-        assert_eq!(detail.cache_read_tokens, 40);
+        assert_eq!(detail.cache_read_tokens, Some(40));
         assert_eq!(detail.reasoning_tokens, 15);
         assert_eq!(detail.by_model[0].avg_first_token_ms, Some(300));
         // 列表缓存
