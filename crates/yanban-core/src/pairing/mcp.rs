@@ -9,7 +9,12 @@ fn parse_invite(v: &Value) -> Result<Link> {
         .ok_or("需要一次性码或完整扫码内容")?
         .trim();
     let mut port = v["port"].as_u64().unwrap_or(LOCAL_PORT.into());
-    let mut relay = v["relay"].as_str().map(address).transpose()?;
+    let mut relay = v["relay"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(address)
+        .transpose()?;
     let code = if let Some(uri) = raw.strip_prefix("yanban://pair/v1?") {
         let (query, code) = uri.split_once('#').ok_or("扫码内容不完整")?;
         relay = None;
@@ -38,7 +43,7 @@ fn parse_invite(v: &Value) -> Result<Link> {
 /// Open one fresh encrypted channel to the peer, keeping the three failure
 /// causes distinguishable: relay unreachable, peer offline, invalid/expired
 /// code or revoked authorization. No code details are echoed to the caller.
-async fn connect_channel(l: &Link) -> Result<Channel> {
+async fn connect_channel(l: &Link) -> Result<Channel<TcpStream>> {
     let id = tag(&l.key);
     if let Some(address) = &l.relay {
         let mut last = "中继已连接，但对端不在线".to_string();
@@ -69,9 +74,23 @@ async fn connect_channel(l: &Link) -> Result<Channel> {
         .map_err(|_| "配对码已过期或无效，或授权已撤销".into())
 }
 async fn exchange(l: &Link, name: &str, args: Value) -> Result<Value> {
+    if let Some(address) = l.relay.as_deref().filter(|a| cloud::is_cloud(a)) {
+        let id = tag(&l.key);
+        let mut ch = timeout(Duration::from_secs(10), cloud::connect(address, &id, &l.key))
+            .await
+            .map_err(|_| "连接研伴超时")??;
+        return exchange_on(&mut ch, name, args).await;
+    }
     let mut ch = timeout(Duration::from_secs(10), connect_channel(l))
         .await
         .map_err(|_| "连接研伴超时")??;
+    exchange_on(&mut ch, name, args).await
+}
+async fn exchange_on<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send>(
+    ch: &mut Channel<S>,
+    name: &str,
+    args: Value,
+) -> Result<Value> {
     ch.send(&json!({"name":name,"arguments":args})).await?;
     let reply = timeout(Duration::from_secs(325), ch.receive())
         .await
@@ -89,7 +108,7 @@ fn tools() -> Vec<Value> {
     let mut next = submit.clone();
     next["task_id"] = id.clone();
     vec![
-        tool("pair","确认授予本助理研伴全部业务功能权限。仅在用户明确同意后输入研伴界面单独显示的 8 位配对码；接入指令中的专属标识与连接地址用于核对连接目标，指令本身不含配对码。跨机手输时另填 relay 主机:端口。",json!({"code":text,"assistant":{"type":"string","maxLength":48},"confirm":{"type":"boolean","const":true},"port":{"type":"integer"},"relay":text}),vec!["code","assistant","confirm"]),
+        tool("pair","确认授予本助理研伴全部业务功能权限。仅在用户明确同意后输入研伴界面单独显示的 8 位配对码；接入指令中的专属标识与连接地址用于核对连接目标，指令本身不含配对码。把接入指令里的连接地址填到 relay 参数（云端 https:// 地址或主机:端口）。",json!({"code":text,"assistant":{"type":"string","maxLength":48},"confirm":{"type":"boolean","const":true},"port":{"type":"integer"},"relay":text}),vec!["code","assistant","confirm"]),
         tool("status","验证当前配对并读取能力与版本",json!({}),vec![]),
         tool("list_windows","列出项目与任务窗口、状态、并发及排队数",json!({}),vec![]),
         tool("new_window","创建窗口并派发首条指令，返回 task_id。request_id 用于重复请求去重。",submit,vec!["prompt","request_id"]),

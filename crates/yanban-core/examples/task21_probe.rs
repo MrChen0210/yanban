@@ -94,9 +94,9 @@ fn main() {
     println!("WATCHDOG triggered={} note={}", triggered.len(), triggered[0].note);
 
     // 6) 记忆三层冲突/召回/删改/去重
-    store.memory_add_layered("主人研究地下水氟", "探针对话", LAYER_FACT, "research", 0).unwrap();
+    store.memory_add_layered("用户研究地下水氟", "探针对话", LAYER_FACT, "research", 0).unwrap();
     store.memory_add_layered("回复要简洁", "探针设置", LAYER_PREFERENCE, "style", 0).unwrap();
-    store.memory_add_layered("主人研究土壤氮素", "探针对话", LAYER_FACT, "research", 0).unwrap();
+    store.memory_add_layered("用户研究土壤氮素", "探针对话", LAYER_FACT, "research", 0).unwrap();
     let pending = store.memories_layered(None).unwrap().iter().filter(|m| m.pending).count();
     assert_eq!(pending, 1);
     let hits = store.memory_recall("probe-conv", "土壤氮素研究", 5).unwrap();

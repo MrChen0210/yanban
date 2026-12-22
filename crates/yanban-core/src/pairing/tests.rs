@@ -209,6 +209,34 @@ async fn relay_unreachable_is_reported_separately_from_offline() {
 }
 
 #[test]
+fn cloud_relay_address_and_default_invite() {
+    assert_eq!(
+        address("https://relay.example.com/yanbanAuth").unwrap(),
+        "https://relay.example.com/yanbanAuth"
+    );
+    assert_eq!(
+        address("https://relay.example.com:8443/yanbanAuth").unwrap(),
+        "https://relay.example.com:8443/yanbanAuth"
+    );
+    assert!(address("https://").is_err());
+    assert!(address("https://bad host/x").is_err());
+    assert!(address("https://host:0/x").is_err());
+    let h = host(Memory::default());
+    let offer = h.invite(None).unwrap();
+    let connect = offer["connect_address"].as_str().unwrap();
+    assert!(connect.starts_with("https://"), "默认应走云端中继：{connect}");
+    if std::env::var("YANBAN_RELAY").is_err() {
+        assert_eq!(connect, DEFAULT_RELAY);
+    }
+    let instruction = offer["instruction"].as_str().unwrap();
+    assert!(instruction.contains("relay") && instruction.contains(connect));
+    assert!(h.status()["default_relay"].as_str().unwrap().starts_with("https://"));
+    // 本地同机仍保留备选直连地址。
+    let local = h.invite(Some("127.0.0.1:3472")).unwrap();
+    assert_eq!(local["connect_address"].as_str().unwrap(), "127.0.0.1:3472");
+}
+
+#[test]
 fn wss_address_parses_and_keeps_hostport_compat() {
     // 原有 host:port 行为不变。
     assert_eq!(address("127.0.0.1:3473").unwrap(), "127.0.0.1:3473");

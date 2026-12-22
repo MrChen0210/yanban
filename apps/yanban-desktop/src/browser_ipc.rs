@@ -632,9 +632,9 @@ impl BrowserController {
                 panel.agent_paused = true;
                 panel.agent_tab = Some(tab.id.clone());
             }
-            let _ = self.app.emit("yanban://browser/agent", json!({"paused": true, "tab_id": tab.id, "reason": "页面需要扫码/验证码/二次验证，已停下交接主人"}));
+            let _ = self.app.emit("yanban://browser/agent", json!({"paused": true, "tab_id": tab.id, "reason": "页面需要扫码/验证码/二次验证，已停下交接用户"}));
         }
-        Ok(json!({"items": value["items"], "text": value["text"], "url": value["url"], "title": value["title"], "handoff": challenge, "message": if challenge { "页面需要扫码/验证码/二次验证，智能体已暂停，请主人接管处理" } else { "" }}))
+        Ok(json!({"items": value["items"], "text": value["text"], "url": value["url"], "title": value["title"], "handoff": challenge, "message": if challenge { "页面需要扫码/验证码/二次验证，智能体已暂停，请用户接管处理" } else { "" }}))
     }
 
     pub async fn panel_add_to_chat(&self) -> Result<Value, String> {
@@ -650,7 +650,7 @@ impl BrowserController {
         let mut state = self.state.lock().map_err(|_| "浏览器状态锁不可用")?;
         if let Some(panel) = state.panel.as_mut() {
             panel.agent_paused = true;
-            let _ = self.app.emit("yanban://browser/agent", json!({"paused": true, "tab_id": panel.agent_tab, "reason": "主人已接管"}));
+            let _ = self.app.emit("yanban://browser/agent", json!({"paused": true, "tab_id": panel.agent_tab, "reason": "用户已接管"}));
         }
         drop(state);
         self.panel_state()
@@ -672,7 +672,7 @@ impl BrowserController {
         let mut state = self.state.lock().map_err(|_| "浏览器状态锁不可用")?;
         if let Some(panel) = state.panel.as_ref() {
             if panel.agent_paused {
-                return Err("主人已接管浏览器，智能体操作已暂停。请在浏览器面板点「交还智能体」后重试。".into());
+                return Err("用户已接管浏览器，智能体操作已暂停。请在浏览器面板点「交还智能体」后重试。".into());
             }
         }
         if let Some(panel) = state.panel.as_mut() {

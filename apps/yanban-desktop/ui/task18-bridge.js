@@ -37,18 +37,39 @@
       $('#confirmText').textContent = text;
       const ok = $('#confirmOk');
       const cancel = $('#confirmCancel');
+      const closeX = $('#confirmClose');
       const oldText = ok.textContent;
       const prevOk = ok.onclick;
       const prevCancel = cancel.onclick;
+      const prevClose = closeX ? closeX.onclick : null;
       ok.textContent = okText || '确定';
       let done = false;
-      ok.onclick = (event) => { event.preventDefault(); event.stopPropagation(); done = true; overlay.classList.remove('open'); ok.textContent = oldText; ok.onclick = prevOk; cancel.onclick = prevCancel; resolve(true); };
-      cancel.onclick = (event) => { event.preventDefault(); event.stopPropagation(); done = true; overlay.classList.remove('open'); ok.textContent = oldText; ok.onclick = prevOk; cancel.onclick = prevCancel; resolve(false); };
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        overlay.classList.remove('open');
+        ok.textContent = oldText;
+        ok.onclick = prevOk;
+        cancel.onclick = prevCancel;
+        if (closeX) closeX.onclick = prevClose;
+        overlay.removeEventListener('click', onOverlay);
+        document.removeEventListener('keydown', onKey, true);
+        resolve(value);
+      };
+      const onOverlay = (event) => { if (event.target === overlay) finish(false); };
+      const onKey = (event) => {
+        if (event.key === 'Escape' && overlay.classList.contains('open')) {
+          event.preventDefault(); event.stopPropagation(); finish(false);
+        }
+      };
+      ok.onclick = (event) => { event.preventDefault(); event.stopPropagation(); finish(true); };
+      cancel.onclick = (event) => { event.preventDefault(); event.stopPropagation(); finish(false); };
+      if (closeX) closeX.onclick = (event) => { event.preventDefault(); event.stopPropagation(); finish(false); };
+      overlay.addEventListener('click', onOverlay);
+      document.addEventListener('keydown', onKey, true);
       overlay.classList.add('open');
       cancel.focus();
       overlay.dataset.t18 = '1';
-      const cleanup = () => { if (!done) { ok.textContent = oldText; ok.onclick = prevOk; cancel.onclick = prevCancel; done = true; resolve(false); } };
-      setTimeout(() => { if (!overlay.classList.contains('open') && !done) cleanup(); }, 30000);
     });
   }
 
@@ -94,10 +115,10 @@
       '<div class="wb-card">' +
       wbRowHtml('电脑应用操控', '安装成功后，研伴可使用电脑操控能力，你可以随时停止。使用过程中可能会截屏或读取窗口内容。', controlSwitchHtml(controlOn)) +
       '<div class="agent-installed" id="t18ControlVersion">读取内置组件版本…</div>' +
-      '<div class="agent-installed" id="t18PauseNote" hidden>主人已接管鼠标键盘，操控暂停。<button class="wb-btn-outline" data-t18-resume>恢复操控</button></div>' +
+      '<div class="agent-installed" id="t18PauseNote" hidden>你已接管鼠标键盘，操控暂停。<button class="wb-btn-outline" data-t18-resume>恢复操控</button></div>' +
       '<div class="t18-control-box"><div class="t18-control-label">操控模式</div>' + modeSegHtml(p.agent_control_mode || 'plan_only') + '<div class="agent-installed" id="t18ControlModesNote">四模式会同步到语音界面与对话工具栏；Esc 随时全停。</div></div>' +
       wbRowHtml('禁止研伴操作的应用', '执行层每次操控前校验目标进程路径与窗口标题，命中即拒绝并说明。', '<button class="wb-btn-outline" data-agent-add>添加应用</button><button class="wb-btn-outline" id="t18AddWindow">从运行窗口选择</button>') +
-      '<div class="agent-blocked-add" id="agentBlockedAdd" hidden><input id="agentBlockedName" maxlength="80" placeholder="应用名称" aria-label="禁止操作的应用名称"><input id="agentBlockedPath" maxlength="1024" placeholder="exe 完整路径" aria-label="应用 exe 路径"><button class="wb-btn-outline" id="agentBlockedConfirm">添加</button></div>' +
+      '<div class="agent-blocked-add" id="agentBlockedAdd" hidden><input id="agentBlockedName" maxlength="80" placeholder="应用名称" aria-label="禁止操作的应用名称"><input id="agentBlockedPath" maxlength="1024" placeholder="程序完整路径（.exe）" aria-label="应用程序路径"><button class="wb-btn-outline" id="agentBlockedConfirm">添加</button></div>' +
       '<div data-agent-blocked>' + blockedRowsHtml() + '</div>' +
       '</div></div>';
   };
@@ -107,7 +128,7 @@
     try { blocklist = await invoke('control_blocklist_list'); } catch (error) { blocklist = []; }
     const version = $('#t18ControlVersion', root);
     if (version && controlState) {
-      version.textContent = '已安装内置 Rust 电脑操控组件 v' + controlState.component_version + ' · 屏幕 ' + controlState.screen_width + '×' + controlState.screen_height + ' · 禁止 ' + controlState.blocklist_count + ' 个应用 · 捕获：' + controlState.capture_engine + ' · 元素树：' + controlState.tree_engine + (controlState.paused ? ' · 已暂停（主人接管输入）' : '');
+      version.textContent = '已安装内置电脑操控组件 v' + controlState.component_version + ' · 屏幕 ' + controlState.screen_width + '×' + controlState.screen_height + ' · 禁止 ' + controlState.blocklist_count + ' 个应用' + (controlState.paused ? ' · 已暂停（你已接管输入）' : '');
     }
     const pauseNote = $('#t18PauseNote', root);
     if (pauseNote && controlState) pauseNote.hidden = !controlState.paused;
@@ -169,7 +190,7 @@
         if (!windows.length) { toast('当前没有可见窗口'); return; }
         const dialog = document.createElement('dialog');
         dialog.className = 'agent-search-info';
-        dialog.innerHTML = '<h2>从运行窗口选择</h2><p>选择一个窗口，将其加入禁止列表。</p><div class="t18-window-list">' + windows.slice(0, 60).map((win, index) => '<button type="button" data-t18-win="' + index + '"><b>' + escapeHtml(win.title) + '</b><span>' + escapeHtml(win.exe_path || win.exe_name) + '</span></button>').join('') + '</div><div class="agent-search-info-foot"><button type="button" data-t18-win-cancel>取消</button></div>';
+        dialog.innerHTML = '<button type="button" class="modal-x" data-t18-win-x aria-label="取消" title="取消"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button><h2 style="padding-right:32px">从运行窗口选择</h2><p>选择一个窗口，将其加入禁止列表。</p><div class="t18-window-list">' + windows.slice(0, 60).map((win, index) => '<button type="button" data-t18-win="' + index + '"><b>' + escapeHtml(win.title) + '</b><span>' + escapeHtml(win.exe_path || win.exe_name) + '</span></button>').join('') + '</div><div class="agent-search-info-foot"><button type="button" data-t18-win-cancel>取消</button></div>';
         document.body.appendChild(dialog);
         dialog.querySelectorAll('[data-t18-win]').forEach((button) => {
           button.onclick = async () => {
@@ -181,6 +202,7 @@
           };
         });
         dialog.querySelector('[data-t18-win-cancel]').onclick = () => { dialog.close(); dialog.remove(); };
+        dialog.querySelector('[data-t18-win-x]').onclick = () => { dialog.close(); dialog.remove(); };
         dialog.addEventListener('cancel', () => dialog.remove());
         dialog.showModal();
       } catch (error) { toast(String(error)); }
@@ -189,7 +211,7 @@
     if (confirm) confirm.onclick = async () => {
       const name = $('#agentBlockedName', root).value.trim();
       const path = $('#agentBlockedPath', root).value.trim();
-      if (!name || !path) { toast('请填写应用名称和 exe 路径'); return; }
+      if (!name || !path) { toast('请填写应用名称和程序路径'); return; }
       try { await invoke('control_blocklist_add', { appName: name, exePath: path }); $('#agentBlockedAdd', root).hidden = true; await refreshControlState(root); toast('已禁止研伴操作「' + name + '」'); } catch (error) { toast(String(error)); }
     };
     const learn = $('[data-agent-learn]', root);
@@ -199,13 +221,14 @@
         try { scope = await invoke('agent_search_scope'); } catch (error) { /* fallback below */ }
         const dialog = document.createElement('dialog');
         dialog.className = 'agent-search-info';
-        dialog.innerHTML = '<h2>Agent全应用搜索</h2>' +
+        dialog.innerHTML = '<button type="button" class="modal-x" data-t18-learn-x aria-label="关闭" title="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button><h2 style="padding-right:32px">全应用搜索</h2>' +
           '<p><strong>搜索范围</strong>：' + escapeHtml(scope ? scope.scope : '本地知识库、资料库与已连接的连接器') + (scope && scope.connected && scope.connected.length ? '（当前已连接：' + escapeHtml(scope.connected.join('、')) + '）' : '（当前没有已连接的连接器）') + '。</p>' +
           '<p><strong>隐私</strong>：' + escapeHtml(scope ? scope.privacy : '本地索引只保存在本机、不出本机；连接器内容按该连接器的授权范围访问。') + '</p>' +
           '<p>' + escapeHtml(scope ? scope.skipped_rule : '未连接的来源会被跳过并标注原因。') + ' 关闭此开关后，统一搜索工具不可用。</p>' +
           '<div class="agent-search-info-foot"><button type="button">知道了</button></div>';
         document.body.appendChild(dialog);
-        dialog.querySelector('button').onclick = () => { dialog.close(); dialog.remove(); };
+        dialog.querySelector('.agent-search-info-foot button').onclick = () => { dialog.close(); dialog.remove(); };
+        dialog.querySelector('[data-t18-learn-x]').onclick = () => { dialog.close(); dialog.remove(); };
         dialog.addEventListener('cancel', () => dialog.remove());
         dialog.showModal();
       };
@@ -382,7 +405,7 @@
     const model = status.model;
     if (model) {
       const stateLabel = { not_downloaded: '未下载', partial: '已断点', downloading: '下载中', verifying: '校验中', ready: '已就绪', failed: '失败' }[model.state] || model.state;
-      $('#vsModelState').textContent = stateLabel + (status.tts_engine === 'voxcpm2' ? ' · VoxCPM2 本地推理' : status.tts_engine === 'sapi_fallback' ? ' · SAPI 回退' : status.tts_engine === 'unavailable' ? ' · 推理引擎缺失' : '');
+      $('#vsModelState').textContent = stateLabel + (status.tts_engine === 'voxcpm2' ? ' · 本地语音合成' : status.tts_engine === 'sapi_fallback' ? ' · 系统语音' : status.tts_engine === 'unavailable' ? ' · 语音引擎缺失' : '');
       $('#vsModelMeta').textContent = 'VoxCPM2 · ' + model.size_label + ' · ' + (model.files || []).map((file) => file.file_name).join(' + ') + (model.error ? ' · ' + model.error : '');
       $('#vsModelBar').style.width = (model.percent || 0) + '%';
       $('#vsModelDownload').disabled = model.state === 'downloading' || model.state === 'verifying' || model.ready;
@@ -471,7 +494,7 @@
           const ok = await confirmDialog('危险动作需要确认', result.reason, '确认执行');
           if (!ok) { try { await invoke('control_cancel', { token: result.token }); } catch (error) { /* ignore */ } return '已取消该操作。'; }
           try { await invoke('control_confirm', { token: result.token }); } catch (error) { return '执行失败：' + String(error); }
-          return '已按主人确认执行。';
+          return '已按你的确认执行。';
         }
         const steps = (result.steps || []).map((step) => step.path ? (step.step + '：' + step.path) : (step.step === 'type' ? ('输入：' + step.text) : step.step)).join('，');
         return '已完成：' + (steps || '操控指令');
@@ -530,7 +553,7 @@
       setVoiceState('idle', '正在连接…', '');
       await loadVoiceStatus();
       fillVoiceSettings();
-      setTimeout(() => { if (voice.open) speakVoice('主人，我在。想聊什么，直接说就行。'); }, 260);
+      setTimeout(() => { if (!voice.open) return; const call = (typeof wbGeneral !== 'undefined' && wbGeneral.persCall) ? wbGeneral.persCall + '，' : ''; speakVoice(call + '我在。想聊什么，直接说就行。'); }, 260);
     }
   }
   function closeVoiceMode() {

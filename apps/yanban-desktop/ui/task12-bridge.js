@@ -199,7 +199,7 @@
   window.smAccountHtml = function () {
     const user = (session && session.user) || {};
     const logged = accountLoggedIn();
-    const nickname = (session && session.nickname) || (window.__task6 ? window.__task6.prefs()?.nickname : '') || 'Chen Yang';
+    const nickname = (session && session.nickname) || (user && user.nickname) || (window.__task6 ? window.__task6.prefs()?.nickname : '') || '';
     const emailMasked = (session && session.email_masked) || '';
     const photo = '<span id="task12AvatarPreview">' + avatarHtml(56) + '</span>' +
       '<button class="sm-btn" id="task12AvatarPick">更换照片</button>' +
@@ -217,7 +217,7 @@
       : '<span class="sm-value">登录后管理</span>';
     return '<div class="sm-section"><h3>个人资料</h3>' +
       smRow('照片', '选图后自动裁剪为方图并保存到本机；登录后同步云端。', photo) +
-      smRow('昵称', '本地即时生效，登录后同步云端（冲突以云端较新者为准并提示）。', '<input class="sm-input" id="accountNickname" maxlength="60" value="' + esc(nickname) + '" aria-label="昵称">') +
+      smRow('昵称', '本地即时生效，登录后同步云端（冲突以云端较新者为准并提示）。', '<input class="sm-input" id="accountNickname" maxlength="60" value="' + esc(nickname) + '" placeholder="未设置" aria-label="昵称">') +
       smRow('电子邮件', '邮箱保存在云端；点击发送验证邮件，验证链接生效后才更新。', '<input class="sm-input" id="accountEmail" type="email" maxlength="254" value="' + esc(emailMasked) + '" placeholder="未设置" aria-label="电子邮件">' +
         '<button class="wb-btn-outline" id="task12EmailSend">发送验证邮件</button>' +
         (logged ? '' : '<span class="task12-hint">登录后可修改</span>')) +
@@ -241,7 +241,7 @@
       wbRowHtml('对话自动入库', '从新对话抽取明确的长期偏好、决定与项目事实；冲突会标为待确认，不静默覆盖。', '<button class="wb-switch" id="task6KnAuto" role="switch" aria-checked="true" aria-label="对话自动入库"></button>') +
       '</div>' +
       '<div class="wb-card">' +
-      wbRowHtml('管理记忆', '本机 SQLite 记忆库与当前账号的云端记忆；可直接导入、编辑、删除，冲突条目在弹窗内标「待确认」。', '<button class="wb-btn-outline mem-import-btn" id="task6MemOpen">管理记忆</button>' +
+      wbRowHtml('管理记忆', '本机记忆库与当前账号的云端记忆；可直接导入、编辑、删除，冲突条目在弹窗内标「待确认」。', '<button class="wb-btn-outline mem-import-btn" id="task6MemOpen">管理记忆</button>' +
         '<span class="task12-pending" id="task12PendingBadge">' + esc(pendingText()) + '</span>') +
       '<div class="task12-sync-actions"><button class="wb-btn-outline" id="task12SyncNow">立即同步</button><span class="task12-hint">同步字段仅限记忆内容/来源/层级/项目/时间；密码、令牌与密钥永不同步。</span></div>' +
       '</div></div>';
@@ -369,13 +369,15 @@
   function promptAuth(options) {
     const overlay = document.createElement('div');
     overlay.className = 'task12-prompt-overlay open';
-    overlay.innerHTML = '<div class="task12-prompt" role="dialog" aria-modal="true"><h3>' + esc(options.title) + '</h3>' +
+    overlay.innerHTML = '<div class="task12-prompt" role="dialog" aria-modal="true" style="position:relative"><button type="button" class="modal-x" data-task12-x aria-label="取消" title="取消"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button><h3 style="padding-right:32px">' + esc(options.title) + '</h3>' +
       '<p>' + esc(options.hint || '') + '</p>' +
       options.fields.map((field) => '<label class="task12-prompt-field"><span>' + esc(field.label) + '</span><input data-task12-field="' + esc(field.id) + '" type="' + (field.type || 'text') + '" autocomplete="off"></label>').join('') +
       '<div class="task12-prompt-error"></div><div class="task12-prompt-actions"><button class="wb-btn-outline" data-task12-cancel>取消</button><button class="asst-btn-primary" data-task12-submit>' + esc(options.submit || '确定') + '</button></div></div>';
     document.body.appendChild(overlay);
     const close = () => overlay.remove();
     overlay.querySelector('[data-task12-cancel]').onclick = close;
+    overlay.querySelector('[data-task12-x]').onclick = close;
+    overlay.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
     overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });
     overlay.querySelector('[data-task12-submit]').onclick = async () => {
       const values = {};

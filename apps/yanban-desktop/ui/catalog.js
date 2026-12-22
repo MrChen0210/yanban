@@ -19,7 +19,7 @@
 
     const head = make('div', undefined, 'cc-head');
     const h = make('div');
-    h.append(make('h2', '云端目录'), make('p', '按需下载专家/技能/连接器：仅下载所需条目并校验 SHA256，本地缓存；内置作为离线兜底，本地导入始终可用。', 'cc-desc'));
+    h.append(make('h2', '云端目录'), make('p', '按需下载专家/技能/连接器：只下载需要的条目并做完整性校验，保存在本机；没网时可用内置内容，也可本地导入。', 'cc-desc'));
     const actions = make('div', undefined, 'cc-actions');
     const urlInput = make('input'); urlInput.type = 'url'; urlInput.className = 'cc-url';
     urlInput.setAttribute('aria-label', '云端目录地址'); urlInput.placeholder = '云端目录 URL（默认 GitHub Release）';
@@ -98,7 +98,7 @@
 
     async function download(it) {
       it.state = 'downloading'; render(current);
-      setStatus('正在下载「' + it.name + '」（流式 + SHA256 校验，支持断点续传）…');
+      setStatus('正在下载「' + it.name + '」（支持断点续传，下载后自动校验完整性）…');
       const view = await ipc('catalog_download', { entryId: it.id });
       render(view); setStatus('已下载「' + it.name + '」到本地缓存');
     }

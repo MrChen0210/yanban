@@ -28,7 +28,7 @@
 .context-menu { z-index: 230; width: 218px; max-height: min(450px, calc(100% - 20px)); overflow: auto; }
 .context-menu button { display: flex; gap: 12px; justify-content: space-between; align-items: center; width: 100%; text-align: left; }
 .context-menu button span { min-width: 0; overflow-wrap: anywhere; }
-.context-menu kbd { font: 10px 'Segoe UI', sans-serif; color: var(--quiet); white-space: nowrap; }
+.context-menu kbd { font: 10px inherit; color: var(--quiet); white-space: nowrap; }
 .context-menu button.danger { color: #b3313a; }
 .context-menu button[aria-checked=true] { color: var(--accent); background: var(--user-bubble); }
 #modal-ok.danger { color: #fff; background: #b3313a; border-color: #b3313a; padding: 8px 16px; border-radius: 8px; }

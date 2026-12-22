@@ -58,7 +58,7 @@ impl AuthError {
             "登录服务暂时不可用，请稍后重试",
         )
     }
-    /// 面向界面的中文错误。每个失败原因都不同，方便主人区分。
+    /// 面向界面的中文错误。每个失败原因都不同，方便用户区分。
     pub fn user_message(&self) -> String {
         match self.kind {
             AuthErrorKind::NotConfigured | AuthErrorKind::NotDeployed | AuthErrorKind::Server => {

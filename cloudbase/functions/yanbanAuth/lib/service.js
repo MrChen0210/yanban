@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 const {
   CloudError, sha256Hex, randomHex, maskEmail, maskPhone,
   validateEmail, validateAccount, validatePassword, requireString
@@ -135,7 +135,11 @@ function createService(deps) {
     let qrError = null;
     try {
       const buffer = await store.createMiniProgramCode(scene);
-      if (buffer && buffer.length) qrImage = 'data:image/png;base64,' + Buffer.from(buffer).toString('base64');
+      if (buffer && buffer.length) {
+        const bytes = Buffer.from(buffer);
+        const mime = bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : 'image/png';
+        qrImage = 'data:' + mime + ';base64,' + bytes.toString('base64');
+      }
       else qrError = '小程序码生成失败：云函数未返回图片（请检查小程序绑定与 wxacode 权限）';
     } catch (error) {
       qrError = '小程序码生成失败：' + (error.message || String(error));
@@ -155,8 +159,17 @@ function createService(deps) {
   async function sceneConfirm(context, event) {
     const sceneValue = String(event.qr_scene || event.scene || '').trim();
     if (!sceneValue) throw new CloudError('SCENE_EXPIRED', '二维码参数缺失');
-    const openid = context && (context.OPENID || context.openid);
-    if (!openid) throw new CloudError('SCENE_EXPIRED', '未取得微信 openid（请从小程序内调用）');
+    // Official mini-program login: wx.login code -> jscode2session openid.
+    const loginCode = String(event.login_code || event.code || '').trim();
+    if (!loginCode) throw new CloudError('SCENE_EXPIRED', '缺少微信登录 code（请从小程序内确认）');
+    if (!store.code2session) throw new CloudError('SCENE_EXPIRED', '微信登录接口未配置');
+    let wxSession;
+    try { wxSession = await store.code2session(loginCode); }
+    catch (error) { throw new CloudError('SCENE_EXPIRED', '微信登录校验失败，请重新扫码'); }
+    const openid = wxSession && wxSession.openid;
+    if (!openid) throw new CloudError('SCENE_EXPIRED', '微信登录校验失败');
+    const contextOpenid = context && (context.OPENID || context.openid);
+    if (contextOpenid && contextOpenid !== openid) throw new CloudError('SCENE_EXPIRED', '微信登录身份不一致');
     const scene = await store.getScene(sceneValue);
     if (!scene) throw new CloudError('SCENE_EXPIRED', '二维码不存在或已过期');
     if (scene.status === 'used') throw new CloudError('SCENE_USED', '二维码已使用');
@@ -253,7 +266,7 @@ function createService(deps) {
       used: false,
       created_at_ms: now()
     });
-    const link = publicBaseUrl.replace(/\/$/, '') + '/yanbanAuth?action=email_confirm&token=' + tokenValue;
+    const link = publicBaseUrl.replace(/\/$/, '') + '/share.html?action=email_confirm&token=' + tokenValue;
     try {
       await mailer.send({
         to: email,
@@ -405,7 +418,7 @@ function createService(deps) {
       created_at_ms: now(),
       expires_at_ms: expiresAt
     });
-    return { url: base + '/yanbanAuth?action=share_view&token=' + encodeURIComponent(token), token, expires_at_ms: expiresAt };
+    return { url: base + '/share.html?action=share_view&token=' + encodeURIComponent(token), token, expires_at_ms: expiresAt };
   }
   async function shareRevoke(rawToken, event) {
     const { user } = await authenticate(rawToken);
@@ -428,6 +441,156 @@ function createService(deps) {
       if (sha256Hex(code) !== share.code_hash) return { html: shareErrorPage('提取码错误') };
     }
     return { html: '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escapeHtml(share.title) + '</title><style>body{font-family:"Microsoft YaHei",sans-serif;background:#EEF3FA;margin:0;padding:40px 20px;color:#1F1F1F}main{max-width:900px;margin:0 auto;background:#fff;border-radius:18px;padding:32px}h1{font-size:24px;margin-top:0}pre{white-space:pre-wrap;word-break:break-word;font:14px/1.8 "Microsoft YaHei",monospace}</style></head><body><main><h1>' + escapeHtml(share.title) + '</h1><pre>' + escapeHtml(share.content) + '</pre></main></body></html>' };
+  }
+
+  const USAGE_EVENT_FIELDS = new Set(['id', 'channel_id', 'model', 'task_id', 'input_tokens', 'output_tokens', 'total_tokens', 'success', 'duration_ms', 'at_ms']);
+  function usageInt(value, name, min, max, nullable) {
+    if (value == null) {
+      if (nullable) return null;
+      throw new CloudError('USAGE_FIELD_INVALID', name + ' 缺失');
+    }
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
+      throw new CloudError('USAGE_FIELD_INVALID', name + ' 无效');
+    }
+    return value;
+  }
+  function usageString(value, name, maxLen) {
+    if (typeof value !== 'string' || !value.trim() || value.length > maxLen || /[\u0000-\u001f\u007f]/.test(value)) {
+      throw new CloudError('USAGE_FIELD_INVALID', name + ' 无效');
+    }
+    return value;
+  }
+  function validateUsageEvent(item) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new CloudError('USAGE_FIELD_INVALID', '用量事件格式无效');
+    for (const key of Object.keys(item)) {
+      if (!USAGE_EVENT_FIELDS.has(key)) throw new CloudError('USAGE_FIELD_REJECTED', '用量事件含白名单外字段：' + key);
+    }
+    if (typeof item.success !== 'boolean') throw new CloudError('USAGE_FIELD_INVALID', 'success 无效');
+    const atMs = usageInt(item.at_ms, 'at_ms', 1577836800000, now() + 7 * 24 * 60 * 60 * 1000, false);
+    return {
+      event_id: usageInt(item.id, 'id', 1, Number.MAX_SAFE_INTEGER, false),
+      channel_id: usageString(item.channel_id, 'channel_id', 128),
+      model: usageString(item.model, 'model', 256),
+      task_id: usageInt(item.task_id, 'task_id', 0, Number.MAX_SAFE_INTEGER, true),
+      input_tokens: usageInt(item.input_tokens, 'input_tokens', 0, 1000000000000, true),
+      output_tokens: usageInt(item.output_tokens, 'output_tokens', 0, 1000000000000, true),
+      total_tokens: usageInt(item.total_tokens, 'total_tokens', 0, 1000000000000, true),
+      success: item.success,
+      duration_ms: usageInt(item.duration_ms, 'duration_ms', 0, 30 * 24 * 60 * 60 * 1000, false),
+      at_ms: atMs
+    };
+  }
+  async function usageUpload(token, event) {
+    const { user } = await authenticate(token);
+    if (event.schema_version != null && event.schema_version !== 1) {
+      throw new CloudError('USAGE_SCHEMA_UNSUPPORTED', '用量上行 schema_version 仅支持 1');
+    }
+    const client = usageString(event.client == null ? 'yanban-desktop' : event.client, 'client', 64);
+    if (!/^[A-Za-z0-9._-]+$/.test(client)) throw new CloudError('USAGE_FIELD_INVALID', 'client 无效');
+    if (!Array.isArray(event.events) || event.events.length > 100) {
+      throw new CloudError('USAGE_BATCH_INVALID', '用量事件数量无效（单批最多 100 条）');
+    }
+    if (JSON.stringify(event.events).length > 256 * 1024) {
+      throw new CloudError('USAGE_BATCH_TOO_LARGE', '用量上行载荷超过 256KiB');
+    }
+    const items = event.events.map(validateUsageEvent);
+    // 幂等键：用户+客户端+本地事件 id+事件内容哈希。桌面端 id 是本机自增，
+    // 同一用户多台电脑 id 会撞号，只用 id 会误吞另一台的事件；内容哈希使
+    // 真重复（同机重传）去重、不同事件（内容/at_ms 不同）各记一条。
+    const docsById = new Map();
+    let duplicates = 0;
+    for (const item of items) {
+      const contentKey = [item.event_id, item.channel_id, item.model, item.task_id, item.input_tokens,
+        item.output_tokens, item.total_tokens, item.success, item.duration_ms, item.at_ms].join('|');
+      const docId = sha256Hex(user._id + '|' + client + '|' + contentKey);
+      if (docsById.has(docId)) { duplicates += 1; continue; }
+      docsById.set(docId, {
+        _id: docId, user_id: user._id, client, schema_version: 1,
+        ...item, uploaded_at_ms: now()
+      });
+    }
+    const docs = Array.from(docsById.values());
+    const existing = new Set(await store.getExistingUsageIds(docs.map((d) => d._id)));
+    const fresh = docs.filter((d) => !existing.has(d._id));
+    duplicates += docs.length - fresh.length;
+    if (fresh.length) await store.saveUsageEvents(fresh);
+    return {
+      accepted: fresh.length,
+      duplicates,
+      received: items.length,
+      cursor: items.reduce((max, item) => Math.max(max, item.event_id), 0)
+    };
+  }
+  const RELAY_BOX = /^[0-9a-f]{32}$/;
+  const RELAY_SIDES = new Set(['h', 'c']);
+  const RELAY_TTL_MS = 10 * 60 * 1000;
+  function relayBox(value) {
+    const box = String(value == null ? '' : value).trim();
+    if (!RELAY_BOX.test(box)) throw new CloudError('RELAY_BOX_INVALID', '中继信箱标识无效');
+    return box;
+  }
+  function relaySide(value) {
+    const side = String(value == null ? '' : value).trim();
+    if (!RELAY_SIDES.has(side)) throw new CloudError('RELAY_SIDE_INVALID', '中继端标识无效');
+    return side;
+  }
+  async function relayPut(event) {
+    const box = relayBox(event.box);
+    const from = relaySide(event.from);
+    const data = requireString(event.data, 'data', 700 * 1024);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new CloudError('RELAY_DATA_INVALID', '中继帧编码无效');
+    const sid = String(event.sid == null ? '' : event.sid).trim();
+    if (sid && !/^[0-9a-f]{8,32}$/.test(sid)) throw new CloudError('RELAY_SID_INVALID', '中继会话标识无效');
+    const seq = Math.max(0, Number(event.seq) || 0);
+    const ts = now();
+    const expireAt = ts + RELAY_TTL_MS;
+    await store.relayPut({
+      kind: 'frame', box, from, sid, seq, data,
+      created_at_ms: ts, expire_at_ms: expireAt, acked: false
+    });
+    return { stored: true, expire_at_ms: expireAt };
+  }
+  async function relayPoll(event) {
+    const box = relayBox(event.box);
+    const side = relaySide(event.side);
+    const ts = now();
+    await store.relayCleanup(ts);
+    const peerOnline = await store.relayPresence(box, side, ts, 60000);
+    const docs = await store.relayPoll(box, side, ts);
+    return {
+      frames: docs.map((doc) => ({
+        id: String(doc._id), from: doc.from, sid: doc.sid || '', seq: Number(doc.seq) || 0, data: doc.data
+      })),
+      peer_online: peerOnline,
+      server_time_ms: ts
+    };
+  }
+  async function relayAck(event) {
+    const box = relayBox(event.box);
+    const ids = Array.isArray(event.ids)
+      ? event.ids.slice(0, 64).map((id) => String(id || '')).filter(Boolean)
+      : [];
+    const acked = await store.relayAck(box, ids);
+    return { acked };
+  }
+  async function relayClaim(event) {
+    const box = relayBox(event.box);
+    const side = relaySide(event.side);
+    const ts = now();
+    await store.relayCleanup(ts);
+    const peerOnline = await store.relayPresence(box, side, ts, 60000);
+    return { claimed: true, peer_online: peerOnline, server_time_ms: ts };
+  }
+  async function relayPing(event) {
+    const ts = now();
+    await store.relayCleanup(ts);
+    let peerOnline = false;
+    if (event.box && event.side) {
+      const box = relayBox(event.box);
+      const side = relaySide(event.side);
+      peerOnline = await store.relayPresence(box, side, ts, 60000);
+    }
+    return { alive: true, peer_online: peerOnline, server_time_ms: ts };
   }
   async function handle(event, context) {
     try {
@@ -456,12 +619,19 @@ function createService(deps) {
         case 'share_create': data = await shareCreate(event.token || bearer, event); break;
         case 'share_revoke': data = await shareRevoke(event.token || bearer, event); break;
         case 'share_view': data = await shareView(event); break;
+        case 'usage_upload': data = await usageUpload(bearer, event); break;
+        case 'relay_ping': data = await relayPing(event); break;
+        case 'relay_put': data = await relayPut(event); break;
+        case 'relay_poll': data = await relayPoll(event); break;
+        case 'relay_ack': data = await relayAck(event); break;
+        case 'relay_claim': data = await relayClaim(event); break;
         default: throw new CloudError('UNKNOWN_ACTION', '未知操作：' + action);
       }
+      if (action === 'usage_upload') return { ok: true, accepted: data.accepted, duplicates: data.duplicates, data };
       return { ok: true, data };
     } catch (error) {
       if (error instanceof CloudError) return { ok: false, error: { code: error.code, message: error.message } };
-      return { ok: false, error: { code: 'INTERNAL', message: '云端处理失败' } };
+      console.error('yanbanAuth internal error:', error && error.stack || error); return { ok: false, error: { code: 'INTERNAL', message: '云端处理失败：' + (error && error.message || String(error)) } };
     }
   }
 

@@ -17,10 +17,10 @@
   function friendlyError(status) {
     if (!status) return '未知错误';
     if (status.error_kind === 'network') return '网络连接失败（断网或代理不可用）';
-    if (status.error_kind === 'manifest_missing') return '更新清单缺失（Release 未上传 update-stable.json）';
-    if (status.error_kind === 'checksum_missing') return 'SHA256SUMS 校验清单缺失';
-    if (status.error_kind === 'checksum_mismatch') return '安装包校验失败（SHA-256 不匹配）';
-    if (status.error_kind === 'manifest_invalid') return '更新清单格式错误';
+    if (status.error_kind === 'manifest_missing') return '更新信息缺失，请稍后再试';
+    if (status.error_kind === 'checksum_missing') return '安装包完整性校验信息缺失';
+    if (status.error_kind === 'checksum_mismatch') return '安装包校验失败，已拒绝安装';
+    if (status.error_kind === 'manifest_invalid') return '更新信息格式错误';
     return status.error || '检查失败';
   }
 
@@ -369,9 +369,13 @@
     style.textContent = `
       .close-choice-overlay{position:fixed;inset:0;background:rgba(20,40,70,.38);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;z-index:150;opacity:0;visibility:hidden;transition:opacity .18s ease}
       .close-choice-overlay.show{opacity:1;visibility:visible}
-      .close-choice-card{width:min(430px,92vw);background:#fff;color:#1F2D3D;border:1px solid #DCE8F5;border-radius:18px;box-shadow:0 24px 64px rgba(15,35,70,.28);padding:26px 26px 20px;transform:scale(.94);transition:transform .18s cubic-bezier(.34,1.4,.64,1)}
+      .close-choice-card{position:relative;width:min(430px,92vw);background:#fff;color:#1F2D3D;border:1px solid #DCE8F5;border-radius:18px;box-shadow:0 24px 64px rgba(15,35,70,.28);padding:26px 26px 20px;transform:scale(.94);transition:transform .18s cubic-bezier(.34,1.4,.64,1)}
       .close-choice-overlay.show .close-choice-card{transform:scale(1)}
-      .close-choice-head{display:flex;gap:14px;align-items:flex-start}
+      .close-choice-head{display:flex;gap:14px;align-items:flex-start;padding-right:34px}
+      .close-choice-x{position:absolute;top:12px;right:12px;width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:#63768D}
+      .close-choice-x:hover{background:#EEF3FA;color:#274B73}
+      html[data-theme="dark"] .close-choice-x{color:#B8B5AD}
+      html[data-theme="dark"] .close-choice-x:hover{background:#30302E;color:#F5F4F0}
       .close-choice-icon{flex:0 0 auto;width:44px;height:44px;border-radius:13px;background:#EEF3FA;display:flex;align-items:center;justify-content:center;color:#274B73}
       .close-choice-card h2{margin:0 0 6px;font-size:19px;color:#274B73;font-weight:600}
       .close-choice-card p{margin:0;font-size:13.5px;line-height:1.7;color:#63768D}
@@ -396,6 +400,7 @@
     overlay.id = 'closeChoiceOverlay';
     overlay.setAttribute('aria-hidden', 'true');
     overlay.innerHTML = '<div class="close-choice-card" role="dialog" aria-modal="true" aria-labelledby="closeChoiceTitle">' +
+      '<button type="button" class="close-choice-x" id="closeChoiceCancel" aria-label="取消关闭" title="取消"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<div class="close-choice-head"><span class="close-choice-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="4" y="5" width="16" height="12" rx="2.5"/><path d="M9 21h6M12 17v4"/></svg></span>' +
       '<div><h2 id="closeChoiceTitle">关闭研伴？</h2><p>选择最小化到托盘，任务与配对连接将继续在后台运行；也可以直接退出研伴。</p></div></div>' +
       '<label class="close-choice-remember"><input type="checkbox" id="closeChoiceRemember"><span>以后都按此选择，不再询问</span></label>' +
@@ -406,6 +411,12 @@
     function hide() {
       overlay.classList.remove('show');
       overlay.setAttribute('aria-hidden', 'true');
+    }
+    function cancel() {
+      // X / Esc / 点击遮罩 = 取消关闭：软件继续开着，不选最小化或关闭，也不记住选择。
+      const remember = $('#closeChoiceRemember');
+      if (remember) remember.checked = false;
+      hide();
     }
     async function choose(action) {
       const remember = !!$('#closeChoiceRemember').checked;
@@ -422,13 +433,16 @@
         } catch (_) { }
       }
     }
+    $('#closeChoiceCancel').onclick = cancel;
     $('#closeChoiceQuit').onclick = () => choose('quit');
     $('#closeChoiceTray').onclick = () => choose('tray');
-    overlay.addEventListener('click', (event) => { if (event.target === overlay) hide(); });
+    overlay.addEventListener('click', (event) => { if (event.target === overlay) cancel(); });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && overlay.classList.contains('show')) hide();
+      if (event.key === 'Escape' && overlay.classList.contains('show')) cancel();
     });
     tauri.event.listen('yanban://window/close-requested', () => {
+      const remember = $('#closeChoiceRemember');
+      if (remember) remember.checked = false;
       overlay.classList.add('show');
       overlay.removeAttribute('aria-hidden');
       $('#closeChoiceTray').focus();

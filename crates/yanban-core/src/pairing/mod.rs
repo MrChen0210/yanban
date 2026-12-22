@@ -1,4 +1,5 @@
 //! Shared, opt-in Yanban pairing. One active controller per installation, independent of Muse v1.
+pub mod cloud;
 pub mod control;
 pub mod device;
 pub mod mcp;
@@ -33,6 +34,16 @@ pub type Result<T> = std::result::Result<T, String>;
 type Tag = [u8; 16];
 type Key = [u8; 32];
 pub const LOCAL_PORT: u16 = 3472;
+/// 默认云端中继地址，可通过 YANBAN_RELAY 或编译期 YANBAN_DEFAULT_RELAY 覆盖。
+pub const DEFAULT_RELAY: &str = cloud::DEFAULT_RELAY;
+
+fn default_relay() -> String {
+    std::env::var("YANBAN_RELAY")
+        .ok()
+        .and_then(|x| address(&x).ok())
+        .or_else(|| option_env!("YANBAN_DEFAULT_RELAY").and_then(|x| address(x).ok()))
+        .unwrap_or_else(|| DEFAULT_RELAY.to_string())
+}
 pub type Handler =
     Arc<dyn Fn(String, Value, Option<String>) -> Pin<Box<dyn Future<Output = Result<Value>> + Send>> + Send + Sync>;
 const INVALID: &str = "配对码已过期或无效，或授权已撤销";
@@ -141,6 +152,41 @@ fn address(value: &str) -> Result<String> {
     if trimmed.starts_with("wss://") {
         return Ok(wss::WssUrl::parse(trimmed)?.canonical());
     }
+    // 云端信箱中继：https://host[:port]/path（仅 HTTPS）。
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        let (authority, path) = match rest.find('/') {
+            Some(i) => (&rest[..i], &rest[i..]),
+            None => (rest, ""),
+        };
+        let (host, port_ok) = match authority.rsplit_once(':') {
+            Some((h, p)) => {
+                if p.is_empty() || !p.bytes().all(|c| c.is_ascii_digit()) {
+                    return Err("中继地址端口无效".into());
+                }
+                let port = p.parse::<u16>().map_err(|_| "中继地址端口无效".to_string())?;
+                if port == 0 {
+                    return Err("中继地址端口无效".into());
+                }
+                (h, true)
+            }
+            None => (authority, true),
+        };
+        if host.is_empty()
+            || host.len() > 253
+            || !port_ok
+            || !host.split('.').all(|s| {
+                !s.is_empty()
+                    && s.len() <= 63
+                    && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+        {
+            return Err("中继地址主机名无效".into());
+        }
+        if path.len() > 1024 || path.chars().any(|c| c.is_control() || c == ' ') {
+            return Err("中继地址路径无效".into());
+        }
+        return Ok(format!("https://{authority}{path}"));
+    }
     let error = "中继地址应为 主机名:端口";
     let (host, p) = value.trim().rsplit_once(':').ok_or(error)?;
     let port = p.parse::<u16>().map_err(|_| error)?;
@@ -238,7 +284,7 @@ impl Host {
         })).collect::<Vec<_>>();
         let locked = s.locked_until > now_ms();
         json!({"schema_version":1,"local_port":self.port,"local_ready":s.local,"last_seen_ms":s.last_seen,
-            "default_relay":std::env::var("YANBAN_RELAY").ok().and_then(|x|address(&x).ok()).or_else(||option_env!("YANBAN_DEFAULT_RELAY").and_then(|x|address(x).ok())),
+            "default_relay":default_relay(),
             "pending":s.invite.as_ref().map(|x|json!({"expires_ms":x.expires,"ready":online(&x.link),"relay":x.link.relay,"invite_id":x.id})),
             "approval":s.approval.as_ref().map(|a|json!({"assistant":a.name,"since_ms":a.since,"decided":a.decision.is_some()})),
             "locked":locked,"locked_until_ms":if locked{Some(s.locked_until)}else{None},
@@ -248,15 +294,16 @@ impl Host {
             "bound":active_binding.map(|x|json!({"assistant":x.assistant,"since_ms":x.since,"relay":x.link.relay,"ready":online(&x.link)}))})
     }
     pub fn invite(&self, relay: Option<&str>) -> Result<Value> {
-        let relay = relay.map(address).transpose()?;
+        // 默认走云端信箱中继；本机同机仍可用 127.0.0.1:端口 作为备选。
+        let relay = Some(match relay.map(str::trim).filter(|v| !v.is_empty()) {
+            Some(value) => address(value)?,
+            None => default_relay(),
+        });
         {
             let mut s = self.state.lock().unwrap();
             if s.locked_until > now_ms() {
                 let seconds = (s.locked_until - now_ms()).div_ceil(1000);
                 return Err(format!("配对尝试次数过多，已锁定，请约 {seconds} 秒后再试"));
-            }
-            if relay.is_none() && !s.local {
-                return Err("本机配对端口不可用，请检查端口占用".into());
             }
             s.failed_attempts = 0;
             s.locked_until = 0;
@@ -274,7 +321,7 @@ impl Host {
             "yanban://pair?addr={connect_address}&code={code}&id={invite_id}"
         );
         let instruction = format!(
-            "研伴接入指令\n专属标识：{invite_id}\n连接地址：{connect_address}\n扫码或打开连接链接即可发起连接，研伴界面点「允许」后生效；也可复制本指令发给助理。连接链接 2 分钟刷新，旧链接作废。"
+            "研伴接入指令\n专属标识：{invite_id}\n连接地址：{connect_address}\n调用 pair 工具时请把连接地址填到 relay 参数（研伴与助理都主动连接该云端地址，端到端加密）；配对码由用户在研伴界面另外提供，研伴界面点「允许」后生效。连接链接 2 分钟刷新，旧链接作废。"
         );
         let qr = qr_data_uri(&connect_link).ok();
         self.state.lock().unwrap().invite = Some(Invite { link, expires, id: invite_id.clone() });
@@ -567,12 +614,110 @@ impl Host {
             .await
             .map_err(|_| INVALID)?
     }
+    async fn serve_cloud(
+        self: Arc<Self>,
+        addr: String,
+        box_hex: String,
+        sid: String,
+        frames: Vec<cloud::Frame>,
+        id: Tag,
+    ) -> Result<()> {
+        let _slot = self.slots.try_acquire().map_err(|_| "连接过多")?;
+        let link = {
+            let mut state = self.state.lock().unwrap();
+            state.revoke_expired();
+            let found = state.links().find(|l| tag(&l.key) == id && l.relay.is_some()).cloned();
+            match found {
+                Some(link) => link,
+                None => {
+                    state.register_failed_attempt();
+                    return Err(INVALID.to_owned());
+                }
+            }
+        };
+        let stream = cloud::stream(&addr, &box_hex, "h", &sid, frames);
+        let mut wire = timeout(Duration::from_secs(12), Channel::open(stream, &link.key, false))
+            .await
+            .map_err(|_| INVALID)??;
+        let req = timeout(Duration::from_secs(8), wire.receive())
+            .await
+            .map_err(|_| INVALID)??;
+        let result = timeout(Duration::from_secs(310), self.handle(&link, req))
+            .await
+            .unwrap_or_else(|_| Err("操作超时，请先查询状态".into()));
+        let res = match result {
+            Ok(v) => json!({"result":v}),
+            Err(e) => json!({"error":e}),
+        };
+        timeout(Duration::from_secs(10), wire.send(&res))
+            .await
+            .map_err(|_| INVALID)??;
+        let _ = wire.get_ref().flush_cloud(Duration::from_secs(12)).await;
+        Ok(())
+    }
+    async fn listen_cloud(
+        self: Arc<Self>,
+        id: Tag,
+        addr: String,
+        mut changes: watch::Receiver<()>,
+    ) {
+        let box_hex = cloud::box_id(&id);
+        loop {
+            match cloud::poll(&addr, &box_hex, "h").await {
+                Ok(frames) if !frames.is_empty() => {
+                    {
+                        let mut s = self.state.lock().unwrap();
+                        if !s.ready.contains(&id) {
+                            s.ready.push(id);
+                        }
+                    }
+                    let sid = frames[0].sid.clone();
+                    let selected: Vec<cloud::Frame> =
+                        frames.into_iter().filter(|f| f.sid == sid).collect();
+                    let ids: Vec<String> = selected.iter().map(|f| f.id.clone()).collect();
+                    let _ = cloud::ack(&addr, &box_hex, &ids).await;
+                    let host = self.clone();
+                    let _ = host
+                        .serve_cloud(addr.clone(), box_hex.clone(), sid.clone(), selected, id)
+                        .await;
+                    if let Ok(rest) = cloud::poll(&addr, &box_hex, "h").await {
+                        let stale: Vec<String> = rest
+                            .into_iter()
+                            .filter(|f| f.sid == sid)
+                            .map(|f| f.id)
+                            .collect();
+                        if !stale.is_empty() {
+                            let _ = cloud::ack(&addr, &box_hex, &stale).await;
+                        }
+                    }
+                }
+                Ok(_) => {
+                    let mut s = self.state.lock().unwrap();
+                    if !s.ready.contains(&id) {
+                        s.ready.push(id);
+                    }
+                }
+                Err(_) => {
+                    self.state.lock().unwrap().ready.retain(|v| *v != id);
+                }
+            }
+            tokio::select! {
+                _ = changes.changed() => break,
+                _ = sleep(Duration::from_millis(650)) => {}
+            }
+        }
+        self.state.lock().unwrap().ready.retain(|v| *v != id);
+    }
     async fn listen_relay(
         self: Arc<Self>,
         id: Tag,
         addr: String,
         mut changes: watch::Receiver<()>,
     ) {
+        if cloud::is_cloud(&addr) {
+            self.listen_cloud(id, addr, changes).await;
+            return;
+        }
         loop {
             let join = timeout(Duration::from_secs(6), relay::join(&addr, id, true));
             let Ok(Ok(mut s)) = (tokio::select! {_=changes.changed()=>break,r=join=>r}) else {

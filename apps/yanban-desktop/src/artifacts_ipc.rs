@@ -590,7 +590,7 @@ pub async fn artifact_export_dialog(
 }
 
 #[cfg(windows)]
-fn save_file_dialog(filename: &str, ext: &str) -> Result<String, String> {
+pub(crate) fn save_file_dialog(filename: &str, ext: &str) -> Result<String, String> {
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
@@ -600,7 +600,7 @@ fn save_file_dialog(filename: &str, ext: &str) -> Result<String, String> {
         buffer[index] = *unit;
     }
     let filter: Vec<u16> = format!("{} 文件 (*.{ext})\0*.{ext}\0所有文件 (*.*)\0*.*\0\0", ext.to_uppercase()).encode_utf16().collect();
-    let title: Vec<u16> = "导出产物\0".encode_utf16().collect();
+    let title: Vec<u16> = "选择保存位置\0".encode_utf16().collect();
     let def_ext: Vec<u16> = format!("{ext}\0").encode_utf16().collect();
     let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
@@ -620,7 +620,7 @@ fn save_file_dialog(filename: &str, ext: &str) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn save_file_dialog(filename: &str, _ext: &str) -> Result<String, String> {
+pub(crate) fn save_file_dialog(filename: &str, _ext: &str) -> Result<String, String> {
     Err(format!("当前平台暂不支持保存对话框：{filename}"))
 }
 

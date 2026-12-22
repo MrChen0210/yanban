@@ -204,6 +204,28 @@ pub fn data_export(services: tauri::State<'_, Services>) -> Result<String, Strin
 }
 
 #[tauri::command]
+pub async fn data_export_dialog(default_file_name: String, services: tauri::State<'_, Services>) -> Result<String, String> {
+    services.task6.checkpoint()?;
+    let data_dir = services.data_dir.clone();
+    let trimmed = default_file_name.trim();
+    let name = if trimmed.is_empty() {
+        "研伴备份.zip".to_string()
+    } else if trimmed.to_lowercase().ends_with(".zip") {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}.zip")
+    };
+    let chosen = tauri::async_runtime::spawn_blocking(move || crate::artifacts_ipc::save_file_dialog(&name, "zip"))
+        .await
+        .map_err(|_| "保存对话框不可用")??;
+    let exported = yanban_core::transfer::export_package(&data_dir, &data_dir.join("exports"))?;
+    let written = std::fs::copy(&exported, &chosen).map(|_| ()).map_err(|_| "写入导出文件失败".to_string());
+    let _ = std::fs::remove_file(&exported);
+    written?;
+    Ok(chosen)
+}
+
+#[tauri::command]
 pub fn data_clear(confirm: bool, services: tauri::State<'_, Services>) -> Result<ClearLog, String> {
     if !confirm { return Err("清除全部数据需要二次确认".into()); }
     let removed_memories = services.task6.list_memories()?.len();

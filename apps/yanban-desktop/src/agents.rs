@@ -501,7 +501,7 @@ impl Executor {
         if computer_host.as_ref().is_some_and(|host|host.available()) {
             tools.push(("yanban-control".into(), yanban_core::connectors::Tool{
                 name:"computer_control".into(),
-                description:"电脑操控（Freefall）：可截图、列出窗口、读取 UI Automation 元素树、启动/聚焦应用、输入文字、按键、点击和滚动，只讲解模式可画圈标注。后台模式通过窗口消息操作且不抢占前台；真鼠标键盘模式使用 SendInput。发送、删除、付款、密码输入等危险动作必须由主人另行确认。".into(),
+                description:"电脑操控（Freefall）：可截图、列出窗口、读取 UI Automation 元素树、启动/聚焦应用、输入文字、按键、点击和滚动，只讲解模式可画圈标注。后台模式通过窗口消息操作且不抢占前台；真鼠标键盘模式使用 SendInput。发送、删除、付款、密码输入等危险动作必须由用户另行确认。".into(),
                 input_schema:serde_json::json!({"type":"object","properties":{
                     "action":{"type":"string","enum":["screenshot","windows","tree","launch","focus","type","key","click","scroll","annotate","annotation_state","annotation_clear"]},
                     "target":{"type":"string"},"title":{"type":"string"},"text":{"type":"string"},"keys":{"type":"string"},
@@ -609,7 +609,7 @@ impl Executor {
                             } else if connector=="yanban-control" {
                                 let action=args["action"].as_str().unwrap_or("");
                                 if yanban_core::control::is_dangerous_action(action,&args.to_string()) {
-                                    json!({"isError":true,"content":[{"type":"text","text":"危险电脑操控动作（发送/删除/付款/密码等）必须由主人在语音界面或弹窗中单独确认，模型不能绕过"}],"confirmation_required":true})
+                                    json!({"isError":true,"content":[{"type":"text","text":"危险电脑操控动作（发送/删除/付款/密码等）必须由用户在语音界面或弹窗中单独确认，模型不能绕过"}],"confirmation_required":true})
                                 } else {
                                     match permissions.authorize(&task,"computer_control",&t.name,&args,"read",None).await {
                                         Ok(_)=>match &computer {
@@ -766,7 +766,7 @@ impl Executor {
 
     pub fn submit_background(&self, prompt: String, selection: Selection, library_ids: Vec<String>, schedule_id: String) -> Result<(), String> {
         let extra = self.eco.task_context(&selection, &library_ids)?;
-        // 定时任务使用主人当前真实默认通道；默认不可用时回退首个可用模型通道。
+        // 定时任务使用用户当前真实默认通道；默认不可用时回退首个可用模型通道。
         // 不再无条件写死星驰，避免定时任务在未配置星驰时假装提交失败。
         let prefs = self.models.settings.get()?;
         let registry = self.models.snapshot()?;

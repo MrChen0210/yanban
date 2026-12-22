@@ -787,7 +787,7 @@ mod tests {
     fn memories_import_edit_delete_and_prompt_context_are_real() {
         let path = temp_file("mem");
         let store = Task6Store::open(path.clone()).unwrap();
-        let saved = store.import_memories(&["称呼用户为主人".into(), "项目用蓝色主题".into()], "manual").unwrap();
+        let saved = store.import_memories(&["回复保持简洁".into(), "项目用蓝色主题".into()], "manual").unwrap();
         assert_eq!(saved.len(), 2);
         assert_eq!(store.list_memories().unwrap().len(), 2);
         let updated = store.update_memory(saved[0].id, "称呼用户为老板").unwrap();

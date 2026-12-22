@@ -7,7 +7,7 @@
 <style>
 :root{--side:#EEF3FA;--main:#FFFFFF;--ink:#2C3A4D;--sub:#63768D;--line:#D8E2EF;--accent:#274B73;--active:#DFEAF7}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;background:var(--main);color:var(--ink);min-height:100vh}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",sans-serif;font-synthesis:none;background:var(--main);color:var(--ink);min-height:100vh}
 .layout{display:flex;min-height:100vh}
 nav{width:238px;flex:0 0 auto;background:var(--side);border-right:1px solid var(--line);padding:26px 18px;position:sticky;top:0;height:100vh;overflow:auto}
 .brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;color:var(--accent)}
@@ -24,7 +24,7 @@ h2{font-size:17px;font-weight:600;margin-bottom:10px;padding-bottom:8px;border-b
 p,li{font-size:14px;line-height:1.85;color:var(--sub)}
 ul{padding-left:20px}
 li b{color:var(--ink);font-weight:600}
-kbd{font-family:Consolas,monospace;background:var(--side);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:12px;color:var(--ink)}
+kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Microsoft YaHei UI",monospace;background:var(--side);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:12px;color:var(--ink)}
 .note{background:#F5F9FF;border:1px solid #DFEAF7;border-radius:10px;padding:12px 14px;margin-top:10px;font-size:13px}
 </style>
 </head>
@@ -123,7 +123,7 @@ kbd{font-family:Consolas,monospace;background:var(--side);border:1px solid var(-
     <ul>
       <li>启动后约 3 秒自动检查 GitHub 官方更新通道，发现新版本时左下角头像行出现蓝色升级图标与红点。</li>
       <li>点击图标下载并显示环形进度；下载完成变为绿色重启图标，点击后静默安装并重启。</li>
-      <li>更新包会对照 Release 的 SHA256SUMS 校验，校验失败会拒绝安装并给出原因。</li>
+      <li>更新包会做完整性校验，校验失败会拒绝安装并给出原因。</li>
       <li>重启后显示「更新日志」弹窗；勾选「不再提示」后同一版本不再弹出。</li>
       <li>检查失败只提示一次；断网、清单缺失与校验失败会区分原因。</li>
     </ul>

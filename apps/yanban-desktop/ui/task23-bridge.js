@@ -30,7 +30,7 @@
     overlay.id = 'projectRolesOverlay';
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:95;padding:24px';
     overlay.innerHTML = '<div role="dialog" aria-modal="true" aria-label="项目分工" style="width:min(680px,92vw);max-height:86vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 24px 70px rgba(15,35,70,.24);padding:22px 24px">' +
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px"><div><h2 id="projectRolesTitle" style="margin:0;font-size:19px">项目分工 · ' + esc(project.name) + '</h2><p class="t11-muted" style="margin:6px 0 0">为不同角色选择模型；保存到本机数据库，重启后保持。编排派发按角色选模型。</p></div><button id="projectRolesClose" class="sm-btn" type="button">关闭</button></div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px"><div><h2 id="projectRolesTitle" style="margin:0;font-size:19px">项目分工 · ' + esc(project.name) + '</h2><p class="t11-muted" style="margin:6px 0 0">为不同角色选择模型；保存在本机，重启后保持。编排派发按角色选模型。</p></div><button id="projectRolesClose" class="modal-x" type="button" aria-label="取消" title="取消" style="position:static;flex:0 0 auto"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>' +
       '<div id="projectRolesRows" style="display:flex;flex-direction:column;gap:10px;margin-top:16px"></div>' +
       '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px"><button id="projectRolesSave" class="sm-btn" type="button" style="background:#111;color:#fff;border-color:#111">保存分工</button><span id="projectRolesStatus" role="status" class="t11-muted"></span></div>' +
       '<div style="margin-top:18px;border-top:1px solid #eef1f5;padding-top:14px"><h3 style="font-size:14px;margin:0 0 8px">按分工试派发</h3><textarea id="projectRolesTask" style="width:100%;min-height:70px;border:1px solid #dde3ec;border-radius:10px;padding:9px 11px;font:inherit" placeholder="输入一个任务，用所选角色的模型真实调用一次"></textarea><div style="display:flex;gap:10px;align-items:center;margin-top:8px"><select id="projectRolesDispatchRole" class="sm-input" style="max-width:140px"></select><button id="projectRolesDispatch" class="sm-btn" type="button">按分工派发</button><span id="projectRolesDispatchResult" class="t11-muted" role="status"></span></div></div>' +
@@ -40,6 +40,7 @@
     const close = () => { overlay.remove(); rolesOverlay = null; };
     overlay.querySelector('#projectRolesClose').onclick = close;
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     const rows = overlay.querySelector('#projectRolesRows');
     const roleSelect = overlay.querySelector('#projectRolesDispatchRole');
     const makeRow = (role) => {
@@ -78,7 +79,7 @@
         }
         saved = await invoke('project_role_list', { projectId });
         status.dataset.saved = '1';
-        status.textContent = '已保存到本机数据库（' + saved.length + ' 个角色），重启后保持';
+        status.textContent = '已保存（' + saved.length + ' 个角色），重启后保持';
       } catch (error) { status.textContent = '保存失败：' + String(error); }
     };
     overlay.querySelector('#projectRolesDispatch').onclick = async () => {
@@ -99,7 +100,7 @@
   function schedulePage() {
     const page = el('section', 'preferences-page');
     page.id = 'preferences-schedule23';
-    page.innerHTML = '<p class="preferences-description">定时任务由应用内 runner 真实执行：结果写入工作文件夹，运行记录落 SQLite；开启「定时任务完成通知」时应用内 Toast 与系统通知同步提示。</p>' +
+    page.innerHTML = '<p class="preferences-description">定时任务到点会自动运行：结果写入工作文件夹，运行记录保存在本机；开启「定时任务完成通知」时会同步弹出提醒。</p>' +
       '<div class="sm-section"><h3>新建定时任务</h3>' +
       '<div class="sm-row"><div><div class="sm-label">名称</div></div><input id="t23ScheduleName" class="sm-input" placeholder="例如：每日资料摘要" aria-label="定时任务名称"></div>' +
       '<div class="sm-row"><div><div class="sm-label">任务内容</div></div><textarea id="t23SchedulePrompt" class="sm-input" style="min-height:76px;width:100%" placeholder="到点后真实发送给模型的任务" aria-label="定时任务内容"></textarea></div>' +

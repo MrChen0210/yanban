@@ -110,9 +110,9 @@ fn default_lock_run() -> String { "off".into() }
 fn default_true() -> bool { true }
 fn default_proxy_mode() -> String { "direct".into() }
 fn default_sound() -> String { "crisp".into() }
-fn default_nickname() -> String { "Chen Yang".into() }
-fn default_pers_call() -> String { "主人".into() }
-fn default_pers_name() -> String { "道崽".into() }
+fn default_nickname() -> String { String::new() }
+fn default_pers_call() -> String { String::new() }
+fn default_pers_name() -> String { "研伴".into() }
 fn default_pers_style() -> String { "default".into() }
 fn default_local_model_tier() -> String { "2b".into() }
 fn default_agent_control_mode() -> String { "plan_only".into() }
@@ -146,7 +146,7 @@ pub struct Settings {
     #[serde(default = "default_speed")]
     pub default_speed: String,
     /// Permission mode key: supervised / accept_edits / auto / full_access.
-    /// Prototype default is full access (主人确认后可按需调整).
+    /// Prototype default is full access (用户确认后可按需调整).
     #[serde(default = "default_permission_mode")]
     pub permission_mode: String,
     #[serde(default = "default_language")]
@@ -273,7 +273,7 @@ pub struct Settings {
     pub custom_channels: Vec<CustomProvider>,
 }
 impl Default for Settings {
-    fn default() -> Self {         Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,simple_mode:false,favorite_models:Vec::new(),timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),default_speed:"standard".into(),permission_mode:"full_access".into(),language:"zh-CN".into(),accent:"dai".into(),font_scale:2,link_open:"smart".into(),file_open:"one_type".into(),lock_run:"off".into(),prevent_sleep:true,auto_start:false,proxy_mode:"direct".into(),proxy_url:String::new(),auto_install_skills:false,skill_auto_update:true,kit_auto_update:true,recommend_experts:true,notification_sound:"crisp".into(),timed_task_notify:true,nickname:"Chen Yang".into(),email:String::new(),avatar_path:String::new(),avatar_hash:String::new(),pers_call:"主人".into(),pers_name:"道崽".into(),pers_style:"default".into(),pers_home_recommend:true,pers_follow_recommend:true,pers_local_model_tier:"2b".into(),pers_instruction:String::new(),pers_persona:String::new(),long_term_memory:String::new(),mem_cloud:true,mem_local:true,agent_team:true,agent_economy:true,agent_search:true,agent_control:false,agent_control_authorized:false,agent_control_mode:"plan_only".into(),agent_blocked_apps:Vec::new(),voice_mode:"hands".into(),voice_voice_id:"life_jiejie".into(),voice_rate:1.0,flow_welcome:true,flow_file_diff:false,flow_queue:"queue".into(),flow_display:"concise".into(),browser_plugin:true,browser_restore_tabs:true,device_remote:true,remote_plugin:true,remote_plugin_version:crate::REMOTE_PLUGIN_COMPONENT_VERSION.into(),close_behavior:"ask".into(),whats_new_dismissed:String::new(),artifacts_root:String::new(),channels:BTreeMap::new(),custom_channels:Vec::new() } }
+    fn default() -> Self {         Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,simple_mode:false,favorite_models:Vec::new(),timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),default_speed:"standard".into(),permission_mode:"full_access".into(),language:"zh-CN".into(),accent:"dai".into(),font_scale:2,link_open:"smart".into(),file_open:"one_type".into(),lock_run:"off".into(),prevent_sleep:true,auto_start:false,proxy_mode:"direct".into(),proxy_url:String::new(),auto_install_skills:false,skill_auto_update:true,kit_auto_update:true,recommend_experts:true,notification_sound:"crisp".into(),timed_task_notify:true,nickname:String::new(),email:String::new(),avatar_path:String::new(),avatar_hash:String::new(),pers_call:String::new(),pers_name:"研伴".into(),pers_style:"default".into(),pers_home_recommend:true,pers_follow_recommend:true,pers_local_model_tier:"2b".into(),pers_instruction:String::new(),pers_persona:String::new(),long_term_memory:String::new(),mem_cloud:true,mem_local:true,agent_team:true,agent_economy:true,agent_search:true,agent_control:false,agent_control_authorized:false,agent_control_mode:"plan_only".into(),agent_blocked_apps:Vec::new(),voice_mode:"hands".into(),voice_voice_id:"life_jiejie".into(),voice_rate:1.0,flow_welcome:true,flow_file_diff:false,flow_queue:"queue".into(),flow_display:"concise".into(),browser_plugin:true,browser_restore_tabs:true,device_remote:true,remote_plugin:true,remote_plugin_version:crate::REMOTE_PLUGIN_COMPONENT_VERSION.into(),close_behavior:"ask".into(),whats_new_dismissed:String::new(),artifacts_root:String::new(),channels:BTreeMap::new(),custom_channels:Vec::new() } }
 }
 impl Settings {
     pub fn validate(&self) -> Result<(),String> {

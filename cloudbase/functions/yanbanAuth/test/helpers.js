@@ -9,9 +9,11 @@ function createMemoryStore() {
   const emails = new Map();
   const memories = new Map();
   const shares = new Map();
+  const relayFrames = new Map();
+  let relaySeq = 0;
   let userSeq = 0;
   return {
-    users, sessions, scenes, emails, memories, shares,
+    users, sessions, scenes, emails, memories, shares, relayFrames,
     async findUserByAccount(account) {
       for (const user of users.values()) if (user.account && user.account === account) return user;
       return null;
@@ -66,6 +68,43 @@ function createMemoryStore() {
     },
     async uploadAvatar(userId, extension, buffer) { return 'cloud://avatar/' + userId + '.' + extension + '/' + buffer.length; },
     async downloadAvatar() { return Buffer.from('fake-avatar-bytes'); },
+    async relayPut(doc) {
+      const id = 'relay-' + (++relaySeq);
+      relayFrames.set(id, { _id: id, ...doc });
+      return id;
+    },
+    async relayPoll(box, side, nowMs) {
+      const from = side === 'h' ? 'c' : 'h';
+      return Array.from(relayFrames.values())
+        .filter((doc) => doc.kind === 'frame' && doc.box === box && doc.from === from && doc.expire_at_ms > nowMs && !doc.acked)
+        .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+    },
+    async relayAck(box, ids) {
+      let removed = 0;
+      for (const id of ids) {
+        const doc = relayFrames.get(id);
+        if (doc && doc.box === box && doc.kind === 'frame') {
+          relayFrames.delete(id);
+          removed += 1;
+        }
+      }
+      return removed;
+    },
+    async relayPresence(box, side, nowMs, ttlMs) {
+      const peerSide = side === 'h' ? 'c' : 'h';
+      const peerId = box + '_' + peerSide;
+      relayFrames.set(box + '_' + side, {
+        _id: box + '_' + side, kind: 'presence', box, side,
+        updated_at_ms: nowMs, expire_at_ms: nowMs + ttlMs
+      });
+      const peer = relayFrames.get(peerId);
+      return Boolean(peer && peer.kind === 'presence' && peer.side === peerSide && Number(peer.updated_at_ms) > nowMs - 8000);
+    },
+    async relayCleanup(nowMs) {
+      for (const [id, doc] of relayFrames) {
+        if (Number(doc.expire_at_ms) <= nowMs) relayFrames.delete(id);
+      }
+    },
     async createMiniProgramCode(scene) { return Buffer.from('mini-code-' + scene); }
   };
 }

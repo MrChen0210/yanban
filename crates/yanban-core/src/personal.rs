@@ -312,7 +312,7 @@ mod tests {
         let long_memory = "记".repeat(4000);
         let local_memory = format!("<yanban-memories>\n{}\n</yanban-memories>", "回".repeat(4000));
         let context = build_personal_context(
-            &persona, "主人", "道崽", "detailed", &instruction,
+            &persona, "用户", "小研", "detailed", &instruction,
             Some(("项目", "项目令")), &long_memory, &local_memory, Some(1200),
         );
         assert!(context.memory_truncated);
@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn unknown_budget_keeps_everything() {
-        let context = build_personal_context("人设", "主人", "道崽", "lively", "指令", None, "记忆", "", None);
+        let context = build_personal_context("人设", "用户", "小研", "lively", "指令", None, "记忆", "", None);
         assert!(context.text.contains("人设"));
         assert!(context.text.contains("记忆"));
         assert!(context.notices.is_empty());

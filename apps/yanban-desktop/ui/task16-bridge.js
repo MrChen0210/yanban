@@ -519,13 +519,13 @@ const status = await invoke('file_assoc_set', { scope });
   const baseInitDataUI = window.initDataUI;
   window.smDataHtml = function () {
     return '<div class="sm-section"><h3>数据管理</h3>' +
-      smRow('清除对话历史', '删除全部对话历史；清除前自动备份到 backups 目录，项目、设置、记忆与知识库保留。', '<button class="sm-btn danger" id="task16HistoryClear">清除</button>') +
+      smRow('清除对话历史', '删除全部对话历史；清除前会自动备份，项目、设置、记忆与知识库保留。', '<button class="sm-btn danger" id="task16HistoryClear">清除</button>') +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">归档任务</div>' +
       '<div class="wb-card" id="archList">' + archivedListHtml() + '</div></div>' +
       '<div class="sm-section data-migrate"><div class="wb-cap">数据迁移</div><div class="wb-card">' +
-      wbRowHtml('导出数据', '将设置、个性化、记忆、项目、会话、技能与知识库导出为 zip，可迁移到另一台电脑。', '<button class="wb-btn-outline" id="task16DataExport">导出数据</button>') +
-      wbRowHtml('导入数据', '从导出的 zip 恢复数据；导入先校验、预览覆盖项并自动备份当前数据。', '<button class="wb-btn-outline" id="task16DataImport">导入数据</button>' +
+      wbRowHtml('导出数据', '将设置、个性化、记忆、项目、会话、技能与知识库导出为压缩包，可迁移到另一台电脑。点击后自选保存位置和文件名。', '<button class="wb-btn-outline" id="task16DataExport">导出数据</button>') +
+      wbRowHtml('导入数据', '从导出的压缩包恢复数据；导入先校验、预览覆盖项并自动备份当前数据。', '<button class="wb-btn-outline" id="task16DataImport">导入数据</button>' +
         '<input type="file" id="task16ImportFile" accept=".zip" hidden aria-label="选择要导入的数据文件">') +
       '</div></div>' +
       '<div class="sm-section"><h3>隐私脱敏</h3>' +
@@ -534,7 +534,7 @@ const status = await invoke('file_assoc_set', { scope });
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">高级</div><div class="wb-card">' +
       wbRowHtml('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger" id="task6DataClear">清空数据</button>') +
-      '<div class="wb-row"><div><div class="wb-label">备份数据（原始格式）</div><div class="wb-desc">将 SQLite、设置与全部对话导出为 zip，可解压审计。</div></div>' +
+      '<div class="wb-row"><div><div class="wb-label">备份数据（原始格式）</div><div class="wb-desc">将设置与全部对话导出为压缩包，可自行解压查看。点击后自选保存位置。</div></div>' +
       '<div class="wb-ctrl"><button class="sm-btn" id="task6DataExport">导出数据</button></div></div>' +
       '</div></div>';
   };
@@ -544,7 +544,7 @@ const status = await invoke('file_assoc_set', { scope });
     const clear = $('#task16HistoryClear', root);
     if (clear) clear.onclick = async () => {
       const answer = typeof window.showModal === 'function'
-        ? await window.showModal({ title: '清除对话历史？', text: '将删除全部对话与附件引用，并先自动备份到 backups 目录。请输入「清除」确认。', input: true, okText: '确认清除', danger: true })
+        ? await window.showModal({ title: '清除对话历史？', text: '将删除全部对话与附件引用，并先自动备份。请输入「清除」确认。', input: true, okText: '确认清除', danger: true })
         : (window.prompt('请输入「清除」确认') || '');
       if (answer === null || answer === undefined) return;
       if (String(answer).trim() !== '清除') { toast('未输入「清除」，已取消'); return; }
@@ -559,7 +559,20 @@ const status = await invoke('file_assoc_set', { scope });
     const exportButton = $('#task16DataExport', root);
     if (exportButton) exportButton.onclick = async () => {
       exportButton.disabled = true;
-      try { const path = await invoke('data_export_full'); toast('数据已导出：' + path); }
+      try {
+        const now = new Date(); const pad = (n) => String(n).padStart(2, '0');
+        const defaultFileName = '研伴数据-' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '.zip';
+        let path;
+        try { path = await invoke('data_export_full_dialog', { defaultFileName }); }
+        catch (error) {
+          if (String(error).includes('未选择')) { toast('已取消导出'); return; }
+          if (!/not found|unknown|未找到|不存在/i.test(String(error))) throw error;
+          path = await invoke('data_export_full');
+          toast('数据已导出到默认位置：' + path + '（自选位置需后端保存对话框命令）');
+          return;
+        }
+        toast('数据已导出：' + path);
+      }
       catch (error) { toast(String(error)); }
       finally { exportButton.disabled = false; }
     };

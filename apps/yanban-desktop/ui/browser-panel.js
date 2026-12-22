@@ -180,7 +180,7 @@
     const tab = activeTab();
     if (panel.agent_paused) {
       bar.classList.add('on');
-      $('#bpAgentText').textContent = '主人已接管浏览器，智能体已暂停';
+      $('#bpAgentText').textContent = '你已接管浏览器，智能体已暂停';
       $('#bpAgentAction').textContent = '交还智能体';
       $('#bpAgentAction').onclick = async () => { await invoke('browser_agent_resume'); await refresh(); };
     } else if (tab && tab.agent) {
@@ -193,17 +193,23 @@
     }
   }
 
+  let boundsBusy = false;
+  let boundsQueued = false;
   async function syncBounds() {
     if (!panel.open) return;
+    if (boundsBusy) { boundsQueued = true; return; }
     const area = $('#bpPageArea');
     if (!area) return;
     const rect = area.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
     const tab = activeTab();
     const visible = !popupOpen && !!(tab && tab.url);
+    boundsBusy = true;
     try {
       await invoke('browser_panel_bounds', { x: rect.left, y: rect.top, width: rect.width, height: rect.height, visible });
     } catch (_) { }
+    boundsBusy = false;
+    if (boundsQueued) { boundsQueued = false; syncBounds(); }
   }
 
   async function openPanel() {
@@ -471,27 +477,79 @@
   $('#bpFindClose').onclick = closeFind;
 
   /* ---------- resize / shortcuts ---------- */
+  const BP_MIN = 320;
+  const BP_MAX = 1400;
+  const BP_DEFAULT = 820;
+  function bpCap() {
+    if (window.innerWidth <= 760) return window.innerWidth;
+    if (window.innerWidth <= 1280) return Math.round(window.innerWidth * 0.78);
+    const side = document.querySelector('.sidebar');
+    const sideW = side ? side.getBoundingClientRect().width : 288;
+    return Math.max(BP_MIN, window.innerWidth - sideW - 420);
+  }
+  function bpClamp(width) { return Math.round(Math.max(BP_MIN, Math.min(width, Math.min(BP_MAX, bpCap())))); }
+  function bpSetWidth(width, persist) {
+    const clamped = bpClamp(width);
+    aside.style.setProperty('--bp-w', clamped + 'px');
+    const handle = $('#bpResize');
+    if (handle) handle.setAttribute('aria-valuenow', String(clamped));
+    if (persist) { try { localStorage.setItem('yanban-bp-width', String(clamped)); } catch (_) { } }
+    return clamped;
+  }
   (function () {
     const handle = $('#bpResize');
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('aria-label', '拖动调整浏览器面板宽度，双击恢复默认宽度');
+    handle.setAttribute('aria-valuemin', String(BP_MIN));
+    handle.setAttribute('aria-valuemax', String(BP_MAX));
+    handle.tabIndex = 0;
+    handle.title = '拖动调整宽度（双击恢复默认）';
+    try {
+      const saved = Number(localStorage.getItem('yanban-bp-width'));
+      if (saved >= BP_MIN) bpSetWidth(saved, false);
+    } catch (_) { }
     let dragging = false;
+    let rafId = 0;
+    let pendingX = null;
+    function applyPending() {
+      rafId = 0;
+      if (pendingX == null) return;
+      bpSetWidth(window.innerWidth - pendingX, false);
+      pendingX = null;
+      syncBounds();
+    }
     handle.addEventListener('pointerdown', (event) => {
-      if (window.innerWidth <= 760) return;
+      if (window.innerWidth <= 760 || event.button !== 0) return;
       dragging = true; aside.classList.add('dragging');
-      handle.setPointerCapture(event.pointerId); event.preventDefault();
+      try { handle.setPointerCapture(event.pointerId); } catch (_) { }
+      event.preventDefault();
     });
     handle.addEventListener('pointermove', (event) => {
       if (!dragging) return;
-      const width = window.innerWidth - event.clientX;
-      const cap = window.innerWidth > 1280 ? window.innerWidth - 288 - 460 : Math.round(window.innerWidth * 0.78);
-      const clamped = Math.max(380, Math.min(width, Math.min(1150, cap)));
-      aside.style.setProperty('--bp-w', clamped + 'px');
-      syncBounds();
+      pendingX = event.clientX;
+      if (!rafId) rafId = requestAnimationFrame(applyPending);
     });
-    function end() { dragging = false; aside.classList.remove('dragging'); }
+    function end() {
+      if (!dragging) return;
+      dragging = false; aside.classList.remove('dragging');
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (pendingX != null) { bpSetWidth(window.innerWidth - pendingX, true); pendingX = null; }
+      else bpSetWidth(panelWidth() || BP_DEFAULT, true);
+      syncBounds();
+    }
     handle.addEventListener('pointerup', end);
     handle.addEventListener('pointercancel', end);
+    handle.addEventListener('dblclick', () => { bpSetWidth(BP_DEFAULT, true); syncBounds(); });
+    handle.addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? 40 : 12;
+      const current = panelWidth() || BP_DEFAULT;
+      if (event.key === 'ArrowLeft') { event.preventDefault(); bpSetWidth(current + step, true); syncBounds(); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); bpSetWidth(current - step, true); syncBounds(); }
+      else if (event.key === 'Home') { event.preventDefault(); bpSetWidth(BP_DEFAULT, true); syncBounds(); }
+    });
   })();
-  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(syncBounds, 100); });
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (panel.open) bpSetWidth(panelWidth() || BP_DEFAULT, false); syncBounds(); }, 80); });
   document.addEventListener('keydown', (event) => {
     const mod = event.ctrlKey || event.metaKey;
     if (mod && event.shiftKey && (event.key === 'B' || event.key === 'b')) { event.preventDefault(); panel.open ? closePanel() : openPanel(); return; }

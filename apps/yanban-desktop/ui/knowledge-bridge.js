@@ -1,5 +1,5 @@
 // Task 10 knowledge-base page and dialogs. All data comes from real Tauri
-// commands backed by SQLite FTS5; no sample entries are rendered.
+// commands backed by the local knowledge store; no sample entries are rendered.
 (function () {
   'use strict';
   const tauri = window.__TAURI__;
@@ -55,9 +55,11 @@
     .kn-empty{padding:40px 0;text-align:center;font-size:13.5px;color:var(--sub)}
     .kn-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;z-index:125;padding:20px}
     .kn-overlay.open{display:flex}
-    .kn-modal{width:min(620px,100%);max-height:calc(100dvh - 48px);overflow-y:auto;background:var(--card);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.28);padding:22px;color:var(--ink)}
+    .kn-modal{position:relative;width:min(620px,100%);max-height:calc(100dvh - 48px);overflow-y:auto;background:var(--card);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.28);padding:22px;color:var(--ink)}
     .kn-modal.wide{width:min(760px,100%)}
-    .kn-modal h2{font-size:17px;font-weight:600}
+    .kn-modal h2{font-size:17px;font-weight:600;padding-right:36px}
+    .kn-modal-x{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--sub)}
+    .kn-modal-x:hover{background:var(--hover);color:var(--ink)}
     .kn-modal p.kn-sub{margin-top:6px;font-size:13px;color:var(--sub);line-height:1.6}
     .kn-field{margin-top:14px}
     .kn-field label{display:block;font-size:12.5px;color:var(--sub);margin-bottom:6px}
@@ -107,7 +109,7 @@
       <div class="kn-toolbar">
         <label class="kn-search">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-          <input id="knSearch" type="text" placeholder="搜索知识库：FTS5 BM25，结果带文件/对话出处" autocomplete="off" aria-label="搜索知识库">
+          <input id="knSearch" type="text" placeholder="搜索知识库，结果会标明出处" autocomplete="off" aria-label="搜索知识库">
         </label>
         <span class="kn-vector-label" id="knVectorLabel"></span>
       </div>
@@ -121,7 +123,7 @@
   const overlay = document.createElement('div');
   overlay.className = 'kn-overlay';
   overlay.id = 'knOverlay';
-  overlay.innerHTML = '<div class="kn-modal" role="dialog" aria-modal="true" aria-labelledby="knModalTitle"><h2 id="knModalTitle"></h2><div id="knModalBody"></div></div>';
+  overlay.innerHTML = '<div class="kn-modal" role="dialog" aria-modal="true" aria-labelledby="knModalTitle"><button type="button" class="kn-modal-x" id="knModalClose" aria-label="取消" title="取消"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button><h2 id="knModalTitle"></h2><div id="knModalBody"></div></div>';
   document.body.appendChild(overlay);
 
   function openModal(title, bodyHtml, wide) {
@@ -137,11 +139,18 @@
     overlay.setAttribute('aria-hidden', 'true');
   }
   overlay.addEventListener('click', (event) => { if (event.target === overlay) closeModal(); });
+  $('#knModalClose').onclick = closeModal;
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && overlay.classList.contains('open')) closeModal(); });
 
   const KIND_LABEL = { file: '文件', manual: '手动条目', conversation: '对话', memory: '记忆', summary: '摘要' };
-  const STATUS_LABEL = { indexed: '已索引', error: '提取失败', ocr_unavailable: '未OCR', unsupported: '不支持', pending: '待处理' };
+  const STATUS_LABEL = { indexed: '已收录', error: '读取失败', ocr_unavailable: '图片文字未识别', unsupported: '暂不支持', pending: '待处理' };
 
+  function plainReason(text) {
+    return String(text || '')
+      .replace(/SQLite|FTS5|BM25|RRF|ONNX|SHA-?256/gi, '')
+      .replace(/向量/g, '语义搜索').replace(/嵌入/g, '语义搜索')
+      .replace(/\s{2,}/g, ' ').replace(/^[\s·:：-]+|[\s·:：-]+$/g, '');
+  }
   function timeText(ms) {
     if (!ms) return '时间未知';
     try { return new Date(ms).toLocaleString('zh-CN'); } catch (_) { return String(ms); }
@@ -194,32 +203,34 @@
         line.className = 'kn-rowline';
         node.appendChild(line);
       }
-      line.innerHTML = `<span>对话抽取模型</span><span class="kn-desc">${esc(extraction.available ? `可用：${extraction.channel} / ${extraction.model}` : extraction.reason)}</span>`;
+      line.innerHTML = `<span>自动整理对话</span><span class="kn-desc">${esc(extraction.available ? '已开启，会从对话里整理值得长期保留的内容' : '未开启：' + (plainReason(extraction.reason) || '还没有可用的模型'))}</span>`;
     }).catch(() => {});
   }
 
   function renderStatus(status) {
     const node = $('#knStatus');
     if (!node) return;
-    const fts = status.fts5 ? '<b>全文检索：SQLite FTS5 BM25 已启用</b>' : '<b class="warn">全文检索：FTS5 不可用（使用 LIKE 回退）</b>';
-    const vector = status.vector_enabled ? '<b>向量：已启用</b>' : `<b class="warn">${esc(status.vector_reason)}</b>`;
+    const fts = status.fts5 ? '<b>全文搜索已开启</b>' : '<b class="warn">全文搜索暂不可用，已改用基础搜索</b>';
+    const vector = status.vector_enabled
+      ? '<b>语义搜索已开启</b>（能按意思找相近内容，不只匹配原词）'
+      : '<b class="warn">语义搜索未开启</b>，下载下方模型后可用' + (plainReason(status.vector_reason) ? '（' + esc(plainReason(status.vector_reason)) + '）' : '');
     const ingest = status.last_ingest_status
-      ? `最近对话入库：${esc(status.last_ingest_status)}${status.last_ingest_reason ? ' · ' + esc(status.last_ingest_reason) : ''}${status.last_ingest_at_ms ? ' · ' + esc(timeText(status.last_ingest_at_ms)) : ''}`
-      : '最近对话入库：尚无记录';
-    node.innerHTML = `${fts}<br>${vector}<br>条目 ${status.item_count} · 分块 ${status.chunk_count} · 监听文件 ${status.file_count} · 记忆条目 ${status.memory_item_count}<br>${ingest}`;
-    $('#knVectorLabel').textContent = status.vector_enabled ? '混合检索' : '向量未启用 · 仅全文检索';
+      ? `最近自动整理对话：${esc(plainReason(status.last_ingest_status))}${status.last_ingest_reason ? ' · ' + esc(plainReason(status.last_ingest_reason)) : ''}${status.last_ingest_at_ms ? ' · ' + esc(timeText(status.last_ingest_at_ms)) : ''}`
+      : '最近自动整理对话：尚无记录';
+    node.innerHTML = `${fts}<br>${vector}<br>已收录 ${status.item_count} 条 · 关注文件 ${status.file_count} 个 · 记忆 ${status.memory_item_count} 条<br>${ingest}`;
+    $('#knVectorLabel').textContent = status.vector_enabled ? '全文 + 语义搜索' : '仅全文搜索';
     const auto = status.auto_ingest ? '已开启' : '已关闭';
     const schedule = esc(status.organize_time || '03:00');
     node.innerHTML += `
-      <div class="kn-rowline"><span>对话自动入库</span><button class="kn-switch ${status.auto_ingest ? 'on' : ''}" id="knAutoIngest" aria-label="对话自动入库开关"></button><span class="kn-desc">${auto}；关闭后不再从新对话抽取记忆</span></div>
-      <div class="kn-rowline"><span>每日自动整理</span><input class="kn-time" id="knOrganizeTime" value="${schedule}" aria-label="每日整理时间"><button class="kn-btn" id="knSaveTime">保存时间</button><span class="kn-desc">默认凌晨，持久化到 SQLite</span></div>
-      <div class="kn-rowline"><span>本地嵌入模型</span><span class="kn-desc">下载前显示大小；未就绪时向量保持关闭，不假装混合检索</span></div>
+      <div class="kn-rowline"><span>对话自动收录</span><button class="kn-switch ${status.auto_ingest ? 'on' : ''}" id="knAutoIngest" aria-label="对话自动收录开关"></button><span class="kn-desc">${auto}；关闭后不再从新对话抽取记忆</span></div>
+      <div class="kn-rowline"><span>每日自动整理</span><input class="kn-time" id="knOrganizeTime" value="${schedule}" aria-label="每日整理时间"><button class="kn-btn" id="knSaveTime">保存时间</button><span class="kn-desc">默认凌晨自动整理，设置会保存在本机</span></div>
+      <div class="kn-rowline"><span>语义搜索模型</span><span class="kn-desc">下载后可按意思搜索；没下载前只用全文搜索</span></div>
       <div class="kn-embed" id="knEmbed"></div>`;
     const switchNode = $('#knAutoIngest');
     if (switchNode) switchNode.onclick = async () => {
       try {
         const enabled = await invoke('knowledge_set_auto_ingest', { enabled: !state.status.auto_ingest });
-        toast(enabled ? '对话自动入库已开启' : '对话自动入库已关闭');
+        toast(enabled ? '对话自动收录已开启' : '对话自动收录已关闭');
         await refreshAll();
       } catch (error) { toast(String(error)); }
     };
@@ -238,26 +249,26 @@
   function renderEmbedding(models) {
     const root = $('#knEmbed');
     if (!root) return;
-    if (!models.length) { root.innerHTML = '<span class="kn-desc">没有可用的本地嵌入模型目录。</span>'; return; }
+    if (!models.length) { root.innerHTML = '<span class="kn-desc">暂时没有可下载的语义搜索模型。</span>'; return; }
     root.innerHTML = models.map((model) => `
       <span class="kn-folder" data-embed="${esc(model.id)}">
         <b title="${esc(model.path)}">${esc(model.name)}</b>
-        <span>${esc(model.size_label)} · ${model.downloaded ? '已下载' : '未下载'} · SHA256 ${model.sha256 ? esc(model.sha256.slice(0, 12)) + '…' : '—'}</span>
+        <span>${esc(model.size_label)} · ${model.downloaded ? '已下载' : '未下载'}</span>
         <button class="kn-btn" data-embed-download="${esc(model.id)}">${model.downloaded ? '重新下载' : '下载'}</button>
         ${model.downloaded ? `<button class="kn-btn danger" data-embed-delete="${esc(model.id)}">删除</button>` : ''}
       </span>`).join('');
     $$('[data-embed-download]', root).forEach((button) => button.onclick = async () => {
       const id = button.dataset.embedDownload;
       button.disabled = true;
-      toast('开始下载本地嵌入模型（请保持联网）…');
+      toast('开始下载语义搜索模型（请保持联网）…');
       try {
-        const view = await invoke('knowledge_embedding_download', { id });
-        toast('下载完成，SHA256：' + (view.sha256 || '').slice(0, 16) + '…；推理引擎未接入，向量保持关闭');
+        await invoke('knowledge_embedding_download', { id });
+        toast('模型已下载并校验完整；语义搜索还在接入中，暂时仍用全文搜索');
         await refreshAll();
       } catch (error) { toast(String(error)); } finally { button.disabled = false; }
     });
     $$('[data-embed-delete]', root).forEach((button) => button.onclick = async () => {
-      try { await invoke('knowledge_embedding_delete', { id: button.dataset.embedDelete }); toast('已删除本地嵌入模型文件'); await refreshAll(); }
+      try { await invoke('knowledge_embedding_delete', { id: button.dataset.embedDelete }); toast('已删除语义搜索模型'); await refreshAll(); }
       catch (error) { toast(String(error)); }
     });
   }
@@ -269,7 +280,7 @@
     root.innerHTML = folders.map((folder) => `
       <span class="kn-folder" title="${esc(folder.path)}">
         <b>${esc(folder.path)}</b>
-        <span>${folder.indexed_count}/${folder.file_count} 已索引${folder.error_count ? ' · ' + folder.error_count + ' 异常' : ''}${folder.last_error ? ' · ' + esc(folder.last_error) : ''}</span>
+        <span>${folder.indexed_count}/${folder.file_count} 已收录${folder.error_count ? ' · ' + folder.error_count + ' 异常' : ''}${folder.last_error ? ' · ' + esc(folder.last_error) : ''}</span>
         <button class="kn-x" data-folder-remove="${esc(folder.id)}" title="停止监听（不删除原文件）" aria-label="停止监听 ${esc(folder.path)}">×</button>
       </span>`).join('');
     $$('[data-folder-remove]', root).forEach((button) => button.onclick = async () => {
@@ -277,7 +288,7 @@
       catch (error) { toast(String(error)); }
     });
     const summary = $('#knSummary');
-    if (summary) summary.textContent = folders.length ? `监听文件夹 ${folders.length} 个；文件修改、删除会同步更新索引，只动索引不删改原文件。` : '尚未添加监听文件夹。文件放入指定文件夹后会自动索引。';
+    if (summary) summary.textContent = folders.length ? `关注文件夹 ${folders.length} 个；文件修改、删除会同步更新收录内容，不会删改原文件。` : '尚未添加关注文件夹。文件放入后会自动收录。';
   }
 
   async function loadFiles() {
@@ -298,7 +309,7 @@
     const items = state.items.filter((item) => item.kind !== 'file' || !state.files.some((file) => file.item_id === item.item_id));
     const abnormal = state.files.filter((file) => file.status !== 'indexed');
     if (!items.length && !abnormal.length) {
-      root.innerHTML = '<div class="kn-empty">知识库为空。可添加文件夹自动索引，或手动添加一条知识。</div>';
+      root.innerHTML = '<div class="kn-empty">知识库为空。可添加文件夹自动收录，或手动添加一条知识。</div>';
       return;
     }
     root.innerHTML = items.map((item) => `
@@ -314,20 +325,20 @@
         <div class="kn-item-main">
           <div class="kn-item-title">${esc(file.rel_path || file.name)}<span class="kn-kind">${esc(STATUS_LABEL[file.status] || file.status)}</span></div>
           <div class="kn-item-meta">${esc(file.ext)} · ${file.size} 字节 · 修改 ${esc(timeText(file.mtime_ms))}</div>
-          <div class="kn-item-snippet">${esc(file.error || '该文件未进入全文索引；不会假装已提取。')}</div>
+          <div class="kn-item-snippet">${esc(file.error || '这个文件还没收录成功，暂时搜不到它的内容。')}</div>
         </div>
       </div>`).join('');
     $$('[data-item-delete]', root).forEach((button) => button.onclick = async () => {
-      try { await invoke('knowledge_delete_item', { itemId: button.dataset.itemDelete }); toast('已删除索引条目，原文件未改动'); await refreshAll(); }
+      try { await invoke('knowledge_delete_item', { itemId: button.dataset.itemDelete }); toast('已删除这条收录，原文件未改动'); await refreshAll(); }
       catch (error) { toast(String(error)); }
     });
   }
 
   function renderSearch(root, result) {
     if (!result.hits.length) { root.innerHTML = '<div class="kn-empty">没有匹配的知识条目。</div>'; return; }
-    root.innerHTML = `<div class="kn-summary">${esc(result.method)}${result.vector_enabled ? '' : ' · ' + esc(result.vector_reason)} · 命中 ${result.hits.length} 条</div>` + result.hits.map((hit) => `
+    root.innerHTML = `<div class="kn-summary">${result.vector_enabled ? '全文 + 语义搜索' : '全文搜索'} · 找到 ${result.hits.length} 条</div>` + result.hits.map((hit) => `
       <div class="kn-hit">
-        <div class="kn-hit-head"><span class="kn-hit-name">《${esc(hit.name)}》</span><span class="kn-score">${Number(hit.score || 0).toFixed(2)}</span><span class="kn-score">${esc(hit.layer)}</span></div>
+        <div class="kn-hit-head"><span class="kn-hit-name">《${esc(hit.name)}》</span><span class="kn-score">相关度 ${Number(hit.score || 0).toFixed(2)}</span></div>
         <div class="kn-hit-meta">出处：${esc(hit.source || '本地知识库')}${hit.path ? ' · ' + esc(hit.path) : ''} · ${esc(kindLabel(hit.kind))}${hit.source_time_ms ? ' · ' + esc(timeText(hit.source_time_ms)) : ''}</div>
         <div class="kn-hit-snippet">${esc(hit.snippet)}</div>
       </div>`).join('');
@@ -353,17 +364,17 @@
 
   /* ---------- add folder / item ---------- */
   $('#knAddFolder').onclick = () => {
-    openModal('添加监听文件夹', `
-      <p class="kn-sub">填写本机文件夹的完整路径。放入 md/txt/pdf/docx/xlsx/pptx 会自动索引；图片会标注 OCR 未提取；删除/修改文件会同步索引，只动索引不删改原文件。</p>
+    openModal('添加关注文件夹', `
+      <p class="kn-sub">填写本机文件夹的完整路径。放入 Word、Excel、PDF、PPT 或文本文件会自动收录；图片里的文字暂时识别不了，会如实标注；删除或修改文件会同步更新，不会删改原文件。</p>
       <div class="kn-field"><label>文件夹路径</label><input id="knFolderPath" placeholder="例如：D:\\资料\\项目文档"></div>
-      <div class="kn-actions"><button class="kn-btn" id="knCancel">取消</button><button class="kn-btn primary" id="knFolderSave">添加并索引</button></div>`);
+      <div class="kn-actions"><button class="kn-btn" id="knCancel">取消</button><button class="kn-btn primary" id="knFolderSave">添加并收录</button></div>`);
     $('#knCancel').onclick = closeModal;
     $('#knFolderSave').onclick = async () => {
       const path = $('#knFolderPath').value.trim();
       if (!path) { toast('请填写文件夹路径'); return; }
       try {
         const view = await invoke('knowledge_add_folder', { path });
-        toast(`已添加监听文件夹：${view.indexed_count}/${view.file_count} 个文件已索引`);
+        toast(`已添加关注文件夹：${view.indexed_count}/${view.file_count} 个文件已收录`);
         closeModal();
         await refreshAll();
       } catch (error) { toast(String(error)); }
@@ -391,7 +402,7 @@
       }
     }
     input.value = '';
-    if (saved) toast('已上传并索引 ' + saved + ' 份文档');
+    if (saved) toast('已上传并收录 ' + saved + ' 份文档');
     if (failures.length) toast('上传失败：' + failures.slice(0, 2).join('；'));
     await refreshAll();
   };
@@ -412,7 +423,7 @@
           level: $('#knItemLevel').value,
           projectId: $('#knItemProject').value.trim()
         });
-        toast('知识条目已保存并建立索引');
+        toast('知识条目已保存，可以搜索到了');
         closeModal();
         await refreshAll();
       } catch (error) { toast(String(error)); }

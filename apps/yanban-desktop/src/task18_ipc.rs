@@ -169,7 +169,7 @@ pub fn control_annotate(x: i32, y: i32, radius: i32, label: Option<String>, ttl_
     if !matches!(mode.as_str(), "plan_only" | "explain") {
         return Err("只有「只规划」或「只讲解画圈」模式会显示屏幕标注".into());
     }
-    if crate::control_native::is_paused() { return Err("主人已接管鼠标键盘，操控已暂停".into()); }
+    if crate::control_native::is_paused() { return Err("用户已接管鼠标键盘，操控已暂停".into()); }
     crate::control_native::annotate(x, y, radius, label.as_deref().unwrap_or(""), ttl_ms.unwrap_or(6000))
 }
 
@@ -198,7 +198,7 @@ pub fn control_voice_command(text: String, services: tauri::State<'_, Services>)
         return Err("电脑操控已停止（Esc 全停）".into());
     }
     if crate::control_native::is_paused() {
-        return Err("主人已接管鼠标键盘，电脑操控已暂停".into());
+        return Err("用户已接管鼠标键盘，电脑操控已暂停".into());
     }
     let mode = prefs.agent_control_mode;
     if matches!(mode.as_str(), "plan_only" | "explain") {
@@ -237,7 +237,7 @@ pub fn control_voice_command(text: String, services: tauri::State<'_, Services>)
         if !content.is_empty() {
             if is_dangerous_action("type", &content) {
                 let token = format!("ctl-{}", CONFIRM_SEQUENCE.fetch_add(1, Ordering::SeqCst));
-                let reason = "发送、删除、付款或密码输入前必须由主人确认".to_string();
+                let reason = "发送、删除、付款或密码输入前必须由用户确认".to_string();
                 pending_store().lock().map_err(|_| "确认状态不可用")?.insert(token.clone(), PendingAction { action: "type".into(), args: json!({ "text": content }), reason: reason.clone() });
                 return Ok(json!({ "handled": true, "status": "confirmation_required", "token": token, "reason": reason, "steps": steps }));
             }
@@ -330,7 +330,7 @@ pub fn control_execute(action: String, args: Option<Value>, services: tauri::Sta
     let text = args.to_string();
     if is_dangerous_action(&action, &text) {
         let token = format!("ctl-{}", CONFIRM_SEQUENCE.fetch_add(1, Ordering::SeqCst));
-        let reason = if action == "type" || action == "key" { "发送、删除、付款或密码输入前必须由主人确认" } else { "该操作属于危险动作，需要主人确认" };
+        let reason = if action == "type" || action == "key" { "发送、删除、付款或密码输入前必须由用户确认" } else { "该操作属于危险动作，需要用户确认" };
         pending_store().lock().map_err(|_| "确认状态不可用")?.insert(token.clone(), PendingAction { action: action.clone(), args: args.clone(), reason: reason.into() });
         return Ok(json!({ "status": "confirmation_required", "token": token, "reason": reason }));
     }
@@ -363,7 +363,7 @@ fn ensure_control(services: &tauri::State<'_, Services>) -> Result<(), String> {
         return Err("电脑操控已停止（Esc 全停），请重新开始后再试".into());
     }
     if crate::control_native::is_paused() {
-        return Err("主人已接管鼠标键盘，电脑操控已暂停；恢复后才会继续执行".into());
+        return Err("用户已接管鼠标键盘，电脑操控已暂停；恢复后才会继续执行".into());
     }
     Ok(())
 }
@@ -380,7 +380,7 @@ fn blocked_target_for(services: &tauri::State<'_, Services>, action: &str, args:
 
 fn run_control_action(services: &tauri::State<'_, Services>, action: &str, args: &Value) -> Result<Value, String> {
     if CONTROL_STOP.load(Ordering::SeqCst) { return Err("电脑操控已停止（Esc 全停）".into()); }
-    if crate::control_native::is_paused() { return Err("主人已接管鼠标键盘，电脑操控已暂停；恢复后才会继续执行".into()); }
+    if crate::control_native::is_paused() { return Err("用户已接管鼠标键盘，电脑操控已暂停；恢复后才会继续执行".into()); }
     let mode = services.executor.models.settings.get()?.agent_control_mode;
     let read_only = matches!(action, "screenshot" | "windows" | "tree" | "annotation_state");
     if matches!(mode.as_str(), "plan_only" | "explain") && !read_only && action != "annotate" {
@@ -785,7 +785,7 @@ pub fn voice_tts(text: String, services: tauri::State<'_, Services>) -> Result<T
 #[tauri::command]
 pub fn voice_preview(text: Option<String>, services: tauri::State<'_, Services>) -> Result<TtsResult, String> {
     let prefs = services.executor.models.settings.get()?;
-    let text = text.unwrap_or_else(|| "主人，我在。今天想聊点什么？".into());
+    let text = text.unwrap_or_else(|| "你好，我在。今天想聊点什么？".into());
     synthesize(&services, &text, &prefs.voice_voice_id, prefs.voice_rate)
 }
 

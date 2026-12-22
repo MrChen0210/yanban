@@ -1154,7 +1154,7 @@ impl Session {
         }
         let mut scheduler = AgentScheduler::restore(agents);
         scheduler.reserve_id(snapshot.next_task_id);
-        // 1.3.4 自动恢复（主人拍板，照 t3code）：退出时仍在运行/排队的
+        // 1.3.4 自动恢复（用户拍板，照 t3code）：退出时仍在运行/排队的
         // 任务重开后自动续跑，执行器轮询 Running 任务即会接手。已落盘的
         // 部分回复先保留、再追加「从断点继续」指令，不重复已完成内容；
         // 工具写入/删除仍走权限四档重新确认，不绕过。用户手动暂停的

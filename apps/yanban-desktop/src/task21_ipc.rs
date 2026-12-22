@@ -1,5 +1,5 @@
 //! 任务21 IPC：可靠性（断点/备用通道/子任务重试/快照/看门狗）、
-//! 记忆三层、列表缓存、token 明细。成本相关不做（主人已取消）。
+//! 记忆三层、列表缓存、token 明细。成本相关不做（用户已取消）。
 use crate::Services;
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager};

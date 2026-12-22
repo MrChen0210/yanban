@@ -807,12 +807,12 @@ async function copyMuseToken() {
 
 function applyEcosystem(snapshot) {
   app.ecosystem = snapshot;
-  const names = { github: 'GitHub', filesystem: '本地文件' };
+  const names = { github: 'GitHub' };
   const statuses = { unconfigured: '未配置', configured: '已配置', connected: '已连接', error: '异常' };
-  app.connectors = snapshot.connectors.map(item => ({
+  app.connectors = snapshot.connectors.filter(item => item.connector_id !== 'filesystem').map(item => ({
     id: item.connector_id,
     name: names[item.connector_id] || item.connector_id,
-    kind: item.connector_id === 'filesystem' ? 'local-directory' : 'mcp-http',
+    kind: 'mcp-http',
     status: statuses[item.status] || item.status,
     last_error: item.last_error,
   }));

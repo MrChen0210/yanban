@@ -501,7 +501,7 @@ impl Task21Store {
     }
     const MEM_COLS: &'static str = "id,content,source,level,project_id,layer,memory_key,created_at_ms,updated_at_ms,expires_at_ms,pending,conflict_group";
     /// 写入三层记忆。同 memory_key 内容不同 => 新压旧：新条生效，
-    /// 旧条标 pending 待确认（不静默覆盖、不删除），等主人裁决。
+    /// 旧条标 pending 待确认（不静默覆盖、不删除），等用户裁决。
     pub fn memory_add_layered(&self, content: &str, source: &str, layer: &str, memory_key: &str, ttl_ms: u64)
         -> Result<LayeredMemory, String> {
         let layer = match layer { LAYER_PREFERENCE | LAYER_TEMP => layer, _ => LAYER_FACT };
@@ -975,11 +975,11 @@ mod tests {
     #[test]
     fn memory_layers_conflict_recall_dedupe_usage_detail() {
         let (dir, store) = temp_store("mem");
-        store.memory_add_layered("主人研究地下水氟", "对话", LAYER_FACT, "research", 0).unwrap();
+        store.memory_add_layered("用户研究地下水氟", "对话", LAYER_FACT, "research", 0).unwrap();
         let pref = store.memory_add_layered("回复要简洁", "设置", LAYER_PREFERENCE, "style", 0).unwrap();
         assert_eq!(pref.layer_label, "偏好");
         // 冲突：同 key 不同内容，新压旧、旧待确认
-        store.memory_add_layered("主人研究土壤氮", "对话", LAYER_FACT, "research", 0).unwrap();
+        store.memory_add_layered("用户研究土壤氮", "对话", LAYER_FACT, "research", 0).unwrap();
         let all = store.memories_layered(None).unwrap();
         let pending: Vec<_> = all.iter().filter(|m| m.pending).collect();
         assert_eq!(pending.len(), 1);
@@ -1034,7 +1034,7 @@ mod tests {
         assert!(ecc_should_extract("请记住：以后回复我都要先给结论，再展开细节。"));
         assert!(!ecc_should_extract("今天天气怎么样"));
         assert!(!ecc_should_extract("你好呀"));
-        let parsed = parse_ecc_items("说明\n```json\n[{\"content\":\"主人偏好先给结论\",\"layer\":\"preference\",\"memory_key\":\"reply-style\"}]\n```");
+        let parsed = parse_ecc_items("说明\n```json\n[{\"content\":\"用户偏好先给结论\",\"layer\":\"preference\",\"memory_key\":\"reply-style\"}]\n```");
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].layer, LAYER_PREFERENCE);
         let fallback = ecc_fallback_items("记住：以后先给结论。别的没了。");

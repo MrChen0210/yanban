@@ -18,7 +18,7 @@ window.mountPairing = (root) => {
   const setText=(key,value)=>{if($(key).textContent!==value)$(key).textContent=value;};
   function erase(){expiry=0;instruction='';$('ticket').hidden=true;setText('code','');}
   function render(s){
-    if(!state){if(s.bound?.relay||!s.local_ready)cloud=true;}
+    if(!state){cloud=s.bound?Boolean(s.bound.relay):true;}
     state=s;
     // Prefill the relay address so cross-device pairing does not require retyping:
     // bound relay > build/config default relay > last relay the user used.
@@ -41,7 +41,7 @@ window.mountPairing = (root) => {
   async function refresh(){const current=generation;if(busy)return;try{const s=await invoke('pairing_status');if(current===generation&&!busy)render(s);}catch(e){setText('status',String(e));}}
   async function run(fn){if(busy)return;busy=true;generation++;$('begin').disabled=true;try{await fn();render(await invoke('pairing_status'));}catch(e){setText('status',String(e));}finally{busy=false;$('begin').disabled=!cloud&&!state?.local_ready;}}
   for(const key of ['local','cloud'])$(key).onclick=()=>run(async()=>{if((key==='cloud')===cloud)return;if(state?.pending)await invoke('pairing_clear',{unbind:false});erase();cloud=key==='cloud';});
-  $('begin').onclick=()=>run(async()=>{const addr=$('address').value.trim();if(cloud&&addr){try{localStorage.setItem('yanban-relay',addr)}catch(_){}}const r=await invoke('pairing_begin',{relay:cloud?addr:null});expiry=r.expires_ms;instruction=r.instruction||'';setText('code',r.code);$('ticket').hidden=false;});
+  $('begin').onclick=()=>run(async()=>{const addr=$('address').value.trim();if(cloud&&addr){try{localStorage.setItem('yanban-relay',addr)}catch(_){}}const r=await invoke('pairing_begin',{relay:cloud?addr:('127.0.0.1:'+(state?.local_port||3472))});expiry=r.expires_ms;instruction=r.instruction||'';setText('code',r.code);$('ticket').hidden=false;});
   $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);setText('copy','已复制');}catch{setText('copy','请选中配对码复制');}setTimeout(()=>setText('copy','复制配对码'),2200);};
   $('copy-instruction').onclick=async()=>{if(!instruction){setText('copy-instruction','请先生成配对');return}try{await navigator.clipboard.writeText(instruction);setText('copy-instruction','已复制接入指令');}catch{setText('copy-instruction','复制失败，请重试');}setTimeout(()=>setText('copy-instruction','复制接入指令'),2200);};
   $('unbind').onclick=()=>{$('ask').hidden=false;};$('keep').onclick=()=>{$('ask').hidden=true;};

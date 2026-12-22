@@ -460,8 +460,8 @@ async fn submit_task(
                 }
                 extra_context.push_str("只推荐以上真实条目；安装前由 AgentShield 扫描。\n</skills.sh 搜索结果>\n");
             }
-            Ok(_) => extra_context.push_str("\n<skills.sh 搜索结果>\n未找到匹配技能；如实告知主人，不编造。\n</skills.sh 搜索结果>\n"),
-            Err(error) => extra_context.push_str(&format!("\n<skills.sh 搜索结果>\n搜索失败：{}；如实告知主人网络原因。\n</skills.sh 搜索结果>\n", error)),
+            Ok(_) => extra_context.push_str("\n<skills.sh 搜索结果>\n未找到匹配技能；如实告知用户，不编造。\n</skills.sh 搜索结果>\n"),
+            Err(error) => extra_context.push_str(&format!("\n<skills.sh 搜索结果>\n搜索失败：{}；如实告知用户网络原因。\n</skills.sh 搜索结果>\n", error)),
         }
     }
     extra_context.push_str(&services.eco.auto_context(&selection, &library_item_ids, &message)?);
@@ -1148,13 +1148,13 @@ fn main() {
             knowledge_ipc::knowledge_organize_now,knowledge_ipc::knowledge_reports,
             knowledge_ipc::knowledge_schedule_get,knowledge_ipc::knowledge_schedule_set,knowledge_ipc::knowledge_set_auto_ingest,
             knowledge_ipc::knowledge_ingest_logs,knowledge_ipc::knowledge_embedding_download,knowledge_ipc::knowledge_embedding_delete,
-            task6_ipc::data_export,task6_ipc::data_clear,task6_ipc::agent_control_request,task6_ipc::economy_apply,task6_ipc::agent_search,
+            task6_ipc::data_export,task6_ipc::data_export_dialog,task6_ipc::data_clear,task6_ipc::agent_control_request,task6_ipc::economy_apply,task6_ipc::agent_search,
             task16_ipc::theme_system_state,task16_ipc::lock_state,task16_ipc::link_open,task16_ipc::link_open_browser,
             task16_ipc::file_assoc_status,task16_ipc::file_assoc_set,task16_ipc::file_assoc_open_chat,
             task16_ipc::proxy_probe,task16_ipc::notification_open_system_settings,task16_ipc::notification_test,
             task16_ipc::recommend_for_prompt,task16_ipc::recommendation_apply,
             task16_ipc::skill_install_log_list,task16_ipc::skill_trusted_install,task16_ipc::skill_update_check,task16_ipc::skill_update_state_list,
-            task16_ipc::history_clear,task16_ipc::data_export_full,task16_ipc::data_import_preview_path,task16_ipc::data_import_preview_bytes,
+            task16_ipc::history_clear,task16_ipc::data_export_full,task16_ipc::data_export_full_dialog,task16_ipc::data_import_preview_path,task16_ipc::data_import_preview_bytes,
             task16_ipc::data_import_apply,task16_ipc::startup_open_files_command,
             task17_ipc::home_recommendations,task17_ipc::follow_recommend_generate,task17_ipc::follow_recommend_feedback,
             task17_ipc::follow_recommend_stats,task17_ipc::memory_tidy_run,task17_ipc::memory_tidy_latest,

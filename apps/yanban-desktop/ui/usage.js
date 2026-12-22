@@ -117,7 +117,7 @@
       const node = $('usage-upload-status');
       if (node) {
         node.dataset.pending = String(status.pending_events || 0);
-        node.textContent = status.endpoint_configured ? ('待上行 ' + (status.pending_events || 0) + ' 条 · 上次成功 ' + stamp(status.last_success_ms) + (status.last_error ? ' · ' + status.last_error : '')) : ('云端入口未配置（待主人提供/部署）· 本机已保留 ' + (status.pending_events || 0) + ' 条离线队列' + (status.last_error ? ' · ' + status.last_error : ''));
+        node.textContent = status.endpoint_configured ? ('待上行 ' + (status.pending_events || 0) + ' 条 · 上次成功 ' + stamp(status.last_success_ms) + (status.last_error ? ' · ' + status.last_error : '')) : ('云端入口未配置 · 本机已保留 ' + (status.pending_events || 0) + ' 条离线队列' + (status.last_error ? ' · ' + status.last_error : ''));
       }
     } catch (_) {}
   }

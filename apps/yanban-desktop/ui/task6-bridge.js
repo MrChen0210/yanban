@@ -69,8 +69,8 @@
     if (proxySave) proxySave.hidden = prefs.proxy_mode !== 'manual';
     wbGeneral.sound = SOUND_NAMES[prefs.notification_sound] || '清脆';
     wbGeneral.persStyle = STYLE_NAMES[prefs.pers_style] || '默认';
-    wbGeneral.persCall = prefs.pers_call || '主人';
-    wbGeneral.persName = prefs.pers_name || '道崽';
+    wbGeneral.persCall = prefs.pers_call || '';
+    wbGeneral.persName = prefs.pers_name || '研伴';
     wbGeneral.persInstrText = prefs.pers_instruction || '';
     wbGeneral.persPersonaText = prefs.pers_persona || '';
     wbGeneral.persMemoryText = prefs.long_term_memory || '';
@@ -103,10 +103,11 @@
 
   function syncNickname() {
     if (!prefs) return;
-    const nickname = (prefs.nickname || '').trim() || 'Chen Yang';
-    $$('.nickname').forEach((node) => { node.textContent = nickname; });
+    const nickname = (prefs.nickname || '').trim();
+    const display = nickname || '未登录';
+    $$('.nickname').forEach((node) => { node.textContent = display; });
     const button = $('#settingsBtn');
-    if (button) button.setAttribute('aria-label', nickname + '，打开菜单');
+    if (button) button.setAttribute('aria-label', display + '，打开菜单');
     const input = $('#accountNickname');
     if (input && document.activeElement !== input) input.value = nickname;
     const email = $('#accountEmail');
@@ -253,10 +254,11 @@
     const textarea = event.target.closest('[data-pers-text]');
     if (textarea) { persistField(textarea.dataset.persText); return; }
     if (event.target.id === 'accountNickname') {
-      const nickname = event.target.value.trim() || 'Chen Yang';
-      $$('.nickname').forEach((node) => { node.textContent = nickname; });
+      const nickname = event.target.value.trim();
+      const display = nickname || '未登录';
+      $$('.nickname').forEach((node) => { node.textContent = display; });
       const settingsButton = $('#settingsBtn');
-      if (settingsButton) settingsButton.setAttribute('aria-label', nickname + '，打开菜单');
+      if (settingsButton) settingsButton.setAttribute('aria-label', display + '，打开菜单');
       if (window.__t12 && window.__t12.setNickname) {
         window.__t12.setNickname(nickname).catch((error) => toast(String(error)));
       } else {
@@ -271,10 +273,11 @@
 
   document.addEventListener('input', (event) => {
     if (event.target.id === 'accountNickname') {
-      const nickname = event.target.value.trim() || 'Chen Yang';
-      $$('.nickname').forEach((node) => { node.textContent = nickname; });
+      const nickname = event.target.value.trim();
+      const display = nickname || '未登录';
+      $$('.nickname').forEach((node) => { node.textContent = display; });
       const button = $('#settingsBtn');
-      if (button) button.setAttribute('aria-label', nickname + '，打开菜单');
+      if (button) button.setAttribute('aria-label', display + '，打开菜单');
     }
   }, false);
 
@@ -291,18 +294,18 @@
 
   /* ---------- account page ---------- */
   window.smAccountHtml = function () {
-    const nickname = prefs ? (prefs.nickname || 'Chen Yang') : 'Chen Yang';
+    const nickname = prefs ? (prefs.nickname || '') : '';
     const email = prefs ? (prefs.email || '') : '';
     return '<div class="sm-section"><h3>个人资料</h3>' +
       smRow('照片', '', '<span class="avatar" style="display:inline-flex;width:40px;height:40px;border-radius:9px;background:var(--input);align-items:center;justify-content:center;margin-right:8px">研</span>' +
         '<button class="sm-btn" data-toast="登录功能接入后可用">更换照片</button>') +
-      smRow('昵称', '', '<input class="sm-input" id="accountNickname" maxlength="60" value="' + escHtml(nickname) + '" aria-label="昵称">') +
+      smRow('昵称', '', '<input class="sm-input" id="accountNickname" maxlength="60" value="' + escHtml(nickname) + '" placeholder="未设置" aria-label="昵称">') +
       smRow('电子邮件', '', '<input class="sm-input" id="accountEmail" type="email" maxlength="120" value="' + escHtml(email) + '" placeholder="未设置" aria-label="电子邮件">') +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">绑定的账号</div><div class="wb-card">' +
-      '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">+86 159****7225（原型占位，未真实绑定）</div></div>' +
+      '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定</div></div>' +
       '<div class="wb-ctrl"><button class="wb-btn-outline" data-toast="登录功能接入后可用">更换</button></div></div>' +
-      '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">安之若素（原型占位，未真实绑定）</div></div>' +
+      '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">未绑定</div></div>' +
       '<div class="wb-ctrl"><button class="wb-btn-outline" data-toast="登录功能接入后可用">解绑</button>' +
       '<button class="wb-btn-outline" data-toast="登录功能接入后可用">更换</button></div></div>' +
       '</div></div>';
@@ -317,7 +320,7 @@
       wbRowHtml('对话自动入库', '从新对话抽取明确的长期偏好、决定与项目事实，先与本机旧事实比对；冲突会标为待确认，不静默覆盖。', '<button class="wb-switch" id="task6KnAuto" role="switch" aria-checked="true" aria-label="对话自动入库"></button>') +
       '</div>' +
       '<div class="wb-card">' +
-      wbRowHtml('管理本地记忆', '本机 SQLite 记忆库，可导入、编辑、删除；每晚自动整理待定时任务（6.3）接入。', '<button class="wb-btn-outline mem-import-btn" id="task6MemOpen">管理记忆</button>') +
+      wbRowHtml('管理本地记忆', '本机记忆库，可导入、编辑、删除。', '<button class="wb-btn-outline mem-import-btn" id="task6MemOpen">管理记忆</button>') +
       '</div>' +
       '<p class="wb-desc">云端同步：待 CloudBase 接入后启用，本页不显示虚假的已上云状态。</p></div>';
   };
@@ -390,7 +393,7 @@
     const title = $('#memModalTitle');
     if (title) title.textContent = '管理本地记忆';
     const subtitle = $('#memOverlay .mem-modal-head p');
-    if (subtitle) subtitle.textContent = '本机 SQLite 记忆库；可导入、编辑、删除，每次新对话按开关注入。';
+    if (subtitle) subtitle.textContent = '本机记忆库；可导入、编辑、删除，每次新对话会按开关带上。';
     overlay.classList.add('open');
     overlay.setAttribute('aria-hidden', 'false');
     reloadMemories().catch((error) => toast(String(error)));
@@ -507,7 +510,7 @@
   /* ---------- data management ---------- */
   window.smDataHtml = function () {
     return '<div class="sm-section"><h3>数据管理</h3>' +
-      smRow('备份数据', '将 SQLite、设置、个性化与全部对话导出为 zip，可解压审计。', '<button class="sm-btn" id="task6DataExport">导出数据</button>') +
+      smRow('备份数据', '将设置、个性化与全部对话导出为压缩包，可自行解压查看。', '<button class="sm-btn" id="task6DataExport">导出数据</button>') +
       smRow('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger" id="task6DataClear">清空数据</button>') +
       '</div>' +
       '<div class="sm-section"><h3>隐私脱敏</h3>' +
@@ -563,7 +566,20 @@
     const exportButton = $('#task6DataExport', root);
     if (exportButton) exportButton.onclick = async () => {
       exportButton.disabled = true;
-      try { const path = await invoke('data_export'); toast('数据已导出：' + path); }
+      try {
+        const now = new Date(); const pad = (n) => String(n).padStart(2, '0');
+        const defaultFileName = '研伴备份-' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '.zip';
+        let path;
+        try { path = await invoke('data_export_dialog', { defaultFileName }); }
+        catch (error) {
+          if (String(error).includes('未选择')) { toast('已取消导出'); return; }
+          if (!/not found|unknown|未找到|不存在/i.test(String(error))) throw error;
+          path = await invoke('data_export');
+          toast('数据已导出到默认位置：' + path + '（自选位置需后端保存对话框命令）');
+          return;
+        }
+        toast('数据已导出：' + path);
+      }
       catch (error) { toast(String(error)); }
       finally { exportButton.disabled = false; }
     };

@@ -48,6 +48,23 @@
     .t19-browser-chip{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;margin-left:6px;border-radius:999px;background:var(--pill);color:var(--ink);font-size:12.5px;white-space:nowrap}
     .t19-browser-chip svg{width:14px;height:14px}
     .t19-install-path{font-size:12.5px;color:var(--ink);background:var(--input);border-radius:10px;padding:10px 12px;word-break:break-all;line-height:1.6}
+    .t19-step{display:flex;gap:11px;padding:11px 0;border-top:1px solid var(--border)}
+    .t19-step:first-child{border-top:none;padding-top:2px}
+    .t19-step-no{width:24px;height:24px;flex:0 0 24px;border-radius:50%;background:var(--pill);color:var(--sub);display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600;margin-top:1px}
+    .t19-step.on .t19-step-no{background:var(--primary);color:var(--on-primary)}
+    .t19-step.done .t19-step-no{background:#14C38E;color:#fff}
+    .t19-step-main{flex:1;min-width:0}
+    .t19-step-main b{display:block;font-size:14px;font-weight:600;color:var(--ink);line-height:1.5}
+    .t19-step-main p{margin:3px 0 0;font-size:13px;line-height:1.65;color:var(--sub)}
+    .t19-step-main .t19-install-path{margin-top:8px}
+    .t19-step-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+    .t19-step-btn{height:34px;padding:0 14px;border-radius:8px;background:var(--pill);color:var(--ink);font-size:13px}
+    .t19-step-btn:hover{background:var(--hover)}
+    .t19-step-btn.primary{background:var(--primary);color:var(--on-primary);font-weight:500}
+    .t19-wait{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub);margin-top:6px}
+    .t19-wait-dot{width:8px;height:8px;border-radius:50%;background:#E8A33D;animation:t19Pulse 1.1s ease-in-out infinite}
+    @keyframes t19Pulse{0%,100%{opacity:.35}50%{opacity:1}}
+    .t19-warn{background:var(--input);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.65;color:var(--ink);margin-top:10px}
   `;
   document.head.appendChild(STYLE);
 
@@ -150,37 +167,120 @@
     }
   }
 
-  function installSheetBody(info) {
-    const steps = (info.steps || []).map((step) => '<li>' + escHtml(step) + '</li>').join('');
-    return '<div class="t19-install-path" data-ext-path="' + escHtml(info.path) + '">' + escHtml(info.path) + '</div>' +
-      '<div class="t19-kv" style="margin-top:12px"><dt>扩展桥端口</dt><dd>' + escHtml(String(info.port || '')) + '</dd>' +
-      '<dt>心跳超时</dt><dd>' + escHtml(String(info.heartbeat_timeout_ms || extState.timeout_ms || 8000)) + ' ms</dd>' +
-      '<dt>源码目录</dt><dd>' + escHtml(info.source_path || '') + (info.source_available ? '（已打包）' : '（源码目录不可用）') + '</dd></div>' +
-      '<ol class="wb-desc" style="margin-top:12px">' + steps + '</ol>' +
-      '<div class="wb-desc" style="margin-top:10px">' + (info.opened ? ('已打开 ' + escHtml(info.browser || '') + ' 的扩展管理页；') : '未能自动打开浏览器扩展页，请按上面路径手动打开。') + '装上后本页会通过真实心跳自动变为「已安装」。</div>';
+  const EXT_GUIDE = {
+    chrome: { name: 'Chrome', url: 'chrome://extensions/', dev: '打开扩展管理页右上角的「开发者模式」开关', load: '点左上角「加载已解压的扩展程序」' },
+    edge: { name: 'Edge', url: 'edge://extensions/', dev: '打开扩展管理页左侧的「开发人员模式」开关', load: '点「加载解压缩的扩展」' },
+    qq: { name: 'QQ 浏览器', url: 'qqbrowser://extensions/', dev: '打开扩展管理页的「开发者模式」开关', load: '点「加载已解压的扩展程序」' }
+  };
+  let extGuideTimer = null;
+  function stopExtGuidePolling() { if (extGuideTimer) { clearInterval(extGuideTimer); extGuideTimer = null; } }
+
+  function copyText(text, done) {
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast(done)).catch(() => toast(text));
+    else toast(text);
   }
 
   async function openInstallSheet(browser) {
-    try {
-      const info = await invoke('extension_install', { browser });
-      openSheet({
-        title: '安装 ' + (browser === 'edge' ? 'Edge' : browser === 'chrome' ? 'Chrome' : 'QQ') + ' 研伴扩展',
-        sub: '扩展源码已准备到本机真实目录。浏览器打开后按开发者模式加载该目录，心跳到达即显示已安装。',
-        body: installSheetBody(info),
-        actions: [
-          { label: '复制安装路径', onClick: () => { if (navigator.clipboard) navigator.clipboard.writeText(info.path).then(() => toast('已复制扩展安装路径')).catch(() => toast(info.path)); else toast(info.path); } },
-          { label: '关闭', primary: true }
-        ],
-        onOpen: () => { refreshExt(document); startExtPolling(); }
+    const guide = EXT_GUIDE[browser] || EXT_GUIDE.chrome;
+    stopExtGuidePolling();
+    let info = null;
+    let opened = null;
+    let connected = false;
+    let waitSeconds = 0;
+    const body = openSheet({
+      title: '安装 ' + guide.name + ' 研伴扩展',
+      sub: '一共三步，装好后这里会自动显示已安装，不用回来刷新。',
+      body: '<div class="wb-desc">正在准备扩展包…</div>',
+      actions: [{ label: '先不装了', onClick: stopExtGuidePolling }]
+    });
+
+    function stepHtml(no, state, title, inner) {
+      return '<div class="t19-step ' + state + '"><span class="t19-step-no">' + (state === 'done' ? '✓' : no) + '</span>' +
+        '<div class="t19-step-main"><b>' + title + '</b>' + inner + '</div></div>';
+    }
+    function render() {
+      if (!document.body.contains(body)) { stopExtGuidePolling(); return; }
+      if (!info) return;
+      const path = info.path || '';
+      let html = stepHtml(1, 'done', '扩展包已准备到本机',
+        '<p>下一步在浏览器里选中这个文件夹（第 3 步用），先不用打开它。</p>' +
+        '<div class="t19-install-path">' + escHtml(path) + '</div>' +
+        '<div class="t19-step-btns"><button class="t19-step-btn" data-guide="copy-path">复制这个路径</button></div>');
+      if (info.source_available === false) {
+        html += '<div class="t19-warn">提醒：扩展源码目录不可用，这个路径里可能没有完整文件。如果第 3 步加载时报错，说明这版安装包没带上扩展，请更新研伴后再试，或先用内置浏览器。</div>';
+      }
+      html += stepHtml(2, opened === true ? 'done' : 'on', '打开 ' + guide.name + ' 的扩展管理页',
+        opened === true
+          ? '<p>已经帮你打开了，切到 ' + guide.name + ' 窗口继续第 3 步。</p><div class="t19-step-btns"><button class="t19-step-btn" data-guide="open-page">没看到？再打开一次</button></div>'
+          : opened === false
+            ? '<p>没能自动打开（可能没找到 ' + guide.name + '，或它被系统拦下了）。请自己打开 ' + guide.name + '，在地址栏输入下面这串地址回车：</p>' +
+              '<div class="t19-install-path">' + escHtml(guide.url) + '</div>' +
+              '<div class="t19-step-btns"><button class="t19-step-btn primary" data-guide="open-page">再试一次自动打开</button><button class="t19-step-btn" data-guide="copy-url">复制地址</button></div>'
+            : '<p>点下面按钮，研伴会打开 ' + guide.name + ' 的扩展管理页，然后你切过去操作。</p>' +
+              '<div class="t19-step-btns"><button class="t19-step-btn primary" data-guide="open-page">打开扩展管理页</button></div>');
+      html += stepHtml(3, connected ? 'done' : (opened === null ? '' : 'on'), '在扩展管理页里加载',
+        '<p>' + guide.dev + '；然后' + guide.load + '，在弹出的文件夹选择框里选中第 1 步那个文件夹（可以把复制好的路径粘贴到选择框的路径栏）。列表里出现「研伴」扩展就装上了。</p>');
+      if (connected) {
+        html += '<div class="t19-warn">已收到扩展心跳，安装成功。可以关掉这个窗口，回到列表点「立即试用」。</div>';
+      } else if (opened !== null) {
+        html += '<div class="t19-wait"><span class="t19-wait-dot"></span><span>正在等扩展连上来…装好后这里会自动变成已安装（已等 ' + waitSeconds + ' 秒）</span></div>';
+        if (waitSeconds >= 90) {
+          html += '<div class="t19-warn">等了这么久还没连上，逐项检查：① ' + guide.name + ' 是否开着、扩展列表里有没有「研伴」且开关打开；② 第 3 步选的文件夹对不对（要选第 1 步的路径本身）；③ 公司/学校电脑可能被策略禁止装扩展，这种情况装不了，只能用内置浏览器；④ 防火墙是否拦了本机连接。改完不用重来，扩展连上后这里会自动更新。</div>' +
+            '<div class="t19-step-btns"><button class="t19-step-btn" data-guide="open-page">重新打开扩展管理页</button><button class="t19-step-btn" data-guide="log">打开日志排查</button></div>';
+        }
+      }
+      body.innerHTML = html;
+      $$('[data-guide]', body).forEach((button) => {
+        button.onclick = async () => {
+          const act = button.dataset.guide;
+          if (act === 'copy-path') copyText(path, '已复制扩展包路径');
+          else if (act === 'copy-url') copyText(guide.url, '已复制扩展管理页地址');
+          else if (act === 'log') { try { const r = await invoke('extension_open_log'); toast('已打开扩展日志：' + r.path); } catch (error) { toast(String(error)); } }
+          else if (act === 'open-page') {
+            button.disabled = true;
+            try {
+              const result = await invoke('extension_install', { browser });
+              info = result;
+              opened = result.opened === true;
+              if (!opened) toast('没能自动打开 ' + guide.name + '，请按第 2 步手动打开');
+            } catch (error) { opened = false; toast('打开失败：' + String(error)); }
+            render();
+          }
+        };
       });
-    } catch (error) { toast(String(error)); }
+    }
+
+    try {
+      info = await invoke('extension_prepare');
+    } catch (error) {
+      body.innerHTML = '<div class="t19-warn">扩展包准备失败：' + escHtml(String(error)) + '<br>这一步没完成就装不了。可以先用内置浏览器（右侧面板），或重启研伴后再试一次安装。</div>';
+      return;
+    }
+    render();
+    refreshExt(document);
+    extGuideTimer = setInterval(async () => {
+      if (!document.body.contains(body) || !$('#t19SheetOverlay') || !$('#t19SheetOverlay').classList.contains('open')) { stopExtGuidePolling(); return; }
+      waitSeconds += 2;
+      try {
+        const status = await invoke('extension_status');
+        extState = status;
+        const row = (status.rows || []).find((item) => item.id === browser);
+        if (row && row.connected && !connected) {
+          connected = true;
+          stopExtGuidePolling();
+          toast(guide.name + ' 扩展已安装并连上');
+          refreshExt(document);
+        }
+      } catch (_) { }
+      render();
+    }, 2000);
   }
 
   function openInstallHelp() {
     openSheet({
       title: '安装帮助',
       sub: '连接外部浏览器需要装对应扩展，装好后研伴才能读取当前标签页标题。',
-      body: '<div class="wb-desc" style="line-height:1.85">1. 点对应浏览器右侧的「安装」，研伴会把扩展源码准备到本机并打开扩展管理页。\n2. 打开「开发者模式」，选择「加载已解压的扩展程序」，选中上方真实目录。\n3. 扩展启动后每 3 秒向本机桥发送心跳，状态会变为「已安装」。\n\n装不上时先检查：浏览器版本是否过旧、是否被企业策略禁止装扩展、本机扩展桥端口是否被防火墙拦截。</div>' +
+      body: '<div class="wb-desc" style="line-height:1.85">点对应浏览器右侧的「安装」，会打开分步引导：先把扩展包准备到本机，再打开浏览器扩展管理页，你打开开发者模式、加载第 1 步的文件夹即可。装好后引导页和列表都会自动显示已安装。\n\n装不上时先检查：浏览器版本是否过旧、是否被企业策略禁止装扩展（这种装不了，只能用内置浏览器）、防火墙是否拦了本机连接。</div>' +
         '<div class="t19-kv" style="margin-top:14px"><dt>扩展桥端口</dt><dd>' + escHtml(String(extState.port || '')) + '</dd><dt>心跳超时</dt><dd>' + escHtml(String(extState.timeout_ms || 8000)) + ' ms</dd><dt>安装目录</dt><dd>' + escHtml(extState.install_dir || '') + '</dd></div>',
       actions: [{ label: '知道了', primary: true }]
     });
@@ -283,13 +383,13 @@
     const on = prefs.browser_plugin !== false;
     openSheet({
       title: '浏览器插件',
-      sub: '插件开关只控制智能体能否使用浏览器工具；关闭后右侧浏览器面板仍可由主人手动使用。',
+      sub: '插件开关只控制智能体能否使用浏览器工具；关闭后右侧浏览器面板仍可由你手动使用。',
       body: '<div class="t19-list">' +
         '<button class="t19-list-row" data-bm="toggle"><div class="t19-list-main"><b>' + (on ? '停用浏览器插件' : '启用浏览器插件') + '</b><span>当前状态：' + (on ? '已启用' : '已停用') + '，立即生效并写入偏好</span></div></button>' +
         '<button class="t19-list-row" data-bm="status"><div class="t19-list-main"><b>查看扩展状态</b><span>本机扩展桥端口、心跳与每个浏览器的真实状态</span></div></button>' +
         '<button class="t19-list-row" data-bm="restart"><div class="t19-list-main"><b>重启浏览器桥</b><span>断开当前心跳连接并重新监听本机桥，扩展会自动重连</span></div></button>' +
         '<button class="t19-list-row" data-bm="log"><div class="t19-list-main"><b>打开日志</b><span>打开本机扩展桥日志文件，排查安装与心跳问题</span></div></button>' +
-        '<button class="t19-list-row" data-bm="open"><div class="t19-list-main"><b>打开内置浏览器</b><span>右侧面板主人可随时手动浏览，插件关闭也可用</span></div></button>' +
+        '<button class="t19-list-row" data-bm="open"><div class="t19-list-main"><b>打开内置浏览器</b><span>右侧面板你可随时手动浏览，插件关闭也可用</span></div></button>' +
         '<button class="t19-list-row" data-bm="help"><div class="t19-list-main"><b>安装帮助</b><span>Chrome / Edge / QQ 扩展安装步骤与排障</span></div></button></div>',
       actions: [{ label: '关闭' }],
       onOpen: (body) => {

@@ -2,10 +2,7 @@
 use super::{Result, Tag};
 use serde_json::Value;
 use snow::{Builder, TransportState};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
-};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 const ERROR: &str = "配对码已过期或无效，或授权已撤销";
 const LIMIT: usize = 16 * 1024 * 1024;
 const BLOCK: usize = 60 * 1024;
@@ -16,11 +13,12 @@ pub(super) fn tag(secret: &[u8; 32]) -> Tag {
         .try_into()
         .unwrap()
 }
-async fn write(s: &mut TcpStream, buf: &[u8]) -> Result<()> {
+async fn write<W: AsyncWrite + Unpin>(s: &mut W, buf: &[u8]) -> Result<()> {
     s.write_u16(buf.len() as u16).await.map_err(|_| ERROR)?;
-    s.write_all(buf).await.map_err(|_| ERROR.into())
+    s.write_all(buf).await.map_err(|_| ERROR.to_string())?;
+    s.flush().await.map_err(|_| ERROR.into())
 }
-async fn read(s: &mut TcpStream, limit: usize) -> Result<Vec<u8>> {
+async fn read<R: AsyncRead + Unpin>(s: &mut R, limit: usize) -> Result<Vec<u8>> {
     let n = s.read_u16().await.map_err(|_| ERROR)? as usize;
     if n == 0 || n > limit {
         return Err(ERROR.into());
@@ -29,12 +27,12 @@ async fn read(s: &mut TcpStream, limit: usize) -> Result<Vec<u8>> {
     s.read_exact(&mut buf).await.map_err(|_| ERROR)?;
     Ok(buf)
 }
-pub(super) struct Channel {
-    s: TcpStream,
+pub(super) struct Channel<S> {
+    s: S,
     noise: TransportState,
 }
-impl Channel {
-    pub async fn open(mut s: TcpStream, secret: &[u8; 32], client: bool) -> Result<Self> {
+impl<S: AsyncRead + AsyncWrite + Unpin + Send> Channel<S> {
+    pub async fn open(mut s: S, secret: &[u8; 32], client: bool) -> Result<Self> {
         let key = crate::crypto::hmac_sha256(secret, b"yanban/noise/v1");
         let b = Builder::new(NOISE.parse().map_err(|_| ERROR)?)
             .psk(0, &key)
@@ -62,6 +60,12 @@ impl Channel {
             s,
             noise: state.into_transport_mode().map_err(|_| ERROR)?,
         })
+    }
+    pub fn get_ref(&self) -> &S {
+        &self.s
+    }
+    pub fn into_inner(self) -> S {
+        self.s
     }
     pub async fn send(&mut self, v: &Value) -> Result<()> {
         let buf = serde_json::to_vec(v).map_err(|_| ERROR)?;

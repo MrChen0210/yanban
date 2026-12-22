@@ -52,12 +52,12 @@
     if (status.engine_available) return '推理引擎 llama.cpp ' + (status.engine_version || '') + ' 已就绪';
     const size = status.engine_size_label || '约 28 MB';
     switch (status.engine_state) {
-      case 'downloading': return '正在下载推理引擎 llama.cpp（' + size + '）… ' + (status.engine_percent || 0) + '%';
+      case 'downloading': return '正在下载本地推理引擎（' + size + '）… ' + (status.engine_percent || 0) + '%';
       case 'verifying': return '正在校验推理引擎 llama.cpp 安装包…';
       case 'extracting': return '正在解压推理引擎 llama.cpp…';
       case 'partial': return '推理引擎已有 ' + (status.engine_percent || 0) + '% 下载，可断点续传';
       case 'failed': return status.engine_error || '推理引擎下载失败';
-      default: return '推理引擎 llama.cpp 未安装（' + size + '），下载模型时自动安装';
+      default: return '本地推理引擎未安装（' + size + '），下载模型时自动安装';
     }
   }
 
@@ -80,7 +80,7 @@
     if (status.state === 'downloading' || status.state === 'verifying') {
       const verifying = status.state === 'verifying';
       badge = '<span class="local-model-badge downloading">' + (verifying ? '校验中' : '下载中') + '</span>';
-      desc = verifying ? '正在校验 ' + model.label + ' 的 SHA256…' : '正在下载 ' + model.label + '（' + model.size_label + '）… ' + status.percent + '%。下载完成后将自动启用。' + (status.engine_available ? '' : ' ' + engineStateText(status) + '。');
+      desc = verifying ? '正在校验 ' + model.label + ' 下载是否完整…' : '正在下载 ' + model.label + '（' + model.size_label + '）… ' + status.percent + '%。下载完成后将自动启用。' + (status.engine_available ? '' : ' ' + engineStateText(status) + '。');
       bar = '<div class="local-model-progress" role="progressbar" aria-label="本地预测模型下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + status.percent + '"><i style="width:' + status.percent + '%"></i></div>' + engineProgressBar(status);
       ctrl = '<button class="wb-btn-dark" disabled aria-disabled="true">' + (verifying ? '正在校验' : '正在下载 ' + status.percent + '%') + '</button>' +
         '<button class="wb-btn-outline" data-lm-cancel>取消</button>';
@@ -96,7 +96,7 @@
         ctrl = '<button class="wb-btn-outline" data-lm-engine-cancel>取消引擎下载</button><button class="wb-btn-outline" data-lm-delete>删除模型</button>';
       } else if (status.engine_state === 'failed') {
         badge = '<span class="local-model-badge">模型已下载 · 引擎失败</span>';
-        desc = model.label + ' · ' + model.size_label + '。' + (status.engine_error || '推理引擎下载失败') + '。可重试下载官方 llama.cpp 安装包。';
+        desc = model.label + ' · ' + model.size_label + '。' + (status.engine_error || '推理引擎下载失败') + '。可重试下载官方推理引擎安装包。';
         ctrl = '<button class="wb-btn-dark" data-lm-engine-download>重试引擎</button><button class="wb-btn-outline" data-lm-delete>删除模型</button>';
       } else {
         badge = '<span class="local-model-badge">已下载 · 引擎未就绪</span>';

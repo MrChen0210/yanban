@@ -25,7 +25,7 @@
   root.append(head,n('p','技能指令会在发送时注入请求：默认提示层打底，专家提示叠加，再注入所选技能与连接器状态，互不覆盖。','sk-muted'),info,orderBox,controls,catRow,status,results,cards);
   const dialog=n('dialog',undefined,'sk-dialog');dialog.id='skill-dialog';dialog.setAttribute('aria-label','技能管理');document.body.append(dialog);
   function notice(text){status.textContent=text;const s=document.getElementById('skill-dialog-status');if(s)s.textContent=text;}
-  function modal(title){dialog.replaceChildren();dialog.append(b('关闭','skill-close',()=>dialog.close()),n('h2',title));const body=n('div',undefined,'sk-dialog-body');dialog.append(body);const s=n('p','','sk-status');s.id='skill-dialog-status';s.setAttribute('role','status');dialog.append(s);if(!dialog.open)dialog.showModal();return body;}
+  function modal(title){dialog.replaceChildren();const x=b('×','skill-close',()=>dialog.close());x.setAttribute('aria-label','取消');x.title='取消';x.style.cssText='position:absolute;top:10px;right:12px;width:30px;height:30px;border-radius:8px;font-size:18px;line-height:1';dialog.style.position='relative';dialog.append(x,n('h2',title));const body=n('div',undefined,'sk-dialog-body');dialog.append(body);const s=n('p','','sk-status');s.id='skill-dialog-status';s.setAttribute('role','status');dialog.append(s);if(!dialog.open)dialog.showModal();return body;}
   function field(host,label,id,value=''){const l=n('label',label),el=n('input');el.id=id;el.value=value;l.append(el);host.append(l);return el;}
   async function refresh(){view=await ipc('skill_library');const app=await ipc('app_state');window.dispatchEvent(new CustomEvent('skill-data',{detail:app}));render();}
   function render(){

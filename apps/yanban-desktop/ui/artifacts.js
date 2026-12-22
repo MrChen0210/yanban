@@ -573,8 +573,9 @@ function guardArtDirty(proceed){
   overlay=document.createElement('div');
   overlay.className='art-overlay';
   overlay.id='artDirtyOverlay';
-  overlay.innerHTML='<div class="art-modal" role="dialog" aria-modal="true" aria-labelledby="artDirtyTitle">'+
-   '<h2 id="artDirtyTitle">有未保存的修改</h2>'+
+  overlay.innerHTML='<div class="art-modal" role="dialog" aria-modal="true" aria-labelledby="artDirtyTitle" style="position:relative">'+
+   '<button type="button" class="modal-x" data-dirty-x aria-label="取消" title="取消"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>'+
+   '<h2 id="artDirtyTitle" style="padding-right:32px">有未保存的修改</h2>'+
    '<p class="art-modal-desc">源码已经改过但还没保存。保存为新版本后旧版本仍保留；放弃则恢复到当前版本内容。</p>'+
    '<div class="art-dirty-actions">'+
     '<button type="button" data-dirty-cancel>取消</button>'+
@@ -585,6 +586,7 @@ function guardArtDirty(proceed){
  }
  function close(){overlay.classList.remove('open')}
  overlay.querySelector('[data-dirty-cancel]').onclick=close;
+  overlay.querySelector('[data-dirty-x]').onclick=close;
  overlay.querySelector('[data-dirty-discard]').onclick=function(){close();proceed()};
  overlay.querySelector('[data-dirty-save]').onclick=async function(){if(await saveArtVersion()){close();proceed()}};
  overlay.onclick=function(event){if(event.target===overlay)close()};
@@ -773,6 +775,8 @@ document.addEventListener('keydown',function(e){
  if(e.key!=='Escape')return;
  if($('#ybSheetOverlay').classList.contains('open'))return;
  if(document.querySelector('.art-menu.open')){closeArtMenus();return}
+ var dirty=$('#artDirtyOverlay');if(dirty&&dirty.classList.contains('open')){dirty.classList.remove('open');return}
+ var rootOv=$('#artRootOverlay');if(rootOv){rootOv.remove();return}
  if($('#artShareOverlay').classList.contains('open')){closeArtShare();return}
  if($('#artRenameOverlay').classList.contains('open')){closeArtRename();return}
  if($('#artPanel').classList.contains('open'))guardArtDirty(closeArtifactPanel);
@@ -840,6 +844,7 @@ function openArtRename(id){
 }
 function closeArtRename(){$('#artRenameOverlay').classList.remove('open');artRenameId=null}
 $('#artRenameCancel').onclick=closeArtRename;
+$('#artRenameX').onclick=closeArtRename;
 $('#artRenameOverlay').addEventListener('click',function(e){if(e.target===this)closeArtRename()});
 $('#artRenameForm').addEventListener('submit',async function(e){
  e.preventDefault();
@@ -923,6 +928,7 @@ async function applyArtShare(opts){
 }
 function closeArtShare(){$('#artShareOverlay').classList.remove('open');artShareId=null;artShareState=null}
 $('#artShareClose').onclick=closeArtShare;
+$('#artShareX').onclick=closeArtShare;
 $('#artShareOverlay').addEventListener('click',function(e){if(e.target===this)closeArtShare()});
 $('#artShareSwitch').onclick=async function(){
  var a=artShareId!=null?artById(artShareId):null;if(!a||!artShareState)return;
@@ -970,21 +976,13 @@ $('#artCopyLink').onclick=function(){
 function artFileName(a,ext){
  return a.title.replace(/[\\/:*?"<>|]/g,'').trim()||'产物';
 }
-function saveArtBlob(blob,filename){
- var url=URL.createObjectURL(blob);
- var link=document.createElement('a');
- link.href=url;link.download=filename;
- document.body.appendChild(link);link.click();link.remove();
- setTimeout(function(){URL.revokeObjectURL(url)},4000);
- toast('已开始下载「'+filename+'」');
-}
 function artDownloadFormats(a){
  var mk=function(fmt,label){return {label:label,run:async function(){
   try{
    var version=a.versions[artPanelState.ver]?a.versions[artPanelState.ver].version:null;
    var result=await artInvoke('artifact_export_dialog',{artifactId:a.id,format:fmt,version:version});
    toast('已导出：'+result.path);
-  }catch(error){toast(String(error));}
+  }catch(error){toast(String(error).includes('未选择')?'已取消导出':String(error));}
  }}};
  if(a.type==='doc')return [
   mk('docx','Word 文档（.docx，WPS 可打开）'),
@@ -1105,14 +1103,17 @@ function editArtifactRoot(){
  var overlay=document.createElement('div');
  overlay.className='art-overlay open';
  overlay.id='artRootOverlay';
- overlay.innerHTML='<div class="art-modal" role="dialog" aria-modal="true" aria-labelledby="artRootTitle">'+
-  '<h2 id="artRootTitle">更改产物位置</h2>'+
+ overlay.innerHTML='<div class="art-modal" role="dialog" aria-modal="true" aria-labelledby="artRootTitle" style="position:relative">'+
+  '<button type="button" class="modal-x" data-root-x aria-label="取消" title="取消"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>'+
+  '<h2 id="artRootTitle" style="padding-right:32px">更改产物位置</h2>'+
   '<p class="art-modal-desc">产物内容保存在工作文件夹的 Artifacts 子目录。更改后已有文件会复制到新位置，原位置文件保留。</p>'+
   '<input class="art-modal-input" id="artRootInput" type="text" value="'+escHtml(artRootInfo.base||'')+'" aria-label="产物位置">'+
   '<div class="art-dirty-actions"><button type="button" data-root-cancel>取消</button><button type="button" class="primary" data-root-save>保存位置</button></div></div>';
  document.body.appendChild(overlay);
  function close(){overlay.remove()}
  overlay.querySelector('[data-root-cancel]').onclick=close;
+ overlay.querySelector('[data-root-x]').onclick=close;
+ overlay.addEventListener('keydown',function(event){if(event.key==='Escape')close()});
  overlay.onclick=function(event){if(event.target===overlay)close()};
  overlay.querySelector('[data-root-save]').onclick=async function(){
   var value=overlay.querySelector('#artRootInput').value.trim();

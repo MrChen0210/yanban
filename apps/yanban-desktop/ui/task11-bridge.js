@@ -36,7 +36,6 @@
   };
 
   const CONN_ICONS = Object.assign({}, window.CONN_ICONS || {});
-  if (!CONN_ICONS.filesystem) CONN_ICONS.filesystem = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#EAF2FF"/><path d="M4 8a2 2 0 0 1 2-2h4l2 2.5h6A2 2 0 0 1 20 11v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" fill="#2E6BE6"/><path d="M4 11h16" stroke="#fff" stroke-width="1.2" opacity=".7"/></svg>';
   if (!CONN_ICONS.git) CONN_ICONS.git = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#fff"/><circle cx="8" cy="6" r="2.2" fill="none" stroke="#F05032" stroke-width="1.8"/><circle cx="8" cy="18" r="2.2" fill="none" stroke="#F05032" stroke-width="1.8"/><circle cx="17" cy="10" r="2.2" fill="none" stroke="#F05032" stroke-width="1.8"/><path d="M8 8.2v7.6M8 12h3.5c2.5 0 3.3-.6 3.3-2" stroke="#F05032" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>';
   if (!CONN_ICONS.firecrawl) {
     CONN_ICONS.firecrawl = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#FFF3E8"/><path fill="#F97316" d="M12.2 3.5c.4 2.8-1.6 4.2-1.1 6.2.3 1.3 1.3 2 2.2 2.7-.1-1.4.5-2.2 1.4-3.1.3 2.1 2.8 3.4 2.8 6.1 0 3.1-2.4 5.6-5.5 5.6S6.5 18.5 6.5 15.4c0-2.2 1.1-3.7 2.4-5.2.8 1.1.7 2 .4 3 1.3-1.2 1.5-3.2.8-5.2-.5-1.5-.2-3.2 2.1-4.5Z"/></svg>';
@@ -84,6 +83,7 @@
     .t11-expert-card:hover .t11-summon{opacity:1;pointer-events:auto}
     .t11-cache-badge{font-size:10.5px;color:#0E7C6B;background:#E4F4EC;border-radius:999px;padding:2px 7px}
     .t11-grid2{display:grid;grid-template-columns:1fr 1fr;column-gap:40px;margin-top:12px}
+.t11-grid2>*{min-width:0}
     @media(max-width:760px){.t11-grid2{grid-template-columns:1fr}.t11-inner{width:calc(100% - 32px)}}
     .t11-skill-row{display:flex;gap:12px;align-items:flex-start;padding:14px 8px;border-bottom:1px solid var(--seg);min-height:78px}
     .t11-skill-icon{width:34px;height:34px;flex:0 0 34px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--hover);color:var(--icon2)}
@@ -318,7 +318,7 @@
     const file = pluginFileInput.files && pluginFileInput.files[0];
     if (!file) return;
     try {
-      toast('正在校验插件 manifest 并安装…');
+      toast('正在校验插件说明并安装…');
       const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
       state.pluginView = await invoke('plugin_upload', { filename: file.name, bytes });
       await loadApp();
@@ -340,8 +340,8 @@
     add('上传插件', ICON.doc, () => pluginFileInput.click());
     add('添加自定义连接器', ICON.link, () => editConnector(null));
     menu.appendChild(Object.assign(document.createElement('div'), { className: 't11-add-sep' }));
-    add('创建插件', ICON.wand, () => toast('请上传包含 plugin.json 的 .zip 或 .json manifest（本页按 manifest 真实安装技能）'));
-    add('与研伴一起创建', ICON.robot, () => toast('可在对话中让研伴生成 plugin.json，再回到此页上传'));
+    add('创建插件', ICON.wand, () => toast('请上传插件压缩包（.zip），里面需包含 plugin.json 说明文件')) ;
+    add('与研伴一起创建', ICON.robot, () => toast('可在对话中让研伴生成插件说明文件，再回到此页上传'));
     menu.appendChild(Object.assign(document.createElement('div'), { className: 't11-add-sep' }));
     add('添加市场', ICON.plus, () => { openEco('skill'); setTimeout(() => $('#t11MarketSearch')?.focus(), 80); });
   }
@@ -372,6 +372,22 @@
   });
 
   function closeOverlay(overlay) { overlay.classList.remove('open'); }
+  // 「本地文件」不再作为连接器出现在任何菜单/列表里（后端目录仍可能返回，UI 统一过滤；Firecrawl 保留）。
+  const HIDDEN_CONNECTOR_IDS = new Set(['filesystem']);
+  function visibleConnectorCards(cards) {
+    return (cards || []).filter((card) => card && !HIDDEN_CONNECTOR_IDS.has(card.id) && card.name !== '本地文件');
+  }
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const addMenu = $('#t11AddMenu', pluginPage);
+    if (connectorModal.classList.contains('open')) closeOverlay(connectorModal);
+    else if (expertModal.classList.contains('open')) closeOverlay(expertModal);
+    else if (menu.classList.contains('open')) menu.classList.remove('open');
+    else if (addMenu && addMenu.classList.contains('open')) {
+      addMenu.classList.remove('open');
+      $('#t11AddButton', pluginPage)?.setAttribute('aria-expanded', 'false');
+    }
+  });
 
   function fillModal(title, html) {
     const modal = $('#t11ExpertModal .t11-modal');
@@ -849,9 +865,9 @@
   }
 
   function connectorHtml(query) {
-    const cards = (state.directory && state.directory.cards) || [];
+    const cards = visibleConnectorCards(state.directory && state.directory.cards);
     const rows = cards.filter((card) => !query || [card.name, card.description, card.id].join(' ').toLowerCase().includes(query));
-    return `<div class="t11-muted" style="margin-top:12px">连接器 ${cards.length} 项 · 已连接 ${cards.filter((card) => card.status === 'connected').length} 项 · 状态来自真实探测；Firecrawl 未配置 Key 时如实标注。</div>
+    return `<div class="t11-muted" style="margin-top:12px">连接器 ${cards.length} 项 · 已连接 ${cards.filter((card) => card.status === 'connected').length} 项 · 状态来自真实探测；Firecrawl 未配置密钥时会如实标注。</div>
       <div class="t11-conn-grid">${rows.length ? rows.map((card) => connectorRow(card)).join('') : '<div class="t11-empty">没有找到匹配的连接器</div>'}</div>`;
   }
   function connectorRow(card) {
@@ -880,20 +896,41 @@
         event.stopPropagation();
         const id = button.dataset.t11ConnSwitch;
         const card = (state.directory.cards || []).find((item) => item.id === id);
+        const name = card ? card.name : id;
         const turnOn = !button.classList.contains('on');
+        const apply = (on) => { button.classList.toggle('on', on); button.setAttribute('aria-checked', String(on)); };
+        apply(turnOn);
+        button.disabled = true;
+        toast(turnOn ? '正在启用「' + name + '」…' : '已停用「' + name + '」');
         try {
           await invoke('set_connector_policy', { scope: 'global', key: '', connectorId: id, tool: null, enabled: turnOn });
-          state.directory = await invoke('connector_directory');
-          if (turnOn && card && card.status !== 'connected') await invoke('connect_connector', { connectorId: id });
-          state.directory = await invoke('connector_directory');
-          renderEcoBody();
-          toast(turnOn ? '已启用「' + card.name + '」' : '已停用「' + card.name + '」');
-        } catch (error) { toast(String(error)); }
+          if (turnOn && card && card.status !== 'connected') {
+            try {
+              const message = await invoke('connect_connector', { connectorId: id });
+              state.directory = await invoke('connector_directory');
+              renderEcoBody();
+              toast(message || ('已连接「' + name + '」'));
+            } catch (connectError) {
+              state.directory = await invoke('connector_directory').catch(() => state.directory);
+              renderEcoBody();
+              toast('连接失败：' + String(connectError));
+            }
+          } else {
+            state.directory = await invoke('connector_directory');
+            renderEcoBody();
+            toast(turnOn ? '已启用「' + name + '」' : '已停用「' + name + '」');
+          }
+        } catch (error) {
+          apply(!turnOn);
+          button.disabled = false;
+          toast('操作失败：' + String(error));
+        }
       };
     });
   }
 
   async function showConnectorDetail(id) {
+    if (HIDDEN_CONNECTOR_IDS.has(id)) return;
     const card = (state.directory.cards || []).find((item) => item.id === id);
     if (!card) return;
     const unsupported = card.status === 'unavailable' || card.status === 'pending_integration';
@@ -904,7 +941,7 @@
       <div class="t11-cap"><h3>连接后可以</h3><ul><li>只调用真实授权并已发现的工具</li><li>写操作与破坏性操作逐次确认</li><li>凭据只进系统凭据库，不进日志与 Git</li></ul></div>
       <div class="t11-modal-actions">
         ${unsupported ? '<button class="t11-btn" disabled>暂不可连接</button>' : connected ? '<button class="t11-btn danger" id="t11ConnDisconnect">断开连接</button>' : `<button class="t11-btn primary" id="t11ConnConnect">连接</button>`}
-        ${id === 'firecrawl' ? '<button class="t11-btn" id="t11FirecrawlConfig">配置 Key / 地址</button>' : ''}
+        ${id === 'firecrawl' ? '<button class="t11-btn" id="t11FirecrawlConfig">配置密钥 / 地址</button>' : ''}
         <button class="t11-btn" id="t11ModalClose">关闭</button>
       </div>`);
     $('#t11ModalClose').onclick = () => closeOverlay(connectorModal);
@@ -933,10 +970,10 @@
     const fire = card && card.id === 'firecrawl';
     const modal = $('#t11ConnectorModal .t11-modal');
     modal.innerHTML = `<button class="t11-modal-close" aria-label="关闭">${ICON.close}</button><h2>${isEdit ? '配置' : '添加自定义连接器'}</h2>
-      <div class="t11-cap"><h3>MCP 配置</h3><p class="t11-muted">凭据只保存引用，不落明文。</p>
-      <label class="t11-muted">名称<input id="t11ConnName" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px" value="${esc(card ? card.name : '自定义 MCP')}"></label>
-      <label class="t11-muted">MCP 地址（HTTPS 或本机 HTTP）<input id="t11ConnUrl" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px" value="${esc(fire ? 'https://api.firecrawl.dev' : '')}" placeholder="https://..."></label>
-      ${fire || !isEdit ? '<label class="t11-muted">API Key（系统凭据库；留空保留）<input id="t11ConnSecret" type="password" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px"></label>' : ''}
+      <div class="t11-cap"><h3>连接配置</h3><p class="t11-muted">密钥只保存在系统凭据库，不会明文保存。</p>
+      <label class="t11-muted">名称<input id="t11ConnName" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px" value="${esc(card ? card.name : '自定义连接器')}"></label>
+      <label class="t11-muted">服务地址（HTTPS 或本机 HTTP）<input id="t11ConnUrl" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px" value="${esc(fire ? 'https://api.firecrawl.dev' : '')}" placeholder="https://..."></label>
+      ${fire || !isEdit ? '<label class="t11-muted">密钥 API Key（存系统凭据库；留空保留）<input id="t11ConnSecret" type="password" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px"></label>' : ''}
       <div class="t11-modal-actions"><button class="t11-btn" id="t11ModalClose">取消</button><button class="t11-btn primary" id="t11ConnSave">保存并测试</button></div></div>`;
     $('.t11-modal-close', modal).onclick = () => closeOverlay(connectorModal);
     $('#t11ModalClose', modal).onclick = () => closeOverlay(connectorModal);
@@ -978,7 +1015,7 @@
         group.type = 'button'; group.className = 't11-conn-group'; group.id = 't11ConnGroup';
         group.setAttribute('aria-label', '已选连接器');
         chip.insertAdjacentElement('afterend', group);
-        group.onclick = openConnectorMenu;
+        group.onclick = (event) => { event.stopPropagation(); openConnectorMenu(group); };
       }
       let skillChip = composer.querySelector('.t11-skill-chip');
       if (!skillChip) {
@@ -996,6 +1033,7 @@
         chip.title = expert.name + ' · 点击清除';
       } else { chip.style.display = 'none'; }
       const selectedConnectors = state.selection.connectorIds
+        .filter((id) => !HIDDEN_CONNECTOR_IDS.has(id))
         .map((id) => (state.app?.connectors || []).find((item) => item.id === id))
         .filter(Boolean);
       if (selectedConnectors.length) {
@@ -1026,7 +1064,7 @@
       { id: 'file', label: '添加文件', icon: ICON.doc, items: [{ name: '从电脑上传' }, { name: '从资料库选择' }, { name: '粘贴图片' }, { name: '添加文件夹' }] },
       { id: 'expert', label: '专家', icon: ICON.robot, items: (state.app?.experts || []).slice(0, 50).map((expert) => ({ name: expert.name, id: expert.id, desc: expert.description, kind: 'expert' })) },
       { id: 'skill', label: '技能', icon: ICON.wand, items: (state.skillView?.skills || []).map((skill) => ({ name: skill.name, id: skill.id, desc: skill.description, kind: 'skill' })) },
-      { id: 'connector', label: '连接器', icon: ICON.link, items: (state.directory?.cards || []).map((card) => ({ name: card.name, id: card.id, desc: card.description, status: card.status, kind: 'connector' })) }
+      { id: 'connector', label: '连接器', icon: ICON.link, items: visibleConnectorCards(state.directory?.cards).map((card) => ({ name: card.name, id: card.id, desc: card.description, status: card.status, kind: 'connector' })) }
     ];
     menu.innerHTML = '';
     for (const group of groups) {
@@ -1083,7 +1121,7 @@
         menu.querySelectorAll('.plus-item').forEach((el) => el.classList.remove('sub-open'));
         if (!was) { item.classList.add('sub-open'); searchInput.focus(); }
       });
-      item.addEventListener('mouseenter', () => { menu.querySelectorAll('.plus-item').forEach((el) => el.classList.remove('sub-open')); renderItems(); });
+      item.addEventListener('mouseenter', () => { menu.querySelectorAll('.plus-item').forEach((el) => el.classList.remove('sub-open')); item.classList.add('sub-open'); renderItems(); });
       renderItems();
       menu.appendChild(item);
     }
@@ -1091,6 +1129,7 @@
     if (!menu.dataset.t11Bound) {
       menu.dataset.t11Bound = '1';
       menu.addEventListener('click', (event) => event.stopPropagation());
+      menu.addEventListener('mouseleave', () => { menu.querySelectorAll('.plus-item.sub-open').forEach((el) => el.classList.remove('sub-open')); });
     }
   }
   function closePlusMenus() { $$('.plus-menu.open').forEach((menu) => menu.classList.remove('open')); }
@@ -1119,17 +1158,16 @@
     } catch (error) { toast(String(error)); }
   }
 
-  async function openConnectorMenu(event) {
-    event.stopPropagation();
-    const button = event.currentTarget;
-    const cards = (state.directory && state.directory.cards) || [];
+  async function openConnectorMenu(anchor) {
+    const button = anchor && anchor.getBoundingClientRect ? anchor : document.querySelector('.composer .t11-conn-group');
+    const cards = visibleConnectorCards(state.directory && state.directory.cards);
     menu.innerHTML = '<div class="t11-tooltip-head">连接器</div><div class="t11-tooltip-list">' + cards.map((card) => {
       const selected = state.selection.connectorIds.includes(card.id);
       const connected = card.status === 'connected';
       const disabled = card.status === 'unavailable' || card.status === 'pending_integration';
       return `<div class="t11-tooltip-row" data-t11-menu-conn="${esc(card.id)}"><span class="mini">${connectorIcon(card.id)}</span><span class="nm">${esc(card.name)}</span>${disabled ? `<span class="linkst">${card.status === 'pending_integration' ? '待接入' : '暂未支持'}</span>` : connected ? `<button class="t11-switch ${selected ? 'on' : ''}" data-t11-menu-switch="${esc(card.id)}" role="switch" aria-checked="${selected}" aria-label="${esc(card.name)}"></button>` : `<span class="linkst">${ICON.link}连接</span>`}</div>`;
     }).join('') + '</div>';
-    const rect = button.getBoundingClientRect();
+    const rect = button ? button.getBoundingClientRect() : { left: 8, top: 340 };
     menu.style.left = Math.max(8, Math.min(window.innerWidth - 300, rect.left)) + 'px';
     menu.style.top = Math.max(8, rect.top - 328) + 'px';
     menu.classList.add('open');
@@ -1141,11 +1179,28 @@
         if (!card) return;
         if (card.status === 'unavailable' || card.status === 'pending_integration') { toast(card.name + ' 暂未支持/待接入'); return; }
         if (card.status !== 'connected') {
-          try { const message = await invoke('connect_connector', { connectorId: id }); state.directory = await invoke('connector_directory'); toast(message || ('已连接「' + card.name + '」')); renderEcoBody(); openConnectorMenu(event); }
-          catch (error) { toast('连接失败：' + String(error)); }
+          const label = row.querySelector('.linkst');
+          if (label) label.textContent = '连接中…';
+          row.style.pointerEvents = 'none';
+          try {
+            const message = await invoke('connect_connector', { connectorId: id });
+            state.directory = await invoke('connector_directory');
+            toast(message || ('已连接「' + card.name + '」'));
+            renderComposerTools();
+            renderEcoBody();
+            openConnectorMenu(document.querySelector('.composer .t11-conn-group'));
+          } catch (error) {
+            state.directory = await invoke('connector_directory').catch(() => state.directory);
+            toast('连接失败：' + String(error));
+            renderComposerTools();
+            renderEcoBody();
+            openConnectorMenu(document.querySelector('.composer .t11-conn-group'));
+          }
           return;
         }
-        const set = new Set(state.selection.connectorIds); set.has(id) ? set.delete(id) : set.add(id); state.selection.connectorIds = Array.from(set); await persistSelection(); renderComposerTools(); renderEcoBody(); openConnectorMenu(event);
+        const set = new Set(state.selection.connectorIds); const on = !set.has(id); on ? set.add(id) : set.delete(id); state.selection.connectorIds = Array.from(set);
+        toast(on ? '已启用「' + card.name + '」' : '已停用「' + card.name + '」');
+        await persistSelection(); renderComposerTools(); renderEcoBody(); openConnectorMenu(document.querySelector('.composer .t11-conn-group'));
       };
     });
     menu.querySelectorAll('[data-t11-menu-switch]').forEach((switchEl) => {
@@ -1153,8 +1208,12 @@
     });
   }
   async function rowToggle(id) {
-    const set = new Set(state.selection.connectorIds); set.has(id) ? set.delete(id) : set.add(id); state.selection.connectorIds = Array.from(set); await persistSelection(); renderComposerTools(); renderEcoBody();
+    const card = (state.directory?.cards || []).find((item) => item.id === id) || (state.app?.connectors || []).find((item) => item.id === id);
+    const set = new Set(state.selection.connectorIds); const on = !set.has(id); on ? set.add(id) : set.delete(id);
+    state.selection.connectorIds = Array.from(set);
     menu.querySelectorAll('[data-t11-menu-switch]').forEach((switchEl) => { if (switchEl.dataset.t11MenuSwitch === id) { switchEl.classList.toggle('on', set.has(id)); switchEl.setAttribute('aria-checked', String(set.has(id))); } });
+    toast(on ? '已启用「' + (card?.name || id) + '」' : '已停用「' + (card?.name || id) + '」');
+    await persistSelection(); renderComposerTools(); renderEcoBody();
   }
 
   function pluginEntries() {
@@ -1204,7 +1263,7 @@
     const suiteNames = ['Superpowers', 'Ponytail', 'ECC 精选', '科研'];
     const suites = suiteNames.map((name) => ({ name, count: packSkills.filter((skill) => skill.category === name || (name === '科研' && ['phreeqc', 'origin-scientific-plot', 'arcgis-pro', 'cad-drafting'].includes(skill.id))).length })).filter((row) => row.count);
     body.innerHTML = `
-      <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>您的插件</h2></div>${yours.length ? `<div class="t11-grid2">${filteredByQuery(yours, query).map(pluginRow).join('')}</div>` : '<div class="t11-empty">还没有安装插件。点击右上「添加」上传插件 manifest。</div>'}</div>
+      <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>您的插件</h2></div>${yours.length ? `<div class="t11-grid2">${filteredByQuery(yours, query).map(pluginRow).join('')}</div>` : '<div class="t11-empty">还没有安装插件。点击右上「添加」上传插件。</div>'}</div>
       <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>最常用</h2></div><div class="t11-muted">没有真实使用量来源时不编造：这里显示已安装插件的真实安装时间与技能数量。</div><div class="t11-grid2">${yours.length ? yours.slice(0, 4).map(pluginRow).join('') : '<div class="t11-empty">暂无</div>'}</div></div>
       <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>热门工作流</h2></div><div class="t11-grid2">${suites.length ? suites.map((suite) => `<div class="t11-skill-row"><span class="t11-skill-icon">${ICON.wand}</span><div class="t11-skill-main"><div class="t11-skill-name">${esc(suite.name)} 工作流</div><div class="t11-skill-desc">内置技能包，真实可启停；Superpowers 管流程、Ponytail 管克制、ECC 管审查安全。</div><div class="t11-skill-meta">${suite.count} 个内置技能</div></div></div>`).join('') : '<div class="t11-empty">暂无</div>'}</div></div>
       <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>热度上升</h2></div><div class="t11-muted">没有真实热度接口，不使用假数据；可在「技能市场」按 skills.sh 真实安装量排序查看。</div></div>
