@@ -1,0 +1,14 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="empty">正在加载产物…</view>
+  <view wx:elif="{{error}}" class="error-box">{{error}}</view>
+  <block wx:else>
+    <view class="hero">
+      <view class="hero-title">{{title}}</view>
+      <view class="hero-desc">{{typeLabel}} · 版本 v{{version}} · 更新于 {{updatedText}}</view>
+    </view>
+    <view wx:if="{{truncated}}" class="notice">内容较长，这里只显示前 64KiB 文本；请在桌面研伴查看全文。</view>
+    <view class="card">
+      <view class="artifact-content pre-wrap">{{content || '（暂无文本内容）'}}</view>
+    </view>
+  </block>
+</view>

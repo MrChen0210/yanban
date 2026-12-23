@@ -5,6 +5,7 @@
 //! 不可达时全部如实报错，绝不伪造登录成功。
 
 use crate::memory_sync::{MemorySyncItem, RemoteMemoryItem};
+use crate::mobile_sync::{MsyncItem, MsyncPull, MsyncPushResult, MtaskList, MtaskUpdateResult};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::future::Future;
@@ -200,6 +201,10 @@ pub trait AuthProvider: Send + Sync {
     fn account_bind_password<'a>(&'a self, access_token: &'a str, account: &'a str, password: &'a str) -> BoxFuture<'a, Result<AuthUser>>;
     fn memory_pull<'a>(&'a self, access_token: &'a str, since_revision: u64) -> BoxFuture<'a, Result<MemoryPull>>;
     fn memory_push<'a>(&'a self, access_token: &'a str, items: Vec<MemorySyncItem>) -> BoxFuture<'a, Result<MemoryPushResult>>;
+    fn msync_push<'a>(&'a self, access_token: &'a str, items: Vec<MsyncItem>) -> BoxFuture<'a, Result<MsyncPushResult>>;
+    fn msync_pull<'a>(&'a self, access_token: &'a str, kinds: Option<Vec<String>>, since_ms: Option<u64>) -> BoxFuture<'a, Result<MsyncPull>>;
+    fn mtask_poll<'a>(&'a self, access_token: &'a str, device: &'a str) -> BoxFuture<'a, Result<MtaskList>>;
+    fn mtask_update<'a>(&'a self, access_token: &'a str, task_id: &'a str, status: &'a str, result: &'a str) -> BoxFuture<'a, Result<MtaskUpdateResult>>;
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -235,6 +240,10 @@ impl AuthProvider for MissingAuthProvider {
     fn account_bind_password<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<AuthUser>> { Box::pin(async { Self::err() }) }
     fn memory_pull<'a>(&'a self, _: &'a str, _: u64) -> BoxFuture<'a, Result<MemoryPull>> { Box::pin(async { Self::err() }) }
     fn memory_push<'a>(&'a self, _: &'a str, _: Vec<MemorySyncItem>) -> BoxFuture<'a, Result<MemoryPushResult>> { Box::pin(async { Self::err() }) }
+    fn msync_push<'a>(&'a self, _: &'a str, _: Vec<MsyncItem>) -> BoxFuture<'a, Result<MsyncPushResult>> { Box::pin(async { Self::err() }) }
+    fn msync_pull<'a>(&'a self, _: &'a str, _: Option<Vec<String>>, _: Option<u64>) -> BoxFuture<'a, Result<MsyncPull>> { Box::pin(async { Self::err() }) }
+    fn mtask_poll<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<MtaskList>> { Box::pin(async { Self::err() }) }
+    fn mtask_update<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<MtaskUpdateResult>> { Box::pin(async { Self::err() }) }
 }
 
 /// 真实 CloudBase HTTP 触发器客户端。
@@ -404,6 +413,37 @@ impl AuthProvider for CloudAuthProvider {
             crate::memory_sync::ensure_payload_safe(&serde_json::to_value(&items).unwrap_or_default())
                 .map_err(|message| AuthError::new(AuthErrorKind::Protocol, message))?;
             self.call_as("memory_push", serde_json::json!({ "items": items }), Some(access_token)).await
+        })
+    }
+    fn msync_push<'a>(&'a self, access_token: &'a str, items: Vec<MsyncItem>) -> BoxFuture<'a, Result<MsyncPushResult>> {
+        Box::pin(async move {
+            self.call_as("msync_push", serde_json::json!({ "items": items }), Some(access_token)).await
+        })
+    }
+    fn msync_pull<'a>(&'a self, access_token: &'a str, kinds: Option<Vec<String>>, since_ms: Option<u64>) -> BoxFuture<'a, Result<MsyncPull>> {
+        Box::pin(async move {
+            let mut payload = serde_json::json!({});
+            if let Some(kinds) = kinds {
+                payload["kinds"] = serde_json::json!(kinds);
+            }
+            if let Some(since_ms) = since_ms {
+                payload["since_ms"] = serde_json::json!(since_ms);
+            }
+            self.call_as("msync_pull", payload, Some(access_token)).await
+        })
+    }
+    fn mtask_poll<'a>(&'a self, access_token: &'a str, device: &'a str) -> BoxFuture<'a, Result<MtaskList>> {
+        Box::pin(async move {
+            self.call_as("mtask_poll", serde_json::json!({ "device": device }), Some(access_token)).await
+        })
+    }
+    fn mtask_update<'a>(&'a self, access_token: &'a str, task_id: &'a str, status: &'a str, result: &'a str) -> BoxFuture<'a, Result<MtaskUpdateResult>> {
+        Box::pin(async move {
+            self.call_as(
+                "mtask_update",
+                serde_json::json!({ "task_id": task_id, "status": status, "result": result }),
+                Some(access_token),
+            ).await
         })
     }
 }

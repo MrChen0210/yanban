@@ -92,7 +92,7 @@ function injectedMock() {
   });
   const APP = {
     version: '1.0.2',
-    project_path: 'C:/Users/ChenYang/WorkBuddy/2026-12-16-09-50-14/yanban',
+    project_path: 'D:/Projects/yanban-latest',
     channels: [
       { id: 'xingchi', name: '星驰 API（直连）', base_url: 'https://api.xingchiapi.com/v1', default_model: 'gpt-6.3-astra', wire_api: 'responses', reasoning_effort: 'max' },
       { id: 'magpie', name: 'Magpie 网关', base_url: 'http://127.0.0.1:3425/v1', default_model: '', wire_api: 'chat', reasoning_effort: null },

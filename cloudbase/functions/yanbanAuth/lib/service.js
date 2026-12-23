@@ -6,6 +6,76 @@ const {
 
 const SYNC_FIELDS = new Set(['sync_id', 'content', 'source', 'level', 'project_id', 'updated_at_ms', 'deleted', 'base_revision']);
 const FORBIDDEN_FIELD_MARKERS = ['password', 'token', 'secret', 'api_key', 'apikey', 'credential', 'openid', 'private_key', 'authorization'];
+const MSYNC_KINDS = new Set(['project', 'conversation', 'artifact', 'device']);
+const MSYNC_ITEM_FIELDS = new Set(['kind', 'sync_id', 'payload', 'updated_at_ms', 'deleted']);
+const MSYNC_MAX_ITEMS = 100;
+const MSYNC_MAX_PAYLOAD_BYTES = 128 * 1024;
+const MTASK_STATUSES = new Set(['running', 'done', 'failed']);
+const MTASK_RESULT_MAX = 16000;
+const MTASK_LIST_SUMMARY_MAX = 2000;
+
+function scanForbiddenKeys(value, path) {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) scanForbiddenKeys(value[i], path + '[' + i + ']');
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  for (const key of Object.keys(value)) {
+    const lower = key.toLowerCase();
+    if (FORBIDDEN_FIELD_MARKERS.some((marker) => lower.includes(marker))) {
+      throw new CloudError('MSYNC_SECRET_FIELD', '同步载荷含禁止的密钥字段：' + key);
+    }
+    scanForbiddenKeys(value[key], path ? path + '.' + key : key);
+  }
+}
+
+function validateMsyncItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new CloudError('MSYNC_ITEM_INVALID', '同步记录格式无效');
+  for (const key of Object.keys(item)) {
+    if (!MSYNC_ITEM_FIELDS.has(key)) throw new CloudError('MSYNC_ITEM_INVALID', '同步记录含未知字段：' + key);
+  }
+  const kind = String(item.kind || '').trim();
+  if (!MSYNC_KINDS.has(kind)) throw new CloudError('MSYNC_KIND_INVALID', '同步类型无效：' + kind);
+  const syncId = requireString(item.sync_id, 'sync_id', 128);
+  if (typeof item.payload !== 'string') throw new CloudError('MSYNC_PAYLOAD_INVALID', '同步载荷必须是 JSON 字符串');
+  if (Buffer.byteLength(item.payload, 'utf8') > MSYNC_MAX_PAYLOAD_BYTES) {
+    throw new CloudError('MSYNC_PAYLOAD_TOO_LARGE', '单条同步载荷超过 128KiB');
+  }
+  let parsed;
+  try { parsed = JSON.parse(item.payload); } catch (error) {
+    throw new CloudError('MSYNC_PAYLOAD_INVALID', '同步载荷不是有效 JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new CloudError('MSYNC_PAYLOAD_INVALID', '同步载荷必须是 JSON 对象');
+  }
+  scanForbiddenKeys(parsed, '');
+  const updatedAt = Number(item.updated_at_ms);
+  if (!Number.isFinite(updatedAt) || updatedAt < 0) throw new CloudError('MSYNC_ITEM_INVALID', 'updated_at_ms 无效');
+  return {
+    kind,
+    sync_id: syncId,
+    payload: item.payload,
+    updated_at_ms: Math.floor(updatedAt),
+    deleted: item.deleted === true
+  };
+}
+
+function publicTask(task) {
+  return {
+    task_id: task.task_id,
+    title: task.title || '',
+    content: task.content || '',
+    project_sync_id: task.project_sync_id || '',
+    status: task.status || 'pending',
+    result: String(task.result == null ? '' : task.result),
+    created_at_ms: Number(task.created_at_ms) || 0,
+    updated_at_ms: Number(task.updated_at_ms) || 0,
+    claimed_at_ms: Number(task.claimed_at_ms) || 0,
+    started_at_ms: Number(task.started_at_ms) || 0,
+    finished_at_ms: Number(task.finished_at_ms) || 0,
+    device: task.device || ''
+  };
+}
 
 function validateSyncItem(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) throw new CloudError('SYNC_FIELD_REJECTED', '同步记录格式无效');
@@ -42,7 +112,7 @@ function publicUser(user) {
     email_verified: Boolean(user.email_verified),
     phone_masked: user.phone_masked || '',
     password_set: Boolean(user.password_hash),
-    wechat_bound: Boolean(user.wechat_openid),
+    wechat_bound: Boolean(user.openid),
     avatar_ref: user.avatar_ref || '',
     avatar_hash: user.avatar_hash || '',
     updated_at_ms: Number(user.updated_at_ms || 0)
@@ -154,6 +224,35 @@ function createService(deps) {
       expires_at_ms: expires
     });
     return { qr_scene: scene, poll_token: pollToken, expires_at_ms: expires, qr_image: qrImage, qr_error: qrError };
+  }
+
+  async function findOrCreateWechatUser(openid) {
+    let user = await store.findUserByOpenid(openid);
+    if (!user) {
+      user = await store.createUser({
+        account: '', password_hash: '', nickname: '微信用户' + String(openid).slice(-4),
+        email: '', email_verified: false, phone_masked: '', openid,
+        avatar_ref: '', avatar_hash: '', memory_revision: 0,
+        created_at_ms: now(), updated_at_ms: now()
+      });
+    }
+    return user;
+  }
+
+  async function wechatLogin(event) {
+    const loginCode = String(event.login_code || event.code || '').trim();
+    if (!loginCode) throw new CloudError('WECHAT_LOGIN_FAILED', '缺少微信登录 code');
+    if (!store.code2session) throw new CloudError('WECHAT_LOGIN_FAILED', '微信登录接口未配置');
+    let wxSession;
+    try { wxSession = await store.code2session(loginCode); }
+    catch (error) {
+      const reason = error && error.message ? error.message : String(error || '');
+      throw new CloudError('WECHAT_LOGIN_FAILED', '微信登录校验失败：' + (reason || '请重试'));
+    }
+    const openid = wxSession && wxSession.openid;
+    if (!openid) throw new CloudError('WECHAT_LOGIN_FAILED', '微信登录校验失败：未取得 openid');
+    const user = await findOrCreateWechatUser(openid);
+    return createSession(user);
   }
 
   async function sceneConfirm(context, event) {
@@ -521,6 +620,127 @@ function createService(deps) {
       cursor: items.reduce((max, item) => Math.max(max, item.event_id), 0)
     };
   }
+  async function msyncPush(token, event) {
+    const { user } = await authenticate(token);
+    if (!Array.isArray(event.items) || event.items.length > MSYNC_MAX_ITEMS) {
+      throw new CloudError('MSYNC_BATCH_INVALID', '同步批次无效（单批最多 100 条）');
+    }
+    const items = event.items.map(validateMsyncItem);
+    const syncedAt = now();
+    const docs = items.map((item) => ({
+      _id: sha256Hex(user._id + '|' + item.kind + '|' + item.sync_id).slice(0, 32),
+      kind: 'msync',
+      sync_kind: item.kind,
+      sync_id: item.sync_id,
+      user_id: user._id,
+      payload: item.payload,
+      updated_at_ms: item.updated_at_ms,
+      deleted: item.deleted,
+      synced_at_ms: syncedAt
+    }));
+    if (docs.length) await store.msyncUpsert(docs);
+    return { accepted: docs.length, synced_at_ms: syncedAt };
+  }
+
+  async function msyncPull(token, event) {
+    const { user } = await authenticate(token);
+    let kinds = null;
+    if (event.kinds != null) {
+      if (!Array.isArray(event.kinds) || event.kinds.length > 8) throw new CloudError('MSYNC_KINDS_INVALID', '同步类型无效');
+      const cleaned = event.kinds.map((value) => String(value || '').trim());
+      for (const kind of cleaned) {
+        if (!MSYNC_KINDS.has(kind)) throw new CloudError('MSYNC_KINDS_INVALID', '同步类型无效：' + kind);
+      }
+      kinds = cleaned;
+    }
+    const since = Number(event.since_ms);
+    if (event.since_ms != null && (!Number.isFinite(since) || since < 0)) {
+      throw new CloudError('MSYNC_SINCE_INVALID', 'since_ms 无效');
+    }
+    const items = await store.msyncPull(user._id, kinds, Number.isFinite(since) ? since : 0);
+    return { items, server_time_ms: now() };
+  }
+
+  function validateTaskTitle(value) {
+    const title = String(value == null ? '' : value).trim();
+    if (!title || title.length > 120 || /[\u0000-\u001f\u007f]/.test(title)) {
+      throw new CloudError('MTASK_TITLE_INVALID', '任务标题须为 1–120 个字符');
+    }
+    return title;
+  }
+
+  function validateTaskContent(value) {
+    const content = String(value == null ? '' : value);
+    if (content.length > 8000) throw new CloudError('MTASK_CONTENT_TOO_LARGE', '任务内容超过 8000 字');
+    if (content.includes('\u0000')) throw new CloudError('MTASK_CONTENT_INVALID', '任务内容包含无效字符');
+    return content;
+  }
+
+  async function mtaskCreate(token, event) {
+    const { user } = await authenticate(token);
+    const title = validateTaskTitle(event.title);
+    const content = validateTaskContent(event.content);
+    const projectSyncId = String(event.project_sync_id == null ? '' : event.project_sync_id).trim().slice(0, 128);
+    const taskId = random(16);
+    const ts = now();
+    const task = {
+      task_id: taskId,
+      title,
+      content,
+      project_sync_id: projectSyncId,
+      status: 'pending',
+      created_at_ms: ts,
+      updated_at_ms: ts,
+      result: '',
+      claimed_at_ms: 0,
+      started_at_ms: 0,
+      finished_at_ms: 0,
+      device: ''
+    };
+    await store.saveTask({ _id: taskId, kind: 'mtask', user_id: user._id, ...task });
+    return { task: publicTask(task) };
+  }
+
+  async function mtaskList(token) {
+    const { user } = await authenticate(token);
+    const docs = await store.listTasks(user._id, 50);
+    return {
+      items: docs.map((doc) => {
+        const task = publicTask(doc);
+        task.result = task.result.slice(0, MTASK_LIST_SUMMARY_MAX);
+        return task;
+      })
+    };
+  }
+
+  async function mtaskPoll(token, event) {
+    const { user } = await authenticate(token);
+    const device = String(event.device == null ? '' : event.device).trim().slice(0, 120);
+    const claimed = await store.mtaskClaimPending(user._id, device, now());
+    return { items: claimed.map(publicTask) };
+  }
+
+  async function mtaskUpdate(token, event) {
+    const { user } = await authenticate(token);
+    const taskId = String(event.task_id == null ? '' : event.task_id).trim();
+    if (!taskId || taskId.length > 64) throw new CloudError('MTASK_NOT_FOUND', '任务不存在');
+    const status = String(event.status || '').trim();
+    if (!MTASK_STATUSES.has(status)) throw new CloudError('MTASK_STATUS_INVALID', '任务状态无效');
+    const result = String(event.result == null ? '' : event.result);
+    if (result.length > MTASK_RESULT_MAX) throw new CloudError('MTASK_RESULT_TOO_LARGE', '任务结果超过 16000 字');
+    const existing = await store.getTask(user._id, taskId);
+    if (!existing) throw new CloudError('MTASK_NOT_FOUND', '任务不存在或不属于当前账号');
+    const ts = now();
+    const patch = { status, result, updated_at_ms: ts };
+    if (status === 'running') {
+      if (!existing.started_at_ms) patch.started_at_ms = ts;
+    } else {
+      patch.finished_at_ms = ts;
+    }
+    await store.updateTask(taskId, patch);
+    return { task: publicTask({ ...existing, ...patch }) };
+  }
+
   const RELAY_BOX = /^[0-9a-f]{32}$/;
   const RELAY_SIDES = new Set(['h', 'c']);
   const RELAY_TTL_MS = 10 * 60 * 1000;
@@ -620,6 +840,13 @@ function createService(deps) {
         case 'share_revoke': data = await shareRevoke(event.token || bearer, event); break;
         case 'share_view': data = await shareView(event); break;
         case 'usage_upload': data = await usageUpload(bearer, event); break;
+        case 'msync_push': data = await msyncPush(bearer, event); break;
+        case 'msync_pull': data = await msyncPull(bearer, event); break;
+        case 'mtask_create': data = await mtaskCreate(bearer, event); break;
+        case 'mtask_list': data = await mtaskList(bearer); break;
+        case 'mtask_poll': data = await mtaskPoll(bearer, event); break;
+        case 'mtask_update': data = await mtaskUpdate(bearer, event); break;
+        case 'wechat_login': data = await wechatLogin(event); break;
         case 'relay_ping': data = await relayPing(event); break;
         case 'relay_put': data = await relayPut(event); break;
         case 'relay_poll': data = await relayPoll(event); break;
@@ -638,4 +865,4 @@ function createService(deps) {
   return { handle, publicUser };
 }
 
-module.exports = { createService, validateSyncItem, publicUser, SYNC_FIELDS };
+module.exports = { createService, validateSyncItem, validateMsyncItem, publicUser, SYNC_FIELDS, MSYNC_KINDS };

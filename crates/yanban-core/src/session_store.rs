@@ -252,6 +252,19 @@ impl DesktopSession {
         Ok(self.lock()?.snapshot())
     }
 
+    /// Lightweight change fingerprint for background sync; avoids cloning messages.
+    pub fn change_signature(&self) -> Result<String, String> {
+        let session = self.lock()?;
+        let mut parts = vec![format!("recent:{}", session.recent.revision)];
+        for project in &session.recent.projects {
+            parts.push(format!("project:{}:{}", project.id, project.updated_at_ms));
+        }
+        for task in &session.data {
+            parts.push(format!("task:{}:{}:{}", task.id, task.updated_at_ms, task.revision));
+        }
+        Ok(crate::crypto::sha256_hex(parts.join("|").as_bytes()))
+    }
+
     pub fn thread(&self, id: u64) -> Result<ThreadView, String> {
         let session = self.lock()?;
         session.thread(id)

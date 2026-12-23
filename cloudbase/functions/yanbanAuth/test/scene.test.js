@@ -11,7 +11,7 @@ test('微信 scene 状态机：待确认 → 已确认 → 已用，过期清晰
   assert.ok(scene.expires_at_ms > Date.now());
   const pending = await ok(service, 'wechat_poll', { qr_scene: scene.qr_scene, poll_token: scene.poll_token });
   assert.equal(pending.status, 'pending');
-  const confirmed = await ok(service, 'wechat_confirm', { qr_scene: scene.qr_scene }, { OPENID: 'openid-test-1' });
+  const confirmed = await ok(service, 'wechat_confirm', { qr_scene: scene.qr_scene, login_code: 'scene-code-1' }, { OPENID: 'openid-scene-code-1' });
   assert.equal(confirmed.status, 'confirmed');
   const poll = await ok(service, 'wechat_poll', { qr_scene: scene.qr_scene, poll_token: scene.poll_token });
   assert.equal(poll.status, 'confirmed');

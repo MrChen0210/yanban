@@ -1,0 +1,35 @@
+<view class="page">
+  <view class="hero">
+    <view class="hero-title">登录研伴账号</view>
+    <view class="hero-desc">与桌面研伴使用同一账号，即可同步项目、对话、产物并派发手机任务。</view>
+  </view>
+
+  <view class="card">
+    <view class="item-title">微信一键登录</view>
+    <view class="item-desc">使用当前微信身份登录；首次登录会自动创建研伴账号。</view>
+    <button class="btn-primary" bindtap="wechatLogin" disabled="{{submitting}}">{{submitting ? '请稍候…' : '微信一键登录'}}</button>
+  </view>
+
+  <view class="card">
+    <view class="row" style="margin-bottom:12rpx">
+      <view class="item-title" style="margin-bottom:0">账号密码</view>
+      <view>
+        <text class="btn-small" data-mode="password" bindtap="switchMode" style="{{mode === 'password' ? 'background:#274B73;color:#ffffff' : ''}}">登录</text>
+        <text class="btn-small" data-mode="register" bindtap="switchMode" style="{{mode === 'register' ? 'background:#274B73;color:#ffffff' : ''}}">注册</text>
+      </view>
+    </view>
+    <view class="field-label">账号</view>
+    <input class="input" data-field="account" value="{{account}}" bindinput="onInput" placeholder="4–64 个字符" maxlength="64" />
+    <view class="field-label">密码</view>
+    <input class="input" data-field="password" value="{{password}}" bindinput="onInput" password="true" placeholder="至少 8 位" maxlength="128" />
+    <block wx:if="{{mode === 'register'}}">
+      <view class="field-label">昵称（可选）</view>
+      <input class="input" data-field="nickname" value="{{nickname}}" bindinput="onInput" placeholder="未填写时使用账号" maxlength="60" />
+    </block>
+    <view wx:if="{{error}}" class="error-box">{{error}}</view>
+    <button wx:if="{{mode === 'password'}}" class="btn-primary" bindtap="submitPassword" disabled="{{submitting}}">{{submitting ? '正在登录…' : '登录'}}</button>
+    <button wx:else class="btn-primary" bindtap="submitRegister" disabled="{{submitting}}">{{submitting ? '正在注册…' : '注册并登录'}}</button>
+  </view>
+
+  <button class="btn-outline" bindtap="backHome">返回首页</button>
+</view>

@@ -1,0 +1,20 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="empty">正在加载对话…</view>
+  <view wx:elif="{{error}}" class="error-box">{{error}}</view>
+  <block wx:else>
+    <view class="hero">
+      <view class="hero-title">{{title}}</view>
+      <view class="hero-desc">只读查看 · 更新于 {{updatedText}}</view>
+    </view>
+    <view wx:if="{{!messages.length}}" class="card empty">这个对话暂时没有消息。</view>
+    <view class="msg msg-{{item.role_class}}" wx:for="{{messages}}" wx:key="key">
+
+      <view class="row">
+        <view class="msg-role">{{item.role_label}}</view>
+        <view class="muted">{{item.time_text}}</view>
+      </view>
+      <view class="msg-content pre-wrap">{{item.content}}</view>
+      <view wx:if="{{item.truncated}}" class="muted" style="margin-top:8rpx">内容较长已截断，请在桌面研伴查看全文。</view>
+    </view>
+  </block>
+</view>

@@ -16,6 +16,16 @@ function createCloudStore(db, cloud) {
     const result = await query.limit(1).get();
     return result.data && result.data[0] ? result.data[0] : null;
   }
+  function updatedCount(result) {
+    if (!result) return 0;
+    if (result.stats) {
+      const value = result.stats.updated != null ? result.stats.updated : result.stats.modified;
+      return Number(value) || 0;
+    }
+    if (result.updated != null) return Number(result.updated) || 0;
+    if (result.updatedCount != null) return Number(result.updatedCount) || 0;
+    return 0;
+  }
   // @cloudbase/node-sdk doc(id).get() returns data as an array ([doc] or []),
   // unlike wx-server-sdk which returns the document object directly.
   function docData(result) {
@@ -134,6 +144,64 @@ function createCloudStore(db, cloud) {
           return usage.doc(_id).set(rest);
         }));
       }
+    },
+    async msyncUpsert(docs) {
+      for (let i = 0; i < docs.length; i += 25) {
+        await Promise.all(docs.slice(i, i + 25).map((doc) => {
+          const { _id, ...rest } = doc;
+          return memories.doc(_id).set(rest);
+        }));
+      }
+    },
+    async msyncPull(userId, kinds, sinceMs) {
+      const where = { user_id: userId, kind: 'msync', deleted: _.neq(true) };
+      if (Array.isArray(kinds) && kinds.length) where.sync_kind = _.in(kinds);
+      if (Number(sinceMs) > 0) where.updated_at_ms = _.gt(Number(sinceMs));
+      const result = await memories.where(where).orderBy('updated_at_ms', 'desc').limit(200).get();
+      return (result.data || []).map((doc) => ({
+        kind: doc.sync_kind,
+        sync_id: doc.sync_id,
+        payload: doc.payload,
+        updated_at_ms: Number(doc.updated_at_ms) || 0
+      }));
+    },
+    async saveTask(doc) {
+      const { _id, ...rest } = doc;
+      await memories.doc(_id).set(rest);
+    },
+    async listTasks(userId, limit) {
+      const result = await memories
+        .where({ user_id: userId, kind: 'mtask' })
+        .orderBy('created_at_ms', 'desc')
+        .limit(limit)
+        .get();
+      return result.data || [];
+    },
+    async getTask(userId, taskId) {
+      return one(memories.where({ _id: taskId, user_id: userId, kind: 'mtask' }));
+    },
+    async mtaskClaimPending(userId, device, nowMs) {
+      const pending = await memories
+        .where({ user_id: userId, kind: 'mtask', status: 'pending' })
+        .orderBy('created_at_ms', 'asc')
+        .limit(20)
+        .get();
+      const claimed = [];
+      for (const doc of (pending.data || [])) {
+        const patch = { status: 'claimed', claimed_at_ms: nowMs, device, updated_at_ms: nowMs };
+        try {
+          const result = await memories
+            .where({ _id: doc._id, user_id: userId, kind: 'mtask', status: 'pending' })
+            .update(patch);
+          if (updatedCount(result) > 0) claimed.push({ ...doc, ...patch });
+        } catch (error) {
+          // Another desktop worker claimed it first; skip without failing the batch.
+        }
+      }
+      return claimed;
+    },
+    async updateTask(taskId, patch) {
+      await memories.doc(taskId).update(patch);
     },
     async code2session(code) {
       const appid = process.env.WECHAT_APPID;

@@ -6,7 +6,7 @@ const { createTestService, ok } = require('./helpers');
 test('微信自动建号未设密码前禁止解绑，绑定账号密码后允许并需二次验证', async () => {
   const { service } = createTestService();
   const scene = await ok(service, 'wechat_scene_create', {});
-  await ok(service, 'wechat_confirm', { qr_scene: scene.qr_scene }, { OPENID: 'openid-profile-1' });
+  await ok(service, 'wechat_confirm', { qr_scene: scene.qr_scene, login_code: 'profile-code-1' }, { OPENID: 'openid-profile-code-1' });
   const poll = await ok(service, 'wechat_poll', { qr_scene: scene.qr_scene, poll_token: scene.poll_token });
   const token = poll.session.access_token;
   const blocked = await service.handle({ action: 'wechat_unbind', access_token: token, account: 'x', password: 'whatever8' }, {});

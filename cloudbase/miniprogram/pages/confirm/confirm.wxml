@@ -32,6 +32,13 @@
       <view class="desc">该登录请求已经完成或失效，请回到电脑端刷新二维码。</view>
     </block>
 
+    <block wx:elif="{{state === 'guide'}}">
+      <view class="logo">研</view>
+      <view class="title">研伴AI助手</view>
+      <view class="desc">这里用于确认桌面研伴的扫码登录。没有登录请求时，可以前往首页查看项目、对话、产物或派发任务。</view>
+      <button class="primary" bindtap="goHome">前往首页</button>
+    </block>
+
     <block wx:else>
       <view class="icon warn">!</view>
       <view class="title">无法确认登录</view>

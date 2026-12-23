@@ -1,0 +1,4 @@
+.picker-value {
+  line-height: 84rpx;
+  color: #1f2a37;
+}

@@ -278,6 +278,10 @@ impl AuthService {
         self.state.lock().ok().and_then(|state| state.as_ref().map(|_| true)).unwrap_or(false)
     }
 
+    pub(crate) fn provider(&self) -> Arc<dyn AuthProvider> {
+        self.provider.clone()
+    }
+
     pub fn endpoint_configured(&self) -> bool {
         self.endpoint_configured && !self.endpoint.trim().is_empty()
     }
@@ -388,7 +392,7 @@ impl AuthService {
         }
     }
 
-    async fn access(&self) -> Result<(String, AuthUser), AuthError> {
+    pub(crate) async fn access(&self) -> Result<(String, AuthUser), AuthError> {
         let snapshot = {
             let state = self.state.lock().map_err(|_| AuthError::new(AuthErrorKind::Other, "认证状态锁不可用"))?;
             state.clone()

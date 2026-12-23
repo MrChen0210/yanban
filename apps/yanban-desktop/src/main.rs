@@ -42,6 +42,7 @@ mod voice_engine;
 mod control_native;
 mod control_stream;
 mod auth_ipc;
+mod mobile_bridge;
 mod credentials;
 mod updates;
 use updates::{update_status, check_update, download_update, install_update};
@@ -348,7 +349,7 @@ fn list_scheduled_tasks(services: tauri::State<'_, Services>) -> Result<Vec<Sche
     Ok(services.eco.snapshot()?.schedules)
 }
 
-fn resolve_channel(services: &Services, channel_id: &str, model: Option<String>, reasoning_effort: Option<String>) -> Result<(String, String, Option<String>), String> {
+pub(crate) fn resolve_channel(services: &Services, channel_id: &str, model: Option<String>, reasoning_effort: Option<String>) -> Result<(String, String, Option<String>), String> {
     let settings = services.executor.models.settings.get().unwrap_or_default();
     let snapshot = services.executor.models.snapshot()?;
     let usable = |id: &str| snapshot.channels.iter().any(|c| c.id == id && c.usable());
@@ -1091,6 +1092,7 @@ fn main() {
                 updates::setup(app.handle(), settings).map_err(std::io::Error::other)?;
             }
             pairing_ipc::setup(app.handle());
+            mobile_bridge::start(app.handle().clone());
             spawn_schedule_runner(app.handle().clone());
             knowledge_ipc::spawn_folder_watcher(app.handle().clone());
             knowledge_ipc::spawn_organizer(app.handle().clone());
@@ -1140,6 +1142,7 @@ fn main() {
             auth_ipc::profile_set_nickname,auth_ipc::profile_email_change,auth_ipc::profile_phone_change,auth_ipc::profile_wechat_unbind,
             auth_ipc::auth_account_bind_password,
             auth_ipc::memory_sync_status,auth_ipc::memory_sync_now,auth_ipc::memory_conflict_resolve,auth_ipc::memory_sync_kick,
+            mobile_bridge::mobile_sync_status,
             auth_ipc::usage_upload_now,auth_ipc::usage_upload_status,
             auth_ipc::onboarding_get,auth_ipc::onboarding_mark,auth_ipc::onboarding_skip,auth_ipc::onboarding_restart,
             knowledge_ipc::knowledge_status,knowledge_ipc::knowledge_extraction_status,knowledge_ipc::knowledge_list,knowledge_ipc::knowledge_search,

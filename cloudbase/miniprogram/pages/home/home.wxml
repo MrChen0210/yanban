@@ -1,0 +1,68 @@
+<view class="page">
+  <view class="hero">
+    <view class="hero-title">研伴 · 手机移动伴侣</view>
+    <view class="hero-desc">在电脑上登录研伴账号后，这里可以查看同步过来的项目、对话和产物，也可以把任务派给电脑上的研伴执行。</view>
+  </view>
+
+  <block wx:if="{{!loggedIn}}">
+    <view class="card">
+      <view class="item-title">能做什么</view>
+      <view class="item-desc">· 同步查看桌面研伴的项目、最近对话和产物</view>
+      <view class="item-desc">· 手机新建任务，交给自己的桌面研伴执行并回看结果</view>
+      <view class="item-desc">· 保留微信扫码登录桌面确认</view>
+      <view class="item-desc">· 小程序本身不生成 AI 内容，所有 AI 任务都在你自己的电脑上运行</view>
+    </view>
+    <button class="btn-primary" data-mode="wechat" bindtap="goLogin">微信登录</button>
+    <button class="btn-outline" data-mode="password" bindtap="goLogin">账号密码登录</button>
+
+    <view class="section-title">
+      <text>功能预览</text>
+      <text class="tag tag-example">示例数据</text>
+    </view>
+    <view class="notice">以下为明确标注的示例数据，仅用于展示界面；登录后显示你的真实同步内容。</view>
+    <view class="card" wx:for="{{exampleProjects}}" wx:key="id">
+      <view class="row">
+        <view class="item-title">{{item.name}}</view>
+        <text class="tag tag-example">示例</text>
+      </view>
+      <view class="item-desc">{{item.description}}</view>
+      <view class="muted" style="margin-top:10rpx">对话 {{item.task_count}} 个</view>
+    </view>
+    <view class="card" wx:for="{{exampleConversations}}" wx:key="sync_id" bindtap="goLogin">
+      <view class="row">
+        <view class="item-title">{{item.title}}</view>
+        <text class="tag tag-example">示例</text>
+      </view>
+      <view class="item-desc">{{item.preview}}</view>
+      <view class="muted" style="margin-top:10rpx">{{item.updated_text}}</view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view wx:if="{{error}}" class="error-box">{{error}}</view>
+    <view wx:if="{{loading}}" class="empty">正在加载同步数据…</view>
+    <block wx:else>
+      <view class="section-title">
+        <text>项目</text>
+        <text class="muted">{{projects.length}} 个</text>
+      </view>
+      <view wx:if="{{!projects.length}}" class="card empty">在桌面研伴登录同一账号后自动同步项目列表。</view>
+      <view class="card" wx:for="{{projects}}" wx:key="sync_id">
+        <view class="item-title">{{item.name}}</view>
+        <view class="item-desc" wx:if="{{item.description}}">{{item.description}}</view>
+        <view class="muted" style="margin-top:10rpx">对话 {{item.task_count}} 个 · 更新于 {{item.updated_text}}</view>
+      </view>
+
+      <view class="section-title">
+        <text>最近对话</text>
+        <text class="muted">{{conversations.length}} 个</text>
+      </view>
+      <view wx:if="{{!conversations.length}}" class="card empty">在桌面研伴登录同一账号后自动同步最近对话。</view>
+      <view class="card" wx:for="{{conversations}}" wx:key="sync_id" data-sync-id="{{item.sync_id}}" bindtap="openConversation">
+        <view class="item-title">{{item.title}}</view>
+        <view class="item-desc">{{item.preview}}</view>
+        <view class="muted" style="margin-top:10rpx">{{item.message_count}} 条消息 · {{item.updated_text}}</view>
+      </view>
+    </block>
+  </block>
+</view>

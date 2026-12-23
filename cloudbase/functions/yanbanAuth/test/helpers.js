@@ -10,10 +10,65 @@ function createMemoryStore() {
   const memories = new Map();
   const shares = new Map();
   const relayFrames = new Map();
+  const msyncs = new Map();
+  const tasks = new Map();
   let relaySeq = 0;
   let userSeq = 0;
   return {
-    users, sessions, scenes, emails, memories, shares, relayFrames,
+    users, sessions, scenes, emails, memories, shares, relayFrames, msyncs, tasks,
+    async code2session(code) {
+      if (!code || code === 'invalid-code') throw new Error('invalid code');
+      return { openid: 'openid-' + code };
+    },
+    async msyncUpsert(docs) {
+      for (const doc of docs) msyncs.set(doc._id, { ...doc });
+    },
+    async msyncPull(userId, kinds, sinceMs) {
+      return Array.from(msyncs.values())
+        .filter((doc) => doc.user_id === userId && doc.kind === 'msync' && doc.deleted !== true)
+        .filter((doc) => !kinds || !kinds.length || kinds.includes(doc.sync_kind))
+        .filter((doc) => !(Number(sinceMs) > 0) || Number(doc.updated_at_ms) > Number(sinceMs))
+        .sort((a, b) => Number(b.updated_at_ms) - Number(a.updated_at_ms))
+        .slice(0, 200)
+        .map((doc) => ({
+          kind: doc.sync_kind,
+          sync_id: doc.sync_id,
+          payload: doc.payload,
+          updated_at_ms: Number(doc.updated_at_ms) || 0
+        }));
+    },
+    async saveTask(doc) {
+      tasks.set(doc._id, { ...doc });
+    },
+    async listTasks(userId, limit) {
+      return Array.from(tasks.values())
+        .filter((doc) => doc.user_id === userId && doc.kind === 'mtask')
+        .sort((a, b) => Number(b.created_at_ms) - Number(a.created_at_ms))
+        .slice(0, limit);
+    },
+    async getTask(userId, taskId) {
+      const task = tasks.get(taskId);
+      return task && task.user_id === userId && task.kind === 'mtask' ? task : null;
+    },
+    async mtaskClaimPending(userId, device, nowMs) {
+      const claimed = [];
+      const pending = Array.from(tasks.values())
+        .filter((doc) => doc.user_id === userId && doc.kind === 'mtask' && doc.status === 'pending')
+        .sort((a, b) => Number(a.created_at_ms) - Number(b.created_at_ms))
+        .slice(0, 20);
+      for (const doc of pending) {
+        doc.status = 'claimed';
+        doc.claimed_at_ms = nowMs;
+        doc.device = device;
+        doc.updated_at_ms = nowMs;
+        claimed.push({ ...doc });
+      }
+      return claimed;
+    },
+    async updateTask(taskId, patch) {
+      const task = tasks.get(taskId);
+      if (task) Object.assign(task, patch);
+    },
     async findUserByAccount(account) {
       for (const user of users.values()) if (user.account && user.account === account) return user;
       return null;

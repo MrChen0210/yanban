@@ -1,0 +1,26 @@
+.msg {
+  border-radius: 22rpx;
+  padding: 22rpx 24rpx;
+  margin-bottom: 18rpx;
+  border: 1rpx solid #e3eaf5;
+  background: #ffffff;
+}
+.msg-user {
+  background: #EEF3FA;
+  border-color: #dbe5f3;
+}
+.msg-error {
+  background: #fdecea;
+  border-color: #f6c9c4;
+}
+.msg-role {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #274B73;
+}
+.msg-content {
+  margin-top: 12rpx;
+  font-size: 27rpx;
+  line-height: 1.75;
+  color: #1f2a37;
+}

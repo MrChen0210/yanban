@@ -1,0 +1,24 @@
+<view class="page">
+  <view class="hero">
+    <view class="hero-title">产物</view>
+    <view class="hero-desc">桌面研伴生成的文档、表格、图表等产物会同步到这里，可只读查看文本内容。</view>
+  </view>
+
+  <block wx:if="{{!loggedIn}}">
+    <view class="card empty">登录并与桌面研伴同步后，这里会显示产物列表。</view>
+    <button class="btn-primary" bindtap="goLogin">去登录</button>
+  </block>
+
+  <block wx:else>
+    <view wx:if="{{error}}" class="error-box">{{error}}</view>
+    <view wx:if="{{loading}}" class="empty">正在加载产物…</view>
+    <view wx:elif="{{!artifacts.length}}" class="card empty">还没有同步到产物。在桌面研伴生成产物并登录同一账号后会自动同步。</view>
+    <view class="card" wx:for="{{artifacts}}" wx:key="sync_id" data-sync-id="{{item.sync_id}}" bindtap="openArtifact">
+      <view class="row">
+        <view class="item-title">{{item.title}}</view>
+        <text class="tag">{{item.type_label}}</text>
+      </view>
+      <view class="muted" style="margin-top:10rpx">版本 v{{item.version}} · 更新于 {{item.updated_text}}<text wx:if="{{item.truncated}}"> · 内容已截断</text></view>
+    </view>
+  </block>
+</view>

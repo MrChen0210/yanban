@@ -1,0 +1,22 @@
+.info-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 14rpx 0;
+  border-bottom: 1rpx solid #eef3fa;
+}
+.info-row:last-child {
+  border-bottom: none;
+}
+.info-label {
+  color: #52687f;
+  font-size: 26rpx;
+  flex-shrink: 0;
+}
+.info-value {
+  color: #1f2a37;
+  font-size: 27rpx;
+  text-align: right;
+  word-break: break-all;
+}

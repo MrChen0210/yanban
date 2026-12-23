@@ -1,0 +1,5 @@
+.artifact-content {
+  font-size: 27rpx;
+  line-height: 1.8;
+  color: #1f2a37;
+}

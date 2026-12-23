@@ -73,6 +73,7 @@ pub mod magpie;
 pub mod muse;
 pub mod auth;
 pub mod memory_sync;
+pub mod mobile_sync;
 pub mod wechat_sync;
 pub mod session;
 pub mod session_store;

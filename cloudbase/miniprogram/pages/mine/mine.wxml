@@ -1,0 +1,61 @@
+<view class="page">
+  <block wx:if="{{!loggedIn}}">
+    <view class="hero">
+      <view class="hero-title">我的</view>
+      <view class="hero-desc">登录研伴账号后可以查看账号信息、桌面设备在线状态，并退出登录。</view>
+    </view>
+    <view class="card empty">当前未登录。</view>
+    <button class="btn-primary" bindtap="goLogin">登录 / 注册</button>
+  </block>
+
+  <block wx:else>
+    <view wx:if="{{error}}" class="error-box">{{error}}</view>
+    <view class="hero">
+      <view class="hero-title">{{user.nickname || '研伴用户'}}</view>
+      <view class="hero-desc">研伴账号 · 与桌面研伴同步使用</view>
+    </view>
+
+    <view class="section-title"><text>账号信息</text></view>
+    <view class="card">
+      <view class="info-row"><text class="info-label">昵称</text><text class="info-value">{{user.nickname}}</text></view>
+      <view class="info-row"><text class="info-label">账号</text><text class="info-value">{{user.account}}</text></view>
+      <view class="info-row"><text class="info-label">微信绑定</text><text class="info-value">{{user.wechat_text}}</text></view>
+    </view>
+    <button class="btn-outline" bindtap="logout" disabled="{{submitting}}">{{submitting ? '正在退出…' : '退出登录'}}</button>
+
+    <view class="section-title"><text>桌面设备</text></view>
+    <view wx:if="{{loading}}" class="card empty">正在读取设备状态…</view>
+    <view wx:elif="{{!device}}" class="card empty">还没有同步到桌面设备。在桌面研伴登录同一账号后，这里会显示在线状态。</view>
+    <view wx:else class="card">
+      <view class="row">
+        <view class="item-title">{{device.name}}</view>
+        <text class="tag {{device.online ? 'tag-done' : 'tag-pending'}}">{{device.status_text}}</text>
+      </view>
+      <view class="item-desc">{{device.platform}} · 研伴 {{device.app_version}}</view>
+      <view class="muted" style="margin-top:10rpx">最近在线：{{device.last_seen_text || '未知'}}（5 分钟内视为在线）</view>
+    </view>
+
+    <view class="section-title"><text>扫码登录桌面</text></view>
+    <view class="card">
+      <view class="item-desc">在桌面研伴的登录页打开「微信登录」，用微信扫描显示的小程序码即可确认登录。确认后会绑定当前微信账号。</view>
+      <button class="btn-outline" bindtap="scanDesktop">扫码确认桌面登录</button>
+      <view class="muted" style="margin-top:12rpx">也可以直接用微信「扫一扫」扫描桌面研伴显示的二维码。</view>
+    </view>
+
+    <view class="section-title"><text>帮助与关于</text></view>
+    <view class="card">
+      <view class="item-title">研伴是什么</view>
+      <view class="item-desc">研伴是本地优先的 AI 工作伙伴。桌面研伴负责真正的模型调用、项目/对话/产物保存和任务执行；这个小程序是手机移动伴侣，用于查看同步内容和派发任务。</view>
+    </view>
+    <view class="card">
+      <view class="item-title">如何同步</view>
+      <view class="item-desc">在桌面研伴和小程序登录同一个研伴账号。桌面研伴会每 5 分钟以及项目、对话、产物变化后自动上行同步；手机首页、产物、我的页面下拉可刷新查看。</view>
+    </view>
+    <view class="card">
+      <view class="item-title">常见问题</view>
+      <view class="item-desc">问：手机任务为什么一直等待？答：需要桌面研伴在线且已配置可用模型；未登录或无模型时任务会保持等待，不会被领取。</view>
+      <view class="item-desc" style="margin-top:10rpx">问：小程序会自己生成 AI 内容吗？答：不会。所有 AI 任务都在你自己的桌面研伴上执行，结果再同步回手机。</view>
+      <view class="item-desc" style="margin-top:10rpx">问：这里会同步密码或密钥吗？答：不会。只同步项目、对话、产物文本和设备基本信息。</view>
+    </view>
+  </block>
+</view>

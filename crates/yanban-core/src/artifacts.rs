@@ -495,6 +495,22 @@ impl ArtifactStore {
         self.view(id)
     }
 
+    /// Lightweight change fingerprint for background sync; never reads content files.
+    pub fn change_signature(&self) -> Result<String, String> {
+        let db = self.db()?;
+        let mut statement = db
+            .prepare("SELECT id, updated_at, COALESCE(deleted_at, 0) FROM artifacts ORDER BY id")
+            .map_err(|_| "读取产物变更指纹失败")?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(format!("{}:{}:{}", row.get::<_, String>(0)?, row.get::<_, u64>(1)?, row.get::<_, i64>(2)?))
+            })
+            .map_err(|_| "读取产物变更指纹失败")?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "读取产物变更指纹失败")?;
+        Ok(crate::crypto::sha256_hex(rows.join("|").as_bytes()))
+    }
+
     pub fn create(
         &self,
         kind: &str,

@@ -17,6 +17,7 @@
   let session = null;
   let avatarData = '';
   let syncStatus = { enabled: true, logged_in: false, syncing: false, last_sync_ms: 0, pending_conflicts: 0, last_error: '' };
+  let mobileStatus = { logged_in: false, syncing: false, last_sync_ms: 0, last_error: '', synced_items: 0, last_poll_ms: 0, last_task_note: '' };
   let wechatActive = false;
   let profileNotice = '';
 
@@ -37,6 +38,14 @@
     if (syncStatus.syncing) return '正在同步…';
     if (syncStatus.last_error) return '同步失败：' + syncStatus.last_error;
     return '已同步 · ' + formatTime(syncStatus.last_sync_ms) + ' · ' + pendingText();
+  }
+
+  function mobileSyncText() {
+    if (!mobileStatus.logged_in) return '登录后自动同步到手机伴侣';
+    if (mobileStatus.last_error) return '手机伴侣同步失败：' + mobileStatus.last_error;
+    const base = '手机伴侣已同步 · ' + formatTime(mobileStatus.last_sync_ms) + '（' + (mobileStatus.synced_items || 0) + ' 项）';
+    const taskNote = mobileStatus.last_task_note ? ' · ' + mobileStatus.last_task_note : '';
+    return base + taskNote;
   }
 
   function avatarHtml(size) {
@@ -185,6 +194,8 @@
       if (window.__task6 && window.__task6.reloadPreferences) await window.__task6.reloadPreferences();
       const sync = await call('memory_sync_status');
       if (sync.ok) syncStatus = sync.value;
+      const mobile = await call('mobile_sync_status');
+      if (mobile.ok) mobileStatus = mobile.value;
       await loadAvatar();
       if (typeof window.selectSettings === 'function' && window.smCurrent) {
         const overlay = $('#settingsOverlay');
@@ -237,6 +248,7 @@
       wbRowHtml('云端记忆' + memInfoHtml('云端长期记忆：登录后与 CloudBase 同步，换电脑登录同一账号可下拉合并；关闭开关只停止同步，不删除云端。'),
         '<span id="task12SyncState" class="task12-sync-state">' + esc(syncStateText()) + '</span>',
         wbSwitchHtml('memCloud', '云端记忆')) +
+      wbRowHtml('手机伴侣同步', '<span id="task12MobileSyncState" class="task12-sync-state">' + esc(mobileSyncText()) + '</span>', '') +
       wbRowHtml('本地记忆与技能' + memInfoHtml('本地记忆与技能：记录在本地的长期成果与约定，智能体在后续任务中遵循。'), '记录有长期价值的项目成果和约定，支持用户级和项目级。', wbSwitchHtml('memLocal', '本地记忆与技能')) +
       wbRowHtml('对话自动入库', '从新对话抽取明确的长期偏好、决定与项目事实；冲突会标为待确认，不静默覆盖。', '<button class="wb-switch" id="task6KnAuto" role="switch" aria-checked="true" aria-label="对话自动入库"></button>') +
       '</div>' +
@@ -345,6 +357,8 @@
   function paintMemoryStatus(root) {
     const state = $('#task12SyncState', root || document);
     if (state) state.textContent = syncStateText();
+    const mobileState = $('#task12MobileSyncState', root || document);
+    if (mobileState) mobileState.textContent = mobileSyncText();
     const badge = $('#task12PendingBadge', root || document);
     if (badge) badge.textContent = pendingText();
   }
@@ -352,6 +366,8 @@
   async function refreshSyncStatus() {
     const result = await call('memory_sync_status');
     if (result.ok) syncStatus = result.value;
+    const mobile = await call('mobile_sync_status');
+    if (mobile.ok) mobileStatus = mobile.value;
     paintMemoryStatus();
     return syncStatus;
   }

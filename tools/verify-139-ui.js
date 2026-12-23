@@ -1,0 +1,642 @@
+/*
+ * Task 139B real GUI verification: launches the 1.3.9 desktop build with an
+ * isolated data dir, drives WebView2 over CDP, captures screenshots into verify139/
+ * and writes verify139/verify-result.json.
+ */
+'use strict';
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { spawn, execSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const EXE = process.env.YANBAN_EXE || path.join(ROOT, 'target', 'release', 'yanban-desktop.exe');
+const DATA = 'D:\\Temp\\yanban139-verify-data';
+const OUT = path.join(ROOT, 'verify139');
+const GIT_DIR = 'D:\\Temp\\yanban139-git';
+const PORT = '9389';
+const RESULT = path.join(OUT, 'verify-result.json');
+const WATCHDOG_MS = Number(process.env.YANBAN_VERIFY_TIMEOUT_MS || 600000);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const checks = [];
+const screenshots = [];
+let proc = null;
+let page = null;
+
+function killApps() {
+  try { execSync('taskkill /IM yanban-desktop.exe /T /F', { stdio: 'ignore' }); } catch (error) { /* none */ }
+  proc = null;
+}
+const watchdog = setTimeout(() => {
+  finish(false, 'watchdog timeout');
+}, WATCHDOG_MS);
+watchdog.unref();
+process.on('exit', killApps);
+process.on('SIGINT', () => finish(false, 'SIGINT'));
+process.on('SIGTERM', () => finish(false, 'SIGTERM'));
+
+function finish(ok, error) {
+  try {
+    fs.mkdirSync(OUT, { recursive: true });
+    fs.writeFileSync(RESULT, JSON.stringify({ ok, error: error || null, checks, screenshots, finished_at: new Date().toISOString() }, null, 2), 'utf8');
+  } catch (e) { /* ignore */ }
+  killApps();
+  process.exit(ok ? 0 : 1);
+}
+
+function record(name, ok, detail) {
+  checks.push({ name, ok: Boolean(ok), detail: detail === undefined ? null : detail });
+  console.log((ok ? 'PASS ' : 'FAIL ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : ''));
+}
+function check(name, truth, detail) {
+  if (!truth) throw new Error(name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : ''));
+  record(name, true, detail);
+}
+
+function getJson(url) {
+  return new Promise((resolve, reject) => {
+    const request = http.get(url, { timeout: 5000 }, (res) => {
+      let data = '';
+      res.on('data', (chunk) => (data += chunk));
+      res.on('end', () => { try { resolve(JSON.parse(data)); } catch (error) { reject(error); } });
+    });
+    request.on('timeout', () => request.destroy(new Error('request timeout')));
+    request.on('error', reject);
+  });
+}
+async function waitPage(timeoutMs = 90000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const pages = await getJson('http://127.0.0.1:' + PORT + '/json');
+      const found = pages.find((item) => item.type === 'page');
+      if (found) return found;
+    } catch (error) { /* not up */ }
+    await sleep(400);
+  }
+  throw new Error('WebView2 debug endpoint did not become ready');
+}
+async function connect() {
+  const info = await waitPage();
+  const ws = new WebSocket(info.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  let nextId = 0;
+  const pending = new Map();
+  ws.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id && pending.has(message.id)) {
+      const waiter = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) waiter.reject(new Error(JSON.stringify(message.error)));
+      else waiter.resolve(message.result);
+    }
+  };
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  await send('Runtime.enable');
+  await send('Page.enable');
+  const evaluate = async (expression) => {
+    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || 'page eval failed');
+    return result.result.value;
+  };
+  const screenshot = async (file) => {
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
+  };
+  return { ws, send, evaluate, screenshot };
+}
+
+(async () => {
+  killApps();
+  fs.rmSync(DATA, { recursive: true, force: true });
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.rmSync(GIT_DIR, { recursive: true, force: true });
+  fs.mkdirSync(GIT_DIR, { recursive: true });
+  fs.writeFileSync(path.join(GIT_DIR, 'README.md'), '# yanban137 connector test\n', 'utf8');
+  try {
+    execSync('git init && git config user.email test@example.com && git config user.name test && git add . && git commit -m init', { cwd: GIT_DIR, stdio: 'ignore' });
+  } catch (e) { /* git connector test will report */ }
+
+  proc = spawn(EXE, [], {
+    detached: true,
+    windowsHide: true,
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      YANBAN_DATA_DIR: DATA,
+      YANBAN_WEBVIEW_DEBUG_PORT: PORT,
+      YANBAN_AUTH_ENDPOINT: 'http://127.0.0.1:1'
+    }
+  });
+  proc.unref();
+
+  page = await connect();
+  const evaluate = page.evaluate;
+  const sleepMs = sleep;
+  const ipc = async (cmd, args = {}) => {
+    const payload = await evaluate(`window.__TAURI__.core.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((value) => ({ ok: true, value })).catch((error) => ({ ok: false, error: String(error) }))`);
+    if (!payload.ok) throw new Error(cmd + ': ' + payload.error);
+    return payload.value;
+  };
+  const waitFor = async (expression, timeoutMs, label) => {
+    const start = Date.now();
+    let last = null;
+    while (Date.now() - start < timeoutMs) {
+      try { last = await evaluate(expression); if (last) return last; } catch (error) { last = String(error); }
+      await sleepMs(250);
+    }
+    throw new Error('timeout waiting for ' + label + ': ' + JSON.stringify(last));
+  };
+  const dismissOverlays = async () => {
+    await evaluate(`(() => {
+      if (window.__t12 && window.__t12.closeLogin) { try { window.__t12.closeLogin(); } catch (e) {} }
+      ['loginOverlay','asstGuideOverlay','setupOverlay','changelogOverlay','settingsOverlay','confirmOverlay','projOverlay','provOverlay','plugOverlay'].forEach((id) => {
+        const n = document.getElementById(id); if (n) n.classList.remove('open');
+      });
+      document.querySelectorAll('.t11-overlay.open').forEach((n) => n.classList.remove('open'));
+      const rm = document.getElementById('recentMenu'); if (rm) rm.classList.remove('open');
+      const sm = document.getElementById('settingsMenu'); if (sm) sm.classList.remove('open');
+      return true;
+    })()`);
+    await sleepMs(250);
+  };
+  const shot = async (name) => {
+    const file = path.join(OUT, name);
+    await page.screenshot(file);
+    screenshots.push(name);
+    return file;
+  };
+  const click = async (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+  const overflow = async (label) => {
+    const bad = await evaluate(`(() => {
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const bad = [];
+      const selectors = ['#settingsOverlay.open .sm-main', '#t11EcoPage.on', '#t11PluginsPage.on', '#knowledgePage.on', '#t20AllPage.on', '#projectsPage.on', '#artifactsPage.on', '#home', '#usagePanel.open', '#browserPanel.open', '#loginOverlay.open'];
+      let scope = null;
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (el && el.getClientRects().length) { scope = el; break; }
+      }
+      if (!scope) scope = document.body;
+      const nodes = scope.querySelectorAll('h1,h2,h3,p,button,span,label,div,article,li');
+      for (const el of nodes) {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const style = getComputedStyle(el);
+        if (style.visibility === 'hidden' || style.display === 'none') continue;
+        if (el.closest('.plus-sub') || el.closest('.usage-panel') || el.closest('.t11-tooltip-menu')) continue;
+        if (r.right > vw + 1.5 || r.left < -1.5) {
+          bad.push({ kind: 'viewport', tag: el.tagName, cls: String(el.className || '').slice(0, 40), text: (el.textContent || '').trim().slice(0, 30), left: Math.round(r.left), right: Math.round(r.right) });
+        }
+        if (bad.length >= 12) break;
+      }
+      return bad;
+    })()`);
+    record('布局不溢出：' + label, bad.length === 0, bad);
+    return bad;
+  };
+
+  await waitFor('!!(window.__TAURI__ && window.__TAURI__.core && window.__t11 && window.__t20OpenAll && document.getElementById("home"))', 120000, 'app ready');
+  await sleepMs(2500);
+  await dismissOverlays();
+  await sleepMs(800);
+
+  /* ---- 1. 标题与版本 / 隐私默认值 ---- */
+  const docTitle = await evaluate('document.title');
+  check('标题为「研伴 1.3.9」', /研伴\s*1\.3\.9/.test(docTitle), docTitle);
+  const appState = await ipc('app_state');
+  check('app_state 版本 1.3.9', appState.version === '1.3.9', appState.version);
+  const brand = await evaluate('document.getElementById("brandVersion")?.textContent');
+  check('侧栏版本显示 1.3.9', String(brand).includes('1.3.9'), brand);
+  const prefs = await ipc('preferences_get');
+  check('隐私默认值：昵称为空', prefs.nickname === '', prefs.nickname);
+  check('隐私默认值：称呼为空', prefs.pers_call === '', prefs.pers_call);
+  check('隐私默认值：助手名=研伴', prefs.pers_name === '研伴', prefs.pers_name);
+
+  /* ---- 2. 云端配对中继 ---- */
+  const pairingStatus = await ipc('pairing_status');
+  check('默认中继为 CloudBase HTTPS', String(pairingStatus.default_relay || '').startsWith('https://') && String(pairingStatus.default_relay).includes('/yanbanAuth'), pairingStatus.default_relay);
+  const offer = await ipc('pairing_begin', { relay: null });
+  check('默认接入地址为云端地址', String(offer.connect_address || '').startsWith('https://'), offer.connect_address);
+  check('接入提示词含云端地址且不含配对码', String(offer.instruction || '').includes(offer.connect_address) && !String(offer.instruction || '').includes(offer.code), offer.instruction);
+  const localOffer = await ipc('pairing_begin', { relay: '127.0.0.1:3472' });
+  check('本地同机备选仍可用', localOffer.connect_address === '127.0.0.1:3472', localOffer.connect_address);
+  await ipc('pairing_clear', { unbind: false });
+
+  /* ---- 3. 导出命令（默认位置，验证 zip 真实落盘） ---- */
+  const export1 = await ipc('data_export');
+  check('data_export 生成真实 zip', fs.existsSync(export1) && export1.toLowerCase().endsWith('.zip'), export1);
+  const export2 = await ipc('data_export_full');
+  check('data_export_full 生成真实 zip', fs.existsSync(export2) && export2.toLowerCase().endsWith('.zip'), export2);
+
+  /* ---- 3b. 项目 / 知识库 / 产物 完成链路 ---- */
+  try {
+    const created = await ipc('project_create', { name: '验证项目139', description: '1.3.9 验证', instructions: '回答简洁' });
+    const project = created.project || created;
+    const projectId = project.id;
+    const list = await ipc('project_list');
+    check('项目创建到列表可用', Boolean(projectId) && Array.isArray(list) && list.some((p) => p.id === projectId), { projectId, count: list.length });
+    if (projectId) await ipc('project_delete', { id: projectId });
+  } catch (error) {
+    record('项目创建到列表可用', false, String(error));
+  }
+  try {
+    const item = await ipc('knowledge_add_item', { name: '139验证条目', content: '研伴 1.3.9 知识库验证内容：本地检索应命中这一条。', level: 'user', projectId: null });
+    const itemId = item.item_id || item.itemId || item.id;
+    const result = await ipc('knowledge_search', { query: '知识库验证', limit: 5, projectId: null, includeConversation: false });
+    const hits = result.hits || result.results || [];
+    check('知识条目添加后可搜索', Boolean(itemId) && hits.length > 0, { itemId, hits: hits.length });
+    if (itemId) await ipc('knowledge_delete_item', { itemId });
+  } catch (error) {
+    record('知识条目添加后可搜索', false, String(error));
+  }
+  try {
+    const art = await ipc('artifact_create', { kind: 'doc', title: '139验证产物', content: '# 验证\n研伴 1.3.9 产物导出验证', sourceConversationId: null, sourceMessageSeq: null, note: '验证' });
+    const artifactId = art.id || (art.artifact && art.artifact.id);
+    const outPath = path.join(DATA, 'artifact-137.md');
+    await ipc('artifact_export_to', { artifactId, format: 'md', version: null, path: outPath });
+    check('产物创建到导出真实落盘', Boolean(artifactId) && fs.existsSync(outPath) && fs.statSync(outPath).size > 0, outPath);
+    if (artifactId) await ipc('artifact_delete', { artifactId });
+  } catch (error) {
+    record('产物创建到导出真实落盘', false, String(error));
+  }
+
+  /* ---- 4. 扩展安装包准备与心跳状态 ---- */
+  const ext = await ipc('extension_prepare');
+  check('扩展安装包已准备到本机', fs.existsSync(path.join(ext.path, 'manifest.json')) && fs.existsSync(path.join(ext.path, 'background.js')), ext.path);
+  const extStatus = await ipc('extension_status');
+  check('扩展心跳状态为真实未连接', Array.isArray(extStatus.rows) && extStatus.rows.every((r) => r.connected === false), extStatus.rows);
+
+  /* ---- 5. 首页 / 模型选择 / 加号菜单 / 连接器交互 ---- */
+  await evaluate('window.setActiveNav && window.setActiveNav("new"); window.showView && window.showView("home");');
+  await sleepMs(500);
+  await shot('01-home.png');
+  await overflow('首页');
+  const homeText = await evaluate('document.getElementById("home")?.innerText || ""');
+  check('首页文案正常（无占位/乱码）', homeText.includes('今天，想一起完成什么') && !/占位|undefined|null/.test(homeText), homeText.slice(0, 80));
+
+  await click('#homeControls .ctrl.model');
+  await sleepMs(600);
+  const pickerOpen = await evaluate('!!document.querySelector("#homeControls .mpop.open")');
+  check('模型选择弹窗可打开', pickerOpen);
+  const rail = await evaluate(`(() => {
+    const rail = document.querySelector('#homeControls .mrail');
+    if (!rail) return { count: 0, keys: [] };
+    const buttons = Array.from(rail.querySelectorAll('button'));
+    return { count: buttons.length, keys: buttons.map((b) => b.dataset.browse || b.getAttribute('aria-label') || b.title || '').slice(0, 12) };
+  })()`);
+  await shot('02-model-picker.png');
+  check('模型窗口只显示实际通道', rail.count > 0, rail);
+  await evaluate('document.querySelector("#homeControls .ctrl.model")?.click()');
+  await sleepMs(250);
+
+  await click('.plus-btn');
+  await sleepMs(400);
+  const plusOpen = await evaluate('document.querySelector(".plus-menu.open") !== null');
+  check('加号菜单可打开', plusOpen);
+  await shot('03-plus-menu.png');
+  const hoverOk = await evaluate(`(() => {
+    const menu = document.querySelector('.plus-menu.open');
+    const items = Array.from(menu.querySelectorAll('.plus-item'));
+    const conn = items.find((el) => el.textContent.includes('连接器'));
+    if (!conn) return { ok: false, reason: 'no connector item' };
+    conn.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+    const sub = conn.querySelector('.plus-sub');
+    const visible = getComputedStyle(sub).display !== 'none';
+    return { ok: visible && conn.classList.contains('sub-open'), display: getComputedStyle(sub).display };
+  })()`);
+  check('悬停展开连接器子菜单无延迟', hoverOk.ok, hoverOk);
+  await shot('04-plus-connector-submenu.png');
+  const filterCheck = await evaluate(`(() => {
+    const conn = Array.from(document.querySelectorAll('.plus-menu.open .plus-item')).find((el) => el.textContent.includes('连接器'));
+    const input = conn.querySelector('.plus-sub-search input');
+    const list = conn.querySelector('.plus-sub-list');
+    const before = list.children.length;
+    input.value = 'Git';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const after = list.children.length;
+    const texts = Array.from(list.children).map((el) => el.textContent);
+    return { before, after, texts: texts.slice(0, 3) };
+  })()`);
+  check('连接器搜索即时过滤', filterCheck.after <= filterCheck.before && filterCheck.after > 0 && filterCheck.texts.every((t) => /git/i.test(t)), filterCheck);
+  const esc1 = await evaluate(`(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const menu = document.querySelector('.plus-menu.open');
+    const anySub = menu && menu.querySelector('.plus-item.sub-open');
+    return { menuOpen: !!menu, subOpen: !!anySub };
+  })()`);
+  await sleepMs(200);
+  const esc2 = await evaluate(`(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return { menuOpen: !!document.querySelector('.plus-menu.open') };
+  })()`);
+  check('Esc 逐级关闭子菜单与菜单', esc1.menuOpen && !esc1.subOpen && !esc2.menuOpen, { esc1, esc2 });
+  await click('.plus-btn');
+  await sleepMs(250);
+  await evaluate('document.body.click()');
+  await sleepMs(200);
+  const outsideClosed = await evaluate('document.querySelector(".plus-menu.open") === null');
+  record('点击菜单外部可关闭', outsideClosed);
+
+  /* ---- 6. 全部对话 ---- */
+  await evaluate('window.__t20OpenAll && window.__t20OpenAll()');
+  await sleepMs(700);
+  const allOpen = await evaluate('document.getElementById("t20AllPage")?.classList.contains("open")');
+  check('全部对话页可打开', allOpen);
+  await shot('05-all-conversations.png');
+  await overflow('全部对话');
+  await click('#t20AllClose');
+  await sleepMs(300);
+
+  /* ---- 7. 项目 ---- */
+  await click('.nav-item[data-id="projects"] .nav-main') || await click('.nav-item[data-id="projects"]');
+  await sleepMs(600);
+  const projOpen = await evaluate('document.getElementById("projectsPage").classList.contains("on")');
+  check('项目页可打开', projOpen);
+  await shot('06-projects.png');
+  await overflow('项目');
+  await click('#projNewBtn');
+  await sleepMs(300);
+  const projModal = await evaluate('document.getElementById("projOverlay").classList.contains("open")');
+  check('新建项目弹窗可打开', projModal);
+  await shot('07-project-new-modal.png');
+  const projX = await evaluate('(() => { const b = document.getElementById("projCloseX"); if (!b) return { ok: false }; b.click(); return { ok: !document.getElementById("projOverlay").classList.contains("open") }; })()');
+  check('新建项目弹窗 X 可关闭', projX.ok, projX);
+
+  /* ---- 8. 知识库 ---- */
+  await click('.nav-item[data-id="library"]');
+  await sleepMs(900);
+  const knOpen = await evaluate('document.getElementById("knowledgePage")?.classList.contains("on")');
+  check('知识库页可打开', knOpen);
+  const knText = await evaluate('document.getElementById("knowledgePage")?.innerText || ""');
+  check('知识库文案为中文可读（无乱码）', knText.includes('知识库') && !/\uFFFD/.test(knText), knText.slice(0, 120));
+  await shot('08-knowledge.png');
+  await overflow('知识库');
+
+  /* ---- 9. 插件三页（专家 / 技能 / 连接器）+ 插件页 ---- */
+  await evaluate('window.__t11OpenEco ? window.__t11OpenEco("expert") : window.openPlugins && window.openPlugins("expert")');
+  await sleepMs(1200);
+  const ecoVisible = await evaluate('document.getElementById("t11EcoPage")?.classList.contains("on")');
+  check('插件-专家页可打开', ecoVisible);
+  await shot('09-plugins-eco-experts.png');
+  await overflow('插件-专家');
+  await click('[data-t11-tab="skill"]');
+  await sleepMs(500);
+  await shot('10-plugins-eco-skills.png');
+  await overflow('插件-技能');
+  await click('[data-t11-tab="connector"]');
+  await sleepMs(500);
+  await shot('11-plugins-eco-connectors.png');
+  await overflow('插件-连接器');
+  const connText = await evaluate('document.getElementById("t11EcoBody")?.innerText || ""');
+  check('连接器页不显示本地文件', !/本地文件/.test(connText), connText.slice(0, 120));
+  // 真实连接流程 + 开关即时生效 + toast
+  try {
+    await ipc('save_connector', { config: { id: 'git', name: 'Git', transport: 'git', command: '', args: [], url: '', env_refs: {}, auth_ref: null, root: GIT_DIR, public_only: false, timeout_ms: 15000 } });
+    await evaluate('window.__t11.loadApp()');
+    await sleepMs(700);
+    const rowClicked = await evaluate(`(() => { const row = document.querySelector('[data-t11-connector="git"]'); if (!row) return false; row.click(); return true; })()`);
+    await sleepMs(400);
+    const modalOpen = await evaluate('document.getElementById("t11ConnectorModal")?.classList.contains("open")');
+    const modalX = await evaluate(`(() => { const b = document.querySelector('#t11ConnectorModal .t11-modal-close'); if (!b) return false; b.click(); return !document.getElementById('t11ConnectorModal').classList.contains('open'); })()`);
+    record('连接器弹窗 X 可关闭', modalX);
+    await evaluate(`(() => { const row = document.querySelector('[data-t11-connector="git"]'); if (row) row.click(); return true; })()`);
+    await sleepMs(350);
+    const clickedConnect = await evaluate(`(() => { const b = document.getElementById('t11ConnConnect'); if (!b) return false; b.click(); return true; })()`);
+    const connectingText = await evaluate(`document.getElementById('t11ConnConnect')?.textContent || ''`);
+    let connected = false;
+    for (let i = 0; i < 30; i++) {
+      await sleepMs(400);
+      connected = await evaluate(`(() => { const b = document.querySelector('[data-t11-conn-switch="git"]'); return !!b && b.classList.contains('on'); })()`);
+      if (connected) break;
+    }
+    check('未连接点击进入连接流程有状态反馈', rowClicked && modalOpen && clickedConnect && /连接中/.test(connectingText) && connected, { rowClicked, modalOpen, clickedConnect, connectingText, connected });
+    await shot('12a-connector-connected.png');
+    const clickedSwitch = await evaluate(`(() => { const b = document.querySelector('[data-t11-conn-switch="git"]'); if (!b) return false; b.click(); return { clicked: true, aria: b.getAttribute('aria-checked'), on: b.classList.contains('on') }; })()`);
+    await sleepMs(150);
+    const toastAfter = await evaluate(`(() => ({ text: document.getElementById('toast')?.textContent || '', shown: document.getElementById('toast')?.classList.contains('show') }))()`);
+    await sleepMs(800);
+    const offState = await evaluate(`(() => { const b = document.querySelector('[data-t11-conn-switch="git"]'); return b ? { on: b.classList.contains('on'), aria: b.getAttribute('aria-checked') } : null; })()`);
+    check('连接器开关即时生效并有 toast', clickedSwitch && toastAfter.shown && /已停用|正在启用|已启用/.test(toastAfter.text) && offState && offState.on === false, { clickedSwitch, toastAfter, offState });
+    await shot('12b-connector-toggle-toast.png');
+  } catch (error) {
+    record('连接器连接与开关交互', false, String(error));
+  }
+  await click('#t11OpenPluginPage');
+  await sleepMs(700);
+  const plugVisible = await evaluate('document.getElementById("t11PluginsPage")?.classList.contains("on")');
+  check('插件主页可打开', plugVisible);
+  await shot('12-plugins-page.png');
+  await overflow('插件主页');
+
+  /* ---- 10. 产物 ---- */
+  await click('.nav-item[data-id="artifacts"]');
+  await sleepMs(900);
+  const artOpen = await evaluate('document.getElementById("artifactsPage").classList.contains("on")');
+  check('产物页可打开', artOpen);
+  await shot('13-artifacts.png');
+  await overflow('产物');
+
+  /* ---- 11. 设置各页 ---- */
+  await evaluate('window.openSettingsModal ? window.openSettingsModal("general") : (document.getElementById("settingsOverlay").classList.add("open"), true)');
+  await sleepMs(700);
+  const settingsOpen = await evaluate('document.getElementById("settingsOverlay").classList.contains("open")');
+  check('设置弹窗可打开', settingsOpen);
+  const pages = [
+    ['general', '14-settings-general.png', '设置-通用'],
+    ['account', '15-settings-account.png', '设置-我的页面'],
+    ['appearance', '16-settings-appearance.png', '设置-外观'],
+    ['personal', '17-settings-personal.png', '设置-个性化'],
+    ['memory', '18-settings-memory.png', '设置-长期记忆'],
+    ['agent', '19-settings-agent.png', '设置-智能体'],
+    ['providers', '20-settings-providers.png', '设置-模型'],
+    ['assistant', '21-settings-assistant.png', '设置-助理'],
+    ['browser', '22-settings-browser.png', '设置-浏览器'],
+    ['devices', '23-settings-devices.png', '设置-设备连接'],
+    ['flow', '24-settings-flow.png', '设置-对话流'],
+    ['data', '25-settings-data.png', '设置-数据管理'],
+    ['about', '26-settings-about.png', '设置-关于'],
+    ['help', '27-settings-help.png', '设置-获取帮助']
+  ];
+  for (const [id, file, label] of pages) {
+    const okNav = await evaluate(`(() => { const b = document.querySelector('#settingsNav .sm-item[data-id="${id}"]'); if (!b) return false; b.click(); return true; })()`);
+    await sleepMs(id === 'assistant' || id === 'providers' || id === 'browser' ? 1200 : 450);
+    const mainText = await evaluate('document.getElementById("settingsMain")?.innerText || ""');
+    check(label + ' 可切换且有内容', okNav && mainText.trim().length > 0, { nav: okNav, len: mainText.length });
+    await shot(file);
+    await overflow(label);
+  }
+  // 设置搜索即时过滤
+  const settingsFilter = await evaluate(`(() => {
+    const input = document.getElementById('settingsSearch');
+    const before = document.querySelectorAll('#settingsNav .sm-item').length;
+    input.value = '外观'; input.dispatchEvent(new Event('input', { bubbles: true }));
+    const visible = Array.from(document.querySelectorAll('#settingsNav .sm-item')).filter((el) => el.style.display !== 'none').length;
+    input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
+    return { before, visible };
+  })()`);
+  check('设置搜索即时过滤', settingsFilter.visible > 0 && settingsFilter.visible < settingsFilter.before, settingsFilter);
+  // 关闭设置弹窗 X
+  const settingsClosed = await evaluate('(() => { document.getElementById("settingsClose").click(); return !document.getElementById("settingsOverlay").classList.contains("open"); })()');
+  check('设置弹窗 X 可关闭', settingsClosed);
+
+  /* ---- 12. 用量面板 ---- */
+  await evaluate('document.getElementById("usageBtn")?.click()');
+  await sleepMs(900);
+  const usageOpen = await evaluate('document.getElementById("usagePanel")?.classList.contains("open")');
+  check('用量面板可打开', usageOpen);
+  await shot('28-usage-panel.png');
+  await evaluate('document.getElementById("usageBtn")?.click()');
+
+  /* ---- 13. 登录引导与关闭弹窗 X ---- */
+  await evaluate('(() => { const o = document.getElementById("loginOverlay"); if (o) o.classList.add("open"); return true; })()');
+  await sleepMs(500);
+  const loginVisible = await evaluate('document.getElementById("loginOverlay").classList.contains("open")');
+  check('登录引导可显示', loginVisible);
+  await shot('29-login-guide.png');
+  const loginClosed = await evaluate('(() => { document.getElementById("loginClose").click(); return !document.getElementById("loginOverlay").classList.contains("open"); })()');
+  check('登录引导 X 可关闭', loginClosed);
+  await dismissOverlays();
+
+  /* ---- 14. 删除确认弹窗 X ---- */
+  await evaluate('(() => { document.getElementById("confirmTitle").textContent = "删除对话？"; document.getElementById("confirmText").textContent = "确认删除后不可恢复。"; document.getElementById("confirmOverlay").classList.add("open"); return true; })()');
+  await sleepMs(300);
+  await shot('30-confirm-dialog.png');
+  const confirmClosed = await evaluate('(() => { const x = document.getElementById("confirmClose"); if (!x) return { ok: false, reason: "no X" }; x.click(); return { ok: !document.getElementById("confirmOverlay").classList.contains("open") }; })()');
+  check('确认弹窗 X 可关闭', confirmClosed.ok, confirmClosed);
+
+  /* ---- 15. 浏览器面板 ---- */
+  try {
+    await evaluate('window.__yanbanBrowserPanel && window.__yanbanBrowserPanel.open()');
+    await sleepMs(1500);
+    const bp = await evaluate('(() => { const p = document.getElementById("browserPanel"); return { exists: !!p, open: !!p && p.classList.contains("open"), rect: p ? p.getBoundingClientRect().toJSON() : null }; })()');
+    check('浏览器面板可打开', bp.exists && bp.open, bp);
+    await shot('31-browser-panel.png');
+    await evaluate('window.__yanbanBrowserPanel && window.__yanbanBrowserPanel.close()');
+  } catch (error) {
+    record('浏览器面板可打开', false, String(error));
+  }
+
+  /* ---- 16. 配对页显示云端地址 ---- */
+  try {
+    await evaluate('window.openSettingsModal("assistant")');
+    await sleepMs(900);
+    const clicked = await evaluate('(() => { const b = document.getElementById("asstGenBtn"); if (!b) return false; b.click(); return true; })()');
+    await sleepMs(1200);
+    const asst = await evaluate(`(() => {
+      const qr = document.getElementById('asstQrImg');
+      const copy = document.getElementById('asstCopyBtn');
+      const meta = document.getElementById('asstCodeMeta')?.textContent || '';
+      const box = document.getElementById('asstCodeBox');
+      return { qr: !!qr && String(qr.src || '').startsWith('data:image'), copy: !!copy, meta, boxDisplay: box ? getComputedStyle(box).display : 'missing' };
+    })()`);
+    check('助理页可生成配对二维码/接入提示词', clicked && asst.qr && asst.copy, asst);
+    await shot('32-assistant-pairing.png');
+    const localClicked = await evaluate('(() => { const b = document.getElementById("asstLocalBtn"); if (!b) return false; b.click(); return true; })()');
+    await sleepMs(1000);
+    const localState = await evaluate(`(() => { const s = window.asstState || {}; return { mode: s.relayMode || '', address: String(s.instruction || '').match(/连接地址：([^\\n]+)/)?.[1] || '', meta: document.getElementById('asstCodeMeta')?.textContent || '' }; })()`);
+    check('助理页保留本机直连备选', localClicked && localState.address === '127.0.0.1:3472' && /本机直连/.test(localState.meta), localState);
+    await shot('33-assistant-local.png');
+    await evaluate('(() => { const b = document.getElementById("asstCancelBtn"); if (b) b.click(); return true; })()');
+    await sleepMs(400);
+    await evaluate('document.getElementById("settingsClose").click()');
+  } catch (error) {
+    record('助理页可生成云端配对码/提示词', false, String(error));
+  }
+
+  /* ---- 17. 1.3.9 电脑操控流式状态区 ---- */
+  try {
+    await dismissOverlays();
+    await evaluate('window.openSettingsModal("agent")');
+    await sleepMs(900);
+    await ipc('control_clear_stop');
+    await ipc('agent_control_authorize', { enabled: true });
+    await sleepMs(600);
+    const clickedFull = await evaluate('(() => { const b = document.querySelector(\'[data-t18-mode="full"]\'); if (!b) return false; b.click(); return true; })()');
+    check('设置页点击「真鼠标键盘」模式按钮', clickedFull);
+    await sleepMs(2200);
+    const stream = await ipc('control_stream_status');
+    check('流式状态接口返回真实模式与统计', stream.ok === true && ['streaming', 'screenshot_fallback', 'starting', 'idle'].includes(stream.mode) && typeof stream.target_fps === 'number', stream);
+    if (stream.mode === 'streaming') {
+      check('流式模式有真实变化帧与帧率统计', Boolean(stream.latest_frame) && Number(stream.max_edge) <= 1280, { latest: stream.latest_frame, fps: stream.actual_fps });
+    } else {
+      check('截图回落时如实给出原因而非假装流式', stream.mode === 'screenshot_fallback' && String(stream.fallback_reason || '').length > 0, { mode: stream.mode, reason: stream.fallback_reason });
+    }
+    await evaluate('window.__t18 && window.__t18.refreshControl ? window.__t18.refreshControl() : true');
+    await sleepMs(1500);
+    const streamText = await evaluate('document.getElementById("t18StreamStatus")?.textContent || ""');
+    check('操控设置页显示流式状态文案', /当前模式/.test(streamText) && /帧\/秒/.test(streamText) && /最近变化帧/.test(streamText), streamText);
+    const latencyText = await evaluate('document.getElementById("t18StreamLatency")?.textContent || ""');
+    check('操控设置页显示真实延迟区域', /最近一步/.test(latencyText) && /平均/.test(latencyText), latencyText);
+    await shot('36-settings-agent-stream-status.png');
+    await overflow('设置-智能体-流式状态');
+    const modeSync = await evaluate('(() => { const sel = document.getElementById("vsControlMode"); return sel ? sel.value : ""; })()');
+    check('操控模式同步到语音界面选择框', modeSync === 'full', modeSync);
+    await ipc('agent_control_set_mode', { mode: 'plan_only' });
+    await ipc('agent_control_authorize', { enabled: false });
+    await ipc('control_clear_stop');
+  } catch (error) {
+    record('流式状态区验证', false, String(error));
+  }
+
+  /* ---- 18. 1.3.9 设置页「手机伴侣同步」状态行 ---- */
+  try {
+    await dismissOverlays();
+    await evaluate('window.openSettingsModal("memory")');
+    await sleepMs(900);
+    await evaluate('window.__t12 && window.__t12.refreshSyncStatus ? window.__t12.refreshSyncStatus().then(() => true) : Promise.resolve(false)');
+    await sleepMs(900);
+    const mobileStatus = await ipc('mobile_sync_status');
+    const expectedMobile = !mobileStatus.logged_in
+      ? '登录后自动同步到手机伴侣'
+      : (mobileStatus.last_error
+        ? '手机伴侣同步失败：' + mobileStatus.last_error
+        : '手机伴侣已同步');
+    const rowInfo = await evaluate(`(() => {
+      const span = document.getElementById('task12MobileSyncState');
+      if (!span) return { found: false };
+      const row = span.closest('.wb-row');
+      const ctrl = span.closest('.wb-ctrl');
+      const label = row ? row.querySelector('.wb-label') : null;
+      const left = label ? label.parentElement : null;
+      const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+      const lr = rect(left), cr = rect(ctrl), sr = rect(span), rr = rect(row), br = rect(label);
+      const overlaps = (a, b) => a && b ? (a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1) : false;
+      const overlapLabelSpan = overlaps(br, sr);
+      return {
+        found: true,
+        labelText: label ? label.textContent.trim() : '',
+        stateText: span.textContent.trim(),
+        rowText: row ? row.innerText.trim() : '',
+        rowVisible: !!row && row.getClientRects().length > 0,
+        viewport: { w: window.innerWidth, h: window.innerHeight },
+        rects: { row: rr, left: lr, ctrl: cr, span: sr, label: br },
+        overlapLabelSpan,
+        leftOverflow: !!left && left.scrollWidth > left.clientWidth + 1 && left.clientWidth > 0,
+        inViewport: !!sr && sr.left >= -1 && sr.right <= window.innerWidth + 1 && sr.top >= 0 && sr.bottom <= window.innerHeight + 1,
+        spanInsideRow: !!sr && !!rr && sr.left >= rr.left - 1 && sr.right <= rr.right + 1 && sr.top >= rr.top - 1 && sr.bottom <= rr.bottom + 1,
+        spanLinesHeight: sr ? Math.round(sr.height) : null,
+        hasReplacementChar: /\uFFFD/.test(span.textContent || ''),
+      };
+    })()`);
+    check('设置-长期记忆显示「手机伴侣同步」状态行', rowInfo.found && rowInfo.rowVisible && rowInfo.labelText.includes('手机伴侣同步'), rowInfo);
+    check('手机伴侣同步状态来自真实探测接口', typeof mobileStatus.logged_in === 'boolean' && mobileStatus.logged_in === false && Array.isArray(mobileStatus) === false, mobileStatus);
+    const domMatchesProbe = rowInfo.found && (mobileStatus.logged_in ? rowInfo.stateText.startsWith(expectedMobile) : rowInfo.stateText === expectedMobile);
+    check('手机伴侣同步状态文案与真实探测结果一致', domMatchesProbe, { stateText: rowInfo.stateText, expected: expectedMobile, logged_in: mobileStatus.logged_in });
+    check('手机伴侣同步状态行文案为通俗中文且无乱码', rowInfo.found && /手机|同步/.test(rowInfo.stateText) && !rowInfo.hasReplacementChar && !/undefined|null|\?\?/.test(rowInfo.stateText), rowInfo.stateText);
+    check('手机伴侣同步状态行文字不重叠不溢出', rowInfo.found && rowInfo.overlapLabelSpan === false && rowInfo.inViewport === true && rowInfo.spanInsideRow === true && rowInfo.leftOverflow === false && rowInfo.spanLinesHeight !== null && rowInfo.spanLinesHeight <= 60, { overlapLabelSpan: rowInfo.overlapLabelSpan, inViewport: rowInfo.inViewport, spanInsideRow: rowInfo.spanInsideRow, leftOverflow: rowInfo.leftOverflow, height: rowInfo.spanLinesHeight, rects: rowInfo.rects, viewport: rowInfo.viewport });
+    await shot('43-settings-mobile-sync.png');
+    await overflow('设置-长期记忆-手机伴侣同步');
+    fs.writeFileSync(path.join(OUT, 'mobile-sync-status.json'), JSON.stringify({ mobileStatus, expectedMobile, rowInfo }, null, 2), 'utf8');
+  } catch (error) {
+    record('手机伴侣同步状态行验证', false, String(error));
+  }
+
+  const failed = checks.filter((c) => !c.ok);
+  finish(failed.length === 0, failed.length ? failed.map((c) => c.name).join('; ') : null);
+})().catch((error) => finish(false, String(error && error.stack ? error.stack : error)));

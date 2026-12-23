@@ -188,11 +188,11 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg || 'assert failed
     })()`);
     return s;
   });
-  await attempt('二侧栏', '左下头像Chen Yang+用量/更新图标', async () => {
+  await attempt('二侧栏', '左下头像示例用户+用量/更新图标', async () => {
     const s = await ev(`(() => {
       const t = document.body.innerText;
       const usage = document.querySelector('[id*="usage" i][class*="icon" i], [title*="用量"]');
-      return { chenYang: /Chen Yang/.test(t), usageIcon: !!usage };
+      return { sampleUser: /示例用户/.test(t), usageIcon: !!usage };
     })()`);
     return s;
   });

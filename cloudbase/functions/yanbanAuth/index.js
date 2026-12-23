@@ -1,19 +1,19 @@
 'use strict';
 // CloudBase entry: the same function serves the desktop HTTP trigger and the
 // WeChat mini-program `wx.cloud.callFunction` confirmation.
-const cloud = require('wx-server-sdk');
+const cloud = require('@cloudbase/node-sdk');
 const { createService } = require('./lib/service');
 const { createCloudStore } = require('./lib/cloud_store');
 const { createMailer } = require('./lib/mailer');
 const hasher = require('./lib/hasher');
 
-cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
+const app = cloud.init({ env: cloud.SYMBOL_CURRENT_ENV });
 
 let service = null;
 function getService() {
   if (!service) {
     service = createService({
-      store: createCloudStore(cloud.database(), cloud),
+      store: createCloudStore(app.database(), app),
       hasher,
       mailer: createMailer(process.env),
       publicBaseUrl: process.env.PUBLIC_BASE_URL || ''
@@ -58,7 +58,7 @@ exports.main = async (event, context) => {
   const isHttp = Boolean(event && (event.httpMethod || event.requestContext));
   const payload = isHttp ? parseHttpEvent(event) : event;
   let wxContext = {};
-  try { wxContext = cloud.getWXContext() || {}; } catch (error) { wxContext = {}; }
+  try { wxContext = (cloud.getWXContext ? cloud.getWXContext() : {}) || {}; } catch (error) { wxContext = {}; }
   const result = await getService().handle(payload, wxContext);
   if (isHttp) return shapeHttp(result);
   return result;
