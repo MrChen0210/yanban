@@ -40,6 +40,7 @@ mod task20_ipc;
 mod task21_ipc;
 mod voice_engine;
 mod control_native;
+mod control_stream;
 mod auth_ipc;
 mod credentials;
 mod updates;
@@ -1167,6 +1168,8 @@ fn main() {
             task18_ipc::control_blocklist_list,task18_ipc::control_blocklist_add,task18_ipc::control_blocklist_remove,
             task18_ipc::control_pick_exe,task18_ipc::control_windows,task18_ipc::control_foreground,task18_ipc::control_screenshot,task18_ipc::control_window_tree,
             task18_ipc::control_execute,task18_ipc::control_confirm,task18_ipc::control_cancel,task18_ipc::control_pending_count,
+            task18_ipc::control_stream_stop,control_stream::control_stream_status,control_stream::control_stream_lines,control_stream::control_stream_decode_line,
+            control_stream::control_stream_decide,control_stream::control_voice_partial,
             task18_ipc::control_tool_available,task18_ipc::control_pause_status,task18_ipc::control_resume,task18_ipc::control_pause,task18_ipc::control_annotate,
             task18_ipc::control_annotation_state,task18_ipc::control_annotation_clear,task18_ipc::control_voice_command,
             task18_ipc::context_detail,task18_ipc::context_extended_set,task18_ipc::context_compact,task18_ipc::context_compaction_get,

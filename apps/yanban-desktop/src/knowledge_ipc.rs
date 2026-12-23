@@ -248,6 +248,23 @@ async fn download_resumable(
             continue;
         }
         let append = existing > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        if append {
+            if let Some(range) = response
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+            {
+                let expected_prefix = format!("bytes {existing}-");
+                if !range.starts_with(&expected_prefix) {
+                    let _ = std::fs::remove_file(&part);
+                    last_error = "断点续传范围不匹配，已清除残包请重试".into();
+                    continue;
+                }
+            }
+        }
+        let expected_total = response
+            .content_length()
+            .map(|length| if append { existing.saturating_add(length) } else { length });
         let mut written = if append { existing } else { 0 };
         if written > max_bytes {
             let _ = std::fs::remove_file(&part);
@@ -295,6 +312,14 @@ async fn download_resumable(
         if let Some(error) = failed {
             last_error = error;
             continue;
+        }
+        if let Some(expected_total) = expected_total {
+            if written != expected_total {
+                last_error = format!(
+                    "下载没完成（已收到 {written} / {expected_total} 字节），已保留断点，点重试继续"
+                );
+                continue;
+            }
         }
         let sha256 = format!("{:x}", hasher.finalize());
         std::fs::rename(&part, destination).map_err(|_| "提交下载文件失败")?;

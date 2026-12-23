@@ -181,4 +181,5 @@ pub fn is_dangerous_action(action: &str, text: &str) -> bool {
     ]
     .iter()
     .any(|word| haystack.contains(word))
+        || crate::control_stream::is_risky_action(action, text)
 }

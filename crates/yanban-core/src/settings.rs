@@ -116,6 +116,8 @@ fn default_pers_name() -> String { "研伴".into() }
 fn default_pers_style() -> String { "default".into() }
 fn default_local_model_tier() -> String { "2b".into() }
 fn default_agent_control_mode() -> String { "plan_only".into() }
+fn default_control_stream_fps() -> u32 { 8 }
+fn default_control_stream_max_edge() -> u32 { 1280 }
 fn default_voice_mode() -> String { "hands".into() }
 fn default_voice_id() -> String { "life_jiejie".into() }
 fn default_voice_rate() -> f64 { 1.0 }
@@ -227,6 +229,12 @@ pub struct Settings {
     /// Computer-control mode: plan_only / background / full / explain.
     #[serde(default = "default_agent_control_mode")]
     pub agent_control_mode: String,
+    /// Streaming capture target frames per second (5-10 recommended, 1-15 allowed).
+    #[serde(default = "default_control_stream_fps")]
+    pub agent_control_stream_fps: u32,
+    /// Streaming capture long-edge cap in pixels (640-1920).
+    #[serde(default = "default_control_stream_max_edge")]
+    pub agent_control_stream_max_edge: u32,
     #[serde(default)]
     pub agent_blocked_apps: Vec<String>,
     /// B40 speaking mode: hands (hands-free) or ptt (push-to-talk).
@@ -273,7 +281,7 @@ pub struct Settings {
     pub custom_channels: Vec<CustomProvider>,
 }
 impl Default for Settings {
-    fn default() -> Self {         Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,simple_mode:false,favorite_models:Vec::new(),timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),default_speed:"standard".into(),permission_mode:"full_access".into(),language:"zh-CN".into(),accent:"dai".into(),font_scale:2,link_open:"smart".into(),file_open:"one_type".into(),lock_run:"off".into(),prevent_sleep:true,auto_start:false,proxy_mode:"direct".into(),proxy_url:String::new(),auto_install_skills:false,skill_auto_update:true,kit_auto_update:true,recommend_experts:true,notification_sound:"crisp".into(),timed_task_notify:true,nickname:String::new(),email:String::new(),avatar_path:String::new(),avatar_hash:String::new(),pers_call:String::new(),pers_name:"研伴".into(),pers_style:"default".into(),pers_home_recommend:true,pers_follow_recommend:true,pers_local_model_tier:"2b".into(),pers_instruction:String::new(),pers_persona:String::new(),long_term_memory:String::new(),mem_cloud:true,mem_local:true,agent_team:true,agent_economy:true,agent_search:true,agent_control:false,agent_control_authorized:false,agent_control_mode:"plan_only".into(),agent_blocked_apps:Vec::new(),voice_mode:"hands".into(),voice_voice_id:"life_jiejie".into(),voice_rate:1.0,flow_welcome:true,flow_file_diff:false,flow_queue:"queue".into(),flow_display:"concise".into(),browser_plugin:true,browser_restore_tabs:true,device_remote:true,remote_plugin:true,remote_plugin_version:crate::REMOTE_PLUGIN_COMPONENT_VERSION.into(),close_behavior:"ask".into(),whats_new_dismissed:String::new(),artifacts_root:String::new(),channels:BTreeMap::new(),custom_channels:Vec::new() } }
+    fn default() -> Self {         Self { schema_version:1,revision:0,appearance:"light".into(),text_size:"normal".into(),send_shortcut:"enter".into(),show_quick_actions:true,simple_mode:false,favorite_models:Vec::new(),timeout_seconds:120,default_channel:"xingchi".into(),default_model:crate::DEFAULT_MODEL.into(),default_effort:Some(crate::DEFAULT_EFFORT.into()),default_speed:"standard".into(),permission_mode:"full_access".into(),language:"zh-CN".into(),accent:"dai".into(),font_scale:2,link_open:"smart".into(),file_open:"one_type".into(),lock_run:"off".into(),prevent_sleep:true,auto_start:false,proxy_mode:"direct".into(),proxy_url:String::new(),auto_install_skills:false,skill_auto_update:true,kit_auto_update:true,recommend_experts:true,notification_sound:"crisp".into(),timed_task_notify:true,nickname:String::new(),email:String::new(),avatar_path:String::new(),avatar_hash:String::new(),pers_call:String::new(),pers_name:"研伴".into(),pers_style:"default".into(),pers_home_recommend:true,pers_follow_recommend:true,pers_local_model_tier:"2b".into(),pers_instruction:String::new(),pers_persona:String::new(),long_term_memory:String::new(),mem_cloud:true,mem_local:true,agent_team:true,agent_economy:true,agent_search:true,agent_control:false,agent_control_authorized:false,agent_control_mode:"plan_only".into(),agent_control_stream_fps:8,agent_control_stream_max_edge:1280,agent_blocked_apps:Vec::new(),voice_mode:"hands".into(),voice_voice_id:"life_jiejie".into(),voice_rate:1.0,flow_welcome:true,flow_file_diff:false,flow_queue:"queue".into(),flow_display:"concise".into(),browser_plugin:true,browser_restore_tabs:true,device_remote:true,remote_plugin:true,remote_plugin_version:crate::REMOTE_PLUGIN_COMPONENT_VERSION.into(),close_behavior:"ask".into(),whats_new_dismissed:String::new(),artifacts_root:String::new(),channels:BTreeMap::new(),custom_channels:Vec::new() } }
 }
 impl Settings {
     pub fn validate(&self) -> Result<(),String> {
@@ -314,6 +322,8 @@ impl Settings {
         }
         crate::personal::validate_personal_texts(self)?;
         if !["plan_only","background","full","explain"].contains(&self.agent_control_mode.as_str()) {return Err("电脑操控模式无效".into());}
+        if !(1..=15).contains(&self.agent_control_stream_fps) {return Err("电脑操控流式帧率需在 1-15 之间".into());}
+        if !(640..=1920).contains(&self.agent_control_stream_max_edge) {return Err("电脑操控流式分辨率长边需在 640-1920 之间".into());}
         if !["hands","ptt"].contains(&self.voice_mode.as_str()) {return Err("语音说话方式无效".into());}
         if self.voice_voice_id.trim().is_empty() || self.voice_voice_id.chars().count()>80 || self.voice_voice_id.chars().any(char::is_control) {return Err("语音音色标识无效".into());}
         if ![0.75,1.0,1.25,1.5].contains(&self.voice_rate) {return Err("语音语速仅支持 0.75/1/1.25/1.5".into());}

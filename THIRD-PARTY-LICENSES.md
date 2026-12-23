@@ -1,0 +1,46 @@
+# Third-party licenses
+
+## Freefall
+
+- Project: Freefall — https://github.com/walidboulanouar/freefall
+- License: MIT
+- Notice: Freefall, Copyright (c) Walid Boulanouar, MIT
+- Upstream LICENSE file copyright line: Copyright (c) 2026 Freefall contributors
+
+Yanban 1.3.8 ports/adapts the following Freefall mechanisms into Rust
+(`crates/yanban-core/src/control_stream.rs`, `apps/yanban-desktop/src/control_stream.rs`):
+
+- `src/freefall/capture/gate.py` — change-gated frames (downscale, 96x60 gray thumbnail, mean absolute difference, threshold + heartbeat).
+- `src/freefall/capture/ring.py` — latest frame ring / fresh changed frame waiting semantics (adapted as latest-frame buffer with sequence and timestamp).
+- `src/freefall/commands.py` — one-command-per-line grammar, lenient line cleaning, streaming `LineParser` (feed/flush), prose ignored, rejected lines.
+- `src/freefall/brain/stream_guard.py` — duplicate/reordered/restarted stream guard (`StreamGuard`).
+- `src/freefall/audio/utterance.py` — transcript noise cleaning, whole-utterance stop words.
+- `src/freefall/audio/voice.py` — partial transcript completeness/`intent_complete` and addressed-to-agent judgement (local rules in Rust; optional local Qwen3 refinement).
+- `src/freefall/decide/local.py` — risky action keyword rules (multilingual), back-out detection, risk score, fast rule decision.
+- `clients/windows/src/win/capture.rs` / `frame.rs` — Windows Graphics Capture / downscale concepts used as reference for Yanban's xcap-based capture loop (Yanban implementation reuses its existing xcap dependency).
+
+The original Freefall files were not copied into the product as Python; the algorithms above were reimplemented in Rust for Windows/Tauri. The MIT license text below applies to that adapted work.
+
+```
+MIT License
+
+Copyright (c) 2026 Freefall contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

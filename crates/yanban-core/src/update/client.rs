@@ -408,9 +408,24 @@ impl Updater {
         {
             return Err("待安装版本已失效，请重新检查更新".into());
         }
-        let path = self.artifact_path()?;
-        verify_artifact(&r.manifest.payload, &self.status().platform, &path, trust)?;
-        Ok((r, path))
+        let platform = self.status().platform;
+        let final_path = self.root.join("setup.exe");
+        if final_path.is_file() {
+            if verify_artifact(&r.manifest.payload, &platform, &final_path, trust).is_ok() {
+                return Ok((r, final_path));
+            }
+            let _ = fs::remove_file(&final_path);
+        }
+        let part = self.artifact_path()?;
+        if !part.is_file() {
+            return Err("安装包尚未下载完成，点重试继续下载".into());
+        }
+        verify_artifact(&r.manifest.payload, &platform, &part, trust)?;
+        if final_path.exists() {
+            fs::remove_file(&final_path).map_err(|_| "旧安装包无法替换，点重试继续")?;
+        }
+        fs::rename(&part, &final_path).map_err(|_| "安装包改名失败，点重试继续".to_string())?;
+        Ok((r, final_path))
     }
     pub async fn download(&self) -> Result<Status> {
         let _busy = self.acquire()?;

@@ -55,6 +55,7 @@ pub mod prompt;
 pub mod provider_presets;
 pub mod vision;
 pub mod control;
+pub mod control_stream;
 pub mod agent_page;
 pub mod voice_model;
 pub mod productivity;

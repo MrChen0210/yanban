@@ -191,16 +191,38 @@ pub async fn download_update(
     result
 }
 
+fn ensure_exe_artifact(path: &Path) -> Result<(), String> {
+    let has_exe = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+    if !has_exe {
+        return Err(format!("拒绝启动非 .exe 安装包：{}", path.display()));
+    }
+    let meta = std::fs::metadata(path).map_err(|error| format!("安装包不可用：{error}"))?;
+    if !meta.is_file() || meta.len() == 0 {
+        return Err("安装包为空或不可用，点重试继续".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn install_update(app: tauri::AppHandle, s: tauri::State<'_, Updates>) -> Result<(), String> {
     let (release, artifact) = match s.engine.validated_artifact() {
         Ok(value) => value,
         Err(error) => {
-            let _ = s.engine.fail("checksum", error.clone());
+            let kind = if error.contains("校验") { "checksum" } else { "download" };
+            let _ = s.engine.fail(kind, error.clone());
             let _ = app.emit("update-status", s.engine.status());
             return Err(error);
         }
     };
+    if let Err(error) = ensure_exe_artifact(&artifact) {
+        let _ = s.engine.change_phase_pending();
+        s.engine.note_install_failure(&error);
+        let _ = app.emit("update-status", s.engine.status());
+        return Err(error);
+    }
     #[cfg(not(target_os = "android"))]
     {
         let services = app.state::<crate::Services>();
@@ -216,23 +238,26 @@ pub async fn install_update(app: tauri::AppHandle, s: tauri::State<'_, Updates>)
         use std::os::windows::process::CommandExt;
         let helper = s.engine.root.join("install-helper.exe");
         let _ = std::fs::remove_file(&helper);
-        if std::fs::copy(&current, &helper).is_err() {
+        if let Err(error) = std::fs::copy(&current, &helper) {
+            let message = format!("安装助手创建失败（{error}），点重试继续");
             let _ = s.engine.change_phase_pending();
+            s.engine.note_install_failure(&message);
             let _ = app.emit("update-status", s.engine.status());
-            return Err("安装助手创建失败".into());
+            return Err(message);
         }
-        if std::process::Command::new(&helper)
+        if let Err(error) = std::process::Command::new(&helper)
             .arg("--update-helper")
             .arg(&artifact)
             .arg(std::process::id().to_string())
             .arg(&dir)
             .creation_flags(0x08000000)
             .spawn()
-            .is_err()
         {
+            let message = format!("安装助手启动失败（{error}），点重试继续");
             let _ = s.engine.change_phase_pending();
+            s.engine.note_install_failure(&message);
             let _ = app.emit("update-status", s.engine.status());
-            return Err("安装助手启动失败".into());
+            return Err(message);
         }
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(220));
@@ -488,6 +513,20 @@ pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), Strin
         pid,
         dir.display()
     ));
+    let fail_marker = setup
+        .parent()
+        .map(|parent| parent.join("helper-failure.txt"));
+    if let Err(error) = ensure_exe_artifact(setup) {
+        let message = format!("上次重启更新未完成：{error}，可点击重试");
+        write_log(&format!("refuse to launch non-installer artifact: {error}"));
+        if let Some(marker) = &fail_marker {
+            let _ = std::fs::write(marker, &message);
+        }
+        let _ = std::process::Command::new(dir.join("yanban-desktop.exe"))
+            .current_dir(dir)
+            .spawn();
+        return Err(message);
+    }
     let deadline = std::time::Instant::now() + Duration::from_secs(90);
     while process_alive(pid) && std::time::Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(200));
@@ -509,9 +548,6 @@ pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), Strin
     );
     let result = shell_execute_wait(setup, &params, 600_000);
     let launch = dir.join("yanban-desktop.exe");
-    let fail_marker = setup
-        .parent()
-        .map(|parent| parent.join("helper-failure.txt"));
     match result {
         Ok(0) => {
             write_log("setup completed; launching new version");
@@ -554,6 +590,28 @@ pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), Strin
     }
 }
 
+/// Translates a ShellExecuteExW failure into a human-readable message. Never
+/// reports ERROR_SUCCESS (0) as success: a null process handle is a failure
+/// even when the system error code is 0.
+fn describe_shell_error(code: i32, os_message: &str) -> String {
+    match code {
+        0 => "系统未能启动安装程序（未取得进程句柄，错误码 0）".into(),
+        2 | 3 => format!("找不到安装程序文件（错误码 {code}）"),
+        5 => "系统拒绝启动安装程序（拒绝访问，错误码 5）".into(),
+        740 => "启动安装程序需要管理员权限，请点「是」允许（错误码 740）".into(),
+        1155 => format!("系统未能打开安装程序（没有可用的打开方式，错误码 {code}）"),
+        _ => {
+            let detail = os_message.trim();
+            let detail = if detail.is_empty() || detail.contains("操作成功完成") {
+                "未知错误"
+            } else {
+                detail
+            };
+            format!("启动安装程序失败（错误码 {code}：{detail}）")
+        }
+    }
+}
+
 /// ShellExecuteExW + wait + exit code. Returns the child exit code.
 #[cfg(windows)]
 fn shell_execute_wait(exe: &Path, params: &str, timeout_ms: u32) -> Result<i32, String> {
@@ -578,8 +636,14 @@ fn shell_execute_wait(exe: &Path, params: &str, timeout_ms: u32) -> Result<i32, 
             nShow: SW_HIDE,
             ..Default::default()
         };
-        if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
-            return Err(format!("ShellExecuteExW {}", std::io::Error::last_os_error()));
+        let launched = ShellExecuteExW(&mut info);
+        if launched == 0 {
+            let error = std::io::Error::last_os_error();
+            let code = error.raw_os_error().unwrap_or(0);
+            return Err(describe_shell_error(code, &error.to_string()));
+        }
+        if info.hProcess.is_null() {
+            return Err("系统未能启动安装程序（未取得进程句柄）".into());
         }
         let done = WaitForSingleObject(info.hProcess, timeout_ms) == 0;
         let mut code: u32 = 1;
@@ -629,6 +693,28 @@ mod scope_tests {
             upgrade_scope_arg(Path::new(r"D:\Program Files (x86)\Yanban")),
             "--all-users"
         );
+    }
+
+    #[test]
+    fn helper_refuses_non_exe_artifacts() {
+        let dir = temp_dir("artifact");
+        let part = dir.join("setup.part");
+        std::fs::write(&part, b"payload").unwrap();
+        assert!(ensure_exe_artifact(&part).unwrap_err().contains("非 .exe"));
+        let exe = dir.join("setup.exe");
+        std::fs::write(&exe, b"payload").unwrap();
+        assert!(ensure_exe_artifact(&exe).is_ok());
+        assert!(ensure_exe_artifact(&dir.join("missing.exe")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shell_error_zero_is_never_reported_as_success() {
+        let message = describe_shell_error(0, "操作成功完成。");
+        assert!(!message.contains("操作成功完成"), "{message}");
+        assert!(message.contains("未能启动"), "{message}");
+        assert!(describe_shell_error(740, "需要提升的权限").contains("管理员"));
+        assert!(describe_shell_error(5, "拒绝访问").contains("拒绝访问"));
     }
 
     #[test]

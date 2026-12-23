@@ -461,6 +461,7 @@ impl AutoUpdater {
                 let artifact_ok = journal.release.as_ref().is_some_and(|release| {
                     release.sha256.as_deref().is_some_and(|expected| {
                         verify_sha256(&root.join("setup.part"), expected).is_ok()
+                            || verify_sha256(&root.join("setup.exe"), expected).is_ok()
                     })
                 });
                 if artifact_ok {
@@ -1088,6 +1089,8 @@ impl AutoUpdater {
             }
         }
         let path = self.partial_path();
+        // Leftover .part from an interrupted attempt is discarded and fetched
+        // again: an incomplete temporary file is never reused as an installer.
         if path.exists() {
             let _ = fs::remove_file(&path);
         }
@@ -1127,6 +1130,12 @@ impl AutoUpdater {
                 return Err(format!("更新签名校验失败：{error}"));
             }
         }
+        let final_path = self.final_artifact_path();
+        if final_path.exists() {
+            let _ = fs::remove_file(&final_path);
+        }
+        fs::rename(&path, &final_path)
+            .map_err(|_| "安装包改名失败，点重试继续".to_string())?;
         let _ = self.edit(|journal| {
             journal.status.phase = AutoPhase::PendingRestart;
             journal.status.downloaded = release.setup_size;
@@ -1156,8 +1165,10 @@ impl AutoUpdater {
             return Err(format!("下载失败：HTTP {}", response.status().as_u16()));
         }
         if let Some(length) = response.content_length() {
-            if length > total.saturating_add(1024 * 1024) {
-                return Err("下载大小超过清单声明".into());
+            if length != total {
+                return Err(format!(
+                    "更新包大小与清单不一致（服务器 {length} 字节，清单 {total} 字节），已停止下载"
+                ));
             }
         }
         let mut file = fs::File::create(path).map_err(|_| "更新缓存不可写")?;
@@ -1166,21 +1177,23 @@ impl AutoUpdater {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| "下载中断（可重新下载）")?
+            .map_err(|_| "下载中断，点重试继续")?
         {
             if received + chunk.len() as u64 > total {
-                return Err("下载超过清单声明大小".into());
+                return Err("下载超过清单声明大小，已停止下载".into());
             }
-            file.write_all(&chunk).map_err(|_| "下载写入失败")?;
+            file.write_all(&chunk).map_err(|_| "下载写入失败，点重试继续")?;
             received += chunk.len() as u64;
             if received - saved >= 256 * 1024 || received == total {
                 let _ = self.edit(|journal| journal.status.downloaded = received);
                 saved = received;
             }
         }
-        file.sync_all().map_err(|_| "下载落盘失败")?;
+        file.sync_all().map_err(|_| "下载落盘失败，点重试继续")?;
         if received != total {
-            return Err("下载不完整（可重新下载）".into());
+            return Err(format!(
+                "下载没完成（已收到 {received} / {total} 字节），点重试继续"
+            ));
         }
         Ok(())
     }
@@ -1193,21 +1206,41 @@ impl AutoUpdater {
         self.root.join("setup.part")
     }
 
+    fn final_artifact_path(&self) -> PathBuf {
+        self.root.join("setup.exe")
+    }
+
     pub fn validated_artifact(&self) -> Result<(PreparedRelease, PathBuf), String> {
         let journal = self.journal();
         if journal.status.phase != AutoPhase::PendingRestart {
-            return Err("更新尚未完成校验".into());
+            return Err("更新尚未完成校验，请等待下载完成后重试".into());
         }
         let release = journal.release.ok_or("没有待安装更新")?;
         let expected = release.sha256.as_deref().ok_or("缺少已校验的 SHA-256")?;
-        let path = self.partial_path();
-        verify_sha256(&path, expected)?;
-        Ok((release, path))
+        let final_path = self.final_artifact_path();
+        if final_path.is_file() {
+            if verify_sha256(&final_path, expected).is_ok() {
+                return Ok((release, final_path));
+            }
+            let _ = fs::remove_file(&final_path);
+        }
+        let part = self.partial_path();
+        if !part.is_file() {
+            return Err("安装包尚未下载完成，点重试继续下载".into());
+        }
+        verify_sha256(&part, expected)?;
+        if final_path.exists() {
+            fs::remove_file(&final_path).map_err(|_| "旧安装包无法替换，点重试继续")?;
+        }
+        fs::rename(&part, &final_path).map_err(|_| "安装包改名失败，点重试继续")?;
+        Ok((release, final_path))
     }
 
     pub fn mark_installing(&self) -> Result<(), String> {
         self.edit(|journal| {
             journal.status.phase = AutoPhase::Installing;
+            journal.status.error = None;
+            journal.status.error_kind = None;
         })
     }
 
@@ -1480,5 +1513,188 @@ mod tests {
             "## 修复\n- 卡死\n## 状态说明\n- 手机版尚未发布\n## 已知限制\n- 设备连接即将推出\n协议：MITNC-1.0\n",
         );
         assert_eq!(notes.fixed, vec!["卡死"]);
+    }
+
+    fn pending_journal_with_urls(version: &str, sha: &str, size: u64, base: &str) -> Journal {
+        let mut journal = installing_journal(version, Some(sha.into()));
+        journal.status.phase = AutoPhase::Available;
+        journal.status.total = size;
+        let release = journal.release.as_mut().unwrap();
+        release.setup_name = "setup.exe".into();
+        release.setup_size = size;
+        release.setup_urls = vec![format!("{base}/setup.exe")];
+        release.sums_urls = vec![format!("{base}/SHA256SUMS.txt")];
+        journal
+    }
+
+    fn open_pending(tag: &str, journal: &Journal, files: &[(&str, &[u8])]) -> (PathBuf, Arc<AutoUpdater>) {
+        let root = std::env::temp_dir().join(format!("yanban-state-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("state-v2.json"), serde_json::to_vec(journal).unwrap()).unwrap();
+        for (name, bytes) in files {
+            fs::write(root.join(name), bytes).unwrap();
+        }
+        let updater = AutoUpdater::open(root.clone(), None, "windows", "1.3.2").unwrap();
+        (root, updater)
+    }
+
+    #[test]
+    fn unfinished_download_is_never_launchable() {
+        let sha = hash_bytes(b"payload");
+        let journal = pending_journal_with_urls("1.3.3", &sha, 7, "http://127.0.0.1:1");
+        // Phase is not PendingRestart even though a .part exists.
+        let (root, updater) = open_pending("unfinished", &journal, &[("setup.part", b"payload")]);
+        assert_eq!(updater.status().phase, AutoPhase::Available);
+        let error = updater.validated_artifact().unwrap_err();
+        assert!(error.contains("尚未完成校验"), "{error}");
+        assert!(!root.join("setup.exe").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn hash_mismatch_never_produces_exe() {
+        let journal = pending_journal_with_urls("1.3.3", &hash_bytes(b"expected"), 7, "http://127.0.0.1:1");
+        let mut journal = journal;
+        journal.status.phase = AutoPhase::PendingRestart;
+        let (root, updater) = open_pending("badhash", &journal, &[("setup.part", b"tampered")]);
+        let error = updater.validated_artifact().unwrap_err();
+        assert!(error.contains("校验失败"), "{error}");
+        assert!(!root.join("setup.exe").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn validated_artifact_renames_part_to_exe() {
+        let sha = hash_bytes(b"payload");
+        let mut journal = pending_journal_with_urls("1.3.3", &sha, 7, "http://127.0.0.1:1");
+        journal.status.phase = AutoPhase::PendingRestart;
+        let (root, updater) = open_pending("rename", &journal, &[("setup.part", b"payload")]);
+        let (_release, path) = updater.validated_artifact().unwrap();
+        assert_eq!(path, root.join("setup.exe"));
+        assert!(path.is_file());
+        assert!(!root.join("setup.part").exists());
+        // A retry reuses the validated .exe.
+        let (_release, again) = updater.validated_artifact().unwrap();
+        assert_eq!(again, path);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn leftover_part_with_stale_exe_is_replaced_after_verification() {
+        let sha = hash_bytes(b"payload");
+        let mut journal = pending_journal_with_urls("1.3.3", &sha, 7, "http://127.0.0.1:1");
+        journal.status.phase = AutoPhase::PendingRestart;
+        let (root, updater) = open_pending(
+            "stale",
+            &journal,
+            &[("setup.part", b"payload"), ("setup.exe", b"stale")],
+        );
+        let (_release, path) = updater.validated_artifact().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"payload");
+        assert!(!root.join("setup.part").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn leftover_corrupt_part_is_rejected_without_opening() {
+        let sha = hash_bytes(b"payload");
+        let mut journal = pending_journal_with_urls("1.3.3", &sha, 7, "http://127.0.0.1:1");
+        journal.status.phase = AutoPhase::PendingRestart;
+        let (root, updater) = open_pending("corruptpart", &journal, &[("setup.part", b"truncat")]);
+        assert!(updater.validated_artifact().is_err());
+        assert!(!root.join("setup.exe").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn serve_once(listener: std::net::TcpListener, responses: Vec<Vec<u8>>) {
+        use std::io::{Read, Write};
+        let _ = listener.set_nonblocking(true);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut index = 0usize;
+        while index < responses.len() && std::time::Instant::now() < deadline {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let mut buffer = [0u8; 4096];
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let _ = stream.read(&mut buffer);
+            let _ = stream.write_all(&responses[index]);
+            let _ = stream.flush();
+            drop(stream);
+            index += 1;
+        }
+    }
+
+    #[test]
+    fn interrupted_download_stays_failed_and_retryable() {
+        let payload = b"0123456789";
+        let sha = hash_bytes(payload);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let sums = format!("{sha} *setup.exe\n");
+        let responses = vec![
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                sums.len(),
+                sums
+            )
+            .into_bytes(),
+            // Declares 10 bytes but sends only 4 then closes mid-body.
+            b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123".to_vec(),
+        ];
+        let server = std::thread::spawn(move || serve_once(listener, responses));
+        let journal = pending_journal_with_urls("1.3.3", &sha, 10, &base);
+        let (root, updater) = open_pending("interrupted", &journal, &[]);
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let result = runtime.block_on(updater.download(&ProxySetting::Direct));
+        server.join().unwrap();
+        let error = result.unwrap_err();
+        assert!(error.contains("重试") || error.contains("中断"), "{error}");
+        assert_eq!(updater.status().phase, AutoPhase::Failed);
+        assert!(updater.validated_artifact().is_err());
+        assert!(!root.join("setup.exe").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn checksum_mismatch_download_is_rejected_and_not_launchable() {
+        let sha = hash_bytes(b"expected");
+        let body = b"tampered";
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let sums = format!("{sha} *setup.exe\n");
+        let responses = vec![
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                sums.len(),
+                sums
+            )
+            .into_bytes(),
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .into_bytes()
+            .into_iter()
+            .chain(body.iter().copied())
+            .collect(),
+        ];
+        let server = std::thread::spawn(move || serve_once(listener, responses));
+        let journal = pending_journal_with_urls("1.3.3", &sha, body.len() as u64, &base);
+        let (root, updater) = open_pending("mismatch", &journal, &[]);
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let error = runtime.block_on(updater.download(&ProxySetting::Direct)).unwrap_err();
+        server.join().unwrap();
+        assert!(error.contains("校验失败"), "{error}");
+        assert_eq!(updater.status().phase, AutoPhase::Failed);
+        assert!(updater.validated_artifact().is_err());
+        assert!(!root.join("setup.exe").exists());
+        assert!(!root.join("setup.part").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

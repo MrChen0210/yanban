@@ -117,6 +117,7 @@
       '<div class="agent-installed" id="t18ControlVersion">读取内置组件版本…</div>' +
       '<div class="agent-installed" id="t18PauseNote" hidden>你已接管鼠标键盘，操控暂停。<button class="wb-btn-outline" data-t18-resume>恢复操控</button></div>' +
       '<div class="t18-control-box"><div class="t18-control-label">操控模式</div>' + modeSegHtml(p.agent_control_mode || 'plan_only') + '<div class="agent-installed" id="t18ControlModesNote">四模式会同步到语音界面与对话工具栏；Esc 随时全停。</div></div>' +
+      '<div class="t18-control-box" id="t18StreamBox"><div class="t18-control-label">流式状态</div><div class="agent-installed" id="t18StreamStatus" data-t18-stream-status>读取流式状态…</div><div class="agent-installed" id="t18StreamLatency" data-t18-stream-latency></div></div>' +
       wbRowHtml('禁止研伴操作的应用', '执行层每次操控前校验目标进程路径与窗口标题，命中即拒绝并说明。', '<button class="wb-btn-outline" data-agent-add>添加应用</button><button class="wb-btn-outline" id="t18AddWindow">从运行窗口选择</button>') +
       '<div class="agent-blocked-add" id="agentBlockedAdd" hidden><input id="agentBlockedName" maxlength="80" placeholder="应用名称" aria-label="禁止操作的应用名称"><input id="agentBlockedPath" maxlength="1024" placeholder="程序完整路径（.exe）" aria-label="应用程序路径"><button class="wb-btn-outline" id="agentBlockedConfirm">添加</button></div>' +
       '<div data-agent-blocked>' + blockedRowsHtml() + '</div>' +
@@ -147,11 +148,47 @@
     if (sw && controlState) {
       sw.classList.toggle('on', !!controlState.enabled && !!controlState.authorized);
       sw.setAttribute('aria-checked', controlState.enabled && controlState.authorized ? 'true' : 'false');
+      const vsMode = $('#vsControlMode');
+      if (vsMode && vsMode.value !== controlState.mode) vsMode.value = controlState.mode;
+      $$('[data-t18-mode]', root).forEach((item) => item.classList.toggle('on', item.dataset.t18Mode === controlState.mode));
+    }
+    await refreshStreamStatus(root);
+  }
+
+  let controlPollTimer = 0;
+  function ensureControlPoll() {
+    if (controlPollTimer) return;
+    controlPollTimer = setInterval(() => {
+      const box = $('#t18StreamStatus');
+      if (box && box.getClientRects().length) refreshControlState(document).catch(() => {});
+    }, 2200);
+  }
+
+  async function refreshStreamStatus(root) {
+    let stream = null;
+    try { stream = await invoke('control_stream_status'); } catch (error) { stream = null; }
+    const line = $('#t18StreamStatus', root || document);
+    const latency = $('#t18StreamLatency', root || document);
+    if (!line) return;
+    if (!stream || !stream.ok) { line.textContent = '流式状态暂时无法读取'; if (latency) latency.textContent = ''; return; }
+    const modeText = stream.mode_label || (stream.mode === 'streaming' ? '流式' : stream.mode === 'screenshot_fallback' ? '截图回落' : '未运行');
+    const fps = Number(stream.actual_fps || 0).toFixed(1);
+    const frameAge = stream.last_frame_ms ? (Number(stream.last_frame_age_ms || 0) / 1000).toFixed(1) + ' 秒前' : '还没有变化帧';
+    const reason = stream.fallback_reason ? (' · 回落原因：' + stream.fallback_reason) : (stream.skipped_reason ? (' · ' + stream.skipped_reason) : '');
+    line.textContent = '当前模式：' + modeText + ' · 目标 ' + stream.target_fps + ' 帧/秒 · 实测 ' + fps + ' 帧/秒 · 最近变化帧：' + frameAge + ' · 长边 ≤ ' + stream.max_edge + ' 像素' + reason;
+    if (latency) {
+      const avg = stream.avg_latency || {};
+      const last = stream.last_step;
+      const fmt = (v) => (Number(v || 0) > 0 ? Number(v).toFixed(0) + ' 毫秒' : '—');
+      const lastText = last ? ('最近一步：观察到可用 ' + fmt(last.observe_ms) + ' · 传输 ' + fmt(last.transport_ms) + ' · 推理首行 ' + fmt(last.inference_first_line_ms) + ' · 整段 ' + fmt(last.inference_total_ms) + ' · 派发执行 ' + fmt(last.dispatch_ms) + ' · 反馈新帧 ' + (last.feedback_pending ? '等待中' : fmt(last.feedback_ms))) : '最近一步：暂无（任务执行后显示真实耗时）';
+      const avgText = '平均：观察 ' + fmt(avg.observe_ms) + ' · 传输 ' + fmt(avg.transport_ms) + ' · 派发 ' + fmt(avg.dispatch_ms) + ' · 已执行 ' + (stream.executed_lines || 0) + ' 条命令';
+      latency.textContent = lastText + ' ｜ ' + avgText;
     }
   }
 
   window.initAgentUI = function (root) {
     refreshControlState(root).catch(() => {});
+    ensureControlPoll();
     const sw = $('#t18ControlSwitch', root);
     if (sw) sw.onclick = async () => {
       const on = sw.classList.contains('on');
@@ -169,6 +206,8 @@
           await invoke('agent_control_set_mode', { mode: button.dataset.t18Mode });
           $$('[data-t18-mode]', root).forEach((item) => item.classList.toggle('on', item === button));
           await loadPrefs();
+          paintControlChips();
+          const voiceMode = $('#vsControlMode'); if (voiceMode) voiceMode.value = button.dataset.t18Mode;
           toast('操控模式已切换：' + button.textContent + '（重启后保持）');
         } catch (error) { toast(String(error)); }
       };
@@ -352,7 +391,7 @@
   window.addEventListener('resize', () => { const panel = $('#ctxPanel'); if (panel) panel.classList.remove('open'); });
 
   /* ================= voice dialog B40/B41 ================= */
-  const voice = { open: false, state: 'idle', status: null, pending: null, listening: false, muted: false, audio: null, speakToken: 0, turnToken: 0 };
+  const voice = { open: false, state: 'idle', status: null, pending: null, listening: false, muted: false, audio: null, speakToken: 0, turnToken: 0, prefired: false, prefinalText: '' };
   const vOverlay = $('#voiceOverlay');
   const vStatus = $('#voiceStatus');
   const vLine = $('#voiceLine');
@@ -468,6 +507,8 @@
       return;
     }
     stopRecognition();
+    voice.prefired = false;
+    voice.prefinalText = '';
     try {
       await invoke('voice_stt_start');
       voice.listening = true;
@@ -649,7 +690,7 @@
         try { await invoke('voice_set', { voiceId: event.target.value }); await loadVoiceStatus(); fillVoiceSettings(); toast('音色已保存（重启后保持）'); } catch (error) { toast(String(error)); }
       }
       if (event.target.id === 'vsControlMode') {
-        try { await invoke('agent_control_set_mode', { mode: event.target.value }); await loadPrefs(); paintControlChips(); toast('电脑操控模式已保存（重启后保持）'); } catch (error) { toast(String(error)); }
+        try { await invoke('agent_control_set_mode', { mode: event.target.value }); await loadPrefs(); paintControlChips(); $$('[data-t18-mode]').forEach((item) => item.classList.toggle('on', item.dataset.t18Mode === event.target.value)); toast('电脑操控模式已保存（重启后保持）'); } catch (error) { toast(String(error)); }
       }
     });
   }
@@ -666,10 +707,33 @@
     const data = event.payload || {};
     if (!voice.open) return;
     if (data.status === 'ready') { voice.listening = true; setVoiceState('listening', '我在听', '直接说话就行，说完我来回答'); return; }
+    if (data.status === 'partial' && data.text) {
+      if (vLine) vLine.textContent = '听到：' + data.text;
+      const controlPrefs = currentPrefs() || {};
+      if (controlPrefs.agent_control && controlPrefs.agent_control_authorized && !voice.prefired && !voice.muted) {
+        invoke('control_voice_partial', { text: data.text }).then((judge) => {
+          if (judge && judge.start && !voice.prefired && voice.open) {
+            voice.prefired = true;
+            voice.prefinalText = data.text;
+            setVoiceState('thinking', '已听到完整请求，提前开始', judge.reason || '边说边启动');
+            handleVoiceTurn(data.text);
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
     if (data.status === 'result' && data.text) {
       stopRecognition();
       const input = $('#voiceFallbackInput');
       if (input) input.value = data.text;
+      if (voice.prefired) {
+        voice.prefired = false;
+        const finalText = data.text;
+        if (vUser) vUser.textContent = finalText;
+        if (vLine) vLine.textContent = '';
+        setVoiceState('thinking', '正在按完整请求继续', '已提前启动，最终转写已合并');
+        return;
+      }
       $('#voiceFallback') && $('#voiceFallback').classList.add('on');
       setVoiceState('idle', '已识别，可修改后发送', data.engine === 'windows_system' ? '识别引擎：Windows 系统语音识别（离线）' : '');
       if (input) input.focus();
@@ -754,10 +818,15 @@
     installContextRings();
     installControlChips();
     refreshContext().catch(() => {});
+    setInterval(() => {
+      const box = $('#t18StreamStatus');
+      if (box && box.getClientRects().length) refreshStreamStatus(document).catch(() => {});
+    }, 1200);
   })();
   window.__t18 = {
     prefs: currentPrefs,
     refreshContext,
+    refreshControl: () => refreshControlState(document),
     voiceStatus: () => voice.status,
     voiceOpen: () => voice.open,
     openVoiceMode,

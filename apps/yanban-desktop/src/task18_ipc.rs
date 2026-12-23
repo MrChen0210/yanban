@@ -21,6 +21,19 @@ use yanban_core::control::{
 static CONTROL_STOP: AtomicBool = AtomicBool::new(false);
 static CONFIRM_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
+pub(crate) fn control_stopped() -> bool {
+    CONTROL_STOP.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+pub fn control_stream_stop() -> bool {
+    CONTROL_STOP.store(true, Ordering::SeqCst);
+    crate::control_native::set_control_session(false);
+    crate::control_stream::stop_stream();
+    release_modifiers();
+    true
+}
+
 #[derive(Clone, Debug)]
 struct PendingAction {
     action: String,
@@ -133,7 +146,15 @@ pub fn agent_control_authorize(enabled: bool, window: tauri::Window, services: t
     prefs.agent_control = enabled;
     prefs.agent_control_authorized = enabled;
     save_preferences(prefs, &services, &window)?;
-    if enabled { CONTROL_STOP.store(false, Ordering::SeqCst); crate::control_native::set_control_session(true); crate::control_native::spawn_owner_input_watcher(services.app.clone()); } else { crate::control_native::set_control_session(false); }
+    if enabled {
+        CONTROL_STOP.store(false, Ordering::SeqCst);
+        crate::control_native::set_control_session(true);
+        crate::control_native::spawn_owner_input_watcher(services.app.clone());
+        crate::control_stream::start_stream(services.app.clone());
+    } else {
+        crate::control_native::set_control_session(false);
+        crate::control_stream::stop_stream();
+    }
     agent_control_status(services)
 }
 
@@ -150,15 +171,21 @@ pub fn agent_control_set_mode(mode: String, window: tauri::Window, services: tau
 pub fn control_stop(services: tauri::State<'_, Services>) -> Result<(), String> {
     CONTROL_STOP.store(true, Ordering::SeqCst);
     crate::control_native::set_control_session(false);
+    crate::control_stream::stop_stream();
     release_modifiers();
     let _ = services.app.emit("yanban://control/stopped", json!({ "reason": "manual" }));
     Ok(())
 }
 
 #[tauri::command]
-pub fn control_clear_stop() -> Result<(), String> {
+pub fn control_clear_stop(services: tauri::State<'_, Services>) -> Result<(), String> {
     CONTROL_STOP.store(false, Ordering::SeqCst);
     crate::control_native::resume();
+    let prefs = services.executor.models.settings.get()?;
+    if prefs.agent_control && prefs.agent_control_authorized {
+        crate::control_native::set_control_session(true);
+        crate::control_stream::start_stream(services.app.clone());
+    }
     Ok(())
 }
 
@@ -322,19 +349,23 @@ pub fn control_window_tree(title: String) -> Result<Value, String> {
 
 #[tauri::command]
 pub fn control_execute(action: String, args: Option<Value>, services: tauri::State<'_, Services>) -> Result<Value, String> {
-    ensure_control(&services)?;
     let args = args.unwrap_or_else(|| json!({}));
-    if let Some(blocked) = blocked_target_for(&services, &action, &args)? {
+    execute_control_request(&services, &action, &args)
+}
+
+pub(crate) fn execute_control_request(services: &Services, action: &str, args: &Value) -> Result<Value, String> {
+    ensure_control_ref(services)?;
+    if let Some(blocked) = blocked_target_for_ref(services, action, args)? {
         return Err(format!("已禁止研伴操作「{}」（{}），本次请求被拒绝", blocked.app_name, blocked.exe_path));
     }
     let text = args.to_string();
-    if is_dangerous_action(&action, &text) {
+    if is_dangerous_action(action, &text) {
         let token = format!("ctl-{}", CONFIRM_SEQUENCE.fetch_add(1, Ordering::SeqCst));
         let reason = if action == "type" || action == "key" { "发送、删除、付款或密码输入前必须由用户确认" } else { "该操作属于危险动作，需要用户确认" };
-        pending_store().lock().map_err(|_| "确认状态不可用")?.insert(token.clone(), PendingAction { action: action.clone(), args: args.clone(), reason: reason.into() });
+        pending_store().lock().map_err(|_| "确认状态不可用")?.insert(token.clone(), PendingAction { action: action.to_string(), args: args.clone(), reason: reason.into() });
         return Ok(json!({ "status": "confirmation_required", "token": token, "reason": reason }));
     }
-    Ok(json!({ "status": "done", "result": run_control_action(&services, &action, &args)? }))
+    Ok(json!({ "status": "done", "result": run_control_action(services, action, args)? }))
 }
 
 #[tauri::command]
@@ -355,6 +386,10 @@ pub fn control_pending_count() -> Result<usize, String> {
 }
 
 fn ensure_control(services: &tauri::State<'_, Services>) -> Result<(), String> {
+    ensure_control_ref(services)
+}
+
+fn ensure_control_ref(services: &Services) -> Result<(), String> {
     let prefs = services.executor.models.settings.get()?;
     if !prefs.agent_control || !prefs.agent_control_authorized {
         return Err("电脑应用操控未开启或尚未完成系统授权确认".into());
@@ -369,16 +404,20 @@ fn ensure_control(services: &tauri::State<'_, Services>) -> Result<(), String> {
 }
 
 fn blocked_target_for(services: &tauri::State<'_, Services>, action: &str, args: &Value) -> Result<Option<BlockedApp>, String> {
+    blocked_target_for_ref(services, action, args)
+}
+
+fn blocked_target_for_ref(services: &Services, action: &str, args: &Value) -> Result<Option<BlockedApp>, String> {
     let app_name = args["app_name"].as_str().or_else(|| args["app"].as_str()).unwrap_or("");
     let exe_path = args["exe_path"].as_str().unwrap_or("");
     let mut title = args["title"].as_str().unwrap_or("").to_string();
-    if matches!(action, "type" | "key" | "click" | "scroll") && title.is_empty() {
+    if matches!(action, "type" | "key" | "click" | "scroll" | "drag" | "move") && title.is_empty() {
         if let Ok(foreground) = foreground_window() { title = foreground.title; }
     }
     services.control_blocklist.find_match(app_name, exe_path, &title)
 }
 
-fn run_control_action(services: &tauri::State<'_, Services>, action: &str, args: &Value) -> Result<Value, String> {
+fn run_control_action(services: &Services, action: &str, args: &Value) -> Result<Value, String> {
     if CONTROL_STOP.load(Ordering::SeqCst) { return Err("电脑操控已停止（Esc 全停）".into()); }
     if crate::control_native::is_paused() { return Err("用户已接管鼠标键盘，电脑操控已暂停；恢复后才会继续执行".into()); }
     let mode = services.executor.models.settings.get()?.agent_control_mode;
@@ -416,11 +455,11 @@ fn run_control_action(services: &tauri::State<'_, Services>, action: &str, args:
             let text = args["text"].as_str().ok_or("缺少要输入的文字")?;
             if text.chars().count() > 20_000 { return Err("输入文字过长".into()); }
             if mode == "background" {
-                let title = args["title"].as_str().ok_or("后台模式需要指定目标窗口标题")?;
-                if let Some(blocked) = services.control_blocklist.find_match("", "", title)? {
+                let title = args["title"].as_str().map(str::to_string).or_else(|| foreground_window().ok().map(|window| window.title)).ok_or("后台模式需要指定目标窗口标题")?;
+                if let Some(blocked) = services.control_blocklist.find_match("", "", &title)? {
                     return Err(format!("已禁止研伴操作「{}」，本次输入被拒绝", blocked.app_name));
                 }
-                crate::control_native::background_type(title, text)?;
+                crate::control_native::background_type(&title, text)?;
                 return Ok(json!({ "typed_chars": text.chars().count(), "mode": "background", "window": title, "foreground": false }));
             }
             type_text(text)?;
@@ -429,11 +468,11 @@ fn run_control_action(services: &tauri::State<'_, Services>, action: &str, args:
         "key" => {
             let keys = args["keys"].as_str().ok_or("缺少按键")?;
             if mode == "background" {
-                let title = args["title"].as_str().ok_or("后台模式需要指定目标窗口标题")?;
-                if let Some(blocked) = services.control_blocklist.find_match("", "", title)? {
+                let title = args["title"].as_str().map(str::to_string).or_else(|| foreground_window().ok().map(|window| window.title)).ok_or("后台模式需要指定目标窗口标题")?;
+                if let Some(blocked) = services.control_blocklist.find_match("", "", &title)? {
                     return Err(format!("已禁止研伴操作「{}」，本次按键被拒绝", blocked.app_name));
                 }
-                crate::control_native::background_key(title, keys)?;
+                crate::control_native::background_key(&title, keys)?;
                 return Ok(json!({ "keys": keys, "mode": "background", "window": title }));
             }
             send_key_combo(keys)?;
@@ -443,25 +482,46 @@ fn run_control_action(services: &tauri::State<'_, Services>, action: &str, args:
             let x = args["x"].as_i64().ok_or("缺少 x")? as i32;
             let y = args["y"].as_i64().ok_or("缺少 y")? as i32;
             let button = args["button"].as_str().unwrap_or("left");
+            let count = args["count"].as_i64().unwrap_or(1).clamp(1, 3) as usize;
             if mode == "background" {
-                let title = args["title"].as_str().ok_or("后台模式需要指定目标窗口标题")?;
-                if let Some(blocked) = services.control_blocklist.find_match("", "", title)? {
+                let title = args["title"].as_str().map(str::to_string).or_else(|| foreground_window().ok().map(|window| window.title)).ok_or("后台模式需要指定目标窗口标题")?;
+                if let Some(blocked) = services.control_blocklist.find_match("", "", &title)? {
                     return Err(format!("已禁止研伴操作「{}」，本次点击被拒绝", blocked.app_name));
                 }
-                crate::control_native::background_click(title, x, y, button)?;
-                return Ok(json!({ "clicked": [x, y], "button": button, "mode": "background", "window": title, "coords": "client" }));
+                for _ in 0..count { crate::control_native::background_click(&title, x, y, button)?; }
+                return Ok(json!({ "clicked": [x, y], "button": button, "count": count, "mode": "background", "window": title, "coords": "client" }));
             }
-            click_at(x, y, button)?;
-            Ok(json!({ "clicked": [x, y], "button": button, "mode": "full", "coords": "screen" }))
+            for _ in 0..count { click_at(x, y, button)?; }
+            Ok(json!({ "clicked": [x, y], "button": button, "count": count, "mode": "full", "coords": "screen" }))
+        }
+        "move" => {
+            let x = args["x"].as_i64().ok_or("缺少 x")? as i32;
+            let y = args["y"].as_i64().ok_or("缺少 y")? as i32;
+            if mode == "background" {
+                return Ok(json!({ "moved": [x, y], "mode": "background", "note": "后台模式不移动物理鼠标" }));
+            }
+            move_mouse(x, y)?;
+            Ok(json!({ "moved": [x, y], "mode": "full" }))
+        }
+        "drag" => {
+            let x1 = args["x1"].as_i64().ok_or("缺少 x1")? as i32;
+            let y1 = args["y1"].as_i64().ok_or("缺少 y1")? as i32;
+            let x2 = args["x2"].as_i64().ok_or("缺少 x2")? as i32;
+            let y2 = args["y2"].as_i64().ok_or("缺少 y2")? as i32;
+            if mode == "background" {
+                return Err("后台模式不支持拖动，请切换到「真鼠标键盘」模式".into());
+            }
+            drag_mouse(x1, y1, x2, y2)?;
+            Ok(json!({ "dragged": [x1, y1, x2, y2], "mode": "full" }))
         }
         "scroll" => {
             let delta = args["delta"].as_i64().unwrap_or(0) as i32;
             if mode == "background" {
-                let title = args["title"].as_str().ok_or("后台模式需要指定目标窗口标题")?;
-                if let Some(blocked) = services.control_blocklist.find_match("", "", title)? {
+                let title = args["title"].as_str().map(str::to_string).or_else(|| foreground_window().ok().map(|window| window.title)).ok_or("后台模式需要指定目标窗口标题")?;
+                if let Some(blocked) = services.control_blocklist.find_match("", "", &title)? {
                     return Err(format!("已禁止研伴操作「{}」，本次滚动被拒绝", blocked.app_name));
                 }
-                crate::control_native::background_scroll(title, delta)?;
+                crate::control_native::background_scroll(&title, delta)?;
                 return Ok(json!({ "delta": delta, "mode": "background", "window": title }));
             }
             scroll(delta)?;
@@ -499,6 +559,8 @@ pub fn spawn_control_watcher(app: tauri::AppHandle) {
         if is_escape_pressed() {
             if !CONTROL_STOP.swap(true, Ordering::SeqCst) {
                 release_modifiers();
+                crate::control_native::set_control_session(false);
+                crate::control_stream::stop_stream();
                 let _ = app.emit("yanban://control/stopped", json!({ "reason": "escape" }));
             }
             while is_escape_pressed() { std::thread::sleep(Duration::from_millis(80)); }
@@ -933,7 +995,7 @@ pub fn voice_stt_start(app: tauri::AppHandle, state: tauri::State<'_, Arc<SttSta
         return Ok(json!({ "running": true }));
     }
     let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    let script = "Add-Type -AssemblyName System.Speech\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\n$rec=New-Object System.Speech.Recognition.SpeechRecognitionEngine\n$rec.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))\n$rec.SetInputToDefaultAudioDevice()\n[Console]::Out.WriteLine('READY')\n[Console]::Out.Flush()\nwhile($true){$r=$rec.Recognize(); if($r){[Console]::Out.WriteLine('RESULT:'+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($r.Text)));[Console]::Out.Flush()}}\n";
+    let script = "Add-Type -AssemblyName System.Speech\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\n$rec=New-Object System.Speech.Recognition.SpeechRecognitionEngine\n$rec.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))\n$rec.SetInputToDefaultAudioDevice()\n$rec.add_SpeechHypothesized({param($s,$e) if($e.Result -and $e.Result.Text){[Console]::Out.WriteLine('PARTIAL:'+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($e.Result.Text)));[Console]::Out.Flush()}})\n$rec.add_SpeechRecognized({param($s,$e) if($e.Result -and $e.Result.Text){[Console]::Out.WriteLine('RESULT:'+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($e.Result.Text)));[Console]::Out.Flush()}})\n[Console]::Out.WriteLine('READY')\n[Console]::Out.Flush()\n$rec.RecognizeAsync([System.Speech.Recognition.RecognizeMode]::Multiple)\nwhile($true){Start-Sleep -Milliseconds 100}\n";
     let mut command = powershell(script);
     command.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut child = command.spawn().map_err(|_| "无法启动系统语音识别")?;
@@ -949,6 +1011,14 @@ pub fn voice_stt_start(app: tauri::AppHandle, state: tauri::State<'_, Arc<SttSta
             for line in reader.lines().map_while(Result::ok) {
                 let line = line.trim().to_string();
                 if line == "READY" { let _ = app_stdout.emit("yanban://voice/stt", json!({ "status": "ready" })); }
+                else if let Some(encoded) = line.strip_prefix("PARTIAL:") {
+                    use base64::Engine;
+                    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) {
+                        if let Ok(text) = String::from_utf8(bytes) {
+                            let _ = app_stdout.emit("yanban://voice/stt", json!({ "status": "partial", "text": text, "engine": "windows_system", "partial": true }));
+                        }
+                    }
+                }
                 else if let Some(encoded) = line.strip_prefix("RESULT:") {
                     use base64::Engine;
                     if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded) {
@@ -1063,15 +1133,15 @@ pub fn voice_model_delete(services: tauri::State<'_, Services>) -> Result<yanban
 /* ---------- Windows implementation ---------- */
 
 #[cfg(windows)]
-fn screen_size() -> (i32, i32) {
+pub(crate) fn screen_size() -> (i32, i32) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
     unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
 }
 #[cfg(not(windows))]
-fn screen_size() -> (i32, i32) { (0, 0) }
+pub(crate) fn screen_size() -> (i32, i32) { (0, 0) }
 
 #[cfg(windows)]
-fn list_windows() -> Result<Vec<ControlTarget>, String> {
+pub(crate) fn list_windows() -> Result<Vec<ControlTarget>, String> {
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, TRUE};
     use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -1111,7 +1181,7 @@ fn list_windows() -> Result<Vec<ControlTarget>, String> {
 fn list_windows() -> Result<Vec<ControlTarget>, String> { Err("电脑操控仅支持 Windows".into()) }
 
 #[cfg(windows)]
-fn foreground_window() -> Result<ControlTarget, String> {
+pub(crate) fn foreground_window() -> Result<ControlTarget, String> {
     use windows_sys::Win32::Foundation::{CloseHandle, HWND};
     use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId};
@@ -1281,6 +1351,44 @@ fn send_key_combo(keys: &str) -> Result<(), String> {
 }
 #[cfg(not(windows))]
 fn send_key_combo(_keys: &str) -> Result<(), String> { Err("电脑操控仅支持 Windows".into()) }
+
+#[cfg(windows)]
+fn move_mouse(x: i32, y: i32) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos;
+    unsafe {
+        if SetCursorPos(x, y) == 0 { return Err("移动鼠标失败".into()); }
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+fn move_mouse(_x: i32, _y: i32) -> Result<(), String> { Err("电脑操控仅支持 Windows".into()) }
+
+#[cfg(windows)]
+fn drag_mouse(x1: i32, y1: i32, x2: i32, y2: i32) -> Result<(), String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos;
+    unsafe {
+        if SetCursorPos(x1, y1) == 0 { return Err("移动鼠标失败".into()); }
+        let mut down: INPUT = std::mem::zeroed();
+        down.r#type = INPUT_MOUSE;
+        down.Anonymous.mi = MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_LEFTDOWN, time: 0, dwExtraInfo: 0 };
+        if SendInput(1, &down, std::mem::size_of::<INPUT>() as i32) != 1 { return Err("鼠标按下被系统拒绝".into()); }
+        let steps = 12;
+        for step in 1..=steps {
+            let x = x1 + (x2 - x1) * step / steps;
+            let y = y1 + (y2 - y1) * step / steps;
+            let _ = SetCursorPos(x, y);
+            std::thread::sleep(Duration::from_millis(12));
+        }
+        let mut up: INPUT = std::mem::zeroed();
+        up.r#type = INPUT_MOUSE;
+        up.Anonymous.mi = MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_LEFTUP, time: 0, dwExtraInfo: 0 };
+        if SendInput(1, &up, std::mem::size_of::<INPUT>() as i32) != 1 { return Err("鼠标释放被系统拒绝".into()); }
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+fn drag_mouse(_x1: i32, _y1: i32, _x2: i32, _y2: i32) -> Result<(), String> { Err("电脑操控仅支持 Windows".into()) }
 
 #[cfg(windows)]
 fn click_at(x: i32, y: i32, button: &str) -> Result<(), String> {
