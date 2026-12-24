@@ -5,21 +5,21 @@ window.mountPairing = (root) => {
   const invoke = (cmd,args) => window.__TAURI__.core.invoke(cmd,args);
   const escHtml=value=>String(value==null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   root.insertAdjacentHTML('beforeend',
-    '<p class="preferences-description pair-intro">让小豆、Dot、Muse 或其他支持远程 MCP 的助理管理研伴。配对后，助理可以查看全部对话、派发任务、更改设置和开关。只向信任的助理提供配对码，远程 MCP URL 是你的专属连接地址，不要外传。</p>'+
+    '<p class="preferences-description pair-intro">让小豆、Dot、Muse 或其他支持远程 MCP 的助理管理研伴。配对后，助理可以查看全部对话、派发任务、更改设置和开关。远程 MCP URL 是你的专属连接地址，只发给信任的助理，不要外传。</p>'+
     '<section class="pair-card"><div class="pair-header"><div><h2 id="pair-name">尚未配对</h2><div id="pair-last"></div></div><button class="text-button btn btn-secondary btn-sm" id="pair-unbind" hidden>解绑</button></div>'+
     '<div id="pair-ask" hidden>解绑后，原助理将失去访问权。<button class="text-button btn btn-secondary btn-sm" id="pair-revoke">确认解绑</button><button class="text-button btn btn-secondary btn-sm" id="pair-keep">取消</button></div>'+
     '<label id="pair-assistant-row">助理名称<select id="pair-assistant"></select></label>'+
     '<label id="pair-target">中继地址<input id="pair-address" placeholder="https://horizontal-louse-d8e6fdbf5c6bd9d-1317231487.ap-shanghai.app.tcloudbase.com/yanbanAuth" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="260"></label>'+
-    '<p id="pair-hint"></p><div class="pair-ticket" id="pair-ticket" hidden><div class="pair-ticket-main"><strong>8 位配对码</strong><div id="pair-code" dir="ltr"></div><div id="pair-expiry"></div><button class="text-button btn btn-secondary btn-sm" id="pair-copy">复制配对码</button>'+
+    '<p id="pair-hint"></p><div class="pair-ticket" id="pair-ticket" hidden><div class="pair-ticket-main"><strong>等待助理连接</strong><div id="pair-code" dir="ltr" hidden></div><div id="pair-expiry">把接入指令发给助理，助理连接后在这里点「允许」。</div>'+
     '<div class="pair-paths">'+
-    '<div class="pair-path" id="pair-cloud-path"><strong>云端远程 MCP</strong><div class="pair-instruction-note">复制远程 MCP URL，粘到助理连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair 输入 8 位配对码和助理名称，最后在研伴界面点「允许」。默认中继地址会推导为 …/yanbanMcp/mcp/&lt;token&gt; 的 HTTP 云函数入口。</div><input id="pair-remote-url" readonly placeholder="生成后显示远程 MCP URL"/><button class="text-button btn btn-secondary btn-sm" id="pair-copy-remote">复制远程 MCP URL</button></div>'+
+    '<div class="pair-path" id="pair-cloud-path"><strong>云端远程 MCP</strong><div class="pair-instruction-note">复制远程 MCP URL，粘到助理连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair，只带助理名称，最后在研伴界面点「允许」。默认中继地址会推导为 …/yanbanMcp/mcp/&lt;token&gt; 的 HTTP 云函数入口。</div><button class="text-button btn btn-secondary btn-sm" id="pair-copy-remote">复制远程 MCP URL</button></div>'+
     '</div>'+
-    '<button class="text-button btn btn-secondary btn-sm" id="pair-copy-instruction">复制接入指令</button><div class="pair-instruction-note">接入指令含专属标识与远程 MCP URL，不含配对码。</div>'+
+    '<button class="text-button btn btn-secondary btn-sm" id="pair-copy-instruction">复制接入指令</button><div class="pair-instruction-note">接入指令含远程 MCP URL 与助理名称，复制后直接发给助理；研伴没有邀请码，也不需要配对码。</div>'+
     '</div></div>'+
-    '<div class="pair-footer"><button class="pair-primary btn btn-primary btn-lg" id="pair-begin">生成配对码</button><button id="pair-cancel" hidden class="text-button btn btn-secondary btn-sm">取消配对</button><span role="status" id="pair-status"></span></div></section>'+
+    '<div class="pair-footer"><button class="pair-primary btn btn-primary btn-lg" id="pair-begin">生成连接</button><button id="pair-cancel" hidden class="text-button btn btn-secondary btn-sm">取消配对</button><span role="status" id="pair-status"></span></div></section>'+
     '<details class="pair-help"><summary>如何接入 MCP 助理</summary>'+
-    '<p>生成配对后复制上面的远程 MCP URL，粘到助理连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair，输入本页单独显示的 8 位配对码和助理名称（confirm=true），在研伴界面点「允许」后让助理再次调用 pair 即完成配对。</p>'+
-    '<p>配对码 2 分钟内有效，链接刷新后旧链接作废；错码 5 次会锁定 10 分钟。远程 MCP URL 由中继地址推导：默认中继（…/yanbanAuth）生成 …/yanbanMcp/mcp/&lt;token&gt; 的 HTTP 云函数入口，自定义中继非此形态时回退为 &lt;中继&gt;/mcp/&lt;token&gt;；它是专属连接地址，不要外传。换绑在新助理确认后生效。授权仅限研伴业务功能，涉及本机密钥、系统权限和安全确认的操作仍需本人处理。研伴需保持运行，连接会自动恢复。</p></details>');
+    '<p>生成配对后复制上面的远程 MCP URL，粘到助理连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair，只带助理名称（confirm=true），不需要配对码，在研伴界面点「允许」后让助理再次调用 pair 即完成配对。</p>'+
+    '<p>连接一直有效，直到配对成功、取消或重新生成后作废；未点允许前助理不能调用任何工具，拒绝后旧 URL 作废。远程 MCP URL 由中继地址推导：默认中继（…/yanbanAuth）生成 …/yanbanMcp/mcp/&lt;token&gt; 的 HTTP 云函数入口，自定义中继非此形态时回退为 &lt;中继&gt;/mcp/&lt;token&gt;；它是专属连接地址，不要外传。换绑在新助理确认后生效。授权仅限研伴业务功能，涉及本机密钥、系统权限和安全确认的操作仍需本人处理。研伴需保持运行，连接会自动恢复。</p></details>');
   const museStatus=document.getElementById('muse-status');
   if(museStatus){
     const legacy=document.createElement('details');legacy.className='pair-help';legacy.innerHTML='<summary>Muse 本机兼容接口</summary>';
@@ -30,7 +30,7 @@ window.mountPairing = (root) => {
   let state=null, busy=false, generation=0, expiry=0, timer, instruction='', remoteUrl='';
   const savedRelay=()=>{try{return localStorage.getItem('yanban-relay')||''}catch(_){return ''}};
   const setText=(key,value)=>{if($(key).textContent!==value)$(key).textContent=value;};
-  function erase(){expiry=0;instruction='';remoteUrl='';$('ticket').hidden=true;setText('code','');const u=$('remote-url');if(u)u.value='';}
+  function erase(){expiry=0;instruction='';remoteUrl='';$('ticket').hidden=true;setText('code','');}
   function assistantName(){const sel=$('assistant');return sel&&sel.value?sel.value.trim():'';}
   function currentAssistantName(){return assistantName()||'自定义助理（MCP）';}
   function instructionWithAssistant(){
@@ -67,14 +67,14 @@ window.mountPairing = (root) => {
     $('address').disabled=!!i;
     setText('hint','默认走云端中继（CloudBase HTTPS），一般不用改。助理通过专属远程 MCP URL 连接，中继仅转发请求，不保存对话。');
     $('cancel').hidden=!i;
-    setText('begin',i?'重新生成':b?'换绑助理':'生成配对码');
+    setText('begin',i?'重新生成':b?'换绑助理':'生成连接');
     $('begin').disabled=busy;
-    if(i){setText('expiry',Math.max(0,Math.ceil((i.expires_ms-Date.now())/1000))+' 秒后失效');setText('status',i.ready?'等待助理确认':'正在连接中继…');}
-    else setText('status',b?'再次配对将替换当前助理':'配对码 2 分钟内有效');
+    if(i){setText('expiry','一直有效，配对成功或取消后作废');setText('status',i.ready?'等待助理确认':'正在连接中继…');}
+    else setText('status',b?'再次配对将替换当前助理':'连接一直有效');
   }
   async function refresh(){const current=generation;if(busy)return;try{const s=await invoke('pairing_status');if(current===generation&&!busy)render(s);}catch(e){setText('status',String(e));}}
   async function run(fn){if(busy)return;busy=true;generation++;$('begin').disabled=true;try{await fn();render(await invoke('pairing_status'));}catch(e){setText('status',String(e));}finally{busy=false;$('begin').disabled=false;}}
-  $('begin').onclick=()=>run(async()=>{const addr=$('address').value.trim();if(addr){try{localStorage.setItem('yanban-relay',addr)}catch(_){}}const r=await invoke('pairing_begin',{relay:addr||null,assistant:currentAssistantName()});expiry=r.expires_ms;instruction=r.instruction||'';remoteUrl=r.remote_url||'';setText('code',r.code);const u=$('remote-url');if(u)u.value=remoteUrl;const cp=$('cloud-path');if(cp)cp.hidden=!remoteUrl;$('ticket').hidden=false;});
+  $('begin').onclick=()=>run(async()=>{const addr=$('address').value.trim();if(addr){try{localStorage.setItem('yanban-relay',addr)}catch(_){}}const r=await invoke('pairing_begin',{relay:addr||null,assistant:currentAssistantName()});expiry=r.expires_ms;instruction=r.instruction||'';remoteUrl=r.remote_url||'';setText('code',r.code);const cp=$('cloud-path');if(cp)cp.hidden=!remoteUrl;$('ticket').hidden=false;});
   const copy=async(value,btn,okText,failText)=>{if(!value){setText(btn,failText||'请先生成配对');return;}try{await navigator.clipboard.writeText(value);setText(btn,okText);}catch{setText(btn,'复制失败，请重试');}setTimeout(()=>setText(btn,btn==='copy'?'复制配对码':btn==='copy-remote'?'复制远程 MCP URL':'复制接入指令'),2200);};
   $('copy').onclick=()=>copy($('code').textContent,'copy','已复制','请选中配对码复制');
   $('copy-remote').onclick=()=>copy(remoteUrl,'copy-remote','已复制远程 MCP URL','请先生成配对');

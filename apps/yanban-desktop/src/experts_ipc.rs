@@ -40,6 +40,19 @@ pub fn query_experts(query:core::expert_catalog::CatalogQuery,services:tauri::St
 #[tauri::command]
 pub fn expert_detail(expert_id:String,services:tauri::State<'_,Services>)->Result<Expert,String>{catalog(&services)?.expert(&expert_id).cloned().ok_or("找不到专家".into())}
 #[tauri::command]
+pub fn expert_pin_toggle(expert_id:String,services:tauri::State<'_,Services>)->Result<Vec<String>,String>{
+    let settings=&services.executor.models.settings;
+    let mut prefs=settings.get()?;
+    if let Some(i)=prefs.pinned_experts.iter().position(|id|id==&expert_id){prefs.pinned_experts.remove(i);}
+    else{prefs.pinned_experts.push(expert_id);}
+    let saved=settings.save(prefs)?;
+    Ok(saved.pinned_experts)
+}
+#[tauri::command]
+pub fn expert_pinned(services:tauri::State<'_,Services>)->Result<Vec<String>,String>{
+    Ok(services.executor.models.settings.get()?.pinned_experts)
+}
+#[tauri::command]
 pub fn expert_sample()->String{core::experts::ORIGIN_CHART_EXPERT_SAMPLE.to_string()}
 #[derive(Serialize)]
 pub struct SummonedExpert {snapshot:Snapshot,ecosystem:EcosystemSnapshot,downloaded:bool,example_question:Option<String>}

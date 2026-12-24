@@ -294,7 +294,7 @@
       setStatus('cpDetectStatus', '正在逐个协议真实请求探测…');
       $('#cpDetectList').innerHTML = '';
       try {
-        const report = await invoke('custom_provider_detect', { baseUrl: base, apiKey: key || null, trialModel: $('#cpTrial').value.trim() || null });
+        const report = await invoke('custom_provider_detect', { baseUrl: base, apiKey: key || null, providerId: state.providerId || null, trialModel: $('#cpTrial').value.trim() || null });
         $('#cpDetectList').innerHTML = report.attempts.map((attempt) => '<div class="cp-detect-row ' + (attempt.ok ? 'ok' : 'bad') + '"><span class="cp-dot"></span><strong>' + esc(attempt.label) + '</strong><span>' + esc(attempt.message) + '</span><em>' + attempt.latency_ms + ' ms</em></div>').join('');
         if (report.detected) {
           setProtocol(report.detected);
@@ -313,7 +313,7 @@
       if (!base) { setStatus('cpModelStatus', '请先填写 Base URL', false); return; }
       setStatus('cpModelStatus', '正在拉取真实模型列表…');
       try {
-        const result = await invoke('custom_provider_fetch_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null });
+        const result = await invoke('custom_provider_fetch_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, providerId: state.providerId || null });
         setModelsFromFetched(result.models);
         const selected = (state.models || []).filter((model) => model.checked).length;
         setStatus('cpModelStatus', result.message + ' · 已勾选 ' + selected + ' 个，保存只存已选', true);
@@ -332,7 +332,7 @@
       renderModelList();
       setStatus('cpModelStatus', '正在逐个真实检测 ' + selected.length + ' 个已选模型…');
       try {
-        const results = await invoke('custom_provider_test_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, models: selected.map((model) => model.id) });
+        const results = await invoke('custom_provider_test_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, providerId: state.providerId || null, models: selected.map((model) => model.id) });
         const byId = new Map((results || []).map((result) => [result.model, result]));
         selected.forEach((model) => {
           const result = byId.get(model.id);
@@ -510,13 +510,13 @@
       try {
         const view = await invoke('custom_provider_save', { provider: input, apiKey: key || null });
         if (view && view.id) deletedCustomIds.delete(view.id);
-        setStatus('cpSaveStatus', '已保存：' + view.name, true);
-        if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
-        if (typeof window.refreshCustomProviderSection === 'function') window.refreshCustomProviderSection();
         const saved = view;
         const callback = state && state.onSaved;
+        // 保存成功立即关窗，目录刷新放后台，不让用户等探测（主人 2026-12-24 定）
         close();
-        toast('已添加自定义供应商「' + saved.name + '」');
+        toast('已保存自定义供应商「' + saved.name + '」');
+        if (typeof window.refreshCustomProviderSection === 'function') window.refreshCustomProviderSection();
+        if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
         if (callback) callback(saved);
         if (window.__customProviderOnSaved) window.__customProviderOnSaved(saved);
       } catch (error) { setStatus('cpSaveStatus', String(error), false); }
@@ -643,7 +643,8 @@
         list.innerHTML = '<div class="prov-models-note">尚未添加自定义供应商</div>';
         return;
       }
-      list.innerHTML = items.map((item) => '<div class="prov-row" data-custom-provider="' + esc(item.id) + '" tabindex="0" role="button">' +
+      const sortedItems = items.slice().sort((a, b) => (a.usable ? 0 : 1) - (b.usable ? 0 : 1));
+      list.innerHTML = sortedItems.map((item) => '<div class="prov-row" data-custom-provider="' + esc(item.id) + '" tabindex="0" role="button">' +
         '<span class="prov-logo prov-logo-ico">' + iconHtml(item.icon) + '</span>' +
         '<div class="prov-row-main"><div class="prov-row-name"><span class="nm">' + esc(item.name) + '</span></div>' +
         '<div class="prov-status"><span class="prov-dot ' + (item.usable ? 'ok' : 'bad') + '"></span><span>' + esc(item.protocol_label) + ' · ' + (item.usable ? '可用' : '未探测/不可用') + ' · ' + item.models.length + ' 模型</span></div></div>' +

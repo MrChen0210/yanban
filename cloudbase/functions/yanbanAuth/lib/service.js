@@ -395,6 +395,101 @@ function createService(deps) {
     return { masked_email: maskEmail(email), message: '验证邮件已发送，点击邮件中的链接后生效' };
   }
 
+  async function sendMail(job) {
+    // 发信走小白 Muse 邮箱：云函数只入队，Muse 邮箱 worker 取件发送（落款研伴）。
+    // 若配置了 SMTP 则直发；两者皆无时明确报错，不假装已发。
+    if (mailer && mailer.configured) { await mailer.send(job); return { queued: false }; }
+    if (typeof store.enqueueMail === 'function') {
+      const id = await store.enqueueMail({ ...job, from_name: '研伴', created_at_ms: now() });
+      return { queued: true, id };
+    }
+    throw new CloudError('EMAIL_NOT_CONFIGURED', '邮件发送未配置，未发送');
+  }
+  async function mailQueuePoll(event) {
+    const expected = process.env.MAIL_WORKER_TOKEN || '';
+    if (!expected) throw new CloudError('MAIL_QUEUE_NOT_CONFIGURED', 'MAIL_WORKER_TOKEN 未配置');
+    if (String(event.admin_token || '') !== expected) throw new CloudError('MAIL_QUEUE_FORBIDDEN', '发信 worker 令牌无效');
+    const jobs = typeof store.listMailJobs === 'function' ? await store.listMailJobs(event.limit) : [];
+    return { jobs: jobs.map((j) => ({ id: j._id, to: j.to, subject: j.subject, text: j.text, html: j.html, from_name: j.from_name || '研伴' })) };
+  }
+  async function mailQueueAck(event) {
+    const expected = process.env.MAIL_WORKER_TOKEN || '';
+    if (!expected) throw new CloudError('MAIL_QUEUE_NOT_CONFIGURED', 'MAIL_WORKER_TOKEN 未配置');
+    if (String(event.admin_token || '') !== expected) throw new CloudError('MAIL_QUEUE_FORBIDDEN', '发信 worker 令牌无效');
+    if (typeof store.ackMailJob === 'function') await store.ackMailJob(String(event.id || ''), event.ok === true, event.error);
+    return { acked: true };
+  }
+
+  async function emailCodeRequest(token, event) {
+    const { user } = await authenticate(token);
+    const email = validateEmail(event.email);
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const key = sha256Hex('email-code:' + user._id);
+    await store.createEmailToken({
+      _id: key, user_id: user._id, new_email: email,
+      code_hash: sha256Hex(code + ':' + user._id),
+      expires_at_ms: now() + 5 * 60 * 1000, used: false, attempts: 0, created_at_ms: now()
+    });
+    try {
+      await sendMail({
+        to: email,
+        subject: '研伴邮箱验证码：' + code,
+        text: '你的研伴邮箱验证码是 ' + code + '，5 分钟内有效。若非本人操作请忽略。',
+        html: '<div style="font-family:sans-serif;max-width:520px;margin:auto"><h2>研伴邮箱验证</h2><p>你的验证码是：</p><p style="font-size:32px;letter-spacing:6px;font-weight:700">' + code + '</p><p style="color:#666">5 分钟内有效。若非本人操作请忽略本邮件。</p></div>'
+      });
+    } catch (error) {
+      throw new CloudError('EMAIL_SEND_FAILED', error.message || '验证码发送失败');
+    }
+    return { masked_email: maskEmail(email), expires_in_seconds: 300, message: '验证码已发送，5 分钟内有效' };
+  }
+
+  async function emailCodeVerify(token, event) {
+    const { user } = await authenticate(token);
+    const code = String(event.code || '').trim();
+    if (!/^\d{6}$/.test(code)) throw new CloudError('EMAIL_CODE_INVALID', '请输入 6 位数字验证码');
+    const key = sha256Hex('email-code:' + user._id);
+    const record = await store.getEmailToken(key);
+    if (!record || record.used) throw new CloudError('EMAIL_CODE_EXPIRED', '验证码无效或已使用，请重新发送');
+    if (Number(record.expires_at_ms) <= now()) {
+      await store.deleteEmailToken(key);
+      throw new CloudError('EMAIL_CODE_EXPIRED', '验证码已过期，请重新发送');
+    }
+    if (Number(record.attempts || 0) >= 5) throw new CloudError('EMAIL_CODE_LOCKED', '尝试次数过多，请重新发送验证码');
+    if (record.code_hash !== sha256Hex(code + ':' + user._id)) {
+      await store.updateEmailToken(key, { attempts: Number(record.attempts || 0) + 1 });
+      throw new CloudError('EMAIL_CODE_INVALID', '验证码不正确');
+    }
+    await store.updateUser(user._id, { email: record.new_email, email_verified: true, updated_at_ms: now() });
+    await store.updateEmailToken(key, { used: true });
+    return { email_masked: maskEmail(record.new_email), verified: true, message: '邮箱绑定成功' };
+  }
+
+  async function releaseNotify(event) {
+    const expected = process.env.RELEASE_NOTIFY_TOKEN || '';
+    if (!expected) throw new CloudError('RELEASE_NOTIFY_NOT_CONFIGURED', 'RELEASE_NOTIFY_TOKEN 未配置，未发送更新邮件');
+    if (String(event.admin_token || '') !== expected) throw new CloudError('RELEASE_NOTIFY_FORBIDDEN', '发布通知令牌无效');
+    const version = String(event.version || '').trim();
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new CloudError('INVALID_VERSION', '版本号无效');
+    const notes = String(event.notes || '').slice(0, 8000);
+    const url = 'https://github.com/MrChen0210/yanban/releases/tag/v' + version;
+    const users = typeof store.listVerifiedEmailUsers === 'function' ? await store.listVerifiedEmailUsers(1000) : [];
+    const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const html = '<div style="font-family:-apple-system,Segoe UI,sans-serif;max-width:600px;margin:auto;color:#171717">'
+      + '<div style="padding:28px 0 8px"><span style="font-size:22px;font-weight:700">研伴</span> <span style="color:#666">新版本发布</span></div>'
+      + '<h1 style="font-size:26px;margin:8px 0">研伴 v' + version + ' 已发布</h1>'
+      + '<div style="background:#f5f5f5;border-radius:12px;padding:18px 20px;white-space:pre-wrap;line-height:1.7">' + esc(notes || '本次更新内容见下载页。') + '</div>'
+      + '<p style="margin:24px 0"><a href="' + url + '" style="background:#171717;color:#fafafa;padding:12px 22px;border-radius:8px;text-decoration:none">下载新版本</a></p>'
+      + '<p style="color:#888;font-size:13px">也可以在研伴里点更新直接升级。你收到这封邮件是因为已在研伴绑定并验证邮箱。</p></div>';
+    let sent = 0; const failed = [];
+    for (const u of users) {
+      try {
+        await sendMail({ to: u.email, subject: '研伴 v' + version + ' 已发布', text: '研伴 v' + version + ' 已发布。\n\n' + notes + '\n\n下载：' + url, html });
+        sent += 1;
+      } catch (error) { failed.push(maskEmail(u.email)); }
+    }
+    return { version, recipients: users.length, sent, failed };
+  }
+
   async function emailConfirm(event) {
     const tokenValue = String(event.token || '');
     if (!tokenValue) throw new CloudError('EMAIL_TOKEN_EXPIRED', '验证链接无效');
@@ -466,7 +561,11 @@ function createService(deps) {
     const { user } = await authenticate(token);
     const since = Number(event.since_revision) || 0;
     const items = await store.pullMemories(user._id, since);
-    return { revision: Number(user.memory_revision || 0), items };
+    // 单次上限 1000：满页时 revision 只推进到本页最后一条并标 has_more，
+    // 客户端循环拉取补齐积压，不能直接标最新版本跳过中间条目。
+    const full = items.length >= 1000;
+    const lastRevision = items.length ? Number(items[items.length - 1].revision) || since : since;
+    return { revision: full ? lastRevision : Number(user.memory_revision || 0), items, has_more: full };
   }
 
   async function memoryPush(token, event) {
@@ -1165,10 +1264,10 @@ function createService(deps) {
     if (!token) throw new CloudError('MCP_UNAUTHORIZED', '缺少远程 MCP 连接令牌', 401);
     const routeHash = sha256Hex(token);
     const route = await store.getMcpRoute(routeHash);
-    if (!route) throw new CloudError('MCP_UNAUTHORIZED', '远程 MCP 连接未注册或已撤销', 401);
+    if (!route) throw new CloudError('MCP_UNAUTHORIZED', '远程 MCP 连接未注册或已被撤销/拒绝作废，请在研伴重新生成连接后再试', 401);
     if (route.bound !== true && Number(route.expires_at_ms) <= now()) {
       try { await store.deleteMcpRoute(routeHash); } catch (error) { /* best effort */ }
-      throw new CloudError('MCP_UNAUTHORIZED', '远程 MCP 连接已过期', 401);
+      throw new CloudError('MCP_UNAUTHORIZED', '远程 MCP 连接邀请已过期（尚未配对成功），请在研伴重新生成连接后再试', 401);
     }
     return route;
   }
@@ -1222,8 +1321,18 @@ function createService(deps) {
       await sleep(Math.min(150, Math.max(0, deadline - Date.now())));
     }
     if (name === 'pair') {
+      // 区分桌面已收到待批准（帧已被桌面取走）与尚未收到（帧还在信箱/桌面不在线）。
+      let received = peerOnline;
+      if (typeof store.relayFrameExists === 'function') {
+        try { received = !(await store.relayFrameExists(route.box, frameId)); } catch (error) { /* keep peerOnline */ }
+      }
       return {
-        content: [{ type: 'text', text: '已发出连接请求，请在研伴界面点允许后重试 pair' }],
+        content: [{
+          type: 'text',
+          text: received
+            ? '桌面研伴已收到连接请求，正在等待用户点「允许」；点完后再次调用 pair 即完成配对'
+            : '连接请求尚未被桌面研伴收到（桌面可能未运行或不在线），请确认研伴已打开后重试 pair'
+        }],
         isError: true
       };
     }
@@ -1294,10 +1403,15 @@ function createService(deps) {
         return mcpResponse(200, {
           jsonrpc: '2.0', id,
           result: {
-            content: [{ type: 'text', text: '尚未完成配对，请先在连接器调用 pair 输入 8 位配对码与助理名称，并在研伴界面点「允许」' }],
+            content: [{ type: 'text', text: '尚未完成配对，请先在连接器调用 pair（只带助理名称与 confirm=true，不需要配对码），并在研伴界面点「允许」' }],
             isError: true
           }
         });
+      }
+      if (name === 'wait_complete') {
+        // 短轮询：云端普通调用约 20 秒超时，单次等待压到 12 秒，超时回仍在运行而非失败。
+        const want = Number(args.timeout_ms);
+        args.timeout_ms = Number.isFinite(want) && want > 0 ? Math.min(want, 12000) : 12000;
       }
       const result = await mcpForwardTool(route, name, args);
       return mcpResponse(200, { jsonrpc: '2.0', id, result });
@@ -1343,6 +1457,11 @@ function createService(deps) {
         case 'session': { const { user } = await authenticate(bearer); data = publicUser(user); break; }
         case 'profile_update': data = await profileUpdate(bearer, event); break;
         case 'email_request': data = await emailRequest(bearer, event); break;
+        case 'email_code_request': data = await emailCodeRequest(bearer, event); break;
+        case 'email_code_verify': data = await emailCodeVerify(bearer, event); break;
+        case 'release_notify': data = await releaseNotify(event); break;
+        case 'mail_queue_poll': data = await mailQueuePoll(event); break;
+        case 'mail_queue_ack': data = await mailQueueAck(event); break;
         case 'email_confirm': data = await emailConfirm(event); break;
         case 'phone_change': data = await phoneChange(bearer, event); break;
         case 'wechat_unbind': data = await wechatUnbind(bearer, event); break;

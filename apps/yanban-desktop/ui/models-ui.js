@@ -83,7 +83,11 @@
         '<div class="prov-noconfig" style="padding:18px">正在读取真实提供方状态…</div>';
       return;
     }
-    list.innerHTML = providers.map(providerRow).join('');
+    const rank = (p) => (p.enabled && p.status === 'available') ? 0
+      : (p.enabled && switchUsable(p)) ? 1 : 2;
+    const ordered = providers.map((p, i) => [rank(p), i, p])
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+    list.innerHTML = ordered.map(providerRow).join('');
   }
   function isFavorite(provider, model) {
     if (!providerPreferences || !model.channel_id) return false;
@@ -213,7 +217,11 @@
     if (typeof window.refreshCustomProviderSection === 'function') window.refreshCustomProviderSection();
     loadProviders(false).then(() => {
       renderProviders(root);
-      if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
+      // 先显缓存，后台真探测刷新（不阻塞页面）
+      loadProviders(true).then(() => {
+        renderProviders(root);
+        if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
+      }).catch(() => {});
     }).catch((error) => toast(error));
     root.querySelectorAll('[data-prov-plus],[data-prov-add]').forEach((button) => {
       button.onclick = () => { if (typeof window.openProvModal === 'function') window.openProvModal(root); };

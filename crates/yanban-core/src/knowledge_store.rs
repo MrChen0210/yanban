@@ -20,7 +20,7 @@ const MAX_CHUNK_CHARS: usize = 800;
 const CHUNK_OVERLAP: usize = 120;
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_WATCH_FILES: usize = 50_000;
-const DEFAULT_ORGANIZE_TIME: &str = "03:00";
+const DEFAULT_ORGANIZE_TIME: &str = "09:00";
 
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -626,10 +626,10 @@ impl KnowledgeStore {
     pub fn set_organize_time(&self, value: &str) -> Result<(), String> {
         let trimmed = value.trim();
         let mut parts = trimmed.split(':');
-        let hour = parts.next().and_then(|v| v.parse::<u32>().ok()).ok_or("整理时间须为 HH:MM")?;
-        let minute = parts.next().and_then(|v| v.parse::<u32>().ok()).ok_or("整理时间须为 HH:MM")?;
-        if parts.next().is_some() || hour > 23 || minute > 59 {
-            return Err("整理时间须为 00:00–23:59".into());
+        let hour = parts.next().and_then(|v| v.parse::<u32>().ok()).ok_or("时间格式不对，请填 09:00 这样")?;
+        let minute = parts.next().and_then(|v| v.parse::<u32>().ok()).ok_or("时间格式不对，请填 09:00 这样")?;
+        if parts.next().is_some() || hour > 23 || minute > 59 || trimmed.len() != 5 {
+            return Err("时间格式不对，请填 09:00 这样（00:00–23:59）".into());
         }
         self.set_meta("organize_time", &format!("{hour:02}:{minute:02}"))
     }
@@ -780,6 +780,48 @@ impl KnowledgeStore {
         let connection = self.connection()?;
         connection.execute("UPDATE knowledge_items SET deleted_at_ms=?2,updated_at_ms=?2 WHERE item_id=?1", params![item_id, now_ms() as i64]).map_err(|_| "删除知识条目失败")?;
         Ok(())
+    }
+
+    /// 删除对话时一并真删其自动入库条目（分块/向量/全文索引/实体全清，重启不复活）。
+    pub fn delete_conversation_item(&self, task_id: u64) -> Result<(), String> {
+        self.hard_delete_item(&format!("conversation-{task_id}"))
+    }
+
+    fn hard_delete_item(&self, item_id: &str) -> Result<(), String> {
+        self.delete_chunks(item_id)?;
+        let connection = self.connection()?;
+        connection.execute("DELETE FROM knowledge_entities WHERE item_id=?1", params![item_id]).ok();
+        connection.execute("DELETE FROM knowledge_relations WHERE item_id=?1", params![item_id]).ok();
+        connection.execute("DELETE FROM knowledge_items WHERE item_id=?1", params![item_id]).map_err(|_| "删除知识条目失败")?;
+        Ok(())
+    }
+
+    /// 启动清理：已删除对话的历史孤儿条目一律清除；现存与归档对话保留。
+    pub fn purge_orphan_conversation_items(&self, existing_task_ids: &[u64]) -> Result<usize, String> {
+        let connection = self.connection()?;
+        let mut statement = connection
+            .prepare("SELECT item_id FROM knowledge_items WHERE kind='conversation'")
+            .map_err(|_| "无法读取对话知识条目")?;
+        let ids = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|_| "无法读取对话知识条目")?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "对话知识条目行损坏")?;
+        drop(statement);
+        drop(connection);
+        let mut removed = 0;
+        for item_id in ids {
+            let keep = item_id
+                .strip_prefix("conversation-")
+                .and_then(|rest| rest.parse::<u64>().ok())
+                .map(|task_id| existing_task_ids.contains(&task_id))
+                .unwrap_or(false);
+            if !keep {
+                self.hard_delete_item(&item_id)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
     }
 
     pub fn get_item(&self, item_id: &str) -> Result<Option<KnowledgeItemView>, String> {

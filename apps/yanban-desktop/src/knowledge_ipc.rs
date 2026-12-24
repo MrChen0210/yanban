@@ -56,6 +56,13 @@ pub fn knowledge_search(query: String, limit: Option<usize>, project_id: Option<
 }
 
 #[tauri::command]
+pub async fn knowledge_pick_folder() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| crate::artifacts_ipc::pick_folder_dialog("选择要关注的文件夹"))
+        .await
+        .map_err(|_| "文件夹选择器不可用".to_string())?
+}
+
+#[tauri::command]
 pub fn knowledge_add_folder(path: String, services: tauri::State<'_, Services>) -> Result<WatchFolderView, String> {
     let view = services.knowledge.add_folder(&path)?;
     let _ = services.app.emit("yanban://knowledge/changed", ());

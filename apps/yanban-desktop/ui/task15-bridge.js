@@ -61,7 +61,7 @@
   }
   function setTip(text) {
     if (tip) tip.textContent = text;
-    if (button) button.setAttribute('aria-label', text);
+    if (button) button.setAttribute('aria-label', text.replace(/\n/g, '，'));
   }
   // 当前下载速度：用相邻两次状态轮询的已下载字节差估算，指数平滑避免跳动。
   let speedSample = null; // { downloaded, at }
@@ -117,9 +117,9 @@
         setTip('正在校验更新…');
       } else {
         const speed = downloadSpeed(status);
-        // 两行常显（不只是悬停）：上行百分比、下行速度
-        if (pct) { pct.hidden = false; pct.textContent = percent + '%\n' + (speed || '测速中'); }
-        setTip('正在下载 ' + available + '… ' + percent + '%' + (speed ? ' · ' + speed : ''));
+        // 常驻只显示进度；速度只进悬停/点击的黑框第二行（主人 2026-12-24 定）
+        if (pct) { pct.hidden = false; pct.textContent = percent + '%'; }
+        setTip('正在下载 ' + available + ' · ' + percent + '%\n' + (speed || '测速中'));
       }
       return;
     }
@@ -138,6 +138,11 @@
   }
   async function activateUpdate(event) {
     if (event) { event.stopPropagation(); event.preventDefault(); }
+    // 下载/校验中点击只开关黑框（进度+速度），不触发下载/重启
+    if (button && lastStatus && (lastStatus.phase === 'downloading' || lastStatus.phase === 'verifying')) {
+      button.classList.toggle('tip-open');
+      return;
+    }
     if (typeof window.closeSettings === 'function') window.closeSettings();
     if (typeof closeSettings === 'function') closeSettings();
     if (typeof closeUsagePanel === 'function') closeUsagePanel();
@@ -161,6 +166,10 @@
     }
   }
   if (button) {
+    document.addEventListener('click', (event) => {
+      if (!button.contains(event.target)) button.classList.remove('tip-open');
+    });
+    button.addEventListener('mouseleave', () => button.classList.remove('tip-open'));
     button.addEventListener('click', activateUpdate);
     button.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') activateUpdate(event);
@@ -332,6 +341,7 @@
           if (result) {
             if (status.phase === 'latest') result.textContent = '已是最新版本（' + status.current_version + '）';
             else if (status.phase === 'available') result.textContent = '发现新版本 ' + status.available_version;
+            else if (status.phase === 'downloading') result.textContent = '正在下载 ' + status.available_version + ' · ' + (status.total ? Math.floor((status.downloaded || 0) / Math.max(1, status.total) * 100) : 0) + '%';
             else if (status.phase === 'failed') result.textContent = '检查失败：' + friendlyError(status);
             else result.textContent = '检查结果：' + (status.phase || '未知');
           }

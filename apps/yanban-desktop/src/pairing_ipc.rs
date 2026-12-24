@@ -228,6 +228,16 @@ pub async fn collaboration_state(app: AppHandle) -> Result<Value, String> {
     Ok(app.state::<Pairing>().collaboration()?.snapshot())
 }
 
+/// 主人在助理协作小房间发消息/分配任务：from 固定「主人」，助理用
+/// collab_message_list 读到后执行；to 可点名某个助理，空为群发。
+#[tauri::command]
+pub async fn collab_room_send(app: AppHandle, text: String, to: Option<String>) -> Result<Value, String> {
+    let collab = app.state::<Pairing>().collaboration()?.clone();
+    let result = collab.message_send("主人", to.as_deref().unwrap_or(""), &text)?;
+    let _ = app.emit("assistant-changed", ());
+    Ok(result)
+}
+
 #[tauri::command]
 pub async fn assistant_revoke(app: AppHandle, id: String) -> Result<Value, String> {
     let pairing = app.state::<Pairing>();
@@ -333,6 +343,8 @@ async fn route(app: &AppHandle, method: &str, args: Value, caller: Option<String
             "collab_task_complete" => collab.task_complete(&who, args["task_id"].as_str().unwrap_or(""), args["message"].as_str().unwrap_or("")),
             "collab_memory_write" => collab.memory_write(&who, args["text"].as_str().unwrap_or("")),
             "collab_memory_read" => Ok(json!({"shared_memory": collab.snapshot()["shared_memory"].clone()})),
+            "collab_message_send" => collab.message_send(&who, args["to"].as_str().unwrap_or(""), args["text"].as_str().unwrap_or("")),
+            "collab_message_list" => Ok(collab.message_list(args["since_id"].as_u64().unwrap_or(0), args["limit"].as_u64().unwrap_or(50) as usize)),
             _ => Err("未知协作操作".into()),
         };
         if let Ok(value) = &result {
@@ -354,7 +366,7 @@ async fn route(app: &AppHandle, method: &str, args: Value, caller: Option<String
     let s = app.state::<Services>();
     match method {
         "status" => Ok(
-            json!({"protocol":"yanban-pair/1","version":core::VERSION,"platform":std::env::consts::OS,"concurrency":"unlimited","window_readable":app.get_webview_window("main").is_some(),"access":"application","collaboration":{"methods":["collab_status","collab_task_start","collab_task_handoff","collab_task_confirm","collab_task_complete","collab_memory_write","collab_memory_read"],"active_switch":"automatic","resource_conflict":"queue"}}),
+            json!({"protocol":"yanban-pair/1","version":core::VERSION,"platform":std::env::consts::OS,"concurrency":"unlimited","window_readable":app.get_webview_window("main").is_some(),"access":"application","collaboration":{"methods":["collab_status","collab_task_start","collab_task_handoff","collab_task_confirm","collab_task_complete","collab_memory_write","collab_memory_read","collab_message_send","collab_message_list"],"room":"助理接入后自动进入小房间，可用 collab_message_send/list 群聊互发消息","active_switch":"automatic","resource_conflict":"queue"}}),
         ),
         "list_windows" => {
             let snap = s.session.snapshot()?;
@@ -374,16 +386,79 @@ async fn route(app: &AppHandle, method: &str, args: Value, caller: Option<String
             Ok(r)
         }
         "read_result" | "wait_complete" => {
+            let mut args = args;
+            if method == "wait_complete" {
+                // 云端普通调用约 20 秒超时：wait_complete 改短轮询，单次最多等 12 秒，
+                // 超时返回仍在运行状态（不误报失败），调用方重复调用续等。
+                let want = args["timeout_ms"].as_u64().unwrap_or(12000);
+                args["timeout_ms"] = json!(want.min(12000));
+            }
             control::read(&s.session, &args, method == "wait_complete").await
         }
-        "list_actions" => actions(app, None, json!({})).await,
+        "update_status" => {
+            let st = crate::updates::update_status(app.state::<crate::updates::Updates>());
+            Ok(serde_json::to_value(st).unwrap_or_default())
+        }
+        "update_check" => {
+            // 助理触发更新前先确认：返回版本/发布说明/状态，确认无误再 download+install。
+            let st = crate::updates::check_update(app.clone(), app.state::<crate::updates::Updates>()).await?;
+            Ok(json!({"status": serde_json::to_value(&st).unwrap_or_default(),
+                "confirm_before_install": "请核对 available_version 与 release_notes，确认后调用 update_download，下载校验完成再以 confirm=true 与 version 调用 update_install"}))
+        }
+        "update_download" => {
+            let app2 = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = crate::updates::download_update(app2.clone(), app2.state::<crate::updates::Updates>()).await;
+            });
+            Ok(json!({"downloading": true, "hint": "用 update_status 轮询，phase=pending_restart 表示下载且哈希校验完成"}))
+        }
+        "update_install" => {
+            if args["confirm"].as_bool() != Some(true) {
+                return Err("更新前须先确认：请先 update_check 核对版本与发布说明，确认无误后带 confirm=true 与 version 再调用".into());
+            }
+            let st = crate::updates::update_status(app.state::<crate::updates::Updates>());
+            let want = args["version"].as_str().unwrap_or("");
+            if st.available_version.as_deref() != Some(want) || want.is_empty() {
+                return Err(format!("待更新版本与确认版本不符（当前待更新 {:?}，确认 {want}），已停止", st.available_version));
+            }
+            crate::updates::install_update(app.clone(), app.state::<crate::updates::Updates>()).await?;
+            Ok(json!({"installing": true, "version": want, "via": "系统更新服务（所有用户档）或本机助手（仅为我档）"}))
+        }
+        "list_actions" => {
+            let mut v = actions(app, None, json!({})).await?;
+            if let Some(list) = v["actions"].as_array_mut() {
+                for (name, params) in [
+                    ("collab_status", vec![]),
+                    ("collab_task_start", vec!["title", "resources"]),
+                    ("collab_task_handoff", vec!["task_id", "reviewer", "message"]),
+                    ("collab_task_confirm", vec!["task_id", "passed", "message"]),
+                    ("collab_task_complete", vec!["task_id", "message"]),
+                    ("collab_memory_write", vec!["text"]),
+                    ("collab_memory_read", vec![]),
+                    ("collab_message_send", vec!["text", "to"]),
+                    ("collab_message_list", vec!["since_id", "limit"]),
+                    ("update_status", vec![]),
+                    ("update_check", vec![]),
+                    ("update_download", vec![]),
+                    ("update_install", vec!["confirm", "version"]),
+                ] {
+                    list.push(json!({"action": name, "permission": crate::assistant::permission_for_method(name, &json!({})).unwrap_or("view"), "params": params.iter().map(|p| param_meta(name, p)).collect::<Vec<_>>()}));
+                }
+            }
+            Ok(v)
+        }
         "action" => {
             let name = args["action"].as_str().ok_or("需要操作名")?;
             let value = args["params"].clone();
             if !value.is_object() {
                 return Err("params 须为对象".into());
             }
-            let result = actions(app, Some(name), value).await?;
+            // 协作方法也注册进 action 操作表（远程助理经 action 调用 collab_*）。
+            let result = if name.starts_with("collab_") || name.starts_with("update_") {
+                Box::pin(route(app, name, value, caller.clone())).await?
+            } else {
+                actions(app, Some(name), value).await?
+            };
             let _ = app.emit("paired-action", name);
             Ok(result)
         }

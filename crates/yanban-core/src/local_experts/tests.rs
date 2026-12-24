@@ -75,9 +75,10 @@ fn register_reopen_and_remove() {
         );
         assert_eq!(s.snapshot.selection.skill_ids.len(), 1);
         let portable = s.portable_snapshot();
-        assert!(!serde_json::to_string(&portable)
-            .unwrap()
-            .contains("private-demo"));
+        // 导入专家同步到用户自己的云端账号：人设/技能保留，本机路径与脚本钩子不离开本机
+        let portable_json = serde_json::to_string(&portable).unwrap();
+        assert!(portable_json.contains("private-demo-prompt"));
+        assert!(!portable_json.contains("6*7"));
         EcosystemStore::from_snapshot(portable)?;
         let p = inspect(&d.0, s);
         assert_eq!(p.status, "current");

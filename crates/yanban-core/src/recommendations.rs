@@ -70,7 +70,7 @@ pub fn home_recommendations(input: &HomeRecInput) -> Vec<HomeRecommendation> {
             id: format!("project:{id}"),
             kind: "project".into(),
             title: format!("继续项目「{}」", short(name, 22)),
-            subtitle: format!("最近项目 · 更新于 {}", crate::knowledge_store::format_ms(*updated)),
+            subtitle: if *updated >= 1_577_836_800_000 { format!("最近项目 · 更新于 {}", crate::knowledge_store::format_ms(*updated)) } else { "最近项目".into() },
             prompt: format!("继续推进项目「{}」：帮我把下一步任务列出来", name),
             icon: "folder".into(),
         });
@@ -120,7 +120,7 @@ pub fn home_recommendations(input: &HomeRecInput) -> Vec<HomeRecommendation> {
             id: format!("knowledge:{id}"),
             kind: "knowledge".into(),
             title: format!("查看「{}」", short(name, 22)),
-            subtitle: format!("知识库新文件 · {}", crate::knowledge_store::format_ms(*created)),
+            subtitle: if *created >= 1_577_836_800_000 { format!("知识库新文件 · {}", crate::knowledge_store::format_ms(*created)) } else { "知识库新文件".into() },
             prompt: format!("帮我总结知识库文件「{}」的要点", name),
             icon: "doc".into(),
         });

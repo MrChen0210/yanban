@@ -667,6 +667,19 @@
     $('#t11ModalClose').onclick = () => closeOverlay(expertModal);
   }
 
+  window.__t11SelectExpert = async function (id) {
+    try {
+      const result = await invoke('summon_expert', { expertId: id });
+      state.app.ecosystem = result.ecosystem;
+      state.selection.expertId = result.ecosystem.selection.expert_id;
+      state.selection.skillIds = Array.from(result.ecosystem.selection.skill_ids || []);
+      state.selection.connectorIds = Array.from(result.ecosystem.selection.connector_ids || []);
+      window.__yanbanSelection = state.selection;
+      renderComposerTools();
+      const expert = (state.app.experts || []).find((e) => e.id === id);
+      toast('已切换专家：' + (expert ? expert.name : id));
+    } catch (error) { toast('切换专家失败：' + String(error)); }
+  };
   async function summonExpert(id, question) {
     if (state.busy) return;
     state.busy = true;
@@ -866,7 +879,10 @@
 
   function connectorHtml(query) {
     const cards = visibleConnectorCards(state.directory && state.directory.cards);
-    const rows = cards.filter((card) => !query || [card.name, card.description, card.id].join(' ').toLowerCase().includes(query));
+    const connRank = (card) => card.status === 'connected' ? 0
+      : (['pending_auth', 'blocked', 'error', 'not_logged_in'].includes(card.status) ? 1 : 2);
+    const rows = cards.filter((card) => !query || [card.name, card.description, card.id].join(' ').toLowerCase().includes(query))
+      .slice().sort((a, b) => connRank(a) - connRank(b));
     return `<div class="t11-muted" style="margin-top:12px">连接器 ${cards.length} 项 · 已连接 ${cards.filter((card) => card.status === 'connected').length} 项 · 状态来自真实探测；Firecrawl 未配置密钥时会如实标注。</div>
       <div class="t11-conn-grid">${rows.length ? rows.map((card) => connectorRow(card)).join('') : '<div class="t11-empty">没有找到匹配的连接器</div>'}</div>`;
   }
@@ -913,7 +929,8 @@
             } catch (connectError) {
               state.directory = await invoke('connector_directory').catch(() => state.directory);
               renderEcoBody();
-              toast('连接失败：' + String(connectError));
+              toast('连接失败：' + String(connectError) + '。已打开配置页，请检查后重试');
+              showConnectorDetail(id);
             }
           } else {
             state.directory = await invoke('connector_directory');
@@ -941,7 +958,8 @@
       <div class="t11-cap"><h3>连接后可以</h3><ul><li>只调用真实授权并已发现的工具</li><li>写操作与破坏性操作逐次确认</li><li>凭据只进系统凭据库，不进日志与 Git</li></ul></div>
       <div class="t11-modal-actions">
         ${unsupported ? '<button class="t11-btn btn btn-secondary" disabled>暂不可连接</button>' : connected ? '<button class="t11-btn danger btn btn-danger-soft" id="t11ConnDisconnect">断开连接</button>' : `<button class="t11-btn primary btn btn-primary" id="t11ConnConnect">连接</button>`}
-        ${id === 'firecrawl' ? '<button class="t11-btn btn btn-secondary" id="t11FirecrawlConfig">配置密钥 / 地址</button>' : ''}
+        ${id === 'github' && !connected ? '<button class="t11-btn primary btn btn-primary" id="t11GithubOAuth">GitHub 官方授权登录</button>' : ''}
+        ${!unsupported ? '<button class="t11-btn btn btn-secondary" id="t11ConnConfig">配置</button>' : ''}
         <button class="t11-btn btn btn-secondary" id="t11ModalClose">关闭</button>
       </div>`);
     $('#t11ModalClose').onclick = () => closeOverlay(connectorModal);
@@ -955,25 +973,43 @@
         closeOverlay(connectorModal); renderEcoBody();
       } catch (error) {
         await invoke('connector_directory').then((v) => { state.directory = v; }).catch(() => {});
-        toast('连接失败：' + String(error));
+        toast('连接失败：' + String(error) + '。请点「配置」检查设置后重试');
         renderEcoBody();
       } finally { connect.disabled = false; connect.textContent = '连接'; }
     };
     const disconnect = $('#t11ConnDisconnect');
     if (disconnect) disconnect.onclick = async () => { try { await invoke('disconnect_connector', { connectorId: id }); state.directory = await invoke('connector_directory'); closeOverlay(connectorModal); renderEcoBody(); toast('已断开「' + card.name + '」'); } catch (error) { toast(String(error)); } };
-    const fire = $('#t11FirecrawlConfig');
-    if (fire) fire.onclick = () => editConnector(card);
+    const cfgBtn = $('#t11ConnConfig');
+    if (cfgBtn) cfgBtn.onclick = () => editConnector(card);
+    const gh = $('#t11GithubOAuth');
+    if (gh) gh.onclick = async () => {
+      gh.disabled = true; gh.textContent = '正在打开 GitHub 授权页…';
+      try {
+        const start = await invoke('github_oauth_start');
+        toast('请在浏览器输入授权码 ' + start.user_code + ' 完成 GitHub 授权');
+        const msg = await invoke('github_oauth_poll', { deviceCode: start.device_code, interval: start.interval, expiresIn: start.expires_in });
+        state.directory = await invoke('connector_directory');
+        toast(msg || 'GitHub 已连接');
+        closeOverlay(connectorModal); renderEcoBody();
+      } catch (error) {
+        toast('GitHub 授权未完成：' + String(error) + '。可重试，或点「配置」改用公开只读模式。');
+        gh.disabled = false; gh.textContent = 'GitHub 官方授权登录';
+      }
+    };
   }
 
   function editConnector(card) {
     const isEdit = Boolean(card);
     const fire = card && card.id === 'firecrawl';
+    const gh = card && card.id === 'github';
+    const builtinTransport = card && card.config ? card.config.transport : (gh ? 'github' : (card && card.id === 'git' ? 'git' : 'http'));
     const modal = $('#t11ConnectorModal .t11-modal');
     modal.innerHTML = `<button class="t11-modal-close" aria-label="关闭">${ICON.close}</button><h2>${isEdit ? '配置' : '添加自定义连接器'}</h2>
       <div class="t11-cap"><h3>连接配置</h3><p class="t11-muted">密钥只保存在系统凭据库，不会明文保存。</p>
       <label class="t11-muted">名称<input id="t11ConnName" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px" value="${esc(card ? card.name : '自定义连接器')}"></label>
       <label class="t11-muted">服务地址（HTTPS 或本机 HTTP）<input id="t11ConnUrl" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px" value="${esc(fire ? 'https://api.firecrawl.dev' : '')}" placeholder="https://..."></label>
-      ${fire || !isEdit ? '<label class="t11-muted">密钥 API Key（存系统凭据库；留空保留）<input id="t11ConnSecret" type="password" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px"></label>' : ''}
+      ${fire || gh || !isEdit ? '<label class="t11-muted">' + (gh ? '只读 Token（可选，推荐用官方授权登录；存系统凭据库，留空保留）' : '密钥 API Key（存系统凭据库；留空保留）') + '<input id="t11ConnSecret" type="password" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px"></label>' : ''}
+      ${gh ? '<label class="t11-muted" style="display:flex;gap:8px;align-items:center"><input id="t11ConnPublic" type="checkbox" ' + (card.config && card.config.public_only ? 'checked' : '') + '>公开只读模式（不登录，只访问公共仓库）</label>' : ''}
       <div class="t11-modal-actions"><button class="t11-btn btn btn-secondary" id="t11ModalClose">取消</button><button class="t11-btn primary btn btn-primary" id="t11ConnSave">保存并测试</button></div></div>`;
     $('.t11-modal-close', modal).onclick = () => closeOverlay(connectorModal);
     $('#t11ModalClose', modal).onclick = () => closeOverlay(connectorModal);
@@ -985,7 +1021,7 @@
       try {
         let authRef = card && card.config ? card.config.auth_ref : null;
         if (secret) authRef = await invoke('save_connector_secret', { connectorId: id, secret });
-        await invoke('save_connector', { config: { id, name, transport: 'http', command: '', args: [], url, env_refs: {}, auth_ref: authRef, root: '', public_only: false, timeout_ms: 15000 } });
+        await invoke('save_connector', { config: { id, name, transport: builtinTransport, command: (card && card.config && card.config.command) || '', args: (card && card.config && card.config.args) || [], url: gh ? '' : url, env_refs: (card && card.config && card.config.env_refs) || {}, auth_ref: authRef, root: (card && card.config && card.config.root) || '', public_only: gh ? !!($('#t11ConnPublic', modal) && $('#t11ConnPublic', modal).checked) : false, timeout_ms: 15000 } });
         state.directory = await invoke('connector_directory');
         closeOverlay(connectorModal);
         toast('配置已保存；请测试连接验证真实状态');

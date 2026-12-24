@@ -147,10 +147,8 @@ pub fn agent_control_authorize(enabled: bool, window: tauri::Window, services: t
     prefs.agent_control_authorized = enabled;
     save_preferences(prefs, &services, &window)?;
     if enabled {
+        // 开关开 = 仅授权待命，零捕获；任务明确调用电脑操控时才启动会话与流式
         CONTROL_STOP.store(false, Ordering::SeqCst);
-        crate::control_native::set_control_session(true);
-        crate::control_native::spawn_owner_input_watcher(services.app.clone());
-        crate::control_stream::start_stream(services.app.clone());
     } else {
         crate::control_native::set_control_session(false);
         crate::control_stream::stop_stream();
@@ -181,11 +179,6 @@ pub fn control_stop(services: tauri::State<'_, Services>) -> Result<(), String> 
 pub fn control_clear_stop(services: tauri::State<'_, Services>) -> Result<(), String> {
     CONTROL_STOP.store(false, Ordering::SeqCst);
     crate::control_native::resume();
-    let prefs = services.executor.models.settings.get()?;
-    if prefs.agent_control && prefs.agent_control_authorized {
-        crate::control_native::set_control_session(true);
-        crate::control_stream::start_stream(services.app.clone());
-    }
     Ok(())
 }
 
@@ -419,6 +412,10 @@ fn blocked_target_for_ref(services: &Services, action: &str, args: &Value) -> Re
 
 fn run_control_action(services: &Services, action: &str, args: &Value) -> Result<Value, String> {
     if CONTROL_STOP.load(Ordering::SeqCst) { return Err("电脑操控已停止（Esc 全停）".into()); }
+    // 任务明确调用电脑操控时才启动会话与屏幕捕获
+    crate::control_native::set_control_session(true);
+    crate::control_native::spawn_owner_input_watcher(services.app.clone());
+    crate::control_stream::start_stream(services.app.clone());
     if crate::control_native::is_paused() { return Err("用户已接管鼠标键盘，电脑操控已暂停；恢复后才会继续执行".into()); }
     let mode = services.executor.models.settings.get()?.agent_control_mode;
     let read_only = matches!(action, "screenshot" | "windows" | "tree" | "annotation_state");

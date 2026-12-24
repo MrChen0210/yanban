@@ -269,6 +269,17 @@ pub async fn custom_provider_remove(id: String, services: tauri::State<'_, Servi
     Ok(())
 }
 
+
+fn key_for(services: &Services, provider_id: Option<&str>, api_key: Option<String>) -> Option<String> {
+    let given = api_key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty() && k != "••••••");
+    if given.is_some() { return given; }
+    // 重开已保存的自定义模型时密钥框留空：带已存密钥获取/检测，不误报不可用。
+    let id = provider_id.map(str::trim).filter(|v| !v.is_empty())?;
+    let prefs = services.executor.models.settings.get().ok()?;
+    let cp = prefs.custom_channels.iter().find(|cp| cp.id == id)?;
+    resolve_key(services, cp)
+}
+
 #[derive(Serialize)]
 pub struct DetectView {
     pub detected: Option<String>,
@@ -278,8 +289,9 @@ pub struct DetectView {
 }
 
 #[tauri::command]
-pub async fn custom_provider_detect(base_url: String, api_key: Option<String>, trial_model: Option<String>) -> Result<DetectView, String> {
-    let report = yanban_core::custom_protocol::detect(&base_url, api_key.as_deref(), trial_model.as_deref().unwrap_or("")).await;
+pub async fn custom_provider_detect(base_url: String, api_key: Option<String>, trial_model: Option<String>, provider_id: Option<String>, services: tauri::State<'_, Services>) -> Result<DetectView, String> {
+    let key = key_for(&services, provider_id.as_deref(), api_key);
+    let report = yanban_core::custom_protocol::detect(&base_url, key.as_deref(), trial_model.as_deref().unwrap_or("")).await;
     let detected_label = report.detected.as_deref().and_then(|key| yanban_core::custom_protocol::ApiProtocol::parse(key).ok()).map(|protocol| protocol.label().to_string());
     Ok(DetectView { detected: report.detected, detected_label, attempts: report.attempts, models: report.models })
 }
@@ -293,15 +305,17 @@ pub struct FetchModelsView {
 }
 
 #[tauri::command]
-pub async fn custom_provider_fetch_models(base_url: String, protocol: String, api_key: Option<String>) -> Result<FetchModelsView, String> {
+pub async fn custom_provider_fetch_models(base_url: String, protocol: String, api_key: Option<String>, provider_id: Option<String>, services: tauri::State<'_, Services>) -> Result<FetchModelsView, String> {
     let protocol = yanban_core::custom_protocol::ApiProtocol::parse(&protocol)?;
-    let models = yanban_core::custom_protocol::fetch_models(&base_url, protocol, api_key.as_deref()).await?;
+    let key = key_for(&services, provider_id.as_deref(), api_key);
+    let models = yanban_core::custom_protocol::fetch_models(&base_url, protocol, key.as_deref()).await?;
     let message = format!("{} 目录接口返回 {} 个模型", protocol.label(), models.len());
     Ok(FetchModelsView { protocol: protocol.key().into(), protocol_label: protocol.label().into(), models, message })
 }
 
 #[tauri::command]
-pub async fn custom_provider_test_models(base_url: String, protocol: String, api_key: Option<String>, models: Vec<String>) -> Result<Vec<yanban_core::custom_protocol::ModelProbe>, String> {
+pub async fn custom_provider_test_models(base_url: String, protocol: String, api_key: Option<String>, models: Vec<String>, provider_id: Option<String>, services: tauri::State<'_, Services>) -> Result<Vec<yanban_core::custom_protocol::ModelProbe>, String> {
+    let key = key_for(&services, provider_id.as_deref(), api_key);
     let protocol = yanban_core::custom_protocol::ApiProtocol::parse(&protocol)?;
     if models.len() > 64 {
         return Err("一次最多逐个检测 64 个模型".into());
@@ -309,7 +323,7 @@ pub async fn custom_provider_test_models(base_url: String, protocol: String, api
     let mut results = Vec::new();
     for model in models {
         let started = std::time::Instant::now();
-        let result = yanban_core::custom_protocol::probe_model(&base_url, protocol, api_key.as_deref(), &model).await;
+        let result = yanban_core::custom_protocol::probe_model(&base_url, protocol, key.as_deref(), &model).await;
         results.push(yanban_core::custom_protocol::ModelProbe {
             model,
             ok: result.is_ok(),

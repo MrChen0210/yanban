@@ -13,8 +13,3 @@
 **/skill-library-v1/
 **/muse-v1/
 **/local-experts/
-# Bundled binary payloads (voice engine + semantic model), synced to build server separately
-/apps/yanban-desktop/models/
-/apps/yanban-desktop/voice-engine/*.dll
-/apps/yanban-desktop/voice-engine/*.exe
-/verify143/

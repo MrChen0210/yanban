@@ -229,13 +229,13 @@
     return '<div class="sm-section"><h3>个人资料</h3>' +
       smRow('照片', '选图后自动裁剪为方图并保存到本机；登录后同步云端。', photo) +
       smRow('昵称', '本地即时生效，登录后同步云端（冲突以云端较新者为准并提示）。', '<input class="sm-input" id="accountNickname" maxlength="60" value="' + esc(nickname) + '" placeholder="未设置" aria-label="昵称">') +
-      smRow('电子邮件', '邮箱保存在云端；点击发送验证邮件，验证链接生效后才更新。', '<input class="sm-input" id="accountEmail" type="email" maxlength="254" value="' + esc(emailMasked) + '" placeholder="未设置" aria-label="电子邮件">' +
-        '<button class="wb-btn-outline btn btn-secondary" id="task12EmailSend">发送验证邮件</button>' +
+      smRow('电子邮件', '绑定邮箱后可接收新版本更新提示；发送 6 位验证码（5 分钟有效），输入后绑定生效。不强制绑定。', '<input class="sm-input" id="accountEmail" type="email" maxlength="254" value="' + esc(emailMasked) + '" placeholder="未设置" aria-label="电子邮件">' +
+        '<button class="wb-btn-outline btn btn-secondary" id="task12EmailSend">发送验证码</button>' +
         (logged ? '' : '<span class="task12-hint">登录后可修改</span>')) +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">绑定的账号</div><div class="wb-card">' +
       wbRowHtml('账号', '用于账号密码登录；微信自动创建的账号可在此设置密码。', accountState) +
-      wbRowHtml('手机号', '更换手机号需要登录后输入账号密码二次验证。', phone) +
+      wbRowHtml('手机号', '更换手机号需要登录后输入账号密码二次验证。微信一键获取手机号需企业主体认证，个人主体小程序不可用，故手动绑定。', phone) +
       wbRowHtml('微信', '解绑微信前必须先设置账号密码，避免无法登录。', wechat) +
       '<div class="wb-row"><div><div class="wb-label">登录状态</div><div class="wb-desc">' + (logged ? '已登录：' + esc(user.account || user.nickname || '') : '未登录：本地功能可用，云端数据不可见') + '</div></div><div class="wb-ctrl">' +
       (logged ? '<button class="wb-btn-outline btn btn-secondary" id="task12Logout">退出登录</button>' : '') + '</div></div>' +
@@ -380,9 +380,21 @@
     const input = $('#accountEmail');
     const value = (input && input.value || '').trim();
     if (!value || value.indexOf('*') !== -1) { toast('请输入完整的新邮箱地址'); return; }
-    const result = await call('profile_email_change', { email: value });
+    const result = await call('profile_email_code_request', { email: value });
     if (!result.ok) { toast(result.error); return; }
-    toast(result.value.message || '验证邮件已发送，点击邮件中的链接后生效');
+    toast(result.value.message || '验证码已发送，5 分钟内有效');
+    promptAuth({
+      title: '输入邮箱验证码',
+      hint: '验证码已发到 ' + value + '，5 分钟内有效。绑定后可接收新版本更新提示。',
+      submit: '验证并绑定',
+      fields: [{ id: 'code', label: '6 位验证码', type: 'text' }],
+      run: async (values) => {
+        const r = await call('profile_email_code_verify', { code: (values.code || '').trim() });
+        if (!r.ok) throw new Error(r.error);
+        toast('邮箱绑定成功');
+        await refreshSession();
+      }
+    });
   }
 
   function promptAuth(options) {
@@ -482,8 +494,13 @@
       await markOnboarding('login');
       closeLogin();
       toast('微信登录成功');
-      openAsstGuide();
       await refreshSession();
+      openAsstGuide();
+      // 不强制绑邮箱/手机号：仅提示可自行到绑定账号页绑定邮箱接收更新提示。
+      const u = session && session.user;
+      if (u && !u.email_verified) {
+        setTimeout(() => toast('可在「设置 → 个人主页」绑定邮箱，接收新版本更新提示（不强制）'), 1200);
+      }
     } else if (payload.status === 'expired' || payload.status === 'used' || payload.status === 'error') {
       clearWechatQr(payload.message || '二维码不可用，请刷新重试', true);
     }

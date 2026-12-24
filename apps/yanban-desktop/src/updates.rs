@@ -233,6 +233,11 @@ pub async fn install_update(app: tauri::AppHandle, s: tauri::State<'_, Updates>)
         let current = std::env::current_exe().map_err(|_| "当前构件路径不可用")?;
         let dir = current.parent().ok_or("当前安装目录不可用")?.to_path_buf();
         s.engine.write_pending_whats_new(&release)?;
+        if upgrade_scope_arg(&dir) == "--all-users" {
+            // 所有用户档只走系统更新服务（不弹 UAC、无兜底）：写 pending 触发计划任务，
+            // 服务按官方清单验哈希后静默升级；激活失败明确报错可重试。
+            return install_via_update_service(&app, &s, &release, &artifact, &dir);
+        }
         s.engine.mark_installing()?;
         let _ = app.emit("update-status", s.engine.status());
         use std::os::windows::process::CommandExt;
@@ -732,4 +737,92 @@ mod scope_tests {
             "--current-user"
         );
     }
+}
+
+fn update_data_dir() -> Result<PathBuf, String> {
+    let base = std::env::var_os("ProgramData").map(PathBuf::from).ok_or("ProgramData 不可用")?;
+    Ok(base.join("Yanban"))
+}
+
+fn install_via_update_service(
+    app: &tauri::AppHandle,
+    s: &tauri::State<'_, Updates>,
+    release: &yanban_core::update::auto::PreparedRelease,
+    artifact: &Path,
+    dir: &Path,
+) -> Result<(), String> {
+    let fail = |message: String| -> String {
+        let _ = s.engine.change_phase_pending();
+        s.engine.note_install_failure(&message);
+        let _ = app.emit("update-status", s.engine.status());
+        message
+    };
+    let sha = release.sha256.clone().ok_or_else(|| fail("缺少已校验的 SHA-256，无法确认更新包".into()))?;
+    let data = update_data_dir().map_err(fail)?;
+    let updates_dir = data.join("updates");
+    std::fs::create_dir_all(&updates_dir)
+        .map_err(|e| fail(format!("更新目录不可用（{e}），点重试继续")))?;
+    let staged = updates_dir.join(format!("Yanban-{}-setup.exe", release.version));
+    std::fs::copy(artifact, &staged)
+        .map_err(|e| fail(format!("更新包暂存失败（{e}），点重试继续")))?;
+    let _ = std::fs::remove_file(data.join("update-result.json"));
+    let pending = serde_json::json!({
+        "version": release.version,
+        "sha256": sha,
+        "setup": staged.to_string_lossy(),
+        "dir": dir.to_string_lossy(),
+        "pid": std::process::id(),
+    });
+    std::fs::write(data.join("update-pending.json"), serde_json::to_vec(&pending).unwrap_or_default())
+        .map_err(|e| fail(format!("更新请求写入失败（{e}），点重试继续")))?;
+    // 守望进程：等服务写 result，成功后拉起新版；失败把错误留给下次启动界面显示。
+    let current = std::env::current_exe().map_err(|_| fail("当前构件路径不可用".into()))?;
+    let watcher = s.engine.root.join("install-helper.exe");
+    let _ = std::fs::remove_file(&watcher);
+    std::fs::copy(&current, &watcher).map_err(|e| fail(format!("更新守望创建失败（{e}），点重试继续")))?;
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new(&watcher)
+        .arg("--update-watcher")
+        .arg(data.join("update-result.json"))
+        .arg(dir)
+        .creation_flags(0x08000000)
+        .spawn()
+        .map_err(|e| fail(format!("更新守望启动失败（{e}），点重试继续")))?;
+    let status = std::process::Command::new("schtasks")
+        .args(["/run", "/tn", "YanbanUpdateService"])
+        .creation_flags(0x08000000)
+        .status();
+    match status {
+        Ok(st) if st.success() => {}
+        _ => {
+            return Err(fail(
+                "系统更新服务激活失败：未找到 YanbanUpdateService。请重新运行安装包修复（所有用户安装）后点重试；更新不会改走管理员弹窗。".into(),
+            ));
+        }
+    }
+    s.engine.mark_installing()?;
+    let _ = app.emit("update-status", s.engine.status());
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(220));
+        app2.exit(0);
+    });
+    Ok(())
+}
+
+/// 守望进程：轮询更新服务 result，成功拉起新版研伴，失败静默退出（错误已落盘）。
+pub fn run_update_watcher(result_path: &Path, dir: &Path) -> Result<(), String> {
+    for _ in 0..1200 {
+        if let Ok(bytes) = std::fs::read(result_path) {
+            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                if value["ok"].as_bool() == Some(true) {
+                    let exe = dir.join("yanban-desktop.exe");
+                    let _ = std::process::Command::new(&exe).current_dir(dir).spawn();
+                }
+                return Ok(());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Ok(())
 }

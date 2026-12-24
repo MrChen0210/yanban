@@ -196,6 +196,8 @@ pub trait AuthProvider: Send + Sync {
     fn avatar_upload<'a>(&'a self, access_token: &'a str, extension: &'a str, sha256: &'a str, bytes: Vec<u8>) -> BoxFuture<'a, Result<AuthUser>>;
     fn avatar_download<'a>(&'a self, access_token: &'a str) -> BoxFuture<'a, Result<AvatarDownload>>;
     fn email_request<'a>(&'a self, access_token: &'a str, email: &'a str) -> BoxFuture<'a, Result<EmailRequestResult>>;
+    fn email_code_request<'a>(&'a self, _access_token: &'a str, _email: &'a str) -> BoxFuture<'a, Result<EmailRequestResult>> { Box::pin(async { Err(AuthError::not_configured()) }) }
+    fn email_code_verify<'a>(&'a self, _access_token: &'a str, _code: &'a str) -> BoxFuture<'a, Result<EmailConfirmResult>> { Box::pin(async { Err(AuthError::not_configured()) }) }
     fn phone_change<'a>(&'a self, access_token: &'a str, phone: &'a str, password: &'a str) -> BoxFuture<'a, Result<AuthUser>>;
     fn wechat_unbind<'a>(&'a self, access_token: &'a str, account: &'a str, password: &'a str) -> BoxFuture<'a, Result<AuthUser>>;
     fn account_bind_password<'a>(&'a self, access_token: &'a str, account: &'a str, password: &'a str) -> BoxFuture<'a, Result<AuthUser>>;
@@ -392,6 +394,16 @@ impl AuthProvider for CloudAuthProvider {
     fn email_request<'a>(&'a self, access_token: &'a str, email: &'a str) -> BoxFuture<'a, Result<EmailRequestResult>> {
         Box::pin(async move {
             self.call_as("email_request", serde_json::json!({ "email": email }), Some(access_token)).await
+        })
+    }
+fn email_code_request<'a>(&'a self, access_token: &'a str, email: &'a str) -> BoxFuture<'a, Result<EmailRequestResult>> {
+        Box::pin(async move {
+            self.call_as("email_code_request", serde_json::json!({ "email": email }), Some(access_token)).await
+        })
+    }
+fn email_code_verify<'a>(&'a self, access_token: &'a str, code: &'a str) -> BoxFuture<'a, Result<EmailConfirmResult>> {
+        Box::pin(async move {
+            self.call_as("email_code_verify", serde_json::json!({ "code": code }), Some(access_token)).await
         })
     }
     fn phone_change<'a>(&'a self, access_token: &'a str, phone: &'a str, password: &'a str) -> BoxFuture<'a, Result<AuthUser>> {

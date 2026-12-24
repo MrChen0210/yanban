@@ -87,6 +87,22 @@ function createCloudStore(db, cloud) {
     async deleteSession(refreshHash) {
       try { await sessions.where({ refresh_hash: refreshHash }).remove(); } catch (error) { /* best effort */ }
     },
+    async enqueueMail(job) {
+      const id = 'mail_' + require('crypto').randomBytes(12).toString('hex');
+      await memories.doc(id).set({ kind: 'mail_job', status: 'pending', ...job });
+      return id;
+    },
+    async listMailJobs(limit) {
+      const result = await memories.where({ kind: 'mail_job', status: 'pending' }).limit(Math.min(limit || 50, 200)).get();
+      return result.data || [];
+    },
+    async ackMailJob(id, ok, error) {
+      try { await memories.doc(id).update({ status: ok ? 'sent' : 'failed', error: String(error || ''), sent_at_ms: Date.now() }); } catch (e) {}
+    },
+    async listVerifiedEmailUsers(limit) {
+      const result = await users.where({ email_verified: true }).limit(Math.min(limit || 500, 1000)).get();
+      return (result.data || []).filter((u) => u && u.email);
+    },
     async createEmailToken(doc) {
       const { _id, ...rest } = doc; await emails.doc(_id).set(rest);
     },
@@ -247,6 +263,12 @@ function createCloudStore(db, cloud) {
         } catch (error) { /* already gone */ }
       }
       return removed;
+    },
+    async relayFrameExists(box, id) {
+      try {
+        const doc = docData(await relayFrames.doc(id).get());
+        return Boolean(doc && doc.kind === 'frame' && doc.box === box && !doc.acked);
+      } catch (error) { return false; }
     },
     async relayPresence(box, side, nowMs, ttlMs) {
       const peerSide = side === 'h' ? 'c' : 'h';

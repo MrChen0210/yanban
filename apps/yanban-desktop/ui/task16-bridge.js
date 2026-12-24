@@ -544,7 +544,7 @@ const status = await invoke('file_assoc_set', { scope });
     const clear = $('#task16HistoryClear', root);
     if (clear) clear.onclick = async () => {
       const answer = typeof window.showModal === 'function'
-        ? await window.showModal({ title: '清除对话历史？', text: '将删除全部对话与附件引用，并先自动备份。请输入「清除」确认。', input: true, okText: '确认清除', danger: true })
+        ? await window.showModal({ title: '清除对话历史？', text: '将删除全部对话与附件引用，并先自动备份。请输入「清除」确认。', input: true, placeholder: '输入「清除」确认', okText: '确认清除', danger: true })
         : null;
       if (answer === null || answer === undefined) return;
       if (String(answer).trim() !== '清除') { toast('未输入「清除」，已取消'); return; }

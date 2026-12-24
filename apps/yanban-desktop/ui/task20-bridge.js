@@ -173,7 +173,7 @@
         else if (act === 'archive') await invoke('archive_task', { taskId: task.id, archived: true });
         else if (act === 'restore') await invoke('archive_task', { taskId: task.id, archived: false });
         else if (act === 'delete') { const ok = typeof window.showModal === 'function' ? await window.showModal({ title: '删除对话？', text: '将删除对话「' + task.title + '」，此操作无法撤销。', okText: '删除对话', danger: true }) : false; if (!ok) return; await invoke('delete_task', { taskId: task.id }); }
-        else if (act === 'rename') { const title = typeof window.showModal === 'function' ? await window.showModal({ title: '重命名对话', text: '输入新的对话名称。', input: true, value: task.title || '', okText: '保存' }) : null; if (!title || !String(title).trim()) return; await invoke('rename_task', { taskId: task.id, title: String(title).trim() }); }
+        else if (act === 'rename') { const title = typeof window.showModal === 'function' ? await window.showModal({ title: '重命名对话', text: '输入新的对话名称。', input: true, placeholder: '对话名称', value: task.title || '', okText: '保存' }) : null; if (!title || !String(title).trim()) return; await invoke('rename_task', { taskId: task.id, title: String(title).trim() }); }
         const state = await invoke('session_state'); allTasks = state.tasks || []; renderAll();
       } catch (err) { toast(String(err)); }
     };
@@ -373,6 +373,7 @@
   window.__t20Compose = composeMessage;
   window.__t20CommitRefs = commitRefs;
   window.__t20PendingCount = () => pendingRefs.length;
+  window.__t20FailedRefs = () => failedRefs.map((r) => r.name);
   window.__t20WaitIdle = waitAttachmentsIdle;
   window.__t20ImageAttachments = imageAttachments;
   document.addEventListener('dragover', (e) => { if (e.target.closest('.composer,#chat')) e.preventDefault(); });
@@ -402,8 +403,8 @@
     let items = [];
     if (trigger === '@') {
       try { (await invoke('knowledge_list', { query: '', limit: 8 })).forEach((k) => items.push({ label: k.name, kind: '知识库', insert: '@' + k.name + ' ', ref: { name: k.name, text: k.content || k.snippet || '' } })); } catch (e) { /* ignore */ }
-      try { (await invoke('project_list')).forEach((p) => items.push({ label: p.name, kind: '项目', insert: '@项目:' + p.name + ' ' })); } catch (e) { /* ignore */ }
-      try { const state = await invoke('app_state'); (state.experts || []).slice(0, 6).forEach((x) => items.push({ label: x.name || x.id, kind: '专家', insert: '@专家:' + (x.name || x.id) + ' ' })); } catch (e) { /* ignore */ }
+      try { (await invoke('project_list')).forEach((p) => items.push({ label: p.name, kind: '项目', insert: '@项目:' + p.name + ' ', projectId: p.id })); } catch (e) { /* ignore */ }
+      try { const state = await invoke('app_state'); (state.experts || []).slice(0, 6).forEach((x) => items.push({ label: x.name || x.id, kind: '专家', insert: '@专家:' + (x.name || x.id) + ' ', expertId: x.id })); } catch (e) { /* ignore */ }
       items.push({ label: '添加文件…', kind: '文件', action: 'file' });
     } else {
       items = [{ label: '/ponytail', kind: '指令', insert: '/ponytail ' }, { label: '/审查代码', kind: '技能', insert: '请审查以下代码：' },
@@ -428,6 +429,13 @@
     const ta = popTa; const pos = ta.selectionStart || ta.value.length;
     ta.value = ta.value.slice(0, pos - 1) + item.insert + ta.value.slice(pos);
     if (item.ref) { refs.push(item.ref); renderChips(); }
+    if (item.expertId && window.__t11SelectExpert) window.__t11SelectExpert(item.expertId);
+    if (item.projectId) {
+      invoke('session_state').then((snap) => {
+        const prefs = (snap && snap.recent && snap.recent.state && snap.recent.state.preferences) || {};
+        return invoke('recent_action', { action: { kind: 'preferences', preferences: Object.assign({}, prefs, { project_id: item.projectId, utc_offset_minutes: -new Date().getTimezoneOffset() }) } });
+      }).then(() => toast('已切换到项目「' + item.label + '」，新对话将建在此项目下')).catch((e) => toast('切换项目失败：' + String(e)));
+    }
     ta.dispatchEvent(new Event('input', { bubbles: true })); ta.focus(); closePop();
   }
   document.addEventListener('input', (e) => {

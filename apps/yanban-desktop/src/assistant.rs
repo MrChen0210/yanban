@@ -274,8 +274,8 @@ impl AssistantStore {
 
 pub fn permission_for_method(method: &str, args: &Value) -> Option<&'static str> {
     match method {
-        "status" | "list_windows" | "read_result" | "wait_complete" | "list_actions" | "collab_status" | "collab_memory_read" => Some("view"),
-        "collab_task_start" | "collab_task_handoff" | "collab_task_confirm" | "collab_task_complete" | "collab_memory_write" => Some("dispatch"),
+        "status" | "list_windows" | "read_result" | "wait_complete" | "list_actions" | "collab_status" | "collab_memory_read" | "collab_message_list" => Some("view"),
+        "collab_task_start" | "collab_task_handoff" | "collab_task_confirm" | "collab_task_complete" | "collab_memory_write" | "collab_message_send" => Some("dispatch"),
         "new_window" | "send_instruction" => Some("dispatch"),
         "action" => Some(
             args["action"]

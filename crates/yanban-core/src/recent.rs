@@ -1,4 +1,4 @@
-﻿//! Shared recent-conversation preferences, locations and presentation rules.
+//! Shared recent-conversation preferences, locations and presentation rules.
 use crate::session_store::TaskSummary;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -11,7 +11,7 @@ pub enum RecentSort { #[default] Updated, Created, Title }
 pub enum RecentFilter { #[default] All, Unread, Pinned, Archived }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum RecentGrouping { #[default] None, Project, Time, Group }
+pub enum RecentGrouping { None, #[default] Project, Time, Group }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -135,14 +135,17 @@ impl RecentState {
     pub fn view(&self, tasks: &[TaskSummary], now_ms: u64) -> RecentView {
         let mut sections: Vec<RecentSection> = Vec::new();
         for t in tasks {
+            let in_project_view = self.preferences.project_id.as_deref() == Some(t.project_id.as_str());
             let visible = match self.preferences.filter {
-                RecentFilter::All => !t.archived, RecentFilter::Unread => !t.archived && t.unread,
+                RecentFilter::All => !t.archived || in_project_view, RecentFilter::Unread => !t.archived && t.unread,
                 RecentFilter::Pinned => !t.archived && t.pinned, RecentFilter::Archived => t.archived,
             };
             if !visible || self.preferences.project_id.as_ref().is_some_and(|id| id != &t.project_id) { continue; }
             let project = self.projects.iter().find(|p| p.id == t.project_id).map(|p| p.name.as_str()).unwrap_or("默认项目");
             let group = t.group_id.as_ref().and_then(|id| self.groups.iter().find(|g| &g.id == id));
-            let (id, label) = if t.pinned { ("pinned".into(), "置顶".into()) } else { match self.preferences.grouping {
+            let (id, label) = if t.archived && in_project_view && self.preferences.filter == RecentFilter::All {
+                (format!("{}:archived", t.project_id), format!("{project} · 已归档"))
+            } else if t.pinned && !t.archived { ("pinned".into(), "置顶".into()) } else { match self.preferences.grouping {
                 RecentGrouping::None => ("all".into(), String::new()),
                 RecentGrouping::Project => (format!("{}:{}", t.project_id, t.group_id.as_deref().unwrap_or("")),
                     group.map_or_else(|| project.into(), |g| format!("{project} / {}", g.name))),

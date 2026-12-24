@@ -600,9 +600,16 @@ impl AuthService {
         if sync_state.account_hash != account_hash { sync_state = MemorySyncState { account_hash: account_hash.clone(), version: 1, ..Default::default() }; }
         let result = async {
             let (token, _) = self.access().await.map_err(|error| error.user_message())?;
-            let pull = self.provider.memory_pull(&token, sync_state.last_revision).await.map_err(|error| error.user_message())?;
-            let merged = self.task6.merge_remote_memories(pull.items, &account_hash)?;
-            sync_state.last_revision = sync_state.last_revision.max(pull.revision);
+            let mut merged = None;
+            loop {
+                let pull = self.provider.memory_pull(&token, sync_state.last_revision).await.map_err(|error| error.user_message())?;
+                let page = pull.items.len();
+                merged = Some(self.task6.merge_remote_memories(pull.items, &account_hash)?);
+                let before = sync_state.last_revision;
+                sync_state.last_revision = sync_state.last_revision.max(pull.revision);
+                // 满页（1000）说明还有积压：继续拉下一页，不能标最新跳过。
+                if page < 1000 || sync_state.last_revision == before { break; }
+            }
             let mut pushed = 0usize;
             loop {
                 let dirty = self.task6.dirty_memory_items(&account_hash, 200)?;
@@ -622,7 +629,7 @@ impl AuthService {
                 if accepted_count == 0 { break; }
                 if pushed > 2000 { break; }
             }
-            Ok::<_, String>(merged)
+            Ok::<_, String>(merged.ok_or("同步未执行")?)
         }.await;
         let mut status = self.sync_status.lock().map(|value| value.clone()).unwrap_or_default();
         status.enabled = true;
@@ -906,6 +913,29 @@ pub async fn profile_email_change(email: String, services: tauri::State<'_, Serv
     cache.pending_email_masked = result.masked_email.clone();
     let _ = services.auth.save_profile(&cache);
     Ok(EmailChangeView { masked_email: result.masked_email, message: result.message, pending: true })
+}
+
+#[tauri::command]
+pub async fn profile_email_code_request(email: String, services: tauri::State<'_, Services>) -> Result<EmailChangeView, String> {
+    validate_email(&email).map_err(|error| error.user_message())?;
+    if !services.auth.is_logged_in() {
+        return Err("请先登录后再绑定邮箱".into());
+    }
+    let (token, _) = services.auth.access().await.map_err(|error| error.user_message())?;
+    let result = services.auth.provider.email_code_request(&token, email.trim()).await
+        .map_err(|error| { services.auth.remember_error(&error); error.user_message() })?;
+    Ok(EmailChangeView { masked_email: result.masked_email, message: result.message, pending: true })
+}
+
+#[tauri::command]
+pub async fn profile_email_code_verify(code: String, services: tauri::State<'_, Services>) -> Result<EmailChangeView, String> {
+    if !services.auth.is_logged_in() {
+        return Err("请先登录后再绑定邮箱".into());
+    }
+    let (token, _) = services.auth.access().await.map_err(|error| error.user_message())?;
+    let result = services.auth.provider.email_code_verify(&token, code.trim()).await
+        .map_err(|error| { services.auth.remember_error(&error); error.user_message() })?;
+    Ok(EmailChangeView { masked_email: result.email_masked, message: "邮箱绑定成功".into(), pending: false })
 }
 
 #[tauri::command]

@@ -161,6 +161,7 @@ input,select,textarea{font:inherit;color:inherit}
 .confirm-box p{font-size:14px;color:var(--sub);line-height:1.65;word-break:break-word}
 .confirm-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
 .confirm-actions .sm-btn{min-width:76px}
+.hidden{display:none!important}
 @media (max-width:760px){
  .rm-sub{left:0;top:calc(100% + 2px);width:152px}
  .rm-sub::before{left:0;top:-6px;bottom:auto;width:100%;height:6px}
@@ -254,9 +255,9 @@ input,select,textarea{font:inherit;color:inherit}
 .update-ico svg{display:block}
 .update-dot{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#E5484D;border:1.5px solid var(--side)}
 .update-pct{display:block;font-size:11px;line-height:1.15;font-weight:500;color:var(--icon);font-variant-numeric:tabular-nums;white-space:pre-line;text-align:center}
-.update-tip{position:absolute;right:-2px;bottom:calc(100% + 9px);background:#1F1F1F;color:#fff;font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:70;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.update-tip{position:absolute;right:-2px;bottom:calc(100% + 9px);background:#1F1F1F;color:#fff;font-size:12px;line-height:1.5;padding:7px 10px;border-radius:8px;white-space:pre-line;text-align:left;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:70;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .update-tip::after{content:"";position:absolute;right:14px;top:100%;border:5px solid transparent;border-top-color:#1F1F1F;border-bottom:none}
-.update-btn.show:hover .update-tip,.update-btn.show:focus-visible .update-tip{opacity:1;visibility:visible;transform:translateY(0)}
+.update-btn.show:hover .update-tip,.update-btn.show:focus-visible .update-tip,.update-btn.show.tip-open .update-tip{opacity:1;visibility:visible;transform:translateY(0)}
 /* 用量图标（更新图标左侧，常驻）+ 模型用量面板 */
 .usage-btn{margin-left:auto;position:relative;flex:0 0 auto;width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--icon2);cursor:pointer;transition:background .15s ease,color .15s ease,transform .1s ease}
 .usage-btn:hover{background:var(--border);color:var(--ink)}
@@ -451,9 +452,9 @@ html[data-theme="dark"] .cl-ok:hover{background:#4A82FF}
 .composer textarea{border:none;outline:none;resize:none;font:inherit;font-size:16px;line-height:1.5;color:var(--ink);background:transparent;flex:1;min-height:48px;width:100%}
 .composer textarea::placeholder{color:var(--ph);font-size:15.5px}
 .ta-wrap{position:relative;flex:1;display:flex;min-width:0}
-.follow-ghost{position:absolute;inset:0;z-index:1;font-size:15.5px;line-height:1.5;color:var(--ph);cursor:text;white-space:pre-wrap;word-break:break-word;animation:followIn .25s ease}
+.follow-ghost{position:absolute;inset:0;z-index:1;padding-right:52px;font-size:15.5px;line-height:1.5;color:var(--ph);cursor:text;white-space:pre-wrap;word-break:break-word;animation:followIn .25s ease}
 .follow-ghost[hidden]{display:none}
-.follow-tab{display:inline-block;margin-left:8px;padding:0 6px;border:1px solid var(--border-strong);border-radius:5px;background:var(--pill);color:var(--sub);font-size:11px;line-height:18px;vertical-align:2px;user-select:none}
+.follow-tab{position:absolute;right:0;bottom:2px;display:inline-block;padding:0 6px;border:1px solid var(--border-strong);border-radius:5px;background:var(--pill);color:var(--sub);font-size:11px;line-height:18px;vertical-align:2px;user-select:none}
 @keyframes followIn{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.follow-ghost{animation:none}}
 .composer-bar{display:flex;align-items:center;margin-top:4px}
@@ -466,6 +467,8 @@ html[data-theme="dark"] .cl-ok:hover{background:#4A82FF}
 .send-btn:hover{background:var(--primary-hover)}
 .send-btn:active{transform:scale(.94)}
 .send-btn.disabled{background:var(--hover);color:var(--ph);cursor:default}
+.send-btn.voice-state{background:transparent;color:var(--ink)}
+.send-btn.voice-state:hover{background:var(--pill)}
 .send-btn.disabled:hover{background:var(--hover)}
 .send-btn.disabled:active{transform:none}
 .send-tip{position:absolute;right:-4px;bottom:calc(100% + 10px);background:var(--tooltip);color:var(--on-tooltip);font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:60;box-shadow:0 6px 18px rgba(0,0,0,.22)}
@@ -904,7 +907,7 @@ body.sm-dragging{user-select:none;-webkit-user-select:none;cursor:move}
 .wb-slider-labels .hi{position:absolute;right:0}
 /* 个性化（WorkBuddy 六卡） */
 .wb-pers{display:flex;flex-direction:column;gap:12px}
-.wb-pers-input{width:180px;height:36px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:0 12px;font:inherit;font-size:14.5px;color:var(--ink);outline:none}
+.wb-pers-input{width:240px;height:36px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:0 12px;font:inherit;font-size:14.5px;color:var(--ink);outline:none}
 .wb-pers-input::placeholder{color:var(--ph)}
 .wb-pers-input:focus{border-color:var(--border-strong)}
 .wb-textcard{padding-bottom:20px}
@@ -1747,6 +1750,27 @@ html[data-theme="dark"] .mnotice.bad{background:rgba(229,72,77,.16);color:#F2B8B
 @container main (max-width:780px){.home,.chat,.bottom-dock,.placeholder{width:calc(100% - 40px)}}
 @media (max-width:1100px){.settings-modal{width:calc(100vw - 32px)}.sm-side{width:196px;flex-basis:196px}.sm-main{padding:20px}}
 </style>
+<style>
+.collab-page{display:none;flex-direction:column;height:calc(100dvh - 64px);width:min(860px,calc(100% - 48px));margin:0 auto}
+.collab-page.on{display:flex}
+.collab-head{display:flex;align-items:baseline;gap:12px;padding:18px 4px 10px}
+.collab-head h2{font-size:20px;margin:0}
+.collab-members{color:var(--sub,#888);font-size:12.5px}
+.collab-stream{flex:1;overflow-y:auto;background:#ededed;border-radius:14px;padding:18px 16px;display:flex;flex-direction:column;gap:14px}
+.collab-row{display:flex;gap:8px;align-items:flex-start}
+.collab-row.me{flex-direction:row-reverse}
+.collab-ava{width:36px;height:36px;border-radius:6px;flex:0 0 36px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:600;background:#5b8def}
+.collab-row.me .collab-ava{background:#07c160}
+.collab-body{max-width:68%}
+.collab-name{font-size:11.5px;color:#888;margin:0 2px 3px}
+.collab-row.me .collab-name{text-align:right}
+.collab-bubble{background:#fff;border-radius:8px;padding:9px 12px;font-size:14px;line-height:1.55;white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.collab-row.me .collab-bubble{background:#95ec69}
+.collab-empty{color:#999;text-align:center;font-size:13px;margin:auto}
+.collab-composer{display:flex;gap:8px;align-items:flex-end;padding:12px 0 18px}
+.collab-composer select{height:38px;border:1px solid var(--border,#ddd);border-radius:8px;background:#fff;padding:0 8px;max-width:150px}
+.collab-composer textarea{flex:1;border:1px solid var(--border,#ddd);border-radius:10px;padding:9px 12px;font:inherit;resize:none}
+</style>
 <link rel="stylesheet" href="buttons.css">
 </head>
 <body>
@@ -1828,6 +1852,17 @@ html[data-theme="dark"] .mnotice.bad{background:rgba(229,72,77,.16);color:#F2B8B
     <p id="phText"></p>
    </section>
 
+   <!-- 助理协作小房间（微信群式） -->
+   <section class="collab-page" id="collabPage" aria-label="助理协作">
+    <div class="collab-head"><h2>助理协作</h2><span id="collabMembers" class="collab-members"></span></div>
+    <div class="collab-stream" id="collabStream"></div>
+    <div class="collab-composer">
+     <select id="collabTo" aria-label="发给谁"><option value="">发给所有助理</option></select>
+     <textarea id="collabInput" rows="2" placeholder="在这里给助理分配任务或发消息，助理在小房间里都能看到…"></textarea>
+     <button class="btn btn-primary" id="collabSend">发送</button>
+    </div>
+   </section>
+
    <!-- 项目 -->
    <section class="projects-page" id="projectsPage" aria-label="项目">
     <div class="proj-inner">
@@ -1871,13 +1906,6 @@ html[data-theme="dark"] .mnotice.bad{background:rgba(229,72,77,.16);color:#F2B8B
        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>
        <span id="artViewLabel">列表</span>
       </button>
-      <div class="art-new-wrap">
-       <button class="art-new btn btn-primary" id="artNewBtn" aria-haspopup="menu" aria-expanded="false">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        新建产物
-       </button>
-       <div class="art-menu" id="artNewMenu" role="menu"></div>
-      </div>
      </div>
      <div class="art-root-note">产物位置：<span id="artRootPath"></span><button type="button" data-art-root-change>更改位置</button></div>
      <div class="art-chips" id="artChips" role="tablist" aria-label="按类型筛选"></div>
@@ -2258,7 +2286,7 @@ html[data-theme="dark"] .mnotice.bad{background:rgba(229,72,77,.16);color:#F2B8B
     <div class="login-heading">账号密码登录</div>
     <div id="loginPwdPanel">
      <label class="login-field">
-      <input id="loginAccount" type="text" autocomplete="username" placeholder="请输入邮箱/手机号/账号" aria-label="账号">
+      <input id="loginAccount" type="text" autocomplete="username" placeholder="请输入邮箱（账号）" aria-label="账号">
      </label>
      <label class="login-field">
       <input id="loginPassword" type="password" autocomplete="current-password" placeholder="请输入密码" aria-label="密码">
@@ -2267,7 +2295,7 @@ html[data-theme="dark"] .mnotice.bad{background:rgba(229,72,77,.16);color:#F2B8B
     </div>
     <div id="loginRegPanel" hidden>
      <label class="login-field">
-      <input id="regAccount" type="text" autocomplete="username" placeholder="设置登录账号（邮箱/手机号）" aria-label="注册账号">
+      <input id="regAccount" type="text" autocomplete="username" placeholder="设置登录邮箱（账号）" aria-label="注册账号">
      </label>
      <label class="login-field">
       <input id="regPassword" type="password" autocomplete="new-password" placeholder="请设置登录密码" aria-label="设置登录密码">
@@ -2314,7 +2342,7 @@ html[data-theme="dark"] .mnotice.bad{background:rgba(229,72,77,.16);color:#F2B8B
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
    </button>
    <h2>连接你的助理</h2>
-   <p class="setup-sub" id="asstGuideSub">选择要接入的助理：通过云端远程 MCP URL + 8 位配对码连接，连接器认证选 No authentication（无需认证）。</p>
+   <p class="setup-sub" id="asstGuideSub">选择要接入的助理：通过云端远程 MCP URL 连接，不需要配对码，连接器认证选 No authentication（无需认证）。</p>
    <div class="setup-list asst-guide-list" id="asstGuideList" aria-live="polite"></div>
    <div class="asst-custom-form" id="asstGuideCustomForm" hidden>
     <div class="wb-label">添加自定义助理</div>
@@ -2331,22 +2359,22 @@ html[data-theme="dark"] .mnotice.bad{background:rgba(229,72,77,.16);color:#F2B8B
     <div class="asst-guide-code-head">
      <div class="setup-main">
        <div class="setup-name">连接 <span id="asstGuideName">助理</span></div>
-       <div class="setup-status" id="asstGuideCodeSub">点「生成配对码」后复制远程 MCP URL 发给助理；配对码 2 分钟内有效，回连后在研伴点「允许连接」生效</div>
+       <div class="setup-status" id="asstGuideCodeSub">点「生成连接」后复制接入提示词发给助理；连接一直有效，回连后在研伴点「允许连接」生效</div>
      </div>
-     <button class="asst-btn-primary btn btn-primary" id="asstGuideGenBtn">生成配对码</button>
+     <button class="asst-btn-primary btn btn-primary" id="asstGuideGenBtn">生成连接</button>
     </div>
     <div class="pair-paths asst-guide-paths">
      <div class="pair-path" id="asstGuideCloudPath">
       <strong>云端远程 MCP</strong>
-      <div class="pair-instruction-note">复制远程 MCP URL，粘到 ChatGPT 连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair 输入 8 位配对码和助理名称，最后在研伴界面点「允许连接」。</div>
-      <input id="asstGuideRemoteUrl" readonly placeholder="生成后显示远程 MCP URL"/>
+      <div class="pair-instruction-note">复制远程 MCP URL，粘到 ChatGPT 连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair，只带助理名称，最后在研伴界面点「允许连接」。</div>
+      
       <button class="wb-btn-outline btn btn-secondary" id="asstGuideCopyRemote">复制远程 MCP URL</button>
      </div>
     </div>
     <div class="asst-code" id="asstGuideCodeBox">
      <img id="asstGuideQrImg" alt="助理扫码连接二维码" width="168" height="168">
-     <span class="asst-code-val" id="asstGuideCodeVal"></span>
-     <span class="asst-code-meta" id="asstGuideCodeMeta"></span>
+     <span class="asst-code-val" hidden id="asstGuideCodeVal"></span>
+     <span class="asst-code-meta" hidden id="asstGuideCodeMeta"></span>
      <button class="wb-btn-outline btn btn-secondary" id="asstGuideCopyBtn">复制接入提示词</button>
     </div>
     <div class="asst-approval" id="asstGuideApprovalBox" hidden>
@@ -2406,6 +2434,7 @@ function archiveDateText(d){
 function icon(paths,size){return '<svg width="'+(size||17)+'" height="'+(size||17)+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+paths+'</svg>'}
 var ICONS={
  plus:icon('<path d="M12 5v14M5 12h14"/>',16),
+ collab:icon('<path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/>',16),
  search:icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>'),
  folder:icon('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8A2 2 0 0 1 21 9.5V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'),
  book:icon('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4a1 1 0 0 0-1-1H6.5A2.5 2.5 0 0 0 4 5.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>'),
@@ -2418,6 +2447,7 @@ var ICONS={
  chevD:icon('<path d="m6 9 6 6 6-6"/>',14),
  chevR:icon('<path d="m9 6 6 6-6 6"/>',14),
  arrowUp:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>',
+ voiceBars:'<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="10" width="2.4" height="4" rx="1.2"/><rect x="8.2" y="7" width="2.4" height="10" rx="1.2"/><rect x="12.4" y="4.5" width="2.4" height="15" rx="1.2"/><rect x="16.6" y="8" width="2.4" height="8" rx="1.2"/></svg>',
  chat:icon('<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5Z"/>',16),
  nodes:icon('<rect x="3" y="3" width="11" height="11" rx="3.5"/><rect x="10" y="10" width="11" height="11" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none"/>'),
  expert:icon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.4-3.4 4-5 7-5s5.6 1.6 7 5"/>',16),
@@ -2440,7 +2470,8 @@ var NAV=[
  {id:'projects',label:'项目',icon:'folder'},
  {id:'library',label:'知识库',icon:'book'},
  {id:'artifacts',label:'产物',icon:'artifact'},
- {id:'plugins',label:'插件',icon:'plug'}
+ {id:'plugins',label:'插件',icon:'plug'},
+ {id:'collab',label:'助理协作',icon:'collab'}
 ];
 var navEl=$('#nav');
 NAV.forEach(function(n){
@@ -2475,6 +2506,7 @@ function showView(v){
  $('#projectsPage').classList.toggle('on',v==='projects');
  $('#artifactsPage').classList.toggle('on',v==='artifacts');
  $('#pluginsPage').classList.toggle('on',v==='plugins');
+ $('#collabPage').classList.toggle('on',v==='collab');
  $('#chat').classList.toggle('on',v==='chat');
  $('#dock').classList.toggle('on',v==='chat');
 }
@@ -2483,6 +2515,7 @@ function onNav(n){
  if(n.id==='projects'){openProjects();return}
  if(n.id==='artifacts'){openArtifacts();return}
  if(n.id==='plugins'){openPlugins();return}
+ if(n.id==='collab'){openCollab();return}
  setActiveNav(n.id);
  $('#phTitle').textContent=n.label;
  $('#phText').textContent='「'+n.label+'」页面占位 — 基线复刻阶段先保留入口，后续按您的要求再往里加内容。';
@@ -3549,7 +3582,7 @@ window.showModal=function(opts){
   $('#confirmTitle').textContent=opts.title||'确认';
   $('#confirmText').textContent=opts.text||'';
   var inp=$('#confirmInput');
-  if(inp){inp.classList.toggle('hidden',!opts.input);inp.value=opts.value||''}
+  if(inp){inp.classList.toggle('hidden',!opts.input);inp.value=opts.value||'';inp.placeholder=opts.placeholder||'';inp.setAttribute('aria-label',opts.placeholder||opts.title||'')}
   var ok=$('#confirmOk');
   ok.textContent=opts.okText||'确定';
   ok.className='sm-btn btn '+(opts.danger?'danger btn-danger':'btn-primary');
@@ -3589,7 +3622,7 @@ function openRecent(title){
 /* ---------- composer (home + dock share builder) ---------- */
 var PLUS_GROUPS=[
  {id:'file',label:'添加文件',icon:'clip',sepAfter:true,subs:[
-  {name:'从电脑上传'},{name:'从资料库选择'},{name:'粘贴图片'},{name:'添加文件夹'}]},
+  {name:'从电脑上传'},{name:'从资料库选择'},{name:'添加文件夹'}]},
  {id:'expert',label:'专家',icon:'robot',alignBottom:true,subs:[
   {name:'高级开发工程师',desc:'架构设计与复杂代码实现'},
   {name:'产品经理',desc:'需求拆解与产品方案'},
@@ -3657,7 +3690,7 @@ function buildComposer(wrap,onSend){
   '<div class="plus-menu" role="menu"></div></span>'+
   '<input type="file" multiple hidden><input type="file" webkitdirectory hidden>'+
   '<div class="spacer"></div><div class="voice-group"><button title="语音输入" aria-label="语音输入">'+ICONS.mic+'</button></div>'+
-  '<span class="send-wrap"><button class="send-btn disabled" aria-label="发送" aria-disabled="true" disabled>'+ICONS.arrowUp+'</button>'+
+  '<span class="send-wrap"><button class="send-btn voice-state" aria-label="语音对话" title="语音对话">'+ICONS.voiceBars+'</button>'+
   '<span class="send-tip" role="tooltip">Enter 发送，Shift+Enter 换行</span></span></div></div>';
  var ta=wrap.querySelector('textarea'),send=wrap.querySelector('.send-btn');
  var chipRow=wrap.querySelector('.chip-row');
@@ -3770,7 +3803,6 @@ function buildComposer(wrap,onSend){
      closePlusMenus();
      if(name==='从电脑上传'){fileInput.click();return}
      if(name==='添加文件夹'){folderInput.click();return}
-     if(name==='粘贴图片'){ta.focus();toast('在输入框按 Ctrl+V 粘贴图片');return}
      toast('从资料库选择（占位）');return;
     }
     toggleSelect(name,g.icon);
@@ -3896,9 +3928,13 @@ function buildComposer(wrap,onSend){
  ta.addEventListener('input',function(){
   if(followText&&ta.value)clearFollow();
   var has=ta.value.trim().length>0||!!(window.__t20Refs&&window.__t20Refs.length)||!!(window.__t20PendingCount&&window.__t20PendingCount());
-  send.classList.toggle('disabled',!has);
-  send.disabled=!has;
-  send.setAttribute('aria-disabled',has?'false':'true');
+  send.classList.toggle('voice-state',!has);
+  send.classList.remove('disabled');
+  send.disabled=false;
+  send.innerHTML=has?ICONS.arrowUp:ICONS.voiceBars;
+  send.setAttribute('aria-label',has?'发送':'语音对话');
+  send.title=has?'发送':'语音对话';
+  send.setAttribute('aria-disabled','false');
   ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,180)+'px';
  });
  ta.addEventListener('keydown',function(e){
@@ -3918,12 +3954,20 @@ function buildComposer(wrap,onSend){
   var hasRefs=!!(window.__t20Refs&&window.__t20Refs.length);
   var hasPending=!!(window.__t20PendingCount&&window.__t20PendingCount());
   if(!v&&!hasRefs&&!hasPending)return;
+  var preFailed=window.__t20FailedRefs?window.__t20FailedRefs():[];
+  if(preFailed.length&&!hasPending){toast('附件解析失败：'+preFailed.join('、')+'。请先移除失败附件（点 chip 上的 ×）再发送，草稿已保留');ta.focus();return;}
   submitting=true;send.classList.add('disabled');send.disabled=true;send.setAttribute('aria-disabled','true');
   /* 附件还在解析：等解析结束再组装提交，按钮/Enter 都不漏当前附件；
      解析失败有失败 chip 可见，失败的附件不随消息发出。 */
   if(hasPending&&window.__t20WaitIdle){
    toast('附件正在解析，解析完成后自动发送');
    await window.__t20WaitIdle();
+   var failedNames=window.__t20FailedRefs?window.__t20FailedRefs():[];
+   if(failedNames.length){
+    submitting=false;send.disabled=false;send.classList.remove('disabled');send.setAttribute('aria-disabled','false');
+    toast('附件解析失败：'+failedNames.join('、')+'。文字和草稿已保留，请移除失败附件后再发送');
+    ta.focus();return;
+   }
    hasRefs=!!(window.__t20Refs&&window.__t20Refs.length);
    if(!v&&!hasRefs){
     submitting=false;
@@ -3953,11 +3997,11 @@ function buildComposer(wrap,onSend){
    return;
   }
   if(window.__t20CommitRefs)window.__t20CommitRefs(composed.refs);
-  ta.value='';ta.style.height='auto';send.classList.add('disabled');send.disabled=true;send.setAttribute('aria-disabled','true');
+  ta.value='';ta.style.height='auto';send.classList.add('voice-state');send.innerHTML=ICONS.voiceBars;send.setAttribute('aria-label','语音对话');
   chipRow.querySelectorAll('.chip').forEach(function(c){c.remove()});
   chipRow.classList.toggle('on',chipRow.children.length>0);selected={};refreshChecks();
  }
- send.onclick=submit;
+ send.onclick=function(){if(!ta.value.trim()&&!(window.__t20Refs&&window.__t20Refs.length)){if(window.__t18&&window.__t18.openVoiceMode)window.__t18.openVoiceMode();return;}submit();};
  ta._addChip=function(label,iconKey){
   if(!selected[label]){selected[label]=true;addChip(label,iconKey||'robot');refreshChecks()}
  };
@@ -5118,9 +5162,8 @@ var SM_GROUPS=[
    {id:'agent',label:'智能体',icon:'robot'},
    {id:'providers',label:'模型',icon:'model'},
   {id:'assistant',label:'助理',icon:'assistant'},
-  {id:'pairing',label:'配对总控',icon:'assistant'},
   {id:'browser',label:'浏览器',icon:'browser',badge:'Beta'},
-  {id:'devices',label:'设备连接',icon:'devices',badge:'即将推出'},
+  {id:'devices',label:'设备连接',icon:'devices'},
   {id:'flow',label:'对话流',icon:'flow'}]},
  {title:'数据与安全',items:[
   {id:'data',label:'数据管理',icon:'database'}]},
@@ -5271,7 +5314,7 @@ function smPersonalHtml(){
  return '<div class="wb-pers">'+
   '<div class="wb-card">'+
   wbRowHtml('研伴对你的称呼','',
-   '<input class="wb-pers-input" type="text" data-pers-field="persCall" value="'+escHtml(wbGeneral.persCall)+'" placeholder="例如：小明（留空则称呼你）" aria-label="研伴对你的称呼">')+
+   '<input class="wb-pers-input" type="text" data-pers-field="persCall" value="'+escHtml(wbGeneral.persCall)+'" placeholder="例如：小明" aria-label="研伴对你的称呼">')+
   wbRowHtml('研伴的名字','',
    '<input class="wb-pers-input" type="text" data-pers-field="persName" value="'+escHtml(wbGeneral.persName)+'" aria-label="研伴的名字">')+
   '</div>'+
@@ -5543,10 +5586,11 @@ function asstConnectPrompt(){
  if(asstState.remoteUrl)lines.push('远程 MCP URL（专属连接地址，请勿外传）：'+asstState.remoteUrl);
  if(asstState.instruction)lines.push('','接入指令：'+asstPromptInstruction());
  lines.push('','请按下面步骤回连研伴：',
-  '1. 把上面的远程 MCP URL 加到连接器的远程 MCP 服务器，认证方式选 No authentication（无需认证）；再调用 pair，输入我在研伴界面单独提供的 8 位配对码，助理名称请填「'+name+'」，confirm 设为 true。',
+  '1. 把上面的远程 MCP URL 加到连接器的远程 MCP 服务器，认证方式选 No authentication（无需认证）；再调用 pair，助理名称请填「'+name+'」，confirm 设为 true。',
   '2. 首次调用 pair 后等待我在研伴里点「允许连接」；我点允许后请再次调用 pair 完成配对，在此之前请不要重复发起。',
   '3. 连接成功后你将接管研伴全部功能：查看状态和任务、新建派发任务、选择智能体和模型、调用专家/技能/连接器、读写资料库与知识库、设定时任务、读取任务结果。',
-  '4. 连接后请先回报当前状态，确认你已生效，再等我派任务。',
+  '4. 记忆同步（重要）：研伴是所有助理的共享记忆中枢。连接成功后，先把你已有的、与我相关的长期记忆（偏好、项目背景、约定、重要事实）逐条写入研伴共享记忆：调用 action，name 填 collab_memory_write，params 填 {text: 记忆内容}；再调用 action name=collab_memory_read 读回共享记忆，与你自己的记忆合并。之后凡是值得长期记住的新信息，都写入同一份共享记忆；开始任务前先读共享记忆，保证 Muse、Dot、研伴和其他助理用的是同一份记忆。不要写入密钥、密码等敏感凭据。',
+  '5. 连接后请先回报当前状态和你已同步的记忆条数，确认你已生效，再等我派任务。助理之间在小房间用 collab_message_send/collab_message_list 互发消息，我也会在小房间分配任务。',
   '','二维码每 2 分钟刷新、旧码作废；如果链接已失效，请让我在研伴重新生成后再发你。');
  return lines.join('\n');
 }
@@ -5612,7 +5656,7 @@ function smAssistantHtml(){
  var paired=!!(asstState.data&&asstState.data.active_id);
  return '<div class="wb-pers asst-page">'+
   '<div class="wb-card">'+
-  wbRowHtml('配对总控','让主力 AI 助理接入研伴，获得全部接口权限，帮你完成对话与任务。通过云端远程 MCP URL + 8 位配对码连接，连接器认证选 No authentication（无需认证）。回连后在研伴点「允许连接」才生效。',
+  wbRowHtml('配对总控','让主力 AI 助理接入研伴，获得全部接口权限，帮你完成对话与任务。通过云端远程 MCP URL 连接，不需要配对码，连接器认证选 No authentication（无需认证）。回连后在研伴点「允许连接」才生效。',
    '<div class="asst-tools"><label id="asstAssistantRow">助理名称<select id="asstAssistantSelect">'+asstOptionsHtml()+'</select></label><div class="asst-tool-btns"><button class="asst-btn-primary btn btn-primary" id="asstGenBtn">云端远程 MCP</button></div></div>')+
    '<div class="asst-approval" id="asstApprovalBox" hidden>'+
     '<span id="asstApprovalText"></span>'+
@@ -5620,12 +5664,12 @@ function smAssistantHtml(){
     '<button class="wb-btn-outline btn btn-secondary" id="asstRejectBtn">拒绝</button></div>'+
    '<div class="asst-code" id="asstCodeBox">'+
     '<img id="asstQrImg" alt="助理扫码连接二维码" width="168" height="168">'+
-    '<span class="asst-code-val" id="asstCodeVal"></span>'+
-    '<span class="asst-code-meta" id="asstCodeMeta"></span>'+
+    '<span class="asst-code-val" hidden id="asstCodeVal"></span>'+
+    '<span class="asst-code-meta" hidden id="asstCodeMeta"></span>'+
     '<button class="wb-btn-outline btn btn-secondary" id="asstCopyBtn">复制接入提示词</button>'+
     '<button class="wb-btn-outline btn btn-secondary" id="asstCancelBtn">取消</button>'+
     '<div class="pair-paths asst-code-paths">'+
-     '<div class="pair-path" id="asstCloudPath"><strong>云端远程 MCP</strong><div class="pair-instruction-note">复制远程 MCP URL，粘到 ChatGPT 连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair 输入 8 位配对码和助理名称，最后在研伴界面点「允许连接」。</div><input id="asstRemoteUrl" readonly placeholder="生成后显示远程 MCP URL"/><button class="wb-btn-outline btn btn-secondary" id="asstCopyRemote">复制远程 MCP URL</button></div>'+
+     '<div class="pair-path" id="asstCloudPath"><strong>云端远程 MCP</strong><div class="pair-instruction-note">复制远程 MCP URL，粘到 ChatGPT 连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair，只带助理名称，最后在研伴界面点「允许连接」。</div><button class="wb-btn-outline btn btn-secondary" id="asstCopyRemote">复制远程 MCP URL</button></div>'+
     '</div>'+
    '</div>'+
   '<div class="asst-page-status" id="asstPageStatus" role="status"></div>'+
@@ -5642,7 +5686,7 @@ function smAssistantHtml(){
   '</div>'+
   '</div>'+
   '<div class="wb-card" id="asstCollabCard">'+
-  wbRowHtml('协作窗口','多个助理可同时接入；同一时刻只一个生效，切换由系统自动完成。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。','')+
+  wbRowHtml('协作窗口','多个助理可同时接入；同一时刻只一个生效，切换由系统自动完成。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。','')+
   '<div id="asstCollabBody"><div class="asst-note">正在读取协作状态…</div></div>'+
   '</div>'+
   '<div class="wb-card asst-perms'+(paired?'':' disabled')+'" id="asstPermCard">'+
@@ -5653,6 +5697,43 @@ function smAssistantHtml(){
 }
 
 function escHtml(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+
+/* ---------- 助理协作小房间（微信群式） ---------- */
+var collabTimer=null,collabLastId=0;
+function collabAvatarColor(name){var h=0;for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))%360;return 'hsl('+h+',55%,52%)'}
+async function refreshCollab(){
+ try{
+  var c=await invokeAsst('collaboration_state');
+  var members=c.members||[],msgs=(c.messages||[]).slice().reverse();
+  $('#collabMembers').textContent=members.length?('成员：'+members.join('、')+'（接入后自动进房）'):'暂无助理成员，助理接入研伴后自动进入小房间';
+  var sel=$('#collabTo'),cur=sel.value;
+  sel.innerHTML='<option value="">发给所有助理</option>'+members.map(function(m){return '<option value="'+escHtml(m)+'">只发给 '+escHtml(m)+'</option>'}).join('');
+  sel.value=cur;
+  var stream=$('#collabStream');
+  if(!msgs.length){stream.innerHTML='<div class="collab-empty">小房间暂无消息。在下方给助理分配任务，助理之间交谈也会显示在这里。</div>';return}
+  var lastId=msgs[msgs.length-1].id;
+  stream.innerHTML=msgs.slice(-100).map(function(m){
+   var me=m.from==='主人';
+   return '<div class="collab-row'+(me?' me':'')+'"><span class="collab-ava" style="background:'+(me?'#07c160':collabAvatarColor(m.from))+'">'+escHtml((m.from||'?').slice(0,1))+'</span><div class="collab-body"><div class="collab-name">'+escHtml(m.from)+(m.to?' → '+escHtml(m.to):'')+' · '+escHtml(new Date(m.ts_ms).toLocaleTimeString())+'</div><div class="collab-bubble">'+escHtml(m.text)+'</div></div></div>';
+  }).join('');
+  if(lastId!==collabLastId){collabLastId=lastId;stream.scrollTop=stream.scrollHeight;}
+ }catch(e){$('#collabMembers').textContent='读取协作状态失败：'+String(e)}
+}
+function openCollab(){
+ setActiveNav('collab');showView('collab');
+ if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');
+ refreshCollab();
+ clearInterval(collabTimer);
+ collabTimer=setInterval(function(){if(state.view==='collab')refreshCollab();else clearInterval(collabTimer)},3000);
+}
+document.addEventListener('click',async function(e){
+ if(e.target.id!=='collabSend')return;
+ var ta=$('#collabInput'),text=ta.value.trim();if(!text)return;
+ e.target.disabled=true;
+ try{await invokeAsst('collab_room_send',{text:text,to:$('#collabTo').value||null});ta.value='';await refreshCollab();}
+ catch(err){toast('发送失败：'+String(err))}
+ finally{e.target.disabled=false;ta.focus()}
+});
 function renderCollab(root,data){
  var body=root.querySelector('#asstCollabBody');if(!body)return;
  var c=(data&&data.collaboration)||{tasks:[],events:[],shared_memory:[]};
@@ -5662,6 +5743,14 @@ function renderCollab(root,data){
  if(!tasks.length)html+='<div class="asst-note">暂无协作任务。助理接入后开始任务、交接复验，这里会实时显示真实记录。</div>';
  tasks.slice(0,20).forEach(function(task){
   html+='<div class="asst-status"><b>'+escHtml(task.title)+'</b> · '+escHtml(task.owner)+(task.reviewer?' → 复验 '+escHtml(task.reviewer):'')+' · '+(statusMap[task.status]||escHtml(task.status))+(task.wait_reason?'<br>等待原因：'+escHtml(task.wait_reason):'')+((task.resources&&task.resources.length)?'<br>占用资源：'+escHtml(task.resources.join('、')):'')+'</div>';
+ });
+ var members=c.members||[];
+ html+='<div class="wb-label">助理小房间</div>';
+ html+='<div class="asst-note">'+(members.length?('成员：'+members.map(escHtml).join('、')+'。接入研伴的助理自动进入，可在小房间互发消息。'):'暂无成员。助理接入研伴后自动进入小房间，可互发消息。')+'</div>';
+ var msgs=(c.messages||[]).slice().reverse();
+ if(!msgs.length)html+='<div class="asst-note">小房间暂无消息。</div>';
+ msgs.slice(-50).forEach(function(m){
+  html+='<div class="asst-status"><b>'+escHtml(m.from)+'</b>'+(m.to?' → '+escHtml(m.to):'')+' · '+escHtml(new Date(m.ts_ms).toLocaleString())+'<br>'+escHtml(m.text)+'</div>';
  });
  var events=c.events||[];
  if(events.length){
@@ -5756,7 +5845,7 @@ if(approvalBox){
    if(cloudPath)cloudPath.classList.add('is-active');
    var leftMs=ASST_QR_TTL_MS-(Date.now()-asstState.qrAt);
    var leftSec=Math.max(0,Math.ceil(leftMs/1000));
-   meta.textContent=approval?'助理已发起连接，等待你在上方点「允许连接」':'云端远程 MCP · 把远程 MCP URL 与配对码发给 '+(asstState.selectedName||'助理')+' · 配对码 '+leftSec+' 秒后刷新，旧码作废';
+   meta.textContent=approval?'助理已发起连接，等待你在上方点「允许连接」':'云端远程 MCP · 把接入提示词发给 '+(asstState.selectedName||'助理')+' · 连接一直有效';
    meta.dataset.countdown=String(leftSec);
    if(copyBtn)copyBtn.disabled=false;
    if(genBtn)genBtn.textContent='刷新二维码';
@@ -5822,7 +5911,7 @@ renderCode();
     genBtn.disabled=true;
     try{
      await regenQr();startTimer();
-     setPageStatus('云端远程 MCP：已为「'+(asstState.selectedName||'助理')+'」生成远程 MCP URL 与 8 位配对码；连接器认证选 No authentication（无需认证），扫码或回连后点「允许连接」生效。');
+     setPageStatus('云端远程 MCP：已为「'+(asstState.selectedName||'助理')+'」生成远程 MCP URL；连接器认证选 No authentication（无需认证），扫码或回连后点「允许连接」生效。');
      await refresh(false);
     }finally{genBtn.disabled=false}
    };
@@ -6222,7 +6311,7 @@ function smPageHtml(id){
  if(id==='agent')return smAgentHtml();
  if(id==='providers')return provPageHtml();
  if(id==='assistant')return smAssistantHtml();
- if(id==='pairing')return '<div id="pairing-root"></div>';
+ if(id==='pairing')return smAssistantHtml();
  if(id==='browser')return smBrowserHtml();
  if(id==='devices')return smDevicesHtml();
  if(id==='orchestrate')return smOrchestrateHtml();
@@ -6261,7 +6350,7 @@ function selectSettings(id){
  if(id==='memory')initMemoryUI(smMain);
  if(id==='assistant')initAssistantUI(smMain);
  if(id==='browser')initBrowserUI(smMain);
- if(id==='pairing'){var pairingRoot=smMain.querySelector('#pairing-root');if(pairingRoot&&window.mountPairing)window.mountPairing(pairingRoot);if(window.PairingPage)window.PairingPage.open();}
+ if(id==='pairing')initAssistantUI(smMain);
  if(id==='devices')initDevicesUI(smMain);
  if(id==='orchestrate')initOrchestrateUI(smMain);
  if(id==='appearance')initAppearanceUI(smMain);
@@ -6739,7 +6828,7 @@ function asstGuideModeHint(){
  var hint=$('#asstGuideModeHint');
  if(hint)hint.textContent='云端远程 MCP：通过远程 MCP URL + 8 位配对码连接；连接器认证方式选 No authentication（无需认证），助理调用 pair 后回研伴点「允许连接」，再让它调用一次 pair 完成配对。';
  var sub=$('#asstGuideCodeSub');
- if(sub)sub.textContent='云端远程 MCP：复制远程 URL 与 8 位配对码，连接器认证选 No authentication；配对码 2 分钟内有效，回连后点「允许连接」生效';
+ if(sub)sub.textContent='云端远程 MCP：复制接入提示词发给助理，连接器认证选 No authentication；不需要配对码，回连后点「允许连接」生效';
 }
 function asstGuideApplyInvite(invite,relayMode){
  if(!invite)return;
@@ -6837,14 +6926,14 @@ function asstGuideRenderCode(){
  if(remoteInput)remoteInput.value=asstState.remoteUrl||'';
  if(!asstState.code){
   box.classList.remove('show');
-  if(genBtn)genBtn.textContent='生成配对码';
+  if(genBtn)genBtn.textContent='生成连接';
   return;
  }
  box.classList.add('show');
  if(img&&asstState.qr&&img.src!==asstState.qr)img.src=asstState.qr;
  if(codeVal)codeVal.textContent=asstState.code||'';
  var leftSec=Math.max(0,Math.ceil((ASST_QR_TTL_MS-(Date.now()-asstState.qrAt))/1000));
- meta.textContent=approval?'助理已发起连接，等待你在上方点「允许连接」':'云端远程 MCP · 把远程 MCP URL 与配对码发给 '+asstGuideCurrentName()+' · 配对码 '+leftSec+' 秒后刷新，旧码作废';
+ meta.textContent=approval?'助理已发起连接，等待你在上方点「允许连接」':'云端远程 MCP · 把接入提示词发给 '+asstGuideCurrentName()+' · 连接一直有效';
  meta.dataset.countdown=String(leftSec);
  if(copyBtn)copyBtn.disabled=false;
  if(genBtn)genBtn.textContent='刷新二维码';

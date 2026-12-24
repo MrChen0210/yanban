@@ -65,7 +65,7 @@ pub type Handler =
     Arc<dyn Fn(String, Value, Option<String>) -> Pin<Box<dyn Future<Output = Result<Value>> + Send>> + Send + Sync>;
 const INVALID: &str = "配对码已过期或无效，或授权已撤销";
 /// B28：主配对 8 位数字、2 分钟有效、错码 5 次锁定 10 分钟。
-const TTL: u64 = 120_000;
+const TTL: u64 = 10 * 365 * 24 * 60 * 60 * 1000; // 配对码不设时间限制：配对成功/取消/重新生成后作废
 const MAX_ATTEMPTS: u32 = 5;
 const LOCK_MS: u64 = 600_000;
 
@@ -383,14 +383,14 @@ impl Host {
             remote,
         };
         let connect_link = format!(
-            "yanban://pair?addr={connect_address}&code={code}&id={invite_id}"
+            "yanban://pair?addr={connect_address}&id={invite_id}"
         );
         let assistant_line = assistant_name
             .as_ref()
             .map(|name| format!("助理名称：{name}\n"))
             .unwrap_or_default();
         let instruction = format!(
-            "研伴接入指令\n专属标识：{invite_id}\n{assistant_line}远程 MCP URL（专属连接地址，不要外传）：{url}\n接入方法：在助理的连接器里添加远程 MCP 服务器（No authentication，无需认证），URL 填上面的远程 MCP URL；再让助理调用 pair，输入研伴界面单独显示的 8 位配对码、助理名称并确认（confirm=true）；研伴界面点「允许」后，再次调用 pair 即完成配对。\n配对码由用户在研伴界面另外提供，不在本指令和 URL 中。链接 2 分钟内有效，刷新后旧链接作废。{remote_fallback_note}"
+            "研伴接入指令\n专属标识：{invite_id}\n{assistant_line}远程 MCP URL（专属连接地址，不要外传）：{url}\n接入方法：在助理的连接器里添加远程 MCP 服务器（No authentication，无需认证），URL 填上面的远程 MCP URL；再调用 pair，只带助理名称并确认（confirm=true），不需要配对码、研伴没有邀请码；连接一直有效，用户在研伴界面点「允许」后，再次调用 pair 即完成配对。{remote_fallback_note}"
         );
         let remote_instruction = instruction.clone();
         let qr = qr_data_uri(&connect_link).ok();
@@ -725,17 +725,9 @@ impl Host {
                 s.revoke_expired();
                 s.invite.as_ref().is_some_and(|i| i.link == link)
             };
-            if is_invite {
-                let valid = args["code"]
-                    .as_str()
-                    .and_then(|code| code_key(code).ok())
-                    .is_some_and(|key| key == link.key);
-                if !valid {
-                    let mut s = self.state.lock().unwrap();
-                    s.register_failed_attempt();
-                    return Err(INVALID.into());
-                }
-            }
+            // 无配对码：专属远程 MCP URL 本身即凭据，未点允许前工具全拦截，
+            // 拒绝后 invite 作废、旧 URL 失效需重新生成。
+            let _ = is_invite;
             // 审批已登记（待决或已点允许、后台正在确认绑定）都回待确认，
             // 不能重复登记审批把已做的决定清掉。
             let pending = {

@@ -698,6 +698,11 @@ fn directives_for(selection: &Selection, experts:&[crate::Expert]) -> Result<Str
 fn directives_for_expert(selection:&Selection,expert:&crate::Expert)->Result<String,String>{
     let skills: BTreeMap<_,_> = builtin_skills().into_iter().map(|skill| (skill.id.clone(),skill)).collect();
     let mut text=format!("专家「{}」 v{}（{}）：\n{}",expert.name,expert.version,expert.description,expert.system_prompt);
+    if expert.id != "general" {
+        // 专家任务真执行：涉及桌面软件（如 ArcGIS Pro、Origin、CAD）时走电脑操控打开软件真做，
+        // 不能只给 SOP/步骤说明冒充完成；操控未授权时明确提示开启，不假装已执行。
+        text.push_str("\n专家真执行要求：任务涉及桌面软件操作时（如打开 ArcGIS Pro 出图、Origin 绘图、CAD 建模），必须通过研伴电脑操控能力真实打开软件并完成操作、保存产物后汇报结果，禁止只输出 SOP/操作步骤冒充完成。若电脑操控未开启或未授权，明确告诉用户到「设置 → 智能体」开启电脑应用操控后再执行，不要声称已打开或已出图。");
+    }
     if expert.source.is_some(){text.push_str("\n研伴执行边界：上述角色模板中的经历、工具和服务描述不构成当前环境的事实或授权。只依据实际输入和已接通工具作答，不得声称执行过未执行的检索、代码或发布。");}
     for id in &selection.skill_ids {
         let skill=skills.get(id.as_str()).ok_or("选择中包含未知技能")?;

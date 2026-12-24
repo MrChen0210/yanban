@@ -49,6 +49,16 @@ pub struct SharedMemory {
     pub text: String,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct CollabMessage {
+    pub id: u64,
+    pub ts_ms: u64,
+    pub from: String,
+    #[serde(default)]
+    pub to: String,
+    pub text: String,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Stored {
     #[serde(default)]
@@ -61,6 +71,10 @@ struct Stored {
     memory: Vec<SharedMemory>,
     #[serde(default)]
     seq: u64,
+    #[serde(default)]
+    members: Vec<String>,
+    #[serde(default)]
+    messages: Vec<CollabMessage>,
 }
 
 pub struct CollaborationStore {
@@ -117,6 +131,12 @@ impl CollaborationStore {
     /// 系统自动切换生效助理（不让用户手动切）。返回是否发生了切换。
     pub fn auto_activate(&self, name: &str, reason: &str) -> Result<bool, String> {
         let mut s = self.state.lock().unwrap();
+        // 接入研伴的助理自动进小房间（成员名单落盘）。
+        if !name.trim().is_empty() && !s.members.iter().any(|m| m == name) {
+            s.members.push(name.to_string());
+            Self::event(&mut s, "room_join", name, "小房间", "", format!("{name} 进入助理小房间"));
+            let _ = self.persist(&s);
+        }
         if s.active.as_deref() == Some(name) {
             return Ok(false);
         }
@@ -310,6 +330,32 @@ impl CollaborationStore {
         Ok(json!({"shared_memory_count": s.memory.len()}))
     }
 
+    /// 小房间群聊：任一已接入助理可发消息，全体成员可见（to 为空=群发，填名称=点名）。
+    pub fn message_send(&self, from: &str, to: &str, text: &str) -> Result<Value, String> {
+        let text = clean(text, 4000)?;
+        let mut s = self.state.lock().unwrap();
+        if !s.members.iter().any(|m| m == from) {
+            s.members.push(from.to_string());
+        }
+        s.seq += 1;
+        let msg = CollabMessage { id: s.seq, ts_ms: now_ms(), from: from.into(), to: to.trim().into(), text };
+        s.messages.push(msg.clone());
+        if s.messages.len() > 500 {
+            let drop = s.messages.len() - 500;
+            s.messages.drain(..drop);
+        }
+        self.persist(&s)?;
+        Ok(json!({"message": msg, "members": s.members}))
+    }
+
+    pub fn message_list(&self, since_id: u64, limit: usize) -> Value {
+        let s = self.state.lock().unwrap();
+        let limit = limit.clamp(1, 200);
+        let msgs: Vec<&CollabMessage> = s.messages.iter().filter(|m| m.id > since_id).collect();
+        let start = msgs.len().saturating_sub(limit);
+        json!({"members": s.members, "messages": msgs[start..].to_vec(), "latest_id": s.messages.last().map(|m| m.id).unwrap_or(0)})
+    }
+
     pub fn snapshot(&self) -> Value {
         let s = self.state.lock().unwrap();
         json!({
@@ -317,6 +363,8 @@ impl CollaborationStore {
             "tasks": s.tasks.iter().rev().take(50).collect::<Vec<_>>(),
             "events": s.events.iter().rev().take(100).collect::<Vec<_>>(),
             "shared_memory": s.memory.iter().rev().take(50).collect::<Vec<_>>(),
+            "members": s.members,
+            "messages": s.messages.iter().rev().take(100).collect::<Vec<_>>(),
         })
     }
 }

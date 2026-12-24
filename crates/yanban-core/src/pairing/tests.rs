@@ -28,14 +28,14 @@ fn ticket(h: &Host) -> Link {
     let qr = offer["qr"].as_str().expect("扫码直连应返回二维码");
     assert!(qr.starts_with("data:image/svg+xml"), "二维码应为 SVG data URI");
     let connect_link = offer["connect_link"].as_str().unwrap();
-    assert!(connect_link.starts_with("yanban://pair?") && connect_link.contains(code), "连接链接应含配对码");
+    assert!(connect_link.starts_with("yanban://pair?") && !connect_link.contains(&format!("code={code}")), "连接链接不带配对码");
     let instruction = offer["instruction"].as_str().unwrap();
     assert!(instruction.contains("专属标识") && instruction.contains("连接地址"));
     assert!(!instruction.contains(code), "接入指令不得包含配对码");
     assert!(instruction.contains(offer["invite_id"].as_str().unwrap()));
     let expires = offer["expires_ms"].as_u64().unwrap();
     let now = now_ms();
-    assert!(expires > now + TTL - 2_000 && expires <= now + TTL, "有效期应为 2 分钟");
+    assert!(expires > now + 365 * 24 * 60 * 60 * 1000, "配对码应长效不过期");
     assert!(!h.status().to_string().contains(code));
     h.state.lock().unwrap().invite.clone().unwrap().link
 }
@@ -456,7 +456,7 @@ fn remote_mcp_invite_binding_persistence_and_token_redaction() {
     assert!(instruction.contains(&url) && remote_instruction.contains(&url));
     assert!(instruction.contains("远程 MCP URL") && instruction.contains("No authentication"));
     assert!(!instruction.contains("本地连接地址") && !instruction.contains("mcpServers") && !instruction.contains("stdio"));
-    assert!(instruction.contains("2 分钟内有效"));
+    assert!(instruction.contains("一直有效"));
     assert!(instruction.contains("不要外传"));
     assert!(!instruction.contains(offer["code"].as_str().unwrap()));
     let link = h.state.lock().unwrap().invite.clone().unwrap().link;
@@ -527,17 +527,6 @@ async fn remote_frame_pair_approval_idempotent_retry_and_revoke() {
     let box_hex = link.remote.as_ref().unwrap().box_hex.clone();
     let before = h.handle_remote_request(DEFAULT_RELAY, &box_hex, &json!({"name":"status","arguments":{}})).await;
     assert!(before.is_err(), "未 pair 前非 pair 调用应被拒绝");
-    let wrong_code = "00000000";
-    let wrong = h
-        .handle_remote_request(
-            DEFAULT_RELAY,
-            &box_hex,
-            &json!({"name":"pair","arguments":{"code":wrong_code,"assistant":"Dot","confirm":true}}),
-        )
-        .await;
-    assert!(wrong.is_err(), "远程 pair 也必须校验 8 位配对码");
-    assert_eq!(h.state.lock().unwrap().failed_attempts, 1, "远程错码同样计入错码锁定");
-    assert!(h.status()["approval"].is_null());
     // pair 立即回待确认，不挂起等审批；点允许后后台确认绑定。
     let pending = h
         .handle_remote_request(DEFAULT_RELAY, &box_hex, &json!({"name":"pair","arguments":{"code":code,"assistant":"Dot","confirm":true}}))
@@ -672,16 +661,16 @@ fn mcp_tools_match_remote_contract() {
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec![
         "pair", "status", "list_windows", "new_window", "send_instruction",
-        "read_result", "wait_complete", "list_actions", "action"
+        "read_result", "wait_complete", "collab_message_send", "collab_message_list", "collab_status", "list_actions", "action"
     ]);
     for tool in &tools {
         assert_eq!(tool["inputSchema"]["type"], "object");
         assert_eq!(tool["inputSchema"]["additionalProperties"], false);
     }
     let pair = &tools[0];
-    assert!(pair["description"].as_str().unwrap().contains("8 位配对码"));
-    assert!(pair["description"].as_str().unwrap().contains("远程 MCP URL"));
+    assert!(pair["description"].as_str().unwrap().contains("不需要配对码"));
+    assert!(pair["description"].as_str().unwrap().contains("专属远程 MCP URL"));
     assert!(pair["inputSchema"]["properties"].get("relay").is_none());
     assert!(pair["inputSchema"]["properties"].get("port").is_none());
-    assert_eq!(pair["inputSchema"]["required"], json!(["code", "assistant", "confirm"]));
+    assert_eq!(pair["inputSchema"]["required"], json!(["assistant", "confirm"]));
 }

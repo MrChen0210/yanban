@@ -80,8 +80,9 @@
     list.replaceChildren();
     for (const p of state().projects) {
       const count = snapshot.tasks.filter(t => t.project_id === p.id && !t.archived).length;
+      const archivedCount = snapshot.tasks.filter(t => t.project_id === p.id && t.archived).length;
       const b = el('button', 'project-entry'); b.dataset.recentProject = p.id;
-      b.append(el('strong', '', p.name), el('small', '', count + ' 个对话'));
+      b.append(el('strong', '', p.name), el('small', '', count + ' 个对话' + (archivedCount ? ' · 已归档 ' + archivedCount : '')));
       b.onclick = async () => { await preferences({ project_id: p.id, filter: 'all', grouping: 'project' }); setView(null); };
       list.append(b);
     }

@@ -103,8 +103,12 @@ pub async fn artifact_create(
     services: tauri::State<'_, Services>,
 ) -> Result<Value, String> {
     gate(&services, "create", &json!({"title": title, "kind": kind}), "write").await?;
+    // 产物只能由对话产生：无来源对话的手动新建入口已下线
+    if source_conversation_id.as_deref().unwrap_or("").trim().is_empty() {
+        return Err("产物只能由对话产生，请在对话里让研伴生成".into());
+    }
     let content = content.unwrap_or_else(|| blank_template(&kind));
-    let origin = if source_conversation_id.as_deref().unwrap_or("").is_empty() { "手动新建" } else { "对话生成" };
+    let origin = "对话生成";
     let view = services.artifacts.create(
         &kind,
         &title,
@@ -594,7 +598,7 @@ pub(crate) fn save_file_dialog(filename: &str, ext: &str) -> Result<String, Stri
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
-    let mut buffer = vec![0u16; 32_768];
+    let mut buffer = [0u16; 260];
     let initial: Vec<u16> = filename.encode_utf16().collect();
     for (index, unit) in initial.iter().take(buffer.len() - 1).enumerate() {
         buffer[index] = *unit;
@@ -622,6 +626,41 @@ pub(crate) fn save_file_dialog(filename: &str, ext: &str) -> Result<String, Stri
 #[cfg(not(windows))]
 pub(crate) fn save_file_dialog(filename: &str, _ext: &str) -> Result<String, String> {
     Err(format!("当前平台暂不支持保存对话框：{filename}"))
+}
+
+#[cfg(windows)]
+pub(crate) fn pick_folder_dialog(title: &str) -> Result<Option<String>, String> {
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{
+        SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS,
+        BROWSEINFOW,
+    };
+    let mut title_w: Vec<u16> = format!("{title}\0").encode_utf16().collect();
+    let mut display = vec![0u16; 260];
+    let mut info = BROWSEINFOW {
+        lpszTitle: PCWSTR(title_w.as_ptr()),
+        pszDisplayName: PWSTR(display.as_mut_ptr()),
+        ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+        ..Default::default()
+    };
+    let pidl = unsafe { SHBrowseForFolderW(&mut info) };
+    if pidl.is_null() {
+        return Ok(None);
+    }
+    let mut buffer = [0u16; 260];
+    let ok = unsafe { SHGetPathFromIDListW(pidl, &mut buffer) };
+    unsafe { CoTaskMemFree(Some(pidl as *const std::ffi::c_void)) };
+    if !ok.as_bool() {
+        return Err("无法读取所选文件夹路径".into());
+    }
+    let length = buffer.iter().position(|&unit| unit == 0).unwrap_or(buffer.len());
+    Ok(Some(String::from_utf16_lossy(&buffer[..length])))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn pick_folder_dialog(_title: &str) -> Result<Option<String>, String> {
+    Err("当前平台暂不支持文件夹选择器".into())
 }
 
 fn new_share_code() -> Result<String, String> {

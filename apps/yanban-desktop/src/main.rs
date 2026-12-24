@@ -48,7 +48,7 @@ mod updates;
 use updates::{update_status, check_update, download_update, install_update};
 
 mod experts_ipc;
-use experts_ipc::{query_experts, expert_detail, expert_sample, summon_expert, download_expert, delete_expert_cache, select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team, set_expert_model};
+use experts_ipc::{query_experts, expert_detail, expert_sample, expert_pin_toggle, expert_pinned, summon_expert, download_expert, delete_expert_cache, select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team, set_expert_model};
 mod skills_ipc;
 mod plugins_ipc;
 mod connectors_ipc;
@@ -621,6 +621,8 @@ fn inbox_action(task_id: u64, action: String, snoozed_until_ms: Option<u64>, ser
 #[tauri::command]
 fn delete_task(task_id: u64, services: tauri::State<'_, Services>) -> Result<Snapshot, String> {
     let snapshot = services.session.delete(task_id)?;
+    // 删除对话一并清除知识库里该对话自动入库的条目（归档不删）
+    let _ = services.knowledge.delete_conversation_item(task_id);
     session_changed(&services.app);
     Ok(snapshot)
 }
@@ -828,6 +830,12 @@ fn main() {
         });
         if result.is_err() {std::process::exit(1);}return;
     }
+    if args.get(1).map(String::as_str)==Some("--update-watcher") {
+        if let (Some(result),Some(dir))=(args.get(2),args.get(3)) {
+            let _=updates::run_update_watcher(std::path::Path::new(result),std::path::Path::new(dir));
+        }
+        return;
+    }
     #[cfg(windows)]
     if !single_instance_guard() { return; }
     let mut context=tauri::generate_context!();
@@ -925,6 +933,10 @@ fn main() {
             auth.start_background();
             let knowledge=Arc::new(core::knowledge_store::KnowledgeStore::open(data_dir.join("knowledge-v1")).map_err(std::io::Error::other)?);
             let _ = knowledge_ipc::bootstrap_library(&eco, &knowledge);
+            if let Ok(snapshot) = session.snapshot() {
+                let ids: Vec<u64> = snapshot.tasks.iter().map(|task| task.id).collect();
+                let _ = knowledge.purge_orphan_conversation_items(&ids);
+            }
             {
                 // 内置语义搜索模型开箱注册（后台建索引，不阻塞启动）。
                 let knowledge = knowledge.clone();
@@ -1155,14 +1167,14 @@ fn main() {
             auth_ipc::auth_register,auth_ipc::auth_login_password,auth_ipc::auth_session,auth_ipc::auth_logout,
             auth_ipc::auth_login_wechat_start,auth_ipc::auth_login_wechat_status,
             auth_ipc::profile_avatar_data,auth_ipc::profile_set_avatar,auth_ipc::profile_set_avatar_bytes,
-            auth_ipc::profile_set_nickname,auth_ipc::profile_email_change,auth_ipc::profile_phone_change,auth_ipc::profile_wechat_unbind,
+            auth_ipc::profile_set_nickname,auth_ipc::profile_email_change,auth_ipc::profile_email_code_request,auth_ipc::profile_email_code_verify,auth_ipc::profile_phone_change,auth_ipc::profile_wechat_unbind,
             auth_ipc::auth_account_bind_password,
             auth_ipc::memory_sync_status,auth_ipc::memory_sync_now,auth_ipc::memory_conflict_resolve,auth_ipc::memory_sync_kick,
             mobile_bridge::mobile_sync_status,
             auth_ipc::usage_upload_now,auth_ipc::usage_upload_status,
             auth_ipc::onboarding_get,auth_ipc::onboarding_mark,auth_ipc::onboarding_skip,auth_ipc::onboarding_restart,
             knowledge_ipc::knowledge_status,knowledge_ipc::knowledge_extraction_status,knowledge_ipc::knowledge_list,knowledge_ipc::knowledge_search,
-            knowledge_ipc::knowledge_add_folder,knowledge_ipc::knowledge_remove_folder,knowledge_ipc::knowledge_folders,knowledge_ipc::knowledge_files,knowledge_ipc::knowledge_scan_now,
+            knowledge_ipc::knowledge_pick_folder,knowledge_ipc::knowledge_add_folder,knowledge_ipc::knowledge_remove_folder,knowledge_ipc::knowledge_folders,knowledge_ipc::knowledge_files,knowledge_ipc::knowledge_scan_now,
             knowledge_ipc::knowledge_import_document,knowledge_ipc::knowledge_add_item,knowledge_ipc::knowledge_delete_item,
             knowledge_ipc::knowledge_conflicts,knowledge_ipc::knowledge_resolve_conflict,
             knowledge_ipc::knowledge_organize_now,knowledge_ipc::knowledge_reports,
@@ -1222,12 +1234,12 @@ fn main() {
             orchestration_ipc::orchestration_run_get, orchestration_ipc::orchestration_run_list,
             orchestration_ipc::orchestration_task_retry, orchestration_ipc::orchestration_task_reassign,
             orchestration_ipc::orchestration_task_kill,
-            connector_directory,save_connector,connect_connector,disconnect_connector,delete_connector,save_connector_secret,set_connector_policy,approve_connector_call,request_connector_call,call_connector_tool,
+            connector_directory,save_connector,connect_connector,disconnect_connector,github_oauth_start,github_oauth_poll,delete_connector,save_connector_secret,set_connector_policy,approve_connector_call,request_connector_call,call_connector_tool,
             catalog_ipc::catalog_settings, catalog_ipc::catalog_default_url, catalog_ipc::catalog_view, catalog_ipc::catalog_fetch, catalog_ipc::catalog_download, catalog_ipc::catalog_remove, catalog_ipc::catalog_use,
             app_state,
             skill_library,install_skill_path,install_skill_file,install_skill_folder,install_skill_git,skill_market_search,skill_market_install,update_all_skills,uninstall_skill,set_skill_enabled,select_agent_skill,request_skill_script,confirm_skill_script,
             plugins_ipc::plugin_view,plugins_ipc::plugin_upload,plugins_ipc::plugin_remove,
-            query_experts, expert_detail, expert_sample, summon_expert, download_expert, delete_expert_cache,
+            query_experts, expert_detail, expert_sample, expert_pin_toggle, expert_pinned, summon_expert, download_expert, delete_expert_cache,
             experts_ipc::scan_local_experts, experts_ipc::preview_local_expert, experts_ipc::import_local_expert,
             experts_ipc::review_local_script, experts_ipc::confirm_local_script,
             select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team, set_expert_model,
@@ -1258,7 +1270,7 @@ fn main() {
             discover_magpie,
             verify_magpie,
             pairing_ipc::pairing_status, pairing_ipc::pairing_begin, pairing_ipc::pairing_clear, pairing_ipc::pairing_approve,
-            pairing_ipc::assistant_list, pairing_ipc::assistant_connect, pairing_ipc::assistant_revoke, pairing_ipc::assistant_activate, pairing_ipc::collaboration_state,
+            pairing_ipc::assistant_list, pairing_ipc::assistant_connect, pairing_ipc::assistant_revoke, pairing_ipc::assistant_activate, pairing_ipc::collaboration_state, pairing_ipc::collab_room_send,
             pairing_ipc::assistant_permissions_get, pairing_ipc::assistant_permissions_set,
             pairing_ipc::assistant_mcp_tools, pairing_ipc::assistant_mcp_call,
             device_ipc::device_pairing_begin, device_ipc::device_pairing_status, device_ipc::device_list, device_ipc::device_disconnect,

@@ -163,6 +163,11 @@ impl ProviderStore {
                    enabled INTEGER NOT NULL DEFAULT 0,
                    executable TEXT NOT NULL DEFAULT '',
                    updated_at_ms INTEGER NOT NULL DEFAULT 0
+                 );
+                 CREATE TABLE IF NOT EXISTS probe_cache(
+                   instance_id TEXT NOT NULL PRIMARY KEY,
+                   probe TEXT NOT NULL,
+                   at_ms INTEGER NOT NULL DEFAULT 0
                  );",
             )
             .map_err(|_| "无法初始化 providers 表")?;
@@ -233,6 +238,26 @@ impl ProviderStore {
             .execute("DELETE FROM providers WHERE instance_id=?1", [instance_id])
             .map(|rows| rows > 0)
             .map_err(|_| "无法删除提供方实例")?)
+    }
+
+    pub fn probe_cache_get(&self, instance_id: &str) -> Option<CliProbe> {
+        let connection = self.connection.lock().ok()?;
+        let text: String = connection
+            .query_row("SELECT probe FROM probe_cache WHERE instance_id=?1", [instance_id], |row| row.get(0))
+            .ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    pub fn probe_cache_put(&self, instance_id: &str, probe: &CliProbe) {
+        if let Ok(text) = serde_json::to_string(probe) {
+            if let Ok(connection) = self.connection.lock() {
+                let _ = connection.execute(
+                    "INSERT INTO probe_cache(instance_id,probe,at_ms) VALUES(?1,?2,?3)
+                     ON CONFLICT(instance_id) DO UPDATE SET probe=excluded.probe,at_ms=excluded.at_ms",
+                    rusqlite::params![instance_id, text, now_ms() as i64],
+                );
+            }
+        }
     }
 
     pub fn ensure_defaults(&self, magpie_configured: bool, magpie_label: &str) -> Result<(), String> {
@@ -741,7 +766,7 @@ fn command_failure(output: &ProcessOutput) -> ProbeFailure {
 
 async fn run_version(path: &str, env: &BTreeMap<String, String>) -> Result<String, ProbeFailure> {
     let args = vec!["--version".to_string()];
-    match run_command(path, &args, None, Duration::from_secs(3), env).await {
+    match run_command(path, &args, None, Duration::from_secs(2), env).await {
         Ok(output) => parse_version(&format!("{} {}", output.stdout, output.stderr))
             .ok_or_else(|| ProbeFailure::CommandFailed { code: output.code, stderr_summary: "未解析出版本号".into() }),
         Err(RunFailure::Spawn) => Err(ProbeFailure::CommandFailed { code: None, stderr_summary: "无法启动".into() }),
@@ -969,7 +994,7 @@ async fn codex_models(path: &str, env: &BTreeMap<String, String>, channel_id: Op
     let mut last_error = None;
     for attempt in 0..1 {
         let args = vec!["debug".to_string(), "models".to_string(), "--bundled".to_string()];
-        match run_command(path, &args, None, Duration::from_secs(6), env).await {
+        match run_command(path, &args, None, Duration::from_secs(4), env).await {
             Ok(output) => {
                 let text = strip_ansi(&output.stdout);
                 if let Ok(value) = serde_json::from_str::<serde_json::Value>(text.trim()) {
@@ -1035,7 +1060,11 @@ fn claude_models(channel_id: Option<String>) -> Option<Vec<ProviderModel>> {
 async fn probe_codex(path: &str, env: &BTreeMap<String, String>, channel_id: Option<String>) -> CliProbe {
     let mut probe = CliProbe::base("codex", "Codex");
     probe.installed = true;
-    probe.login = match run_text_allow_exit(path, &["login", "status"], Duration::from_secs(3), env, "codex login status").await {
+    let (login_result, models_result) = tokio::join!(
+        run_text_allow_exit(path, &["login", "status"], Duration::from_secs(2), env, "codex login status"),
+        codex_models(path, env, channel_id)
+    );
+    probe.login = match login_result {
         Ok(text) => {
             let lower = text.to_ascii_lowercase();
             if lower.contains("not logged in") || lower.contains("未登录") || lower.contains("please log in") {
@@ -1048,7 +1077,7 @@ async fn probe_codex(path: &str, env: &BTreeMap<String, String>, channel_id: Opt
         }
         Err(_) => "unknown".into(),
     };
-    match codex_models(path, env, channel_id).await {
+    match models_result {
         Ok((models, source)) => {
             probe.models = models;
             probe.models_source = source;
@@ -1096,7 +1125,30 @@ fn failure_detail(failure: &ProbeFailure) -> String {
 async fn probe_opencode(path: &str, env: &BTreeMap<String, String>, channel_id: Option<String>) -> CliProbe {
     let mut probe = CliProbe::base("opencode", "OpenCode");
     probe.installed = true;
-    match run_text_allow_exit(path, &["auth", "list"], Duration::from_secs(3), env, "opencode auth list").await {
+    let models_future = async {
+        let mut last_failure = None;
+        for attempt in 0..2 {
+            match run_text(path, &["models", "--verbose"], Duration::from_secs(4), env, "opencode models").await {
+                Ok(text) => {
+                    let models = parse_opencode_models(&text, channel_id.clone());
+                    if !models.is_empty() {
+                        return Ok(models);
+                    }
+                    last_failure = Some(ProbeFailure::CommandFailed { code: None, stderr_summary: "OpenCode 未返回模型".into() });
+                }
+                Err(failure) => last_failure = Some(failure),
+            }
+            if attempt == 0 {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+        }
+        Err(last_failure.unwrap_or(ProbeFailure::CommandFailed { code: None, stderr_summary: "OpenCode 模型目录不可用".into() }))
+    };
+    let (auth_result, models_result) = tokio::join!(
+        run_text_allow_exit(path, &["auth", "list"], Duration::from_secs(2), env, "opencode auth list"),
+        models_future
+    );
+    match auth_result {
         Ok(text) => {
             let lower = text.to_ascii_lowercase();
             if lower.contains("0 credentials") || lower.contains("no credentials") {
@@ -1109,44 +1161,37 @@ async fn probe_opencode(path: &str, env: &BTreeMap<String, String>, channel_id: 
         }
         Err(_) => probe.login = "unknown".into(),
     }
-    let mut last_failure = None;
-    for attempt in 0..2 {
-        match run_text(path, &["models", "--verbose"], Duration::from_secs(6), env, "opencode models").await {
-            Ok(text) => {
-                let models = parse_opencode_models(&text, channel_id.clone());
-                if !models.is_empty() {
-                    probe.models = models;
-                    probe.models_source = "opencode models --verbose（官方目录）".into();
-                    probe.status = if probe.login == "not_logged_in" { "not_logged_in".into() } else { "available".into() };
-                    probe.detail = format!("已读取 {} 个真实模型", probe.models.len());
-                    if probe.login == "not_logged_in" {
-                        probe.failure = Some(ProbeFailure::NotLoggedIn);
-                        probe.detail = "CLI 凭据列表为 0；模型目录来自 OpenCode 官方目录".into();
-                    }
-                    return probe;
-                }
-                last_failure = Some(ProbeFailure::CommandFailed { code: None, stderr_summary: "OpenCode 未返回模型".into() });
+    match models_result {
+        Ok(models) => {
+            probe.models = models;
+            probe.models_source = "opencode models --verbose（官方目录）".into();
+            probe.status = if probe.login == "not_logged_in" { "not_logged_in".into() } else { "available".into() };
+            probe.detail = format!("已读取 {} 个真实模型", probe.models.len());
+            if probe.login == "not_logged_in" {
+                probe.failure = Some(ProbeFailure::NotLoggedIn);
+                probe.detail = "CLI 凭据列表为 0；模型目录来自 OpenCode 官方目录".into();
             }
-            Err(failure) => last_failure = Some(failure),
+            return probe;
         }
-        if attempt == 0 {
-            tokio::time::sleep(Duration::from_millis(400)).await;
+        Err(failure) => {
+            probe.status = match &failure {
+                ProbeFailure::Timeout { .. } => "timeout".into(),
+                _ => "command_failed".into(),
+            };
+            probe.detail = format!("模型目录探测失败：{}", failure_detail(&failure));
+            probe.failure = Some(failure);
         }
     }
-    let failure = last_failure.unwrap_or(ProbeFailure::CommandFailed { code: None, stderr_summary: "OpenCode 模型目录不可用".into() });
-    probe.status = match &failure {
-        ProbeFailure::Timeout { .. } => "timeout".into(),
-        _ => "command_failed".into(),
-    };
-    probe.detail = format!("模型目录探测失败：{}", failure_detail(&failure));
-    probe.failure = Some(failure);
     probe
 }
-
 async fn probe_antigravity(path: &str, env: &BTreeMap<String, String>, channel_id: Option<String>) -> CliProbe {
     let mut probe = CliProbe::base("antigravity", "Antigravity");
     probe.installed = true;
-    match run_text_allow_exit(path, &["whoami"], Duration::from_secs(3), env, "agy whoami").await {
+    let (whoami_result, models_result) = tokio::join!(
+        run_text_allow_exit(path, &["whoami"], Duration::from_secs(2), env, "agy whoami"),
+        run_text(path, &["models"], Duration::from_secs(4), env, "agy models")
+    );
+    match whoami_result {
         Ok(text) => {
             let lower = text.to_ascii_lowercase();
             probe.login = if lower.contains("not logged") || lower.contains("未登录") {
@@ -1159,7 +1204,7 @@ async fn probe_antigravity(path: &str, env: &BTreeMap<String, String>, channel_i
         }
         Err(_) => probe.login = "unknown".into(),
     }
-    match run_text(path, &["models"], Duration::from_secs(6), env, "agy models").await {
+    match models_result {
         Ok(text) => {
             let models = crate::model_registry::parse_agy_models(&text)
                 .into_iter()
@@ -1339,7 +1384,7 @@ pub async fn probe_kind(
                 "antigravity" => probe_antigravity(&path_text, env, channel_id).await,
                 _ => {
                     let models = claude_models(channel_id.clone()).unwrap_or_default();
-                    let login = match run_text_allow_exit(&path_text, &["auth", "status"], Duration::from_secs(3), env, "claude auth status").await {
+                    let login = match run_text_allow_exit(&path_text, &["auth", "status"], Duration::from_secs(2), env, "claude auth status").await {
                         Ok(text) => {
                             let lower = text.to_ascii_lowercase();
                             if lower.contains("not logged") || lower.contains("未登录") { "not_logged_in" }
@@ -1419,12 +1464,20 @@ impl ProviderHub {
                     }
                 }
             }
+            // 落盘缓存先显：上次探测结果立即返回，调用方后台 force 刷新
+            if let Some(cached) = self.store.probe_cache_get(&instance.instance_id) {
+                if let Ok(mut cache) = self.cache.lock() {
+                    cache.insert(instance.instance_id.clone(), CachedProbe { probe: cached.clone(), at_ms: now_ms() });
+                }
+                return cached;
+            }
         }
         let env = self.runtime_env(&instance.kind);
         let probe = probe_kind(&instance.kind, &instance.executable, &env).await;
         if let Ok(mut cache) = self.cache.lock() {
             cache.insert(instance.instance_id.clone(), CachedProbe { probe: probe.clone(), at_ms: now_ms() });
         }
+        self.store.probe_cache_put(&instance.instance_id, &probe);
         probe
     }
 

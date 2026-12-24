@@ -402,8 +402,8 @@ function renderArtifacts(){
  if(!artAlive().length&&artState.filter!=='trash'){
   body.innerHTML='<div class="art-empty"><span class="art-illus">'+ART_ILLUS+'</span>'+
    '<h2>还没有产物</h2>'+
-   '<p>在对话里让研伴「把数据做成图表」「整理成一份文档」「写个小工具页面」，生成的东西就会收在这里。也可以先新建一个空白产物。</p>'+
-   '<button class="art-empty-btn btn btn-primary" data-art-new-empty>新建产物</button></div>';
+   '<p>在对话里让研伴「把数据做成图表」「整理成一份文档」「写个小工具页面」，生成的东西就会收在这里。</p>'+
+   '</div>';
   return;
  }
  var list=artFiltered();
@@ -418,7 +418,7 @@ function renderArtifacts(){
 }
 function closeArtMenus(){
  document.querySelectorAll('.art-menu.open').forEach(function(m){m.classList.remove('open')});
- document.querySelectorAll('[aria-expanded="true"][data-art-more],#artNewBtn[aria-expanded="true"],#artPanelDownload[aria-expanded="true"],#artPanelMore[aria-expanded="true"],#artVerBtn[aria-expanded="true"]').forEach(function(b){b.setAttribute('aria-expanded','false')});
+ document.querySelectorAll('[aria-expanded="true"][data-art-more],#artPanelDownload[aria-expanded="true"],#artPanelMore[aria-expanded="true"],#artVerBtn[aria-expanded="true"]').forEach(function(b){b.setAttribute('aria-expanded','false')});
 }
 $('#artChips').addEventListener('click',function(e){
  var chip=e.target.closest('[data-art-filter]');
@@ -440,24 +440,7 @@ $('#artViewBtn').onclick=function(){
  $('#artViewLabel').textContent=artState.view==='grid'?'列表':'网格';
  renderArtifacts();
 };
-var ART_NEW_TYPES=[['doc','空白文档'],['sheet','空白表格'],['slides','空白演示文稿'],['chart','新建图表'],['web','空白网页'],['code','新建代码']];
-$('#artNewMenu').innerHTML=ART_NEW_TYPES.map(function(n){
- return '<button data-art-new="'+n[0]+'" role="menuitem">'+ART_TYPES[n[0]].icon+n[1]+'</button>';
-}).join('')+'<div class="art-menu-sep"></div><div class="art-menu-hint">也可以在对话里直接说「做成图表 / 文档 / 网页」，研伴生成后会自动收进这里。</div>';
-$('#artNewBtn').onclick=function(e){
- e.stopPropagation();
- var menu=$('#artNewMenu'),open=menu.classList.contains('open');
- closeArtMenus();
- if(!open){menu.classList.add('open');this.setAttribute('aria-expanded','true')}
-};
-$('#artNewMenu').addEventListener('click',function(e){
- var b=e.target.closest('[data-art-new]');
- if(!b)return;
- closeArtMenus();
- createBlankArtifact(b.dataset.artNew);
-});
 $('#artBody').addEventListener('click',async function(e){
- if(e.target.closest('[data-art-new-empty]')){createBlankArtifact('doc');return}
  if(e.target.closest('[data-art-empty-trash]')){
   $('#confirmTitle').textContent='清空回收站？';
   $('#confirmOk').textContent='清空回收站';

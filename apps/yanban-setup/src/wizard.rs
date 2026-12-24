@@ -114,6 +114,10 @@ fn remove(delete_data: bool, owner: HWND) -> Result<()> {
 
 pub fn run() -> u8 {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.iter().any(|a| a == "--update-service") {
+        // 系统更新服务入口：只在点击更新被计划任务触发时运行，完事即停。
+        return match install::run_update_service() { Ok(()) => 0, Err(_) => 1 };
+    }
     let quiet = args.iter().any(|a| a == "--silent" || a == "/S");
     let arguments = match parse(args) {
         Ok(arguments) => arguments,
@@ -215,9 +219,11 @@ impl Wizard {
             Page::Scope => {
                 self.heading(h, "选择安装范围", "请选择哪些 Windows 用户可以启动研伴。");
                 let selected = if self.options.scope == Scope::User { USER } else { MACHINE };
-                self.radio_pair(h, (USER, "仅为当前用户安装"), (MACHINE, "为此电脑上的所有用户安装"), selected);
-                self.label(h, "使用当前账户的目录与快捷方式。", 0, [241, 158, 420, 21], 0);
-                self.label(h, "安装到 Program Files，需要管理员权限。", 0, [241, 220, 420, 32], 0);
+                let user_name = std::env::var("USERNAME").unwrap_or_else(|_| "当前用户".to_string());
+                let user_label = format!("仅为我安装（{user_name}）");
+                self.radio_pair(h, (MACHINE, "为使用这台电脑的任何人安装（所有用户）"), (USER, &user_label), selected);
+                self.label(h, "安装到 Program Files，需要管理员权限。", 0, [241, 158, 420, 21], 0);
+                self.label(h, "安装到当前账户目录，不需要管理员权限。", 0, [241, 220, 420, 32], 0);
             }
             Page::Location => {
                 self.heading(h, "选择安装位置", "选择本机固定磁盘上的位置。您可以修改预填的目录。");

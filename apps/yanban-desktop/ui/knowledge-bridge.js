@@ -248,10 +248,10 @@
     node.innerHTML = `${fts}<br>${vector}<br>${ingest}`;
     $('#knVectorLabel').textContent = status.vector_enabled ? '全文 + 语义搜索' : '仅全文搜索';
     const auto = status.auto_ingest ? '已开启' : '已关闭';
-    const schedule = esc(status.organize_time || '03:00');
+    const schedule = esc(status.organize_time || '09:00');
     node.innerHTML += `
       <div class="kn-rowline"><span>对话自动收录</span><button class="kn-switch ${status.auto_ingest ? 'on' : ''}" id="knAutoIngest" aria-label="对话自动收录开关"></button><span class="kn-desc">${auto}；关闭后不再从新对话抽取记忆</span></div>
-      <div class="kn-rowline"><span>每日自动整理</span><input class="kn-time" id="knOrganizeTime" value="${schedule}" aria-label="每日整理时间"><button class="kn-btn btn btn-secondary" id="knSaveTime">保存时间</button><span class="kn-desc">默认凌晨自动整理，设置会保存在本机</span></div>
+      <div class="kn-rowline"><span>每日自动整理</span><input class="kn-time" id="knOrganizeTime" value="${schedule}" aria-label="每日整理时间"><button class="kn-btn btn btn-secondary" id="knSaveTime">保存时间</button><span class="kn-desc">默认早上 09:00 自动整理，设置会保存在本机</span></div>
       <div class="kn-rowline"><span>语义搜索模型</span><span class="kn-desc">已随安装包内置，开箱可用；也可换用下方其他模型</span></div>
       <div class="kn-embed" id="knEmbed"></div>`;
     const switchNode = $('#knAutoIngest');
@@ -266,6 +266,7 @@
     if (saveTime) saveTime.onclick = async () => {
       try {
         const value = $('#knOrganizeTime').value.trim();
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) { toast('时间格式不对，请填 09:00 这样'); return; }
         const saved = await invoke('knowledge_schedule_set', { time: value });
         toast('每日整理时间已保存：' + saved);
         await refreshAll();
@@ -395,23 +396,14 @@
   });
 
   /* ---------- add folder / item ---------- */
-  $('#knAddFolder').onclick = () => {
-    openModal('添加关注文件夹', `
-      <p class="kn-sub">填写本机文件夹的完整路径。放入 Word、Excel、PDF、PPT 或文本文件会自动收录；图片里的文字暂时识别不了，会如实标注；删除或修改文件会同步更新，不会删改原文件。</p>
-      <div class="kn-field"><label>文件夹路径</label><input id="knFolderPath" placeholder="例如：D:\\资料\\项目文档"></div>
-      <div class="kn-actions"><button class="kn-btn btn btn-secondary" id="knCancel">取消</button><button class="kn-btn primary btn btn-primary" id="knFolderSave">添加并收录</button></div>`);
-    $('#knCancel').onclick = closeModal;
-    $('#knFolderSave').onclick = async () => {
-      const path = $('#knFolderPath').value.trim();
-      if (!path) { toast('请填写文件夹路径'); return; }
-      try {
-        const view = await invoke('knowledge_add_folder', { path });
-        toast(`已添加关注文件夹：${view.indexed_count}/${view.file_count} 个文件已收录`);
-        closeModal();
-        await refreshAll();
-      } catch (error) { toast(String(error)); }
-    };
-    $('#knFolderPath').focus();
+  $('#knAddFolder').onclick = async () => {
+    try {
+      const path = await invoke('knowledge_pick_folder');
+      if (!path) return;
+      const view = await invoke('knowledge_add_folder', { path });
+      toast(`已添加关注文件夹：${view.indexed_count}/${view.file_count} 个文件已收录`);
+      await refreshAll();
+    } catch (error) { toast(String(error)); }
   };
 
   $('#knUpload').onclick = () => $('#knUploadInput').click();

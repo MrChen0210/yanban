@@ -412,6 +412,74 @@
     if (box) { box.hidden = true; box.replaceChildren(); }
   }
 
+  const HOME_SCENES = [
+    ['论文写作', ['帮我把这段实验结果改写成论文结果与讨论的写法', '帮我列一篇水文地球化学论文的提纲', '帮我检查这段文字的逻辑和学术表达', '帮我把中文摘要翻译成学术英文']],
+    ['数据分析', ['帮我分析这批水质数据的主要离子组成和异常值', '帮我做地下水氟含量的空间分布统计', '帮我把这张表整理成可发表的统计结果', '帮我判断这组数据适合用哪种统计检验']],
+    ['科研绘图', ['帮我设计一张 Piper 三线图的绘制方案', '帮我把这组数据做成 Origin 风格的散点图', '帮我规划 ArcGIS 地下水氟分布图的图层和配色', '帮我检查这张图的坐标轴和图例是否规范']],
+    ['文献调研', ['帮我调研地下水氟来源的最新研究进展', '帮我整理这几篇文献的研究方法和结论对比', '帮我找水文地球化学模拟的代表性文献', '帮我总结氟在地下水中的迁移转化机制']],
+    ['代码开发', ['帮我写一个批量处理实验数据的 Python 脚本', '帮我检查这段代码的报错原因', '帮我把 Excel 数据清洗流程自动化', '帮我给这个项目补单元测试']],
+    ['制作PPT', ['帮我做一份组会汇报 PPT 的提纲', '帮我把论文内容压缩成 10 页汇报', '帮我设计开题答辩的 PPT 结构', '帮我优化这页 PPT 的排版和配色']],
+    ['深度研究', ['深入分析地下水氟超标的成因和证据链', '帮我设计一个验证研究假设的实验方案', '对比几种除氟方法的原理、成本和适用条件', '帮我梳理这个课题的研究空白和创新点']],
+  ];
+  const HOME_DEFAULT = [
+    '帮我总结今天要推进的研究任务',
+    '帮我把这份材料整理成结构化提纲',
+    '帮我分析这批数据并给出结论',
+    '帮我调研一个课题的最新进展',
+  ];
+  let homeScene = '';
+  let homePersonal = [];
+
+  function renderHomeRec() {
+    const box = homeRecBox();
+    box.replaceChildren();
+    const tabs = document.createElement('div');
+    tabs.className = 'task17-rec-tabs';
+    HOME_SCENES.forEach(([name]) => {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'task17-rec-tab' + (homeScene === name ? ' active' : '');
+      tab.textContent = name;
+      tab.onclick = () => { homeScene = homeScene === name ? '' : name; renderHomeRec(); };
+      tabs.appendChild(tab);
+    });
+    box.appendChild(tabs);
+    const list = document.createElement('div');
+    list.className = 'task17-rec-list';
+    let prompts;
+    if (homeScene) {
+      prompts = (HOME_SCENES.find(([name]) => name === homeScene) || [null, HOME_DEFAULT])[1];
+    } else if (homePersonal.length) {
+      prompts = homePersonal.slice(0, 4).map((item) => item.prompt);
+      while (prompts.length < 4) prompts.push(HOME_DEFAULT[prompts.length]);
+    } else {
+      prompts = HOME_DEFAULT;
+    }
+    prompts.slice(0, 4).forEach((prompt) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'task17-home-rec-card';
+      const label = document.createElement('span');
+      label.className = 'task17-rec-title';
+      label.textContent = prompt;
+      const arrow = document.createElement('span');
+      arrow.className = 'task17-rec-arrow';
+      arrow.textContent = '↗';
+      button.append(label, arrow);
+      button.onclick = () => {
+        const ta = currentHomeTextarea();
+        if (!ta) return;
+        ta.value = prompt;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        if (typeof window.focusComposer === 'function') window.focusComposer(); else ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      };
+      list.appendChild(button);
+    });
+    box.appendChild(list);
+    box.hidden = false;
+  }
+
   async function refreshHomeRecommendations() {
     clearTimeout(homeTimer);
     homeTimer = setTimeout(async () => {
@@ -419,32 +487,9 @@
       if (!p || !p.pers_home_recommend || (window.state && window.state.view !== 'home')) { hideHomeRecommendations(); return; }
       try {
         const view = await invoke('home_recommendations');
-        if (!view || !view.enabled || !view.items || !view.items.length) { hideHomeRecommendations(); return; }
-        const box = homeRecBox();
-        box.replaceChildren();
-        view.items.forEach((item) => {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'task17-home-rec-card';
-          button.dataset.recKind = item.kind;
-          button.dataset.recId = item.id;
-          button.innerHTML = '<span class="task17-rec-ico" aria-hidden="true">' + (HOME_ICONS[item.icon] || HOME_ICONS.spark) + '</span>' +
-            '<span class="task17-rec-main"><span class="task17-rec-title"></span><span class="task17-rec-sub"></span></span>';
-          button.querySelector('.task17-rec-title').textContent = item.title;
-          button.querySelector('.task17-rec-sub').textContent = item.subtitle;
-          button.onclick = () => {
-            const ta = currentHomeTextarea();
-            if (!ta) return;
-            ta.value = item.prompt;
-            ta.dispatchEvent(new Event('input', { bubbles: true }));
-            if (typeof window.focusComposer === 'function') window.focusComposer(); else ta.focus();
-            ta.setSelectionRange(ta.value.length, ta.value.length);
-            hideHomeRecommendations();
-          };
-          box.appendChild(button);
-        });
-        box.hidden = false;
-      } catch (error) { hideHomeRecommendations(); }
+        homePersonal = (view && view.enabled && view.items) ? view.items : [];
+      } catch (error) { homePersonal = []; }
+      renderHomeRec();
     }, 120);
   }
 
@@ -562,9 +607,15 @@
     .local-model-tiers button[disabled]{opacity:.55;cursor:default}
     @media (prefers-reduced-motion:reduce){.local-model-progress i{transition:none}}
     @media (max-width:760px){.local-model-row{flex-wrap:wrap}.local-model-row>div:first-child{flex:1 1 100%;min-width:0}.local-model-row .wb-ctrl{flex:1 1 100%;justify-content:flex-start}}
-    .task17-home-rec{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0 0;position:relative;z-index:3}
+    .task17-home-rec{margin:14px 0 0;position:relative;z-index:3}
+    .task17-rec-tabs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:12px}
+    .task17-rec-tab{height:32px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+    .task17-rec-tab:hover{background:var(--hover)}
+    .task17-rec-tab.active{background:#171717;color:#fafafa;border-color:#171717}
+    .task17-rec-list{display:flex;flex-direction:column;gap:8px;max-width:640px;margin:0 auto}
+    .task17-rec-arrow{margin-left:auto;color:var(--sub);flex:0 0 auto}
     .task17-home-rec[hidden]{display:none}
-    .task17-home-rec-card{display:flex;align-items:center;gap:10px;text-align:left;min-height:56px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.03);transition:background .12s ease,border-color .12s ease}
+    .task17-home-rec-card{display:flex;align-items:center;gap:10px;text-align:left;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.03);transition:background .12s ease,border-color .12s ease}
     .task17-home-rec-card:hover{background:var(--hover);border-color:var(--border-strong)}
     .task17-rec-ico{width:32px;height:32px;border-radius:9px;background:var(--pill);color:var(--icon2);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
     .task17-rec-main{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:0}

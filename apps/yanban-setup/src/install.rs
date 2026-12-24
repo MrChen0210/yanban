@@ -398,6 +398,12 @@ pub fn install(options: &Options) -> Result<()> {
         write_registration(dir, &key).map_err(|e| message("无法写入 Windows 卸载入口", e))?;
         Ok(())
     })();
+    if result.is_ok() && options.scope == Scope::Machine && !options.portable {
+        // 所有用户档注册系统更新服务（手动触发、平时不运行）；仅为我档不装。
+        if let Err(error) = register_update_service(dir) {
+            return Err(error);
+        }
+    }
     if result.is_err() {
         if registered { let _ = reg_hive.delete_subkey(registry_path()); }
         for path in shortcuts { let _ = fs::remove_file(path); }
@@ -462,6 +468,7 @@ fn queue_uninstaller_removal(dir: &Path) -> Result<()> {
 pub fn uninstall(delete_data: bool) -> Result<()> {
     let (dir, record) = install_location()?;
     if record.scope == Scope::Machine && !elevated() { return Err("卸载全用户安装需要管理员权限".into()); }
+    if record.scope == Scope::Machine { remove_update_service(); }
     let _com = Apartment::enter()?;
     let desktop = dir.join(DESKTOP);
     match fs::remove_file(&desktop) {
@@ -586,4 +593,146 @@ mod tests {
         assert!(Space { required: 42, available: 41 }.check().is_err());
         assert!(Space { required: 42, available: 42 }.check().is_ok());
     }
+}
+
+// ---------- 系统级更新服务（1.3.12） ----------
+// 所有用户安装时注册计划任务 YanbanUpdateService（SYSTEM、手动触发、平时不运行）。
+// 点击更新时桌面写 pending 并触发任务；服务校验官方 GitHub 清单哈希后静默升级，
+// 完成后写 result 并停止。不做 UAC 兜底：激活/校验失败写 result 报错供界面重试。
+pub const UPDATE_TASK: &str = "YanbanUpdateService";
+
+pub fn update_data_dir() -> Result<PathBuf> {
+    let base = std::env::var_os("ProgramData").map(PathBuf::from).ok_or("ProgramData 不可用")?;
+    Ok(base.join("Yanban"))
+}
+
+fn run_hidden(program: &str, args: &[&str]) -> Result<std::process::ExitStatus> {
+    Command::new(program).args(args).creation_flags(CREATE_NO_WINDOW).status()
+        .map_err(|e| message(&format!("无法运行 {program}"), e))
+}
+
+pub fn register_update_service(dir: &Path) -> Result<()> {
+    let data = update_data_dir()?;
+    let updates = data.join("updates");
+    fs::create_dir_all(&updates).map_err(|e| message("无法创建更新目录", e))?;
+    // 桌面（普通用户）需要写 pending 与安装包；服务执行前会按官方清单验哈希。
+    let _ = run_hidden("icacls", &[&data.to_string_lossy(), "/grant", "BUILTIN\\Users:(OI)(CI)M", "/T", "/Q"]);
+    let exe = dir.join(UNINSTALLER);
+    let action = format!("\"{}\" --update-service", exe.display());
+    let status = run_hidden("schtasks", &[
+        "/create", "/tn", UPDATE_TASK, "/tr", &action,
+        "/sc", "ONCE", "/sd", "01/01/2099", "/st", "00:00",
+        "/ru", "SYSTEM", "/rl", "HIGHEST", "/f",
+    ])?;
+    if !status.success() {
+        return Err("注册系统更新服务失败".into());
+    }
+    Ok(())
+}
+
+pub fn remove_update_service() {
+    let _ = run_hidden("schtasks", &["/delete", "/tn", UPDATE_TASK, "/f"]);
+    if let Ok(data) = update_data_dir() {
+        let _ = fs::remove_file(data.join("update-pending.json"));
+        let _ = fs::remove_file(data.join("update-result.json"));
+    }
+}
+
+#[derive(Deserialize)]
+struct UpdatePending {
+    version: String,
+    sha256: String,
+    setup: String,
+    dir: String,
+    #[serde(default)]
+    pid: u32,
+}
+
+fn sha256_file(path: &Path) -> Result<String> {
+    let bytes = fs::read(path).map_err(|e| message("无法读取更新包", e))?;
+    Ok(format!("{:x}", Sha256::digest(&bytes)))
+}
+
+fn fetch_official_manifest(version: &str) -> Result<serde_json::Value> {
+    // 只接受官方 GitHub Release 清单；版本来自 pending 且先做格式校验防注入。
+    if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return Err("更新版本号无效".into());
+    }
+    let url = format!("https://github.com/MrChen0210/yanban/releases/download/v{version}/update-stable.json");
+    let curl = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32").join("curl.exe");
+    let output = Command::new(&curl)
+        .args(["-fsSL", "--max-time", "30", &url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| message("无法获取官方更新清单", e))?;
+    if !output.status.success() {
+        return Err("获取官方更新清单失败，请检查网络后重试".into());
+    }
+    serde_json::from_slice(&output.stdout).map_err(|_| "官方更新清单无效".into())
+}
+
+pub fn run_update_service() -> Result<()> {
+    let data = update_data_dir()?;
+    let pending_path = data.join("update-pending.json");
+    let result_path = data.join("update-result.json");
+    let outcome: Result<String> = (|| {
+        let pending: UpdatePending = serde_json::from_slice(
+            &fs::read(&pending_path).map_err(|_| "没有待执行的更新")?,
+        ).map_err(|_| "更新请求无效")?;
+        let setup = PathBuf::from(&pending.setup);
+        let updates_dir = data.join("updates");
+        if !setup.starts_with(&updates_dir) || setup.extension().is_none_or(|e| !e.eq_ignore_ascii_case("exe")) {
+            return Err("更新包位置无效，已拒绝".into());
+        }
+        let install_dir = std::env::current_exe().ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .ok_or("安装目录不可用")?;
+        if !same_path(Path::new(&pending.dir), &install_dir) {
+            return Err("更新目标目录与安装记录不符，已拒绝".into());
+        }
+        // 每次更新前确认：官方清单版本 + 哈希与待装包三方一致才安装。
+        let manifest = fetch_official_manifest(&pending.version)?;
+        let manifest_version = manifest["version"].as_str().unwrap_or("");
+        let manifest_sha = manifest["windows"]["sha256"].as_str().unwrap_or("");
+        if manifest_version != pending.version {
+            return Err(format!("官方清单版本 {manifest_version} 与待更新版本 {} 不符，已停止", pending.version));
+        }
+        if manifest_sha.len() != 64 || !manifest_sha.eq_ignore_ascii_case(&pending.sha256) {
+            return Err("更新包哈希与官方清单不符，已停止更新".into());
+        }
+        if !sha256_file(&setup)?.eq_ignore_ascii_case(manifest_sha) {
+            return Err("更新包文件哈希校验失败，已停止更新".into());
+        }
+        // 等桌面退出后静默升级（最多 90 秒）。
+        if pending.pid > 0 {
+            for _ in 0..180 {
+                let alive = Command::new("tasklist")
+                    .args(["/FI", &format!("PID eq {}", pending.pid), "/NH"])
+                    .creation_flags(CREATE_NO_WINDOW).output()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).contains(&pending.pid.to_string()))
+                    .unwrap_or(false);
+                if !alive { break; }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        }
+        let status = Command::new(&setup)
+            .args(["--silent", "--all-users", "--upgrade", "--no-launch", "--no-desktop", "--no-start-menu", "--dir"])
+            .arg(&install_dir)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| message("启动更新安装失败", e))?;
+        if !status.success() {
+            return Err(format!("更新安装失败（退出码 {}），请重试", status.code().unwrap_or(-1)));
+        }
+        Ok(pending.version)
+    })();
+    let (ok, version, error) = match &outcome {
+        Ok(v) => (true, v.clone(), String::new()),
+        Err(e) => (false, String::new(), e.clone()),
+    };
+    let _ = fs::write(&result_path, serde_json::to_vec(&serde_json::json!({
+        "ok": ok, "version": version, "error": error,
+    })).unwrap_or_default());
+    let _ = fs::remove_file(&pending_path);
+    outcome.map(|_| ())
 }

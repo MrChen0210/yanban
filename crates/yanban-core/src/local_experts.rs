@@ -493,6 +493,7 @@ pub fn scan(root: &str, s: &EcosystemSnapshot) -> Result<Scan, String> {
                 for path in [
                     "experts",
                     "my-experts",
+                    "plugins/marketplaces/experts",
                     "plugins/marketplaces/my-experts",
                     "plugins/cache",
                     "plugins",
@@ -1012,37 +1013,14 @@ pub(crate) fn validate_registry(s: &EcosystemSnapshot) -> Result<(), String> {
     Ok(())
 }
 pub(crate) fn exclude_private(s: &mut EcosystemSnapshot) {
-    let local = std::mem::take(&mut s.local_experts);
-    let ids: BTreeSet<_> = local
-        .values()
-        .flat_map(|r| r.skill_ids.iter().cloned())
-        .collect();
-    s.custom_experts.retain(|e| !local.contains_key(&e.id));
-    s.expert_last_used_at_ms
-        .retain(|id, _| !local.contains_key(id));
-    s.expert_models.retain(|id, _| !local.contains_key(id));
-    s.custom_teams.retain(|t| {
-        !t.members
-            .iter()
-            .chain([&t.leader])
-            .any(|m| local.contains_key(&m.expert_id))
-    });
-    s.installed_skills.retain(|i| !ids.contains(&i.skill.id));
-    s.schedules.retain(|j| {
-        !local.contains_key(&j.selection.expert_id)
-            && !j.selection.skill_ids.iter().any(|k| ids.contains(k))
-    });
-    if local.contains_key(&s.selection.expert_id) {
-        s.selection = Default::default()
+    // 导入专家同步到用户自己的云端账号（换电脑登录恢复），不打包分发：
+    // 保留专家人设/头像/关联技能正文；本机目录路径与脚本钩子不离开本机、默认不启用。
+    for r in s.local_experts.values_mut() {
+        r.directory = String::new();
+        r.scripts.clear();
     }
-    s.selection.skill_ids.retain(|k| !ids.contains(k));
-    for k in ids {
-        s.skill_policy.remove(&k)
-    }
-    for id in local.keys() {
-        let key = format!("expert:{id}");
-        s.skill_policy.disabled_agents.remove(&key);
-        s.skill_policy.selected_agents.remove(&key);
+    for i in &mut s.installed_skills {
+        i.skill.scripts.clear();
     }
 }
 // Only a user-requested script can be considered, never a hook or an agent response.

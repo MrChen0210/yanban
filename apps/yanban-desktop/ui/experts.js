@@ -15,7 +15,7 @@
   const refresh=async()=>{data=await ipc('app_state');window.dispatchEvent(new CustomEvent('expert-data',{detail:data}));render();};
   const importLabel=node('label','导入 .md 专家','ex-import');importLabel.append(file);
   const sampleImport=button('导入随包样例',async()=>{const markdown=await ipc('expert_sample');const e=await ipc('import_expert',{filename:'origin-chart-engineer.md',bytes:Array.from(new TextEncoder().encode(markdown))});await refresh();notify('已导入专家：'+e.name);detail(e);},'import-origin-chart-engineer');
-  toolbar.append(importLabel,sampleImport,button('扫描本地 WorkBuddy 专家包',()=>openLocalScan(),'scan-local-experts'),button('新建自定义专家',()=>editExpert(),'create-expert'));
+  toolbar.append(importLabel,sampleImport,button('从 WorkBuddy 导入专家',()=>openLocalScan(),'scan-local-experts'),button('新建自定义专家',()=>editExpert(),'create-expert'));
   const pathRow=node('div',undefined,'ex-actions'),pathInput=node('input');pathInput.id='expert-import-path';pathInput.placeholder='本地 .md 文件完整路径';pathInput.setAttribute('aria-label','本地专家文件路径');
   pathRow.append(pathInput,button('从路径导入 .md',async()=>{const e=await ipc('import_expert_path',{path:pathInput.value});await refresh();notify('已导入专家：'+e.name);detail(e);},'expert-import-path-button'));
   file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>65536)throw '专家文件超过 64 KiB 上限';const e=await ipc('import_expert',{filename:f.name,bytes:Array.from(new Uint8Array(await f.arrayBuffer()))});await refresh();notify('已导入专家：'+e.name);detail(e);}catch(e){error(e);}finally{file.value='';}};
@@ -74,7 +74,7 @@
   }
   function openLocalScan(){
     const body=show('扫描本地 WorkBuddy 专家包');
-    body.append(node('p','自动扫描本机 WorkBuddy / CodeBuddy 专家与插件目录；也可指定目录。转换后成为研伴内置可用专家，跨版本更新保留，仅存本机（个人使用，不进公开包）。','ex-muted'));
+    body.append(node('p','只读扫描 ~/.workbuddy/plugins/marketplaces/experts 与 my-experts（也可指定目录），导入头像/人设/skills，标来源作者；脚本钩子默认不启用。导入专家同步到你自己的云端账号，换电脑登录恢复；不打包分发。','ex-muted'));
     const pathInput=field(body,'专家包目录（留空自动扫描默认位置）','','local-scan-root');
     const list=node('div',undefined,'ex-grid');list.id='local-scan-list';
     const run=async()=>{list.replaceChildren();notify('正在扫描本地专家包…');try{const scan=await ipc('scan_local_experts',{root:pathInput.value});renderScanList(list,scan);notify(`扫描完成：${scan.entries.length} 个候选，跳过 ${scan.skipped}`);}catch(e){error(e);}};

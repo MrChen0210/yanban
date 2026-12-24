@@ -158,13 +158,8 @@ pub fn start_stream(app: tauri::AppHandle) {
     }).ok();
 }
 
-pub fn on_task_started(app: &tauri::AppHandle) {
-    let services = app.state::<Services>();
-    if let Ok(prefs) = services.executor.models.settings.get() {
-        if prefs.agent_control && prefs.agent_control_authorized && !CAPTURE_RUNNING.load(Ordering::SeqCst) {
-            start_stream(app.clone());
-        }
-    }
+pub fn on_task_started(_app: &tauri::AppHandle) {
+    // 普通任务不启动捕获；只有明确调用电脑操控（run_control_action）才启动
 }
 
 pub fn on_task_finished() {
@@ -474,10 +469,10 @@ pub fn status_value() -> Value {
         .collect();
     let mode = state.mode.clone();
     let mode_label = match mode.as_str() {
-        "streaming" => "流式",
-        "screenshot_fallback" => "截图回落",
-        "starting" => "正在启动流式",
-        _ => "未运行",
+        "streaming" => "操控中（流式捕获）",
+        "screenshot_fallback" => "操控中（截图回落）",
+        "starting" => "正在启动操控捕获",
+        _ => "待命（未捕获）",
     };
     json!({
         "ok": true,

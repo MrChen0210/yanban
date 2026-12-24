@@ -50,9 +50,12 @@ pub fn home_recommendations(services: tauri::State<'_, Services>) -> Result<Home
     if !prefs.pers_home_recommend {
         return Ok(HomeRecommendationsView { enabled: false, items: Vec::new() });
     }
+    let live_ids: std::collections::HashSet<String> = services.session.snapshot()
+        .map(|snap| snap.recent.state.projects.iter().map(|p| p.id.clone()).collect())
+        .unwrap_or_default();
     let projects = services.task6.list_projects()?
         .into_iter()
-        .filter(|project| project.id != "default-project")
+        .filter(|project| project.id != "default-project" && live_ids.contains(&project.id))
         .map(|project| (project.id, project.name, project.updated_at_ms))
         .collect();
     let task_titles = services.session.snapshot()?.tasks
