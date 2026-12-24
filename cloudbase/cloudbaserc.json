@@ -7,6 +7,13 @@
       "timeout": 20,
       "memorySize": 256,
       "runtime": "Nodejs18.15"
+    },
+    {
+      "name": "yanbanMcp",
+      "type": "HTTP",
+      "timeout": 60,
+      "memorySize": 256,
+      "runtime": "Nodejs18.15"
     }
   ]
 }

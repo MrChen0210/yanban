@@ -95,7 +95,7 @@
     if (!models.length) return '<div class="prov-models-note" style="padding-bottom:16px">' + ((provider.models || []).length ? '没有匹配的模型' : '该提供方尚未报告任何模型') + '</div>';
     return models.map((model) => {
       const levels = (model.thinking_levels || []).map((level) => '<span class="prov-tag">' + esc(level) + '</span>').join('');
-      const brand = model.brand_icon && window.LOBE_ICONS[model.brand_icon] ? icon(model.brand_icon) : '';
+      const brand = window.YanbanModelBadge ? window.YanbanModelBadge.iconHtml(model) : (model.brand_icon && window.LOBE_ICONS[model.brand_icon] ? icon(model.brand_icon) : '');
       const star = isFavorite(provider, model);
       return '<div class="prov-model-row">' +
         '<button class="prov-star' + (star ? ' on' : '') + '" data-provider-star="' + esc(model.id) + '" title="' + (model.channel_id ? (star ? '取消星标' : '星标') : '该 CLI 尚未接入模型选择器') + '" aria-label="' + (star ? '取消星标 ' : '星标 ') + esc(model.name) + '"' + (model.channel_id ? '' : ' disabled') + '>' +
@@ -341,7 +341,7 @@
     if (!result) return '<div class="mag-models-empty" style="font-size:12.5px;color:var(--sub);padding:8px 2px">测试连接后读取 Magpie 真实模型</div>';
     return result.models.map((model, index) => {
       const on = st.magpie.enabled[index] !== false;
-      const brand = model.brand_icon && window.LOBE_ICONS[model.brand_icon] ? icon(model.brand_icon) : '';
+      const brand = window.YanbanModelBadge ? window.YanbanModelBadge.iconHtml(model) : (model.brand_icon && window.LOBE_ICONS[model.brand_icon] ? icon(model.brand_icon) : '');
       return '<div class="mag-model-row' + (model.default_import === false && !on ? ' dup-off' : '') + '"><span class="mag-model-ico">' + brand + '</span>' +
         '<div class="mag-model-main"><div class="mag-model-name">' + esc(model.display_name) + '</div>' +
         '<div class="mag-model-src">' + esc(model.provider) + (model.account_label ? ' · ' + esc(model.account_label) : '') + '</div>' +
@@ -365,7 +365,7 @@
         ? '已检测到 Magpie 运行中 · <span class="mono">' + esc(detection.base_url) + '</span> · ' + detection.models.length + ' 个模型'
         : '未检测到本机 Magpie' + (detection && detection.message ? ' · ' + esc(detection.message) : '');
       html += '<div class="mag-detect"><span class="mag-dot' + (checking ? ' checking' : (detection && detection.found ? '' : ' bad')) + '"></span>' +
-        '<span class="mag-detect-t">' + text + '</span><button class="prov-btn" data-mag-redetect' + (checking ? ' disabled' : '') + '>重新检测</button></div>';
+        '<span class="mag-detect-t">' + text + '</span><button class="prov-btn btn btn-secondary" data-mag-redetect' + (checking ? ' disabled' : '') + '>重新检测</button></div>';
     } else {
       html += '<div class="mag-remote"><div class="prov-form-row"><div><div class="ft">地址</div><div class="fd">远程 Magpie 服务地址（HTTPS）</div></div>' +
         '<input class="prov-input mono" id="magRemoteUrl" value="' + esc(mg.remoteUrl) + '" placeholder="https://magpie.example.com/v1" aria-label="远程 Magpie 地址"></div>' +
@@ -373,10 +373,10 @@
         '<input class="prov-input mono" id="magApiKey" type="password" value="" placeholder="sk-…" aria-label="API Key" autocomplete="off"></div></div>';
     }
     let testButton;
-    if (mg.test === 'testing') testButton = '<button class="prov-btn mag-test" data-mag-test disabled><span class="mag-spin"></span>正在测试连接…</button>';
-    else if (mg.test === 'ok') testButton = '<button class="prov-btn mag-test ok" data-mag-test><span class="mag-check"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span>连接成功，导入 ' + (currentMagpieResult(st) ? currentMagpieResult(st).imported_count : 0) + ' 个模型</button>';
-    else if (mg.test === 'fail') testButton = '<button class="prov-btn mag-test" data-mag-test>重新测试连接</button><span class="mag-test-hint" style="color:var(--danger)">' + esc(mg.error || '连接失败') + '</span>';
-    else testButton = '<button class="prov-btn mag-test" data-mag-test>测试连接</button>';
+    if (mg.test === 'testing') testButton = '<button class="prov-btn mag-test btn btn-secondary" data-mag-test disabled><span class="mag-spin"></span>正在测试连接…</button>';
+    else if (mg.test === 'ok') testButton = '<button class="prov-btn mag-test ok btn btn-secondary" data-mag-test><span class="mag-check"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span>连接成功，导入 ' + (currentMagpieResult(st) ? currentMagpieResult(st).imported_count : 0) + ' 个模型</button>';
+    else if (mg.test === 'fail') testButton = '<button class="prov-btn mag-test btn btn-secondary" data-mag-test>重新测试连接</button><span class="mag-test-hint" style="color:var(--danger)">' + esc(mg.error || '连接失败') + '</span>';
+    else testButton = '<button class="prov-btn mag-test btn btn-secondary" data-mag-test>测试连接</button>';
     html += '<div class="mag-test-row">' + testButton + (mg.test === 'ok' ? '<span class="mag-test-hint">真实目录已读取；添加后可在模型选择器使用</span>' : '') + '</div>';
     const count = currentMagpieResult(st) ? currentMagpieResult(st).models.length : 0;
     html += '<div class="mag-models-head"><span class="t">模型预览</span><span class="mag-models-sub">共 ' + count + ' 个模型 · 关闭的模型不会导入 · 与本地同账号 CLI 模型默认跳过</span></div>';

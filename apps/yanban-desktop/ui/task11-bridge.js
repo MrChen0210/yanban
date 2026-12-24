@@ -245,7 +245,7 @@
       <div class="t11-title-row">
         <h1>插件</h1>
         <div class="t11-head-actions">
-          <button class="t11-btn" id="t11OpenPluginPage">插件市场</button>
+          <button class="t11-btn btn btn-secondary" id="t11OpenPluginPage">插件市场</button>
           <button class="t11-icon-btn" id="t11EcoMore" aria-label="更多">${ICON.filter}</button>
         </div>
       </div>
@@ -272,11 +272,11 @@
     <div class="t11-inner">
       <div class="t11-title-row">
         <div>
-          <button class="t11-btn" id="t11PluginBack" style="margin-bottom:10px;display:none">${ICON.back} 返回</button>
+          <button class="t11-btn btn btn-secondary" id="t11PluginBack" style="margin-bottom:10px;display:none">${ICON.back} 返回</button>
           <h1 id="t11PluginTitle">插件</h1>
         </div>
         <div class="t11-add-wrap">
-          <button class="t11-add" id="t11AddButton" aria-haspopup="menu" aria-expanded="false">添加 ${ICON.plus}</button>
+          <button class="t11-add btn btn-primary" id="t11AddButton" aria-haspopup="menu" aria-expanded="false">添加 ${ICON.plus}</button>
           <div class="t11-add-menu" id="t11AddMenu" role="menu"></div>
         </div>
       </div>
@@ -590,7 +590,7 @@
   function expertCard(expert) {
     const usage = expert.usage_count ? (expert.usage_count + ' 次本地召唤') : '使用量来源未提供';
     return `<article class="t11-expert-card" data-t11-expert="${esc(expert.id)}">
-      <button class="t11-summon" data-t11-summon="${esc(expert.id)}">召唤</button>
+      <button class="t11-summon btn btn-primary btn-sm" data-t11-summon="${esc(expert.id)}">召唤</button>
       <div class="t11-expert-avatar">${esc(expert.emoji || '🧭')}</div>
       <div class="t11-expert-name">${esc(expert.name)}</div>
       <div class="t11-expert-en">${esc(expert.original_name || '')}</div>
@@ -603,7 +603,7 @@
     return `<article class="t11-skill-row" data-t11-team="${esc(team.id)}" tabindex="0">
       <span class="t11-skill-icon">${ICON.robot}</span>
       <div class="t11-skill-main"><div class="t11-skill-name">${esc(team.name)}</div><div class="t11-skill-desc">${esc(team.description)}</div><div class="t11-skill-meta">${team.members.length} 位成员 · 团长 ${esc((state.app.experts.find((e) => e.id === team.leader.expert_id) || {}).name || team.leader.expert_id)}</div></div>
-      <div class="t11-row-actions"><button class="t11-btn" data-t11-team-detail="${esc(team.id)}">详情</button></div>
+      <div class="t11-row-actions"><button class="t11-btn btn btn-secondary" data-t11-team-detail="${esc(team.id)}">详情</button></div>
     </article>`;
   }
 
@@ -637,15 +637,15 @@
           <div class="t11-modal-meta">${esc(expert.original_name || '')}${expert.original_name ? ' · ' : ''}${esc(expert.department_name || '')} · v${esc(expert.version)} · ${esc(usage)}</div>
           <div class="t11-modal-meta">${expert.source_package ? '来源已认证 · ' + esc(expert.source_package) : expert.builtin ? '研伴内置' : '自定义来源'}${expert.downloaded ? ' · 已下载缓存' : ''}</div>
         </div>
-        <button class="t11-btn primary" id="t11ModalSummon">召唤</button>
+        <button class="t11-btn primary btn btn-primary" id="t11ModalSummon">召唤</button>
       </div>
       <p class="t11-modal-desc">${esc(expert.description)}</p>
       <div class="t11-tagrow">${(expert.tags || []).map((tag) => `<span>${esc(tag)}</span>`).join('')}</div>
       <div class="t11-cap"><h3>专家帮你做</h3><ul>${examples || '<li>请直接输入你的任务，专家会按角色提示给出可核对的结果。</li>'}</ul></div>
       <div class="t11-cap"><h3>完整系统提示</h3><pre style="white-space:pre-wrap;max-height:220px;overflow:auto;font-size:12.5px;line-height:1.7">${esc(expert.system_prompt || '')}</pre></div>
       <div class="t11-modal-actions">
-        ${expert.downloaded ? '<button class="t11-btn" id="t11DeleteCache">删除本地缓存</button>' : ''}
-        <button class="t11-btn" id="t11ModalClose">关闭</button>
+        ${expert.downloaded ? '<button class="t11-btn btn btn-secondary" id="t11DeleteCache">删除本地缓存</button>' : ''}
+        <button class="t11-btn btn btn-secondary" id="t11ModalClose">关闭</button>
       </div>`);
     $('#t11ModalClose').onclick = () => closeOverlay(expertModal);
     $('#t11ModalSummon').onclick = () => summonExpert(id, expert.example_questions?.[0]);
@@ -663,7 +663,7 @@
       const expert = state.app.experts.find((item) => item.id === member.expert_id);
       return `<div class="t11-skill-row"><span class="t11-skill-icon">${esc(expert?.emoji || '🧭')}</span><div class="t11-skill-main"><div class="t11-skill-name">${esc(expert?.name || member.expert_id)} ${index === 0 ? '<span class="t11-cache-badge">团长</span>' : ''}</div><div class="t11-skill-desc">${esc(member.assignment || '')}</div></div></div>`;
     }).join('');
-    fillModal('专家团', `<div class="t11-modal-head"><span class="t11-expert-avatar">${ICON.robot}</span><div><h2>${esc(team.name)}</h2><div class="t11-modal-meta">${esc(team.description)}</div></div></div><div class="t11-cap"><h3>成员与分工</h3>${members}</div><div class="t11-modal-actions"><button class="t11-btn" id="t11ModalClose">关闭</button></div>`);
+    fillModal('专家团', `<div class="t11-modal-head"><span class="t11-expert-avatar">${ICON.robot}</span><div><h2>${esc(team.name)}</h2><div class="t11-modal-meta">${esc(team.description)}</div></div></div><div class="t11-cap"><h3>成员与分工</h3>${members}</div><div class="t11-modal-actions"><button class="t11-btn btn btn-secondary" id="t11ModalClose">关闭</button></div>`);
     $('#t11ModalClose').onclick = () => closeOverlay(expertModal);
   }
 
@@ -744,11 +744,11 @@
       ];
       return header + `<div class="t11-grid2">${suites.map((suite) => {
         const enabled = suite.ids.filter((id) => !(view.policy.disabled_global || []).includes(id)).length;
-        return `<article class="t11-skill-row"><span class="t11-skill-icon">${ICON.wand}</span><div class="t11-skill-main"><div class="t11-skill-name">${esc(suite.name)}</div><div class="t11-skill-desc">${esc(suite.description)}</div><div class="t11-skill-meta">${suite.ids.length} 个技能 · 已启用 ${enabled} 个 · 内置套件</div></div><div class="t11-row-actions"><button class="t11-btn" data-t11-suite="${esc(suite.name)}">查看</button></div></article>`;
+        return `<article class="t11-skill-row"><span class="t11-skill-icon">${ICON.wand}</span><div class="t11-skill-main"><div class="t11-skill-name">${esc(suite.name)}</div><div class="t11-skill-desc">${esc(suite.description)}</div><div class="t11-skill-meta">${suite.ids.length} 个技能 · 已启用 ${enabled} 个 · 内置套件</div></div><div class="t11-row-actions"><button class="t11-btn btn btn-secondary" data-t11-suite="${esc(suite.name)}">查看</button></div></article>`;
       }).join('')}</div>`;
     }
-    const marketBtn = `<div style="margin-top:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="t11-btn primary" id="t11MarketOpen">在 skills.sh 搜索「${esc(query || '常用技能')}」</button><span class="t11-muted">搜索结果来自 skills.sh 真实市场，显示安装量</span></div>`;
-    return header + `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;flex-wrap:wrap"><h2 style="font-size:16px;margin:0">精选技能</h2><button class="t11-btn" id="t11FeatureNext">${ICON.refresh} 换一批</button></div>
+    const marketBtn = `<div style="margin-top:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="t11-btn primary btn btn-primary" id="t11MarketOpen">在 skills.sh 搜索「${esc(query || '常用技能')}」</button><span class="t11-muted">搜索结果来自 skills.sh 真实市场，显示安装量</span></div>`;
+    return header + `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;flex-wrap:wrap"><h2 style="font-size:16px;margin:0">精选技能</h2><button class="t11-btn btn btn-secondary" id="t11FeatureNext">${ICON.refresh} 换一批</button></div>
       <div class="t11-grid2">${featured.length ? featured.map((row) => skillRow(row)).join('') : '<div class="t11-empty">没有匹配的技能</div>'}</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:26px;flex-wrap:wrap"><h2 style="font-size:16px;margin:0">已安装与推荐</h2><div class="t11-pills">${[['comprehensive', '综合'], ['usage', '使用量'], ['installs', '安装量'], ['latest', '最新']].map(([id, label]) => `<button class="t11-pill${state.skillSort === id ? ' active' : ''}" data-t11-skill-sort="${id}">${label}</button>`).join('')}</div></div>
       ${marketBtn}
@@ -764,24 +764,24 @@
     const buttons = [];
     if (row.installed) {
       buttons.push(`<button class="t11-btn ${enabled ? '' : ''}" data-t11-skill-toggle="${esc(skill.id)}" data-t11-skill-enabled="${enabled}">${enabled ? '已启用' : '已停用'}</button>`);
-      buttons.push(`<button class="t11-btn danger" data-t11-skill-uninstall="${esc(skill.id)}">卸载</button>`);
+      buttons.push(`<button class="t11-btn danger btn btn-danger-soft" data-t11-skill-uninstall="${esc(skill.id)}">卸载</button>`);
     } else {
-      buttons.push(`<button class="t11-btn" data-t11-skill-detail="${esc(skill.id)}">详情</button>`);
+      buttons.push(`<button class="t11-btn btn btn-secondary" data-t11-skill-detail="${esc(skill.id)}">详情</button>`);
     }
     return `<article class="t11-skill-row" data-t11-skill="${esc(skill.id)}">
       <span class="t11-skill-icon">${ICON.wand}</span>
       <div class="t11-skill-main"><div class="t11-skill-name">${esc(skill.name)} ${original}</div><div class="t11-skill-desc">${esc(skill.description)}</div><div class="t11-skill-meta">${esc(skill.category)} · v${esc(skill.version)} · ${marketInstall}${skill.license ? ' · ' + esc(skill.license) : ''}</div></div>
-      <div class="t11-row-actions"><button class="t11-btn" data-t11-skill-select="${esc(skill.id)}">${state.selection.skillIds.includes(skill.id) ? '已选' : '选择'}</button>${buttons.join('')}</div>
+      <div class="t11-row-actions"><button class="t11-btn btn btn-secondary" data-t11-skill-select="${esc(skill.id)}">${state.selection.skillIds.includes(skill.id) ? '已选' : '选择'}</button>${buttons.join('')}</div>
     </article>`;
   }
 
   function marketSkillHtml() {
     const query = state.marketQuery || ecoSearch.value.trim() || '';
     const rows = (state.market && state.market.items) || [];
-    return `<div style="display:flex;gap:8px;align-items:center;margin-top:18px;flex-wrap:wrap"><input id="t11MarketSearch" class="t11-search" style="height:34px;padding:0 12px" type="search" value="${esc(query)}" placeholder="搜索 skills.sh 市场：pdf、excel、research…" autocomplete="off"><button class="t11-btn primary" id="t11MarketGo">搜索市场</button></div>
+    return `<div style="display:flex;gap:8px;align-items:center;margin-top:18px;flex-wrap:wrap"><input id="t11MarketSearch" class="t11-search" style="height:34px;padding:0 12px" type="search" value="${esc(query)}" placeholder="搜索 skills.sh 市场：pdf、excel、research…" autocomplete="off"><button class="t11-btn primary btn btn-primary" id="t11MarketGo">搜索市场</button></div>
       <div class="t11-muted" id="t11MarketNotice" style="margin-top:10px">${esc(state.marketMessage || '从 skills.sh 真实搜索并下载安装；安装前 AgentShield 扫描。')}</div>
       <div class="t11-muted" id="t11MarketCache" data-source="${esc((state.market && state.market.source) || '')}" style="margin-top:4px">${state.market ? esc((state.market.source === 'cache' ? '本次结果来自本地索引缓存' : state.market.source === 'cache_stale' ? '网络不可达，使用过期缓存' : '本次结果来自联网刷新') + (state.market.cached_at_ms ? ' · 缓存时间 ' + new Date(state.market.cached_at_ms).toLocaleString('zh-CN', { hour12: false }) : '') + (state.market.cache_note ? ' · ' + state.market.cache_note : '')) : ''}</div>
-      <div class="t11-grid2" style="margin-top:12px">${rows.length ? rows.map((item) => `<article class="t11-skill-row"><span class="t11-skill-icon">${ICON.doc}</span><div class="t11-skill-main"><div class="t11-skill-name">${esc(item.name)}<span class="t11-skill-en">${esc(item.source)}</span></div><div class="t11-skill-desc">来源 ${esc(item.source)} · 技能 ID ${esc(item.skillId)}</div><div class="t11-skill-meta">安装量 ${Number(item.installs || 0).toLocaleString()}（skills.sh 真实数据）</div></div><div class="t11-row-actions"><button class="t11-btn primary" data-t11-market-install="${esc(item.id)}">安装</button></div></article>`).join('') : '<div class="t11-empty">输入关键词并搜索 skills.sh 市场</div>'}</div>`;
+      <div class="t11-grid2" style="margin-top:12px">${rows.length ? rows.map((item) => `<article class="t11-skill-row"><span class="t11-skill-icon">${ICON.doc}</span><div class="t11-skill-main"><div class="t11-skill-name">${esc(item.name)}<span class="t11-skill-en">${esc(item.source)}</span></div><div class="t11-skill-desc">来源 ${esc(item.source)} · 技能 ID ${esc(item.skillId)}</div><div class="t11-skill-meta">安装量 ${Number(item.installs || 0).toLocaleString()}（skills.sh 真实数据）</div></div><div class="t11-row-actions"><button class="t11-btn primary btn btn-primary" data-t11-market-install="${esc(item.id)}">安装</button></div></article>`).join('') : '<div class="t11-empty">输入关键词并搜索 skills.sh 市场</div>'}</div>`;
   }
 
   function bindSkillEvents(root) {
@@ -860,7 +860,7 @@
     const row = skillCatalog().find((item) => item.skill.id === id);
     if (!row) return;
     const skill = row.skill;
-    fillModal('技能详情', `<div class="t11-modal-head"><span class="t11-expert-avatar">${ICON.wand}</span><div><h2>${esc(skill.name)}</h2><div class="t11-modal-meta">${esc(skill.original_name || '')} · v${esc(skill.version)} · ${esc(skill.category)}</div></div></div><p class="t11-modal-desc">${esc(skill.description)}\n\n触发：${esc(skill.trigger)}</p><div class="t11-cap"><h3>完整正文指令</h3><pre style="white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12.5px;line-height:1.7">${esc(skill.instructions)}</pre></div><div class="t11-cap"><h3>许可证与来源</h3><ul><li>${esc(skill.license || '研伴内置技能')}</li></ul></div><div class="t11-modal-actions"><button class="t11-btn" id="t11ModalClose">关闭</button></div>`);
+    fillModal('技能详情', `<div class="t11-modal-head"><span class="t11-expert-avatar">${ICON.wand}</span><div><h2>${esc(skill.name)}</h2><div class="t11-modal-meta">${esc(skill.original_name || '')} · v${esc(skill.version)} · ${esc(skill.category)}</div></div></div><p class="t11-modal-desc">${esc(skill.description)}\n\n触发：${esc(skill.trigger)}</p><div class="t11-cap"><h3>完整正文指令</h3><pre style="white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12.5px;line-height:1.7">${esc(skill.instructions)}</pre></div><div class="t11-cap"><h3>许可证与来源</h3><ul><li>${esc(skill.license || '研伴内置技能')}</li></ul></div><div class="t11-modal-actions"><button class="t11-btn btn btn-secondary" id="t11ModalClose">关闭</button></div>`);
     $('#t11ModalClose').onclick = () => closeOverlay(expertModal);
   }
 
@@ -940,9 +940,9 @@
       <p class="t11-modal-desc">${esc(card.guide || '')}\n\n${esc(card.message || card.api_status || '')}</p>
       <div class="t11-cap"><h3>连接后可以</h3><ul><li>只调用真实授权并已发现的工具</li><li>写操作与破坏性操作逐次确认</li><li>凭据只进系统凭据库，不进日志与 Git</li></ul></div>
       <div class="t11-modal-actions">
-        ${unsupported ? '<button class="t11-btn" disabled>暂不可连接</button>' : connected ? '<button class="t11-btn danger" id="t11ConnDisconnect">断开连接</button>' : `<button class="t11-btn primary" id="t11ConnConnect">连接</button>`}
-        ${id === 'firecrawl' ? '<button class="t11-btn" id="t11FirecrawlConfig">配置密钥 / 地址</button>' : ''}
-        <button class="t11-btn" id="t11ModalClose">关闭</button>
+        ${unsupported ? '<button class="t11-btn btn btn-secondary" disabled>暂不可连接</button>' : connected ? '<button class="t11-btn danger btn btn-danger-soft" id="t11ConnDisconnect">断开连接</button>' : `<button class="t11-btn primary btn btn-primary" id="t11ConnConnect">连接</button>`}
+        ${id === 'firecrawl' ? '<button class="t11-btn btn btn-secondary" id="t11FirecrawlConfig">配置密钥 / 地址</button>' : ''}
+        <button class="t11-btn btn btn-secondary" id="t11ModalClose">关闭</button>
       </div>`);
     $('#t11ModalClose').onclick = () => closeOverlay(connectorModal);
     const connect = $('#t11ConnConnect');
@@ -974,7 +974,7 @@
       <label class="t11-muted">名称<input id="t11ConnName" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px" value="${esc(card ? card.name : '自定义连接器')}"></label>
       <label class="t11-muted">服务地址（HTTPS 或本机 HTTP）<input id="t11ConnUrl" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px" value="${esc(fire ? 'https://api.firecrawl.dev' : '')}" placeholder="https://..."></label>
       ${fire || !isEdit ? '<label class="t11-muted">密钥 API Key（存系统凭据库；留空保留）<input id="t11ConnSecret" type="password" style="width:100%;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px"></label>' : ''}
-      <div class="t11-modal-actions"><button class="t11-btn" id="t11ModalClose">取消</button><button class="t11-btn primary" id="t11ConnSave">保存并测试</button></div></div>`;
+      <div class="t11-modal-actions"><button class="t11-btn btn btn-secondary" id="t11ModalClose">取消</button><button class="t11-btn primary btn btn-primary" id="t11ConnSave">保存并测试</button></div></div>`;
     $('.t11-modal-close', modal).onclick = () => closeOverlay(connectorModal);
     $('#t11ModalClose', modal).onclick = () => closeOverlay(connectorModal);
     $('#t11ConnSave', modal).onclick = async () => {
@@ -1276,8 +1276,8 @@
   }
   function filteredByQuery(entries, query) { return query ? entries.filter((entry) => [entry.name, entry.description, entry.meta].join(' ').toLowerCase().includes(query)) : entries; }
   function pluginRow(entry) {
-    const remove = entry.kind === 'plugin' ? `<button class="t11-btn danger" data-t11-plugin-remove="${esc(entry.id)}">移除</button>` : '';
-    return `<article class="t11-plugin-row"><span class="t11-plugin-icon">${entry.kind === 'plugin' ? ICON.plug : ICON.doc}</span><div class="t11-plugin-main"><div class="t11-plugin-name">${esc(entry.name)}</div><div class="t11-plugin-desc">${esc(entry.description)}</div><div class="t11-plugin-meta">${esc(entry.meta)}</div></div><div class="t11-row-actions">${remove}<button class="t11-btn" data-t11-plugin-open="${esc(entry.id)}" data-t11-plugin-kind="${entry.kind}">查看</button></div></article>`;
+    const remove = entry.kind === 'plugin' ? `<button class="t11-btn danger btn btn-danger-soft" data-t11-plugin-remove="${esc(entry.id)}">移除</button>` : '';
+    return `<article class="t11-plugin-row"><span class="t11-plugin-icon">${entry.kind === 'plugin' ? ICON.plug : ICON.doc}</span><div class="t11-plugin-main"><div class="t11-plugin-name">${esc(entry.name)}</div><div class="t11-plugin-desc">${esc(entry.description)}</div><div class="t11-plugin-meta">${esc(entry.meta)}</div></div><div class="t11-row-actions">${remove}<button class="t11-btn btn btn-secondary" data-t11-plugin-open="${esc(entry.id)}" data-t11-plugin-kind="${entry.kind}">查看</button></div></article>`;
   }
   function bindPluginEvents(root) {
     root.querySelectorAll('[data-t11-plugin-remove]').forEach((button) => {

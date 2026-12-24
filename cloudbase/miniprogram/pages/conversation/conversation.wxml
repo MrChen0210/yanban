@@ -1,14 +1,23 @@
-<view class="page">
-  <view wx:if="{{loading}}" class="empty">正在加载对话…</view>
-  <view wx:elif="{{error}}" class="error-box">{{error}}</view>
+<view class="page page-with-composer2">
+  <view wx:if="{{loading}}" class="loading-box"><view class="loading-spinner"></view><text>正在加载对话…</text></view>
+  <view wx:elif="{{error}}" class="state-box">
+    <view class="state-tile state-tile-warn">!</view>
+    <view class="state-title">暂时无法查看对话</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" hover-class="btn-hover" bindtap="load">重试</button>
+  </view>
   <block wx:else>
-    <view class="hero">
-      <view class="hero-title">{{title}}</view>
-      <view class="hero-desc">只读查看 · 更新于 {{updatedText}}</view>
-    </view>
-    <view wx:if="{{!messages.length}}" class="card empty">这个对话暂时没有消息。</view>
-    <view class="msg msg-{{item.role_class}}" wx:for="{{messages}}" wx:key="key">
+    <view class="notice" wx:if="{{deviceOnline === false}}">桌面离线，任务将排队，桌面上线后自动执行；草稿会保留。</view>
 
+    <!-- 待审批直批 -->
+    <approval-card wx:for="{{approvals}}" wx:key="approval_id" approval="{{item}}" bind:decided="onApprovalDecided" />
+
+    <view wx:if="{{!messages.length && !followups.length}}" class="state-box">
+      <view class="state-tile">话</view>
+      <view class="state-title">这个对话暂时没有消息</view>
+      <view class="state-desc">在下方输入框追问，桌面研伴会接着这个对话执行。</view>
+    </view>
+    <view class="msg msg-{{item.role_class}}" wx:for="{{messages}}" wx:key="key">
       <view class="row">
         <view class="msg-role">{{item.role_label}}</view>
         <view class="muted">{{item.time_text}}</view>
@@ -16,5 +25,78 @@
       <view class="msg-content pre-wrap">{{item.content}}</view>
       <view wx:if="{{item.truncated}}" class="muted" style="margin-top:8rpx">内容较长已截断，请在桌面研伴查看全文。</view>
     </view>
+
+    <!-- 对话内产物卡片，点开预览 -->
+    <block wx:if="{{artifacts.length}}">
+      <view class="section-title"><text>本对话产物</text><text class="muted">{{artifacts.length}} 个</text></view>
+      <view class="artifact-mini" wx:for="{{artifacts}}" wx:key="sync_id" data-sync-id="{{item.sync_id}}" bindtap="openArtifact" hover-class="card-hover">
+        <view class="artifact-mini-tile">{{item.tile}}</view>
+        <view class="artifact-mini-main">
+          <view class="artifact-mini-title">{{item.title}}</view>
+          <view class="artifact-mini-sub">{{item.type_label}} · v{{item.version}} · 点开预览</view>
+        </view>
+        <text class="chevron">›</text>
+      </view>
+    </block>
+
+    <block wx:for="{{followups}}" wx:key="task_id">
+      <view class="msg msg-user">
+        <view class="row">
+          <view class="msg-role">我 · 手机追问</view>
+          <view class="muted">{{item.time_text}}</view>
+        </view>
+        <view class="msg-content pre-wrap">{{item.content}}</view>
+        <view class="action-row" wx:if="{{item.status === 'pending'}}">
+          <view class="action-btn action-btn-line" data-task-id="{{item.task_id}}" bindtap="openEdit">编辑排队消息</view>
+          <view class="action-btn" data-task-id="{{item.task_id}}" bindtap="deleteFollowup">删除</view>
+        </view>
+      </view>
+      <view class="msg">
+        <view class="row">
+          <view class="msg-role">研伴</view>
+          <text class="tag {{item.status_class}}">{{item.status_label}}</text>
+        </view>
+        <!-- 执行步骤卡片流 -->
+        <view class="step-flow">
+          <view class="step-item" wx:for="{{item.steps}}" wx:key="label" wx:for-item="step">
+            <view class="step-dot step-dot-{{step.status}}"></view>
+            <text class="step-label">{{step.label}}</text>
+            <view class="step-spin" wx:if="{{step.status === 'running'}}"></view>
+            <view class="step-detail" wx:if="{{step.detail}}">{{step.detail}}</view>
+          </view>
+        </view>
+        <view wx:if="{{item.status === 'waiting_approval'}}" class="confirm-pill">? 待你确认，审批卡在上方</view>
+        <view wx:if="{{item.result}}" class="msg-content pre-wrap" style="margin-top:18rpx">{{item.result}}</view>
+        <view wx:elif="{{item.status === 'cancelled'}}" class="msg-content muted">这条追问已取消。</view>
+        <view class="action-row" wx:if="{{item.status === 'failed' || item.status === 'cancelled'}}">
+          <view class="action-btn action-btn-primary" data-task-id="{{item.task_id}}" bindtap="retryFollowup">重新发送</view>
+        </view>
+        <view class="action-row" wx:if="{{item.status === 'pending' || item.status === 'running' || item.status === 'claimed'}}">
+          <view class="action-btn" data-task-id="{{item.task_id}}" bindtap="cancelFollowup">取消追问</view>
+        </view>
+      </view>
+    </block>
   </block>
+
+  <composer id="convComposer" wx:if="{{!loading && !error}}" placeholder="继续追问，桌面研伴执行"
+    offline="{{deviceOnline === false}}" running="{{!!runningTaskId}}" sending="{{sending}}"
+    draft-key="conv:{{syncId}}" bind:send="onComposerSend" bind:stop="onComposerStop" />
+
+  <!-- 编辑排队消息 -->
+  <block wx:if="{{editTask}}">
+    <view class="sheet-mask" bindtap="closeEdit"></view>
+    <view class="sheet">
+      <view class="sheet-grab"></view>
+      <view class="sheet-title">编辑排队消息</view>
+      <view class="sheet-sub">桌面还没领取，改完仍按原顺序排队执行。</view>
+      <textarea class="textarea" value="{{editContent}}" bindinput="onEditInput" maxlength="8000" style="min-height:200rpx" />
+      <button class="btn-primary" hover-class="btn-hover" bindtap="saveEdit">保存修改</button>
+      <button class="btn-outline" hover-class="btn-hover" bindtap="closeEdit">取消</button>
+    </view>
+  </block>
+
+  <view class="undo-bar" wx:if="{{undo}}">
+    <text class="undo-text">{{undo.text}}</text>
+    <text class="undo-btn" bindtap="onUndoTap">撤销</text>
+  </view>
 </view>

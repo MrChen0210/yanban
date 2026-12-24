@@ -8,25 +8,41 @@
     "pages/conversation/conversation",
     "pages/artifact/artifact",
     "pages/task-new/task-new",
-    "pages/confirm/confirm"
+    "pages/confirm/confirm",
+    "pages/conversations/conversations",
+    "pages/project/project",
+    "pages/task/task",
+    "pages/help/help"
   ],
   "window": {
     "navigationBarTitleText": "研伴AI助手",
-    "navigationBarBackgroundColor": "#EEF3FA",
+    "navigationBarBackgroundColor": "#FFFFFF",
     "navigationBarTextStyle": "black",
     "backgroundColor": "#FFFFFF",
     "backgroundTextStyle": "dark"
   },
   "tabBar": {
-    "color": "#52687f",
-    "selectedColor": "#274B73",
+    "color": "#a3a3a3",
+    "selectedColor": "#171717",
     "backgroundColor": "#FFFFFF",
     "borderStyle": "white",
     "list": [
-      { "pagePath": "pages/home/home", "text": "首页" },
-      { "pagePath": "pages/tasks/tasks", "text": "任务" },
-      { "pagePath": "pages/artifacts/artifacts", "text": "产物" },
-      { "pagePath": "pages/mine/mine", "text": "我的" }
+      {
+        "pagePath": "pages/home/home",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/tasks/tasks",
+        "text": "任务"
+      },
+      {
+        "pagePath": "pages/artifacts/artifacts",
+        "text": "产物"
+      },
+      {
+        "pagePath": "pages/mine/mine",
+        "text": "我的"
+      }
     ]
   },
   "style": "v2",

@@ -61,4 +61,10 @@ test('中继信箱：拒绝非法标识与载荷', async () => {
   const badData = await service.handle({ action: 'relay_put', box: BOX, from: 'c', data: 'not base64!' }, {});
   assert.equal(badData.ok, false);
   assert.equal(badData.error.code, 'RELAY_DATA_INVALID');
+  // 兼容旧 hex sid，并允许远程 MCP 帧的 mcp+hex sid。
+  await ok(service, 'relay_put', { box: BOX, from: 'c', sid: '0123abcd', seq: 1, data: CIPHER });
+  await ok(service, 'relay_put', { box: BOX, from: 'c', sid: 'mcp0123456789abcdef', seq: 1, data: CIPHER });
+  const badSid = await service.handle({ action: 'relay_put', box: BOX, from: 'c', sid: 'mcpNOTHEX', seq: 1, data: CIPHER }, {});
+  assert.equal(badSid.ok, false);
+  assert.equal(badSid.error.code, 'RELAY_SID_INVALID');
 });

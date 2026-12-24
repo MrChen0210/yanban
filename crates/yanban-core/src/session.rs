@@ -80,6 +80,11 @@ pub struct SessionTask {
     pub pinned: bool,
     #[serde(default)]
     pub archived_at_ms: Option<u64>,
+    /// 收件箱状态：""=活跃 / "snoozed"=稍后 / "settled"=已处理（TASK142）。
+    #[serde(default)]
+    pub inbox_state: String,
+    #[serde(default)]
+    pub snoozed_until_ms: u64,
     #[serde(default)]
     pub title_override: Option<String>,
     #[serde(default)]
@@ -236,6 +241,8 @@ mod tests {
             acceptance_for: None,
             pinned: true,
             archived_at_ms: None,
+            inbox_state: String::new(),
+            snoozed_until_ms: 0,
             title_override: None,
             schedule_id: None,
             system_prompt: String::new(),

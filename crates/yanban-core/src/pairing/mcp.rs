@@ -38,6 +38,7 @@ fn parse_invite(v: &Value) -> Result<Link> {
         key: code_key(code)?,
         port: port as u16,
         relay,
+        remote: None,
     })
 }
 /// Open one fresh encrypted channel to the peer, keeping the three failure
@@ -100,7 +101,7 @@ async fn exchange_on<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + S
     }
     reply.get("result").cloned().ok_or("响应无效".into())
 }
-fn tools() -> Vec<Value> {
+pub(super) fn tools() -> Vec<Value> {
     let tool = |name: &str, desc: &str, props: Value, required: Vec<&str>| json!({"name":name,"description":desc,"inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}});
     let id = json!({"type":"integer","minimum":1});
     let text = json!({"type":"string","minLength":1});
@@ -108,7 +109,7 @@ fn tools() -> Vec<Value> {
     let mut next = submit.clone();
     next["task_id"] = id.clone();
     vec![
-        tool("pair","确认授予本助理研伴全部业务功能权限。仅在用户明确同意后输入研伴界面单独显示的 8 位配对码；接入指令中的专属标识与连接地址用于核对连接目标，指令本身不含配对码。把接入指令里的连接地址填到 relay 参数（云端 https:// 地址或主机:端口）。",json!({"code":text,"assistant":{"type":"string","maxLength":48},"confirm":{"type":"boolean","const":true},"port":{"type":"integer"},"relay":text}),vec!["code","assistant","confirm"]),
+        tool("pair","确认授予本助理研伴全部业务功能权限。仅在用户明确同意后输入研伴界面单独显示的 8 位配对码与助理名称，并把 confirm 设为 true；远程 MCP 连接（如 ChatGPT 连接器）已通过专属远程地址连接，无需填写 relay，本地 stdio 接入时把接入指令里的连接地址填到 relay 参数。研伴界面点「允许」后生效。",json!({"code":text,"assistant":{"type":"string","maxLength":48},"confirm":{"type":"boolean","const":true},"port":{"type":"integer"},"relay":text}),vec!["code","assistant","confirm"]),
         tool("status","验证当前配对并读取能力与版本",json!({}),vec![]),
         tool("list_windows","列出项目与任务窗口、状态、并发及排队数",json!({}),vec![]),
         tool("new_window","创建窗口并派发首条指令，返回 task_id。request_id 用于重复请求去重。",submit,vec!["prompt","request_id"]),

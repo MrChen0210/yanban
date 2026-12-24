@@ -1,37 +1,102 @@
 <view class="page">
-  <view class="hero">
-    <view class="hero-title">手机派任务</view>
-    <view class="hero-desc">在手机上写下任务，桌面研伴登录同一账号后会拉取并在你的电脑上执行；任务由你自己的桌面研伴运行，小程序本身不生成 AI 内容。</view>
-  </view>
-
   <block wx:if="{{!loggedIn}}">
-    <view class="card empty">登录后才能新建和查看任务。</view>
-    <button class="btn-primary" bindtap="goLogin">去登录</button>
+    <view class="state-box">
+      <view class="state-tile">务</view>
+      <view class="state-title">登录后派发任务</view>
+      <view class="state-desc">登录研伴账号后，可以在手机上新建任务并查看桌面研伴的执行结果。</view>
+      <button class="btn-primary" hover-class="btn-hover" bindtap="goLogin">去登录</button>
+    </view>
   </block>
-
   <block wx:else>
-    <button class="btn-primary" bindtap="newTask">新建任务</button>
-    <view class="section-title">
-      <text>任务列表</text>
-      <text class="muted">每 10 秒刷新</text>
+    <view class="topbar">
+      <view>
+        <view class="topbar-title">任务</view>
+        <view class="topbar-sub">需要你的排最前 · 左滑已处理/删除 · 长按置顶</view>
+      </view>
+      <view class="icon-btn" bindtap="newTask" hover-class="btn-hover">+</view>
+    </view>
+    <view class="chip-row">
+      <view class="chip {{filter === 'all' ? 'chip-active' : ''}}" data-filter="all" bindtap="setFilter">全部</view>
+      <view class="chip {{filter === 'active' ? 'chip-active' : ''}}" data-filter="active" bindtap="setFilter">进行中</view>
+      <view class="chip {{filter === 'done' ? 'chip-active' : ''}}" data-filter="done" bindtap="setFilter">已完成</view>
+      <view class="chip {{filter === 'failed' ? 'chip-active' : ''}}" data-filter="failed" bindtap="setFilter">失败/取消</view>
     </view>
     <view wx:if="{{error}}" class="error-box">{{error}}</view>
-    <view wx:if="{{loading}}" class="empty">正在加载任务…</view>
-    <view wx:elif="{{!tasks.length}}" class="card empty">还没有任务。点击「新建任务」写一条，桌面研伴在线时会自动执行。</view>
-    <view class="card" wx:for="{{tasks}}" wx:key="task_id">
-      <view class="row">
-        <view class="item-title">{{item.title}}</view>
-        <text class="tag {{item.status_class}}">{{item.status_label}}</text>
+    <view wx:if="{{loading}}" class="loading-box"><view class="loading-spinner"></view><text>正在加载任务…</text></view>
+    <block wx:else>
+      <approval-card wx:for="{{approvals}}" wx:key="approval_id" approval="{{item}}" bind:decided="onApprovalDecided" />
+      <view wx:if="{{!tasks.length && !approvals.length}}" class="state-box">
+        <view class="state-tile">务</view>
+        <view class="state-title">{{filter === 'all' ? '还没有任务' : '这个分类下没有任务'}}</view>
+        <view class="state-desc">写下任务，桌面研伴在线时会自动拉取并执行；离线时排队等待，结果回传到这里。</view>
+        <button class="btn-primary" hover-class="btn-hover" bindtap="newTask">新建任务</button>
       </view>
-      <view class="item-desc pre-wrap" wx:if="{{item.content}}">{{item.content}}</view>
-      <view class="muted" style="margin-top:10rpx">创建于 {{item.created_text}} · 更新于 {{item.updated_text}}<text wx:if="{{item.device}}"> · 设备 {{item.device}}</text></view>
-      <block wx:if="{{item.result}}">
-        <view class="result-box">
-          <view class="pre-wrap" wx:if="{{item.expanded}}">{{item.result}}</view>
-          <view class="item-desc" wx:else>{{item.truncated_result}}{{item.result.length > 80 ? '…' : ''}}</view>
+      <block wx:for="{{groups}}" wx:key="key" wx:for-item="group">
+        <view class="group-head">
+          <text class="group-title">{{group.title}}</text>
+          <text class="group-count {{group.key === 'need' ? 'group-count-warn' : ''}}">{{group.items.length}}</text>
         </view>
-        <view class="btn-small" data-task-id="{{item.task_id}}" bindtap="toggleResult">{{item.expanded ? '收起结果' : '展开结果'}}</view>
+        <view class="swipe-wrap" wx:for="{{group.items}}" wx:key="task_id">
+          <view class="swipe-actions">
+            <view class="swipe-act swipe-act-done" data-task-id="{{item.task_id}}" bindtap="handleTask">已处理</view>
+            <view class="swipe-act swipe-act-del" wx:if="{{item.can_delete}}" data-task-id="{{item.task_id}}" bindtap="deleteTask">删除</view>
+            <view class="swipe-act swipe-act-done" wx:else>执行中</view>
+          </view>
+          <view class="swipe-body" style="transform:translateX({{item.swipeX}}rpx)"
+            data-task-id="{{item.task_id}}" bindlongpress="onTaskLongPress"
+            bindtouchstart="onSwipeStart" bindtouchmove="onSwipeMove" bindtouchend="onSwipeEnd">
+            <view class="list-row" data-task-id="{{item.task_id}}" bindtap="openTask">
+              <text class="pin-flag" wx:if="{{item.pinned}}">置顶</text>
+              <view class="list-main">
+                <view class="list-title {{item.unread ? 'title-unread' : ''}}">{{item.title}}</view>
+                <view class="list-meta">{{item.status_label}} · {{item.created_text}} · 更新于 {{item.updated_text}}<text wx:if="{{item.model}}"> · {{item.model}}</text></view>
+              </view>
+              <view class="status-mark">
+                <view wx:if="{{item.mark.kind === 'spinner'}}" class="mark-spinner"></view>
+                <view wx:elif="{{item.mark.kind === 'wait'}}" class="mark-wait">?</view>
+                <view wx:elif="{{item.mark.kind === 'failed'}}" class="mark-failed">!</view>
+                <view wx:elif="{{item.mark.kind === 'unread'}}" class="mark-unread"></view>
+                <view wx:elif="{{item.mark.kind === 'queue'}}" class="mark-queue">◷</view>
+                <view wx:else class="mark-done">{{item.mark.text}}</view>
+              </view>
+            </view>
+            <view class="list-desc" style="white-space:normal" wx:if="{{item.content}}">{{item.content}}</view>
+            <block wx:if="{{item.result}}">
+              <view class="result-box">
+                <view class="pre-wrap" wx:if="{{item.expanded}}">{{item.result}}</view>
+                <view class="item-desc" wx:else>{{item.truncated_result}}{{item.result.length > 120 ? '…' : ''}}</view>
+              </view>
+            </block>
+            <view class="action-row">
+              <view class="action-btn" data-task-id="{{item.task_id}}" bindtap="openTask">详情</view>
+              <view class="action-btn" wx:if="{{item.result}}" data-task-id="{{item.task_id}}" bindtap="toggleResult">{{item.expanded ? '收起结果' : '展开结果'}}</view>
+              <view class="action-btn action-btn-line" wx:if="{{item.can_edit}}" data-task-id="{{item.task_id}}" bindtap="openEdit">编辑排队</view>
+              <view class="action-btn" wx:if="{{item.can_cancel}}" data-task-id="{{item.task_id}}" bindtap="cancelTask">取消</view>
+              <view class="action-btn action-btn-primary" wx:if="{{item.can_retry}}" data-task-id="{{item.task_id}}" bindtap="retryTask">重试</view>
+            </view>
+          </view>
+        </view>
       </block>
+    </block>
+  </block>
+
+  <block wx:if="{{editTask}}">
+    <view class="sheet-mask" bindtap="closeEdit"></view>
+    <view class="sheet">
+      <view class="sheet-grab"></view>
+      <view class="sheet-title">编辑排队任务</view>
+      <view class="sheet-sub">桌面还没领取，改完仍按原顺序排队执行。</view>
+      <view class="field-label">任务标题</view>
+      <input class="input" data-field="editTitle" value="{{editTitle}}" bindinput="onEditInput" maxlength="120" />
+      <view class="field-label">任务内容</view>
+      <textarea class="textarea" data-field="editContent" value="{{editContent}}" bindinput="onEditInput" maxlength="8000" style="min-height:200rpx" />
+      <button class="btn-primary" hover-class="btn-hover" bindtap="saveEdit">保存修改</button>
+      <button class="btn-outline" hover-class="btn-hover" bindtap="closeEdit">取消</button>
     </view>
   </block>
+
+  <view class="undo-bar" wx:if="{{undo}}">
+    <text class="undo-text">{{undo.text}}</text>
+    <text class="undo-btn" bindtap="onUndoTap">撤销</text>
+  </view>
 </view>

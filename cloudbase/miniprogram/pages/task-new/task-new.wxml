@@ -1,19 +1,66 @@
 <view class="page">
-  <view class="hero">
-    <view class="hero-title">新建手机任务</view>
-    <view class="hero-desc">提交后任务进入等待状态，桌面研伴在线且已配置模型时会自动拉取并执行。</view>
+  <view class="topbar">
+    <view>
+      <view class="topbar-title">新建任务</view>
+      <view class="topbar-sub">{{deviceOnline === false ? '桌面离线，任务将排队' : '桌面研伴在线时自动领取执行'}}</view>
+    </view>
+    <view class="desktop-pill {{deviceOnline ? 'desktop-pill-on' : ''}}" wx:if="{{deviceOnline !== null}}">
+      <view class="pill-dot"></view><text>{{deviceOnline ? '桌面在线' : '桌面离线'}}</text>
+    </view>
   </view>
-
+  <view class="notice" wx:if="{{deviceOnline === false}}">桌面离线，任务将排队，桌面上线后自动执行。</view>
+  <view class="chip-row">
+    <view class="chip" wx:for="{{templates}}" wx:key="label" data-index="{{index}}" bindtap="useTemplate" hover-class="btn-hover">{{item.label}}</view>
+  </view>
   <view class="card">
     <view class="field-label">任务标题</view>
     <input class="input" data-field="title" value="{{title}}" bindinput="onInput" placeholder="例如：整理今天的会议纪要" maxlength="120" />
     <view class="field-label">任务内容</view>
     <textarea class="textarea" data-field="content" value="{{content}}" bindinput="onInput" placeholder="写清要桌面研伴完成的事情" maxlength="8000" />
-    <view class="field-label">关联项目（可选）</view>
+    <view class="field-label">关联项目</view>
     <picker mode="selector" range="{{projectOptions}}" range-key="name" value="{{projectIndex}}" bindchange="onProjectChange">
-      <view class="input picker-value">{{projectName}}</view>
+      <view class="input picker-value"><text>{{projectName}}</text><text class="picker-arrow">▾</text></view>
     </picker>
+    <view class="field-label">执行模型</view>
+    <view class="input picker-value" bindtap="openModel" hover-class="btn-hover">
+      <text>{{modelName}} · 思考{{thinking === 'low' ? '低' : thinking === 'high' ? '高' : thinking === 'max' ? '最高' : '中'}}</text>
+      <text class="picker-arrow">▾</text>
+    </view>
+    <view class="muted" style="margin-top:10rpx">点开选模型：可收藏、搜索，思考等级一起定。没有同步模型时用桌面默认模型。</view>
     <view wx:if="{{error}}" class="error-box">{{error}}</view>
-    <button class="btn-primary" bindtap="submit" disabled="{{submitting}}">{{submitting ? '正在提交…' : '提交任务'}}</button>
+    <button class="btn-primary" hover-class="btn-hover" bindtap="submit" disabled="{{submitting}}">
+      <view wx:if="{{submitting}}" class="btn-spinner"></view>
+      <text>{{submitting ? '正在提交…' : (deviceOnline === false ? '排队提交' : '提交任务')}}</text>
+    </button>
   </view>
+  <view class="notice">提交后可在「任务」页查看进度、编辑排队任务、取消、重试和结果。</view>
+
+  <!-- 模型选择底部 sheet：收藏 + 搜索（不自动聚焦）+ 思考等级 -->
+  <block wx:if="{{modelOpen}}">
+    <view class="sheet-mask" bindtap="closeModel"></view>
+    <view class="sheet">
+      <view class="sheet-grab"></view>
+      <view class="sheet-title">选择模型</view>
+      <view class="sheet-sub">模型列表来自桌面研伴同步；星标收藏的排在前面。</view>
+      <view class="model-search">
+        <input class="model-search-input" value="{{modelKeyword}}" bindinput="onModelSearch" placeholder="搜索模型" confirm-type="search" />
+      </view>
+      <scroll-view class="sheet-scroll" scroll-y="true" style="max-height:36vh">
+        <view wx:if="{{!filteredModels.length}}" class="sheet-empty">没有匹配的模型。</view>
+        <view class="sheet-row" wx:for="{{filteredModels}}" wx:key="model_id">
+          <view class="sheet-row-main" data-model-id="{{item.model_id}}" bindtap="chooseModel">
+            <view class="sheet-row-title">{{item.name}}</view>
+            <view class="sheet-row-sub" wx:if="{{item.model_id}}">{{item.model_id}}</view>
+          </view>
+          <view class="model-fav {{item.favorite ? 'model-fav-on' : ''}}" wx:if="{{item.model_id}}" data-model-id="{{item.model_id}}" bindtap="toggleModelFav">{{item.favorite ? '★' : '☆'}}</view>
+          <view class="sheet-check {{modelId === item.model_id ? 'sheet-check-on' : ''}}" data-model-id="{{item.model_id}}" bindtap="chooseModel">{{modelId === item.model_id ? '✓' : ''}}</view>
+        </view>
+      </scroll-view>
+      <view class="field-label">思考等级</view>
+      <view class="think-row">
+        <view class="think-item {{thinking === item.value ? 'think-active' : ''}}" wx:for="{{thinkingOptions}}" wx:key="value" data-value="{{item.value}}" bindtap="chooseThinking">{{item.label}}</view>
+      </view>
+      <view class="sheet-close" bindtap="closeModel" hover-class="btn-hover">完成</view>
+    </view>
+  </block>
 </view>

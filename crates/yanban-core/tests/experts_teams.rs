@@ -30,10 +30,10 @@ fn failed_or_cancelled_member_cannot_result_in_passing_team(){
     drop(s);std::fs::remove_dir_all(p).unwrap();
 }
 #[test]
-fn team_admission_is_atomic_and_restart_does_not_replay(){
+fn team_admission_is_atomic_and_restart_auto_resumes_members(){
     let mut catalog=EcosystemStore::default();let mut team=teams::builtin_teams().remove(0);team.id="custom-dev".into();team.builtin=false;catalog.save_team(team.clone()).unwrap();catalog.delete_team(&team.id).unwrap();
     let (s,p)=session();let mut invalid=team.clone();invalid.members[1].expert_id="missing".into();assert!(s.start_team(invalid,"目标".into(),&catalog).is_err());assert!(s.snapshot().unwrap().tasks.is_empty());
-    let r=s.start_team(team,"目标".into(),&catalog).unwrap();let parent=r.current_task_id.unwrap();drop(s);let restored=SessionStore::open(p.clone()).unwrap();let r=restored.select_task(parent).unwrap();assert_eq!(r.counts.running,0);assert_eq!(r.team_run.unwrap().phase,"interrupted");drop(restored);std::fs::remove_dir_all(p).unwrap();
+    let r=s.start_team(team,"目标".into(),&catalog).unwrap();let parent=r.current_task_id.unwrap();drop(s);let restored=SessionStore::open(p.clone()).unwrap();let r=restored.select_task(parent).unwrap();assert_eq!(r.counts.running,3);assert_eq!(r.team_run.unwrap().phase,"members");drop(restored);std::fs::remove_dir_all(p).unwrap();
 }
 
 #[test]

@@ -1,0 +1,1 @@
+.result-box { margin-top:16rpx; padding:22rpx; border-radius:20rpx; background:#f5f5f5; font-size:28rpx; line-height:1.75; color:#171717; }

@@ -410,3 +410,266 @@ fn device_status_and_command_loopback() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+
+#[test]
+fn remote_mcp_invite_binding_persistence_and_token_redaction() {
+    // 默认中继 https://<域名>/yanbanAuth → HTTP 云函数入口 https://<域名>/yanbanMcp/mcp/<token>。
+    assert_eq!(
+        remote_mcp_url("https://relay.example.com/yanbanAuth", "tok"),
+        ("https://relay.example.com/yanbanMcp/mcp/tok".to_string(), true)
+    );
+    assert_eq!(
+        remote_mcp_url("https://relay.example.com/yanbanAuth/", "tok"),
+        ("https://relay.example.com/yanbanMcp/mcp/tok".to_string(), true)
+    );
+    // 自定义非 /yanbanAuth 形态回退 <中继>/mcp/<token>。
+    assert_eq!(
+        remote_mcp_url("https://relay.example.com/custom", "tok"),
+        ("https://relay.example.com/custom/mcp/tok".to_string(), false)
+    );
+    let v = Memory::default();
+    let h = host(v.clone());
+    let offer = h.invite(None).unwrap();
+    let url = offer["remote_url"].as_str().expect("云端中继应返回远程 MCP URL").to_string();
+    let relay_base = if std::env::var("YANBAN_RELAY").is_ok() {
+        offer["connect_address"].as_str().unwrap().trim_end_matches('/').to_string()
+    } else {
+        DEFAULT_RELAY.trim_end_matches('/').to_string()
+    };
+    let expected_prefix = if let Some(origin) = relay_base.strip_suffix("/yanbanAuth") {
+        format!("{origin}/yanbanMcp/mcp/")
+    } else {
+        format!("{relay_base}/mcp/")
+    };
+    assert!(url.starts_with(&expected_prefix), "{url}");
+    assert!(!url.contains('?') && !url.contains("mcp=1"), "远程 URL 应为路径式：{url}");
+    if expected_prefix.contains("/yanbanMcp/") {
+        assert!(!url.contains("/yanbanAuth/mcp/"), "默认中继应指向 yanbanMcp HTTP 入口：{url}");
+        assert!(offer["instruction"].as_str().unwrap().contains("yanbanMcp/mcp/"), "接入指令应带新形态 URL");
+    }
+    let token = url.strip_prefix(&expected_prefix).unwrap().to_string();
+    assert!(!token.contains('/'), "{url}");
+    assert!(token.len() >= 43, "token 应至少 32 字节随机：{}", token.len());
+    let instruction = offer["instruction"].as_str().unwrap();
+    let remote_instruction = offer["remote_instruction"].as_str().unwrap();
+    assert!(instruction.contains(&url) && remote_instruction.contains(&url));
+    assert!(instruction.contains("本地连接地址") && instruction.contains("两种走法"));
+    assert!(instruction.contains("2 分钟内有效"));
+    assert!(instruction.contains("不要外传"));
+    assert!(!instruction.contains(offer["code"].as_str().unwrap()));
+    let link = h.state.lock().unwrap().invite.clone().unwrap().link;
+    let remote = link.remote.clone().expect("应保存远程路由信息");
+    assert_eq!(remote.route_hash, crate::crypto::sha256_hex(token.as_bytes()));
+    assert_eq!(remote.box_hex.len(), 32);
+    assert_ne!(remote.box_hex, cloud::box_id(&tag(&link.key)), "远程信箱须与 Noise 信箱区分");
+    let status_text = h.status().to_string();
+    assert!(!status_text.contains(&token), "status 不得泄露 token");
+    assert!(!status_text.contains(&url));
+    assert_eq!(h.status()["pending"]["remote"], true);
+    h.confirm(&link, &json!({"assistant":"Dot","confirm":true})).unwrap();
+    let saved = v.read().unwrap().unwrap();
+    let saved_text = String::from_utf8_lossy(&saved);
+    assert!(!saved_text.contains(&token), "持久化绑定不得存 token 明文");
+    assert!(saved_text.contains(&remote.route_hash));
+    assert!(saved_text.contains(&remote.box_hex));
+    let h2 = host(v);
+    let status = h2.status();
+    assert_eq!(status["bound"]["remote"], true);
+    assert_eq!(status["bound"]["route_ready"], false);
+    assert_eq!(status["bindings"][0]["remote"], true);
+    assert!(!status.to_string().contains(&token));
+    // 本地直连不生成远程 URL。
+    let local = h2.invite(Some("127.0.0.1:3472")).unwrap();
+    assert!(local["remote_url"].is_null());
+    assert!(local["instruction"].as_str().unwrap().contains("本地连接地址"));
+}
+
+#[test]
+fn remote_mcp_custom_relay_falls_back_with_hint() {
+    let h = host(Memory::default());
+    let offer = h.invite(Some("https://relay.example.com/custom-base")).unwrap();
+    let url = offer["remote_url"].as_str().unwrap();
+    assert!(url.starts_with("https://relay.example.com/custom-base/mcp/"), "{url}");
+    assert!(!url.contains("yanbanMcp"), "非 /yanbanAuth 中继不应擅自改写为 yanbanMcp：{url}");
+    let instruction = offer["instruction"].as_str().unwrap();
+    assert!(instruction.contains("提示：") && instruction.contains("回退"), "应给出回退提示：{instruction}");
+    assert!(instruction.contains("yanbanMcp HTTP 云函数"));
+    let auth_like = h.invite(Some("https://relay.example.com/yanbanAuth")).unwrap();
+    let auth_url = auth_like["remote_url"].as_str().unwrap();
+    assert!(auth_url.starts_with("https://relay.example.com/yanbanMcp/mcp/"), "{auth_url}");
+    assert!(!auth_like["instruction"].as_str().unwrap().contains("提示："));
+}
+
+#[test]
+fn invite_for_binds_snippet_and_instruction_to_selected_assistant() {
+    let h = host(Memory::default());
+    for name in ["Muse", "Dot", "小豆", "我的 MCP 助理"] {
+        let offer = h.invite_for(Some("127.0.0.1:3472"), Some(name)).unwrap();
+        let instruction = offer["instruction"].as_str().unwrap();
+        assert!(instruction.contains(&format!("助理名称：{name}")), "{instruction}");
+        let quoted = serde_json::to_string(name).unwrap();
+        assert!(
+            instruction.contains(&format!("\"mcpServers\":{{{quoted}:")),
+            "配置片段应使用所选助理名称作为 MCP 服务名：{instruction}"
+        );
+        assert!(!offer["code"].as_str().unwrap().is_empty());
+    }
+    let unknown = h.invite_for(Some("127.0.0.1:3472"), None).unwrap();
+    assert!(unknown["instruction"].as_str().unwrap().contains("\"mcpServers\":{\"yanban\":"));
+}
+
+#[tokio::test]
+async fn remote_frame_pair_approval_idempotent_retry_and_revoke() {
+    let v = Memory::default();
+    let h = host(v.clone());
+    let offer = h.invite(None).unwrap();
+    let code = offer["code"].as_str().unwrap().to_string();
+    let link = h.state.lock().unwrap().invite.clone().unwrap().link;
+    let box_hex = link.remote.as_ref().unwrap().box_hex.clone();
+    let before = h.handle_remote_request(&box_hex, &json!({"name":"status","arguments":{}})).await;
+    assert!(before.is_err(), "未 pair 前非 pair 调用应被拒绝");
+    let wrong_code = "00000000";
+    let wrong = h
+        .handle_remote_request(
+            &box_hex,
+            &json!({"name":"pair","arguments":{"code":wrong_code,"assistant":"Dot","confirm":true}}),
+        )
+        .await;
+    assert!(wrong.is_err(), "远程 pair 也必须校验 8 位配对码");
+    assert_eq!(h.state.lock().unwrap().failed_attempts, 1, "远程错码同样计入错码锁定");
+    assert!(h.status()["approval"].is_null());
+    let h2 = h.clone();
+    let box2 = box_hex.clone();
+    let code2 = code.clone();
+    let task = tokio::spawn(async move {
+        h2.handle_remote_request(&box2, &json!({"name":"pair","arguments":{"code":code2,"assistant":"Dot","confirm":true}})).await
+    });
+    for _ in 0..60 {
+        if !h.status()["approval"].is_null() {
+            break;
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(h.status()["approval"]["assistant"], "Dot");
+    h.approve(true).unwrap();
+    let reply = task.await.unwrap().unwrap();
+    assert_eq!(reply["assistant"], "Dot");
+    assert!(reply["key"].is_array());
+    let status = h.status();
+    assert_eq!(status["bound"]["assistant"], "Dot");
+    assert_eq!(status["bound"]["remote"], true);
+    let retry = h
+        .handle_remote_request(&box_hex, &json!({"name":"pair","arguments":{"code":code,"assistant":"Dot","confirm":true}}))
+        .await
+        .unwrap();
+    assert_eq!(retry["assistant"], "Dot");
+    assert_eq!(retry["key"], reply["key"], "重试 pair 应幂等返回同一绑定");
+    let called = h
+        .handle_remote_request(&box_hex, &json!({"name":"status","arguments":{"x":1}}))
+        .await
+        .unwrap();
+    assert_eq!(called, json!({"x":1}), "绑定后远程调用复用本地 handler");
+    let saved = v.read().unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&saved).contains(&box_hex));
+    assert!(h.revoke_assistant("Dot").unwrap());
+    assert!(h.status()["bound"].is_null());
+    let saved = v.read().unwrap().unwrap();
+    assert!(!String::from_utf8_lossy(&saved).contains(&box_hex), "撤销后持久化不再保留该远程路由");
+}
+
+async fn mock_cloud_server(expected: usize) -> (String, Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen2 = seen.clone();
+    let task = tokio::spawn(async move {
+        for _ in 0..expected {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            let mut header_end = None;
+            let mut content_len = 0usize;
+            loop {
+                let n = socket.read(&mut tmp).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if header_end.is_none() {
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        header_end = Some(pos + 4);
+                        let headers = String::from_utf8_lossy(&buf[..pos]).to_lowercase();
+                        for line in headers.lines() {
+                            if let Some(rest) = line.strip_prefix("content-length:") {
+                                content_len = rest.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                }
+                if let Some(end) = header_end {
+                    if buf.len() >= end + content_len {
+                        break;
+                    }
+                }
+            }
+            if let Some(end) = header_end {
+                let body_end = (end + content_len).min(buf.len());
+                if let Ok(value) = serde_json::from_slice::<Value>(&buf[end..body_end]) {
+                    seen2.lock().unwrap().push(value);
+                }
+            }
+            let body = r#"{"ok":true,"data":{}}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    (addr, seen, task)
+}
+
+#[tokio::test]
+async fn remote_route_cloud_actions_register_bind_revoke() {
+    let (addr, seen, task) = mock_cloud_server(4).await;
+    let hash = "a".repeat(64);
+    let box_hex = "b".repeat(32);
+    cloud::route_register(&addr, &hash, &box_hex, 12345, false, "").await.unwrap();
+    cloud::route_register(&addr, &hash, &box_hex, 0, true, "Dot").await.unwrap();
+    cloud::route_bind(&addr, &hash, &box_hex, "Dot").await.unwrap();
+    cloud::route_revoke(&addr, &hash, &box_hex).await.unwrap();
+    task.await.unwrap();
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 4);
+    assert_eq!(seen[0]["action"], "mcp_route_register");
+    assert_eq!(seen[0]["route_hash"], hash);
+    assert_eq!(seen[0]["box"], box_hex);
+    assert_eq!(seen[0]["expires"], 12345);
+    assert_eq!(seen[0]["bound"], false);
+    assert_eq!(seen[1]["action"], "mcp_route_register");
+    assert_eq!(seen[1]["bound"], true);
+    assert_eq!(seen[1]["assistant"], "Dot");
+    assert_eq!(seen[2]["action"], "mcp_route_bind");
+    assert_eq!(seen[2]["assistant"], "Dot");
+    assert_eq!(seen[3]["action"], "mcp_route_revoke");
+    assert_eq!(seen[3]["box"], box_hex);
+}
+
+#[test]
+fn mcp_tools_match_remote_contract() {
+    let tools = mcp::tools();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec![
+        "pair", "status", "list_windows", "new_window", "send_instruction",
+        "read_result", "wait_complete", "list_actions", "action"
+    ]);
+    for tool in &tools {
+        assert_eq!(tool["inputSchema"]["type"], "object");
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+    }
+    let pair = &tools[0];
+    assert!(pair["description"].as_str().unwrap().contains("8 位配对码"));
+    assert!(pair["description"].as_str().unwrap().contains("无需填写 relay"));
+    assert_eq!(pair["inputSchema"]["required"], json!(["code", "assistant", "confirm"]));
+}

@@ -5,6 +5,7 @@ const cloud = require('@cloudbase/node-sdk');
 const { createService } = require('./lib/service');
 const { createCloudStore } = require('./lib/cloud_store');
 const { createMailer } = require('./lib/mailer');
+const { detectMcpRequest } = require('./lib/http_path');
 const hasher = require('./lib/hasher');
 
 const app = cloud.init({ env: cloud.SYMBOL_CURRENT_ENV });
@@ -54,8 +55,32 @@ function shapeHttp(result) {
   };
 }
 
+function parsedMcpBody(event) {
+  let raw = event.body;
+  if (event.isBase64Encoded && typeof raw === 'string') {
+    try { raw = Buffer.from(raw, 'base64').toString('utf8'); } catch (error) { raw = ''; }
+  }
+  if (raw && typeof raw === 'object') return { body: raw, parseError: false };
+  if (typeof raw !== 'string' || !raw.trim()) return { body: null, parseError: false };
+  try { return { body: JSON.parse(raw), parseError: false }; } catch (error) { return { body: null, parseError: true }; }
+}
+
 exports.main = async (event, context) => {
   const isHttp = Boolean(event && (event.httpMethod || event.requestContext));
+  if (isHttp) {
+    const mcpRequest = detectMcpRequest(event);
+    if (mcpRequest.isMcp) {
+      const method = String(event.httpMethod || 'POST').toUpperCase();
+      const parsed = method === 'POST' ? parsedMcpBody(event) : { body: null, parseError: false };
+      return getService().mcpHttp({
+        method,
+        query: mcpRequest.query,
+        token: mcpRequest.token,
+        body: parsed.body,
+        parseError: parsed.parseError
+      });
+    }
+  }
   const payload = isHttp ? parseHttpEvent(event) : event;
   let wxContext = {};
   try { wxContext = (cloud.getWXContext ? cloud.getWXContext() : {}) || {}; } catch (error) { wxContext = {}; }

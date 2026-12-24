@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createTestService, ok } = require('./helpers');
@@ -28,7 +28,7 @@ test('msync_push 上行四类数据、msync_pull 倒序读回并按用户隔离'
       item({ kind: 'project', sync_id: 'p1', payload: JSON.stringify({ name: '示例项目一' }), updated_at_ms: 1000 }),
       item({ kind: 'conversation', sync_id: 'c1', payload: JSON.stringify({ title: '示例对话', messages: [{ role: 'user', content: '你好', created_at_ms: 1 }] }), updated_at_ms: 3000 }),
       item({ kind: 'artifact', sync_id: 'a1', payload: JSON.stringify({ title: '示例产物', kind: 'doc', version: 1, content: '正文', truncated: false }), updated_at_ms: 2000 }),
-      item({ kind: 'device', sync_id: 'desktop-1', payload: JSON.stringify({ name: '本机', platform: 'Windows', app_version: '1.3.9', last_seen_ms: 4000 }), updated_at_ms: 4000 })
+      item({ kind: 'device', sync_id: 'desktop-1', payload: JSON.stringify({ name: '本机', platform: 'Windows', app_version: '1.3.10', last_seen_ms: 4000 }), updated_at_ms: 4000 })
     ]
   });
   assert.equal(pushed.accepted, 4);

@@ -32,8 +32,8 @@
     overlay.innerHTML = '<div role="dialog" aria-modal="true" aria-label="项目分工" style="width:min(680px,92vw);max-height:86vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 24px 70px rgba(15,35,70,.24);padding:22px 24px">' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px"><div><h2 id="projectRolesTitle" style="margin:0;font-size:19px">项目分工 · ' + esc(project.name) + '</h2><p class="t11-muted" style="margin:6px 0 0">为不同角色选择模型；保存在本机，重启后保持。编排派发按角色选模型。</p></div><button id="projectRolesClose" class="modal-x" type="button" aria-label="取消" title="取消" style="position:static;flex:0 0 auto"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>' +
       '<div id="projectRolesRows" style="display:flex;flex-direction:column;gap:10px;margin-top:16px"></div>' +
-      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px"><button id="projectRolesSave" class="sm-btn" type="button" style="background:#111;color:#fff;border-color:#111">保存分工</button><span id="projectRolesStatus" role="status" class="t11-muted"></span></div>' +
-      '<div style="margin-top:18px;border-top:1px solid #eef1f5;padding-top:14px"><h3 style="font-size:14px;margin:0 0 8px">按分工试派发</h3><textarea id="projectRolesTask" style="width:100%;min-height:70px;border:1px solid #dde3ec;border-radius:10px;padding:9px 11px;font:inherit" placeholder="输入一个任务，用所选角色的模型真实调用一次"></textarea><div style="display:flex;gap:10px;align-items:center;margin-top:8px"><select id="projectRolesDispatchRole" class="sm-input" style="max-width:140px"></select><button id="projectRolesDispatch" class="sm-btn" type="button">按分工派发</button><span id="projectRolesDispatchResult" class="t11-muted" role="status"></span></div></div>' +
+      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px"><button id="projectRolesSave" class="asst-btn-primary btn btn-primary" type="button">保存分工</button><span id="projectRolesStatus" role="status" class="t11-muted"></span></div>' +
+      '<div style="margin-top:18px;border-top:1px solid #eef1f5;padding-top:14px"><h3 style="font-size:14px;margin:0 0 8px">按分工试派发</h3><textarea id="projectRolesTask" style="width:100%;min-height:70px;border:1px solid #dde3ec;border-radius:10px;padding:9px 11px;font:inherit" placeholder="输入一个任务，用所选角色的模型真实调用一次"></textarea><div style="display:flex;gap:10px;align-items:center;margin-top:8px"><select id="projectRolesDispatchRole" class="sm-input" style="max-width:140px"></select><button id="projectRolesDispatch" class="sm-btn btn btn-secondary" type="button">按分工派发</button><span id="projectRolesDispatchResult" class="t11-muted" role="status"></span></div></div>' +
       '</div>';
     document.body.appendChild(overlay);
     rolesOverlay = overlay;
@@ -109,7 +109,7 @@
       '<div class="sm-row"><div><div class="sm-label">间隔（分钟）</div></div><input id="t23ScheduleInterval" class="sm-input" type="number" min="1" value="30" aria-label="间隔分钟"></div>' +
       '<div class="sm-row"><div><div class="sm-label">单次时间</div></div><input id="t23ScheduleOnce" class="sm-input" type="datetime-local" aria-label="单次运行时间"></div>' +
       '<div class="sm-row"><div><div class="sm-label">时区</div><div class="sm-desc">能解析按此时区计算，不能解析回退系统本地并标注</div></div><input id="t23ScheduleTimezone" class="sm-input" aria-label="时区"></div>' +
-      '<div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button id="t23ScheduleCreate" class="sm-btn" style="background:#111;color:#fff;border-color:#111">创建定时任务</button><span id="t23ScheduleStatus" class="t11-muted" role="status"></span></div></div>' +
+      '<div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button id="t23ScheduleCreate" class="asst-btn-primary btn btn-primary">创建定时任务</button><span id="t23ScheduleStatus" class="t11-muted" role="status"></span></div></div>' +
       '<div class="sm-section"><h3>任务与下次运行</h3><div id="t23ScheduleList"></div></div>' +
       '<div class="sm-section"><h3>运行记录（schedule_runs）</h3><div id="t23ScheduleRuns" class="t11-muted">选择任务的「运行记录」查看。</div></div>';
     return page;
@@ -186,12 +186,12 @@
         main.append(title, meta);
         const actions = el('div');
         actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:7px';
-        const records = el('button', 'sm-btn', '运行记录'); records.type = 'button';
+        const records = el('button', 'sm-btn btn btn-secondary', '运行记录'); records.type = 'button';
         records.id = 't23-runs-' + job.schedule_id;
         records.onclick = () => showScheduleRuns(job.schedule_id);
-        const toggle = el('button', 'sm-btn', job.enabled ? '暂停' : '启用'); toggle.type = 'button';
+        const toggle = el('button', 'sm-btn btn btn-secondary', job.enabled ? '暂停' : '启用'); toggle.type = 'button';
         toggle.onclick = async () => { try { await invoke('set_scheduled_task_enabled', { scheduleId: job.schedule_id, enabled: !job.enabled }); await loadScheduleList(); } catch (error) { window.toast && window.toast(String(error)); } };
-        const remove = el('button', 'sm-btn', '删除'); remove.type = 'button';
+        const remove = el('button', 'sm-btn danger btn btn-danger', '删除'); remove.type = 'button';
         remove.onclick = async () => { try { await invoke('delete_scheduled_task', { scheduleId: job.schedule_id }); await loadScheduleList(); } catch (error) { window.toast && window.toast(String(error)); } };
         actions.append(records, toggle, remove);
         row.append(main, actions);
@@ -251,7 +251,7 @@
       }
       panel.dataset.taskId = String(payload.task_id || '');
       panel.dataset.hits = String(hits.length);
-      panel.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong>本次召回 ' + hits.length + ' 条记忆</strong><button id="t23RecallClose" class="sm-btn" type="button">关闭</button></div>' +
+      panel.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong>本次召回 ' + hits.length + ' 条记忆</strong><button id="t23RecallClose" class="sm-btn btn btn-secondary" type="button">关闭</button></div>' +
         hits.map((hit) => '<div style="padding:7px 0;border-top:1px solid #eef1f5"><div>' + esc(hit.content) + '</div><small style="color:#667085">' + esc(hit.layer) + ' · 来源 ' + esc(hit.source) + ' · ' + esc(hit.reason || '') + '</small></div>').join('');
       panel.querySelector('#t23RecallClose').onclick = () => panel.remove();
       setTimeout(() => { if (panel) panel.dataset.visibleMs = String(Date.now()); }, 50);
@@ -264,7 +264,7 @@
     if (!main || !main.querySelector('#preferences-memory') && !main.querySelector('[aria-label="记忆与进化"]')) return;
     if (document.getElementById('t23MemoryMaintenanceStatus')) return;
     const card = el('div', 'sm-section');
-    card.innerHTML = '<h3>每日记忆维护</h3><p class="preferences-description">去重与临时层过期清理每天自动运行；启动时若逾期补跑，last-run 落盘可查。</p><p id="t23MemoryMaintenanceStatus" class="t11-muted">读取中…</p><button id="t23MemoryRunNow" class="sm-btn" type="button">立即运行一次</button>';
+    card.innerHTML = '<h3>每日记忆维护</h3><p class="preferences-description">去重与临时层过期清理每天自动运行；启动时若逾期补跑，last-run 落盘可查。</p><p id="t23MemoryMaintenanceStatus" class="t11-muted">读取中…</p><button id="t23MemoryRunNow" class="sm-btn btn btn-secondary" type="button">立即运行一次</button>';
     main.append(card);
     try {
       const status = await invoke('memory_maintenance_status');

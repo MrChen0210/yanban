@@ -15,6 +15,36 @@
     ['system_one', 'System One'],
   ];
   const BUILTIN_ICONS = ['cloud', 'star', 'gateway', 'spark', 'grid', 'local', 'orbit', 'codex', 'deepseek', 'openai', 'claude', 'gemini', 'qwen', 'kimi', 'grok', 'doubao'];
+  const MODEL_TILE_COLORS = ['#3D5A80', '#2F7A63', '#7A5AA6', '#B45F3C', '#2E6F9E', '#8A6D1F', '#A64D6B', '#4B6B8A', '#3C7A89', '#6A5ACD', '#2F855A', '#9B4F96'];
+  const BRAND_RULES = [
+    ['claude', /claude|anthropic|opus|sonnet|haiku|fable/],
+    ['gemini', /gemini|google|palm/],
+    ['deepseek', /deepseek|深度求索/],
+    ['kimi', /kimi|moonshot|月之暗面/],
+    ['qwen', /qwen|通义|alibaba|dashscope|bailian|百炼/],
+    ['grok', /grok|xai/],
+    ['doubao', /doubao|豆包|volcengine|火山|bytedance/],
+    ['codearts', /codearts|huawei|华为/],
+    ['workbuddy', /workbuddy/],
+    ['opencode', /opencode/],
+    ['antigravity', /antigravity|\bagy\b/],
+    ['muse', /muse/],
+    ['minimax', /minimax/],
+    ['zhipu', /zhipu|glm|智谱/],
+    ['hunyuan', /hunyuan|混元|tencent/],
+    ['baidu', /baidu|qianfan|千帆|ernie|百度/],
+    ['ollama', /ollama/],
+    ['lmstudio', /lm studio|lmstudio/],
+    ['magpie', /magpie/],
+    ['openai', /openai|chatgpt|\bgpt|codex|\bo1\b|\bo3\b|\bo4\b/],
+  ];
+  const SOURCE_LABELS = {
+    link: '主页图标链接',
+    favicon: 'favicon.ico',
+    'panel-logo': '面板 /api/status logo',
+    'user-url': '手动指定的图标地址',
+    tile: '名称首字母字砖',
+  };
   let overlay = null;
   let state = null;
   let presetsLoaded = null;
@@ -22,6 +52,43 @@
     if (key && String(key).startsWith('data:image/')) return '<img src="' + esc(key) + '" alt="">';
     if (key && window.lobeIcon && window.LOBE_ICONS && window.LOBE_ICONS[key]) return window.lobeIcon(key);
     return '<span class="cp-builtin-letter">' + esc((key || '?').slice(0, 1).toUpperCase()) + '</span>';
+  }
+  function hashColor(seed) {
+    let hash = 0x811c9dc5;
+    const text = String(seed || 'yanban').trim().toLowerCase();
+    for (let i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return MODEL_TILE_COLORS[hash % MODEL_TILE_COLORS.length];
+  }
+  function localTile(letter, color) {
+    const safe = String(letter || '?').slice(0, 1).toUpperCase() || '?';
+    const fill = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#3D5A80';
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" rx="14" fill="' + fill + '"/><text x="32" y="43" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="32" font-weight="600" fill="#ffffff">' + esc(safe) + '</text></svg>';
+    return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
+  }
+  function brandKeyForModel(model) {
+    if (model && model.brand_icon && window.LOBE_ICONS && window.LOBE_ICONS[model.brand_icon]) return model.brand_icon;
+    const text = [model && model.brand_icon, model && model.id, model && model.name].filter(Boolean).join(' ').toLowerCase();
+    for (const [key, pattern] of BRAND_RULES) {
+      if (pattern.test(text) && window.LOBE_ICONS && window.LOBE_ICONS[key]) return key;
+    }
+    return '';
+  }
+  function modelIconHtml(model) {
+    if (window.YanbanModelBadge) return '<span class="cp-model-ico">' + window.YanbanModelBadge.iconHtml(model) + '</span>';
+    const key = brandKeyForModel(model);
+    if (key && typeof window.lobeIcon === 'function') return '<span class="cp-model-ico">' + window.lobeIcon(key) + '</span>';
+    const seed = (model && (model.id || model.name)) || '?';
+    const letter = String(seed).trim().slice(0, 1).toUpperCase() || '?';
+    return '<span class="cp-model-ico"><span class="cp-model-tile" style="background:' + hashColor(seed) + '">' + esc(letter) + '</span></span>';
+  }
+  function modelStatusHtml(model) {
+    if (model.statusKind === 'checking') return '<span class="cp-model-status checking"><span class="cp-spinner"></span>检测中</span>';
+    if (model.statusKind === 'ok') return '<span class="cp-model-status ok" title="' + esc(model.message || '') + '">可用' + (model.latency_ms !== null && model.latency_ms !== undefined ? ' · ' + esc(model.latency_ms) + ' ms' : '') + '</span>';
+    if (model.statusKind === 'bad') return '<span class="cp-model-status bad" title="' + esc(model.message || '') + '">失败</span>';
+    return '';
   }
   function setProtocol(key) {
     if (!state) return;
@@ -56,6 +123,102 @@
     node.classList.toggle('ok', ok === true);
     node.classList.toggle('bad', ok === false);
   }
+  function newModel(id, name, brandIcon, checked, isNew) {
+    return {
+      id: String(id || '').trim(),
+      name: String(name || id || '').trim() || String(id || '').trim(),
+      brand_icon: String(brandIcon || ''),
+      checked: checked !== false,
+      isNew: isNew === true,
+      statusKind: '',
+      status: '',
+      message: '',
+      latency_ms: null,
+    };
+  }
+  function savedModelSet() {
+    return new Set((state && state.savedModels ? state.savedModels : []).map((id) => String(id).trim()).filter(Boolean));
+  }
+  function setModelsFromFetched(fetched) {
+    if (!state) return;
+    const saved = savedModelSet();
+    const hadSaved = saved.size > 0;
+    const existing = new Map((state.models || []).map((model) => [model.id, model]));
+    const next = [];
+    (fetched || []).forEach((raw) => {
+      const id = String((raw && raw.id) || '').trim();
+      if (!id) return;
+      if (next.some((model) => model.id === id)) return;
+      const prev = existing.get(id);
+      const name = String((raw && raw.name) || id).trim() || id;
+      const brandIcon = String((raw && raw.brand_icon) || '');
+      const isNew = hadSaved && !saved.has(id) && !prev;
+      const checked = prev ? prev.checked : (hadSaved ? saved.has(id) : true);
+      const model = newModel(id, name, brandIcon, checked, isNew);
+      if (prev && prev.statusKind) {
+        model.statusKind = prev.statusKind;
+        model.status = prev.status;
+        model.message = prev.message;
+        model.latency_ms = prev.latency_ms;
+      }
+      next.push(model);
+    });
+    existing.forEach((model, id) => {
+      if (!next.some((item) => item.id === id)) next.push(model);
+    });
+    state.models = next;
+    renderModelList();
+  }
+  function filteredModels() {
+    if (!state) return [];
+    const query = String(state.modelSearch || '').trim().toLowerCase();
+    return (state.models || []).filter((model) => {
+      if (state.onlySelected && !model.checked) return false;
+      if (!query) return true;
+      return ((model.name || '') + ' ' + (model.id || '')).toLowerCase().indexOf(query) !== -1;
+    });
+  }
+  function renderModelList() {
+    if (!state) return;
+    const list = $('#cpModelList');
+    if (!list) return;
+    const models = state.models || [];
+    const shown = filteredModels();
+    const selectedCount = models.filter((model) => model.checked).length;
+    const count = $('#cpModelCount');
+    if (count) count.textContent = '已选 ' + selectedCount + ' / 共 ' + models.length;
+    if (!models.length) {
+      list.innerHTML = '<div class="cp-model-empty">还没有模型：点击「获取模型」自动拉取真实目录，或在上面手动输入模型 ID 加入并勾选。</div>';
+      return;
+    }
+    if (!shown.length) {
+      list.innerHTML = '<div class="cp-model-empty">' + (state.onlySelected ? '尚无已选模型，取消「只看已选」可勾选其他模型。' : '没有匹配的模型。') + '</div>';
+      return;
+    }
+    list.innerHTML = shown.map((model) => {
+      const name = model.name || model.id;
+      return '<div class="cp-model-row' + (model.checked ? ' sel' : '') + '" data-cp-model-row="' + esc(model.id) + '" role="listitem">' +
+        '<label class="cp-model-check"><input type="checkbox" data-cp-model-check="' + esc(model.id) + '"' + (model.checked ? ' checked' : '') + ' aria-label="选择 ' + esc(name) + '"></label>' +
+        modelIconHtml(model) +
+        '<div class="cp-model-main"><div class="cp-model-name">' + esc(name) + (model.isNew ? '<span class="cp-new-tag" title="与已保存列表对比的新模型">新模型</span>' : '') + '</div>' +
+        '<div class="cp-model-id">' + esc(model.id) + '</div></div>' +
+        modelStatusHtml(model) +
+        '</div>';
+    }).join('');
+  }
+  function mergeManualModel(raw) {
+    if (!state) return false;
+    const id = String(raw || '').trim();
+    if (!id) return false;
+    const existing = (state.models || []).find((model) => model.id === id);
+    if (existing) {
+      existing.checked = true;
+    } else {
+      state.models = (state.models || []).concat([newModel(id, id, '', true, false)]);
+    }
+    renderModelList();
+    return true;
+  }
   function ensureDom() {
     if (overlay) return;
     overlay = document.createElement('div');
@@ -71,16 +234,20 @@
       '<label class="cp-field"><span>标识（可选，留空自动生成）</span><input id="cpId" maxlength="64" placeholder="my-endpoint"></label>' +
       '</div>' +
       '<div class="cp-field"><span>协议分段</span><div class="cp-seg cp-protocols" role="group" aria-label="协议">' + PROTOCOLS.map((item) => '<button type="button" data-cp-protocol="' + item[0] + '">' + esc(item[1]) + '</button>').join('') + '</div></div>' +
-      '<label class="cp-field"><span>Base URL</span><div class="cp-inline"><input id="cpBase" placeholder="https://api.example.com/v1" spellcheck="false"><button type="button" class="cp-btn" id="cpDetect">检测协议</button></div><span class="cp-status" id="cpDetectStatus" role="status"></span></label>' +
+      '<label class="cp-field"><span>Base URL</span><div class="cp-inline"><input id="cpBase" placeholder="https://api.example.com/v1" spellcheck="false"><button type="button" class="cp-btn btn btn-secondary" id="cpDetect">检测协议</button></div><span class="cp-status" id="cpDetectStatus" role="status"></span></label>' +
       '<div class="cp-detect-list" id="cpDetectList"></div>' +
       '<div class="cp-grid">' +
       '<label class="cp-field"><span>试用模型</span><input id="cpTrial" placeholder="用于检测协议的模型 ID"></label>' +
       '<label class="cp-field"><span>密钥名称（可选）</span><input id="cpKeyName" maxlength="80" placeholder="例如：主账号密钥"></label>' +
       '</div>' +
       '<label class="cp-field"><span>API 密钥</span><div class="cp-inline"><input id="cpKey" type="password" autocomplete="off" placeholder="sk-…（保存后只存本机凭据库）"><button type="button" class="cp-eye" id="cpKeyEye" aria-label="显示密钥">显示</button></div></label>' +
-      '<div class="cp-field"><span>图标</span><div class="cp-icon-row"><span class="cp-icon-preview" id="cpIconPreview"></span><select id="cpIconBuiltin" aria-label="内置图标">' + BUILTIN_ICONS.map((key) => '<option value="' + key + '">' + key + '</option>').join('') + '</select><button type="button" class="cp-btn" id="cpIconFile">选择图片</button><button type="button" class="cp-btn" id="cpIconFetch">获取图标</button><input id="cpIconFileInput" type="file" accept="image/*" hidden></div></div>' +
-      '<label class="cp-field"><span>模型 ID（逗号或换行分隔）</span><textarea id="cpModels" rows="3" spellcheck="false" placeholder="model-a, model-b"></textarea><div class="cp-inline cp-model-actions"><button type="button" class="cp-btn" id="cpFetchModels">获取模型</button><button type="button" class="cp-btn" id="cpTestModels">逐个检测已选模型</button><span class="cp-status" id="cpModelStatus" role="status"></span></div></label>' +
-      '<div class="cp-model-results" id="cpModelResults"></div>' +
+      '<div class="cp-field"><span>图标</span><div class="cp-icon-row"><span class="cp-icon-preview" id="cpIconPreview"></span><select id="cpIconBuiltin" aria-label="内置图标">' + BUILTIN_ICONS.map((key) => '<option value="' + key + '">' + key + '</option>').join('') + '</select><button type="button" class="cp-btn btn btn-secondary" id="cpIconFile">选择图片</button><button type="button" class="cp-btn btn btn-secondary" id="cpIconFetch">获取图标</button><input id="cpIconFileInput" type="file" accept="image/*" hidden></div>' +
+      '<div class="cp-inline cp-icon-url-row"><input id="cpIconUrl" placeholder="图标 URL 或官网地址（可选，留空按 Base URL 自动查找）" spellcheck="false" aria-label="图标 URL 或官网地址"><span class="cp-hint" id="cpIconHint">逐级查找主页图标 / favicon / 面板 logo；失败自动用首字母字砖</span></div></div>' +
+      '<div class="cp-field cp-model-field"><span>模型（勾选要保存的模型，保存只存已选）</span>' +
+      '<div class="cp-inline cp-model-actions"><input id="cpModelSearch" class="cp-model-search" placeholder="搜索模型" spellcheck="false" aria-label="搜索模型"><label class="cp-check"><input type="checkbox" id="cpOnlySelected"> 只看已选</label><button type="button" class="cp-btn btn btn-secondary" id="cpFetchModels">获取模型</button><button type="button" class="cp-btn btn btn-secondary" id="cpTestModels">逐个检测已选模型</button><button type="button" class="cp-btn btn btn-secondary" id="cpSelectAll">全选</button><button type="button" class="cp-btn btn btn-secondary" id="cpClearSelected">清空</button><span class="cp-model-count" id="cpModelCount">已选 0 / 共 0</span><span class="cp-status" id="cpModelStatus" role="status"></span></div>' +
+      '<div class="cp-inline cp-model-manual"><input id="cpModelManual" placeholder="手动输入模型 ID（回车或点「加入并勾选」）" spellcheck="false" aria-label="手动输入模型 ID"><button type="button" class="cp-btn btn btn-secondary" id="cpAddModel">加入并勾选</button><span class="cp-hint">手动 ID 作为补充入口保留</span></div>' +
+      '<div class="cp-model-list" id="cpModelList" role="list"></div>' +
+      '</div>' +
       '<details class="cp-advanced" id="cpAdvanced"><summary>高级配置（路由错误、流式、上下文窗口、最大输出、价格倍率、计费方式、时段倍率、余额查询、更多端点）</summary>' +
       '<div class="cp-grid">' +
       '<label class="cp-field"><span>路由错误处理</span><select id="cpRouteErrors"><option value="retry">自动重试一次</option><option value="fail">直接报错</option></select></label>' +
@@ -95,11 +262,11 @@
       '<label class="cp-field"><span>充值折扣（1–10 折）</span><input id="cpDiscount" type="number" min="0" max="10" step="0.1" value="10"></label>' +
       '</div>' +
       '<label class="cp-field"><span>时段倍率（每行 HH:mm-HH:mm=倍率）</span><textarea id="cpTimeMultiplier" rows="2" spellcheck="false" placeholder="00:00-08:00=0.8"></textarea></label>' +
-      '<label class="cp-field"><span>余额查询地址</span><div class="cp-inline"><input id="cpBalanceUrl" placeholder="https://api.example.com/user/balance" spellcheck="false"><select id="cpBalanceMethod" aria-label="余额查询方法"><option value="GET">GET</option><option value="POST">POST</option></select><button type="button" class="cp-btn" id="cpBalanceTest">查询余额</button></div><span class="cp-status" id="cpBalanceStatus" role="status"></span></label>' +
+      '<label class="cp-field"><span>余额查询地址</span><div class="cp-inline"><input id="cpBalanceUrl" placeholder="https://api.example.com/user/balance" spellcheck="false"><select id="cpBalanceMethod" aria-label="余额查询方法"><option value="GET">GET</option><option value="POST">POST</option></select><button type="button" class="cp-btn btn btn-secondary" id="cpBalanceTest">查询余额</button></div><span class="cp-status" id="cpBalanceStatus" role="status"></span></label>' +
       '<label class="cp-field"><span>更多端点（每行 name=path）</span><textarea id="cpExtraEndpoints" rows="2" spellcheck="false" placeholder="models=/models\nchat=/chat/completions"></textarea></label>' +
       '</details>' +
       '</div>' +
-      '<footer class="cp-foot"><span class="cp-status" id="cpSaveStatus" role="status"></span><span class="cp-spacer"></span><button type="button" class="cp-btn" id="cpCancel">取消</button><button type="button" class="cp-btn primary" id="cpSave">保存自定义供应商</button></footer>' +
+      '<footer class="cp-foot"><span class="cp-status" id="cpSaveStatus" role="status"></span><span class="cp-spacer"></span><button type="button" class="cp-btn btn btn-secondary" id="cpCancel">取消</button><button type="button" class="cp-btn primary btn btn-primary" id="cpSave">保存自定义供应商</button></footer>' +
       '</div>' +
       '</div>';
     document.body.appendChild(overlay);
@@ -132,8 +299,8 @@
         if (report.detected) {
           setProtocol(report.detected);
           setStatus('cpDetectStatus', '检测成功：' + (report.detected_label || report.detected), true);
-          if (report.models && report.models.length && !$('#cpModels').value.trim()) {
-            $('#cpModels').value = report.models.map((model) => model.id).join(', ');
+          if (report.models && report.models.length && !(state.models || []).length) {
+            setModelsFromFetched(report.models);
             setStatus('cpModelStatus', '已带入 ' + report.models.length + ' 个真实模型', true);
           }
         } else {
@@ -147,23 +314,107 @@
       setStatus('cpModelStatus', '正在拉取真实模型列表…');
       try {
         const result = await invoke('custom_provider_fetch_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null });
-        $('#cpModels').value = result.models.map((model) => model.id).join(', ');
-        setStatus('cpModelStatus', result.message, true);
+        setModelsFromFetched(result.models);
+        const selected = (state.models || []).filter((model) => model.checked).length;
+        setStatus('cpModelStatus', result.message + ' · 已勾选 ' + selected + ' 个，保存只存已选', true);
       } catch (error) { setStatus('cpModelStatus', String(error), false); }
     };
     $('#cpTestModels').onclick = async () => {
       const base = $('#cpBase').value.trim();
-      const models = $('#cpModels').value.split(/[,\n，\r]/).map((item) => item.trim()).filter(Boolean);
-      if (!base || !models.length) { setStatus('cpModelStatus', '请先填写 Base URL 与模型 ID', false); return; }
-      setStatus('cpModelStatus', '正在逐个真实检测 ' + models.length + ' 个模型…');
-      $('#cpModelResults').innerHTML = '';
+      const selected = (state.models || []).filter((model) => model.checked);
+      if (!base || !selected.length) { setStatus('cpModelStatus', '请先填写 Base URL 并勾选至少一个模型', false); return; }
+      selected.forEach((model) => {
+        model.statusKind = 'checking';
+        model.status = '检测中';
+        model.message = '';
+        model.latency_ms = null;
+      });
+      renderModelList();
+      setStatus('cpModelStatus', '正在逐个真实检测 ' + selected.length + ' 个已选模型…');
       try {
-        const results = await invoke('custom_provider_test_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, models });
-        $('#cpModelResults').innerHTML = results.map((result) => '<div class="cp-detect-row ' + (result.ok ? 'ok' : 'bad') + '"><span class="cp-dot"></span><strong>' + esc(result.model) + '</strong><span>' + esc(result.message) + '</span><em>' + result.latency_ms + ' ms</em></div>').join('');
-        const passed = results.filter((result) => result.ok).length;
-        setStatus('cpModelStatus', passed + '/' + results.length + ' 个模型真实检测成功', passed === results.length);
-      } catch (error) { setStatus('cpModelStatus', String(error), false); }
+        const results = await invoke('custom_provider_test_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, models: selected.map((model) => model.id) });
+        const byId = new Map((results || []).map((result) => [result.model, result]));
+        selected.forEach((model) => {
+          const result = byId.get(model.id);
+          if (result) {
+            model.statusKind = result.ok ? 'ok' : 'bad';
+            model.status = result.ok ? '可用' : '失败';
+            model.message = result.message || '';
+            model.latency_ms = result.latency_ms;
+          } else {
+            model.statusKind = 'bad';
+            model.status = '失败';
+            model.message = '检测结果未返回该模型';
+          }
+        });
+        const passed = (results || []).filter((result) => result.ok).length;
+        setStatus('cpModelStatus', passed + '/' + (results || []).length + ' 个已选模型真实检测成功', passed === (results || []).length);
+      } catch (error) {
+        selected.forEach((model) => {
+          if (model.statusKind === 'checking') {
+            model.statusKind = 'bad';
+            model.status = '失败';
+            model.message = String(error);
+          }
+        });
+        setStatus('cpModelStatus', String(error), false);
+      }
+      renderModelList();
     };
+    $('#cpSelectAll').onclick = () => {
+      if (!state) return;
+      (state.models || []).forEach((model) => { model.checked = true; });
+      renderModelList();
+      setStatus('cpModelStatus', '已全选 ' + (state.models || []).length + ' 个模型', true);
+    };
+    $('#cpClearSelected').onclick = () => {
+      if (!state) return;
+      (state.models || []).forEach((model) => { model.checked = false; });
+      renderModelList();
+      setStatus('cpModelStatus', '已清空勾选（保存将不包含任何模型）');
+    };
+    $('#cpModelSearch').oninput = () => {
+      if (!state) return;
+      state.modelSearch = $('#cpModelSearch').value || '';
+      renderModelList();
+    };
+    $('#cpOnlySelected').onchange = () => {
+      if (!state) return;
+      state.onlySelected = Boolean($('#cpOnlySelected').checked);
+      renderModelList();
+    };
+    $('#cpAddModel').onclick = () => {
+      const input = $('#cpModelManual');
+      if (!state || !input) return;
+      const parts = String(input.value || '').split(/[,\n，\r]/).map((item) => item.trim()).filter(Boolean);
+      if (!parts.length) { setStatus('cpModelStatus', '请先输入模型 ID', false); return; }
+      parts.forEach((part) => mergeManualModel(part));
+      input.value = '';
+      setStatus('cpModelStatus', '已加入并勾选 ' + parts.length + ' 个手动模型 ID', true);
+      input.focus();
+    };
+    $('#cpModelManual').onkeydown = (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      $('#cpAddModel').click();
+    };
+    $('#cpModelList').addEventListener('change', (event) => {
+      const box = event.target.closest('[data-cp-model-check]');
+      if (!box || !state) return;
+      const model = (state.models || []).find((item) => item.id === box.dataset.cpModelCheck);
+      if (!model) return;
+      model.checked = box.checked;
+      renderModelList();
+    });
+    $('#cpModelList').addEventListener('click', (event) => {
+      if (!state || event.target.closest('input')) return;
+      const row = event.target.closest('[data-cp-model-row]');
+      if (!row) return;
+      const model = (state.models || []).find((item) => item.id === row.dataset.cpModelRow);
+      if (!model) return;
+      model.checked = !model.checked;
+      renderModelList();
+    });
     $('#cpIconBuiltin').onchange = () => setIcon($('#cpIconBuiltin').value);
     $('#cpIconFile').onclick = () => $('#cpIconFileInput').click();
     $('#cpIconFileInput').onchange = () => {
@@ -176,11 +427,34 @@
     };
     $('#cpIconFetch').onclick = async () => {
       const base = $('#cpBase').value.trim();
-      if (!base) { setStatus('cpSaveStatus', '请先填写 Base URL', false); return; }
+      const target = $('#cpIconUrl').value.trim();
+      const name = $('#cpName').value.trim();
+      if (!base && !target) { setStatus('cpSaveStatus', '请先填写 Base URL，或手动填写图标 URL / 官网地址', false); return; }
+      const looksImage = /\.(ico|png|svg|jpe?g|gif|webp|avif|bmp)(\?|#|$)/i.test(target);
+      const args = { baseUrl: base, iconUrl: target && looksImage ? target : null, website: target && !looksImage ? target : null, name: name || null };
+      setStatus('cpSaveStatus', '正在查找站点图标…');
       try {
-        setIcon(await invoke('custom_provider_fetch_icon', { baseUrl: base }));
-        setStatus('cpSaveStatus', '已获取站点图标', true);
-      } catch (error) { setStatus('cpSaveStatus', String(error), false); }
+        const result = await invoke('custom_provider_fetch_icon', args);
+        if (result && result.data_url) {
+          setIcon(result.data_url);
+          if (result.is_tile) {
+            setStatus('cpSaveStatus', result.message || '未找到可用站点图标，已用名称首字母彩色字砖兜底；可手动填写图标 URL 或官网地址重试', null);
+            const hint = $('#cpIconHint');
+            if (hint) hint.textContent = '已用首字母字砖兜底，可填写图标 URL 或官网地址重新获取';
+          } else {
+            setStatus('cpSaveStatus', '已获取站点图标（' + (SOURCE_LABELS[result.source] || result.source || '站点') + '）', true);
+            const hint = $('#cpIconHint');
+            if (hint) hint.textContent = '已从' + (SOURCE_LABELS[result.source] || result.source || '站点') + '获取图标';
+          }
+        } else {
+          setIcon(localTile(name || '?', hashColor(name || base || 'yanban')));
+          setStatus('cpSaveStatus', '未获取到图标，已用名称首字母字砖兜底；可手动填写图标 URL 或官网地址重试');
+        }
+      } catch (error) {
+        const letter = (name || base || '?').trim().slice(0, 1).toUpperCase() || '?';
+        setIcon(localTile(letter, hashColor(name || base || 'yanban')));
+        setStatus('cpSaveStatus', '获取图标失败，已用名称首字母彩色字砖兜底；可手动填写图标 URL 或官网地址重试');
+      }
     };
     $('#cpBalanceTest').onclick = async () => {
       const url = $('#cpBalanceUrl').value.trim();
@@ -206,7 +480,7 @@
       const name = $('#cpName').value.trim();
       const base = $('#cpBase').value.trim();
       if (!name || !base) { setStatus('cpSaveStatus', '名称与 Base URL 必填', false); return; }
-      const modelsText = $('#cpModels').value;
+      const modelsText = (state.models || []).filter((model) => model.checked).map((model) => model.id).join(', ');
       const input = {
         id: state.provider ? state.provider.id : $('#cpId').value.trim(),
         name,
@@ -255,7 +529,6 @@
     $('#cpBase').value = view.endpoint || '';
     $('#cpKeyName').value = view.key_name || '';
     $('#cpTrial').value = view.trial_model || '';
-    $('#cpModels').value = (view.models || []).join(', ');
     $('#cpRouteErrors').value = view.route_errors || 'retry';
     $('#cpStreaming').value = view.streaming === false ? 'false' : 'true';
     $('#cpContextWindow').value = view.context_window || '128K';
@@ -270,6 +543,15 @@
     $('#cpExtraEndpoints').value = view.extra_endpoints || '';
     $('#cpKey').value = '';
     $('#cpKey').placeholder = view.has_key ? '已保存密钥 ' + (view.key_masked || '') + '（留空保持不变）' : 'sk-…（保存后只存本机凭据库）';
+    $('#cpIconUrl').value = '';
+    $('#cpModelSearch').value = '';
+    $('#cpOnlySelected').checked = false;
+    $('#cpModelManual').value = '';
+    state.modelSearch = '';
+    state.onlySelected = false;
+    state.savedModels = (view.models || []).slice();
+    state.models = state.savedModels.map((id) => newModel(id, id, '', true, false));
+    renderModelList();
     setProtocol(view.protocol || 'openai_chat');
     setBilling(view.billing_mode || 'auto');
     setIcon(view.icon || 'cloud');
@@ -289,20 +571,34 @@
   }
   async function open(options = {}) {
     ensureDom();
-    state = { mode: options.mode || 'custom', providerId: options.providerId || '', provider: null, protocol: 'openai_chat', billingMode: 'auto', icon: 'cloud', presets: [], onSaved: options.onSaved || null };
+    state = {
+      mode: options.mode || 'custom',
+      providerId: options.providerId || '',
+      provider: null,
+      protocol: 'openai_chat',
+      billingMode: 'auto',
+      icon: 'cloud',
+      presets: [],
+      onSaved: options.onSaved || null,
+      models: [],
+      savedModels: [],
+      modelSearch: '',
+      onlySelected: false,
+    };
     $('#cpTitle').textContent = options.mode === 'select' ? '自选提供方' : '自定义供应商';
     $('#cpPresetRow').hidden = options.mode !== 'select';
     $('#cpPreset').value = '';
     $('#cpPresetNote').textContent = '选择后自动填入官方 Base URL，仍走同一全字段表单。';
     $('#cpDetectList').innerHTML = '';
-    $('#cpModelResults').innerHTML = '';
     setStatus('cpDetectStatus', '');
     setStatus('cpModelStatus', '');
     setStatus('cpBalanceStatus', '');
     setStatus('cpSaveStatus', '');
+    $('#cpIconHint').textContent = '逐级查找主页图标 / favicon / 面板 logo；失败自动用首字母字砖';
     $('#cpId').disabled = false;
     $('#cpId').value = '';
-    ['cpName', 'cpBase', 'cpTrial', 'cpKeyName', 'cpKey', 'cpModels', 'cpContextWindows', 'cpTimeMultiplier', 'cpBalanceUrl', 'cpExtraEndpoints'].forEach((id) => { $('#' + id).value = ''; });
+    ['cpName', 'cpBase', 'cpTrial', 'cpKeyName', 'cpKey', 'cpModelSearch', 'cpModelManual', 'cpIconUrl', 'cpContextWindows', 'cpTimeMultiplier', 'cpBalanceUrl', 'cpExtraEndpoints'].forEach((id) => { $('#' + id).value = ''; });
+    $('#cpOnlySelected').checked = false;
     $('#cpRouteErrors').value = 'retry';
     $('#cpStreaming').value = 'true';
     $('#cpContextWindow').value = '128K';
@@ -314,6 +610,7 @@
     setProtocol('openai_chat');
     setBilling('auto');
     setIcon('cloud');
+    renderModelList();
     overlay.classList.add('show');
     if (options.mode === 'select') await loadPresets();
     if (options.providerId) {

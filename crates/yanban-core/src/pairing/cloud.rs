@@ -127,7 +127,7 @@ pub async fn ack(address: &str, box_hex: &str, ids: &[String]) -> Result<()> {
     Ok(())
 }
 
-async fn put(address: &str, box_hex: &str, side: &str, sid: &str, seq: u64, chunk: &[u8]) -> Result<()> {
+pub async fn put(address: &str, box_hex: &str, side: &str, sid: &str, seq: u64, chunk: &[u8]) -> Result<()> {
     call(
         address,
         json!({
@@ -140,6 +140,42 @@ async fn put(address: &str, box_hex: &str, side: &str, sid: &str, seq: u64, chun
         }),
     )
     .await?;
+    Ok(())
+}
+
+fn route_body(action: &str, route_hash: &str, box_hex: &str) -> Value {
+    json!({"action": action, "route_hash": route_hash, "box": box_hex})
+}
+
+pub async fn route_register(
+    address: &str,
+    route_hash: &str,
+    box_hex: &str,
+    expires: u64,
+    bound: bool,
+    assistant: &str,
+) -> Result<()> {
+    let mut body = route_body("mcp_route_register", route_hash, box_hex);
+    body["bound"] = json!(bound);
+    if bound {
+        body["assistant"] = json!(assistant);
+    } else {
+        body["expires"] = json!(expires);
+    }
+    call(address, body).await?;
+    Ok(())
+}
+
+pub async fn route_bind(address: &str, route_hash: &str, box_hex: &str, assistant: &str) -> Result<()> {
+    let mut body = route_body("mcp_route_bind", route_hash, box_hex);
+    body["assistant"] = json!(assistant);
+    call(address, body).await?;
+    Ok(())
+}
+
+pub async fn route_revoke(address: &str, route_hash: &str, box_hex: &str) -> Result<()> {
+    call(address, route_body("mcp_route_revoke", route_hash, box_hex))
+        .await?;
     Ok(())
 }
 

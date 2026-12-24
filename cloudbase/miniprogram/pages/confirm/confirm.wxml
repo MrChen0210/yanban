@@ -1,49 +1,75 @@
-<view class="page">
-  <view class="brand">研伴AI助手</view>
-  <view class="card">
+<view class="page confirm-page">
+  <view class="confirm-brand">
+    <view class="brand-tile brand-tile-lg">研</view>
+    <view class="confirm-brand-name">研伴AI助手</view>
+    <view class="confirm-brand-sub">本地优先的 AI 工作伙伴</view>
+  </view>
+
+  <view class="confirm-card">
     <block wx:if="{{state === 'loading'}}">
-      <view class="spinner"></view>
+      <view class="loading-spinner"></view>
       <view class="title">正在读取登录请求…</view>
+      <view class="desc">请稍候，马上就好。</view>
     </block>
 
     <block wx:elif="{{state === 'confirm'}}">
-      <view class="logo">研</view>
-      <view class="title">确认登录研伴</view>
-      <view class="desc">你正在授权「研伴」电脑端登录。确认后会绑定当前微信账号，未注册将自动创建账号。</view>
-      <button class="primary" bindtap="confirmLogin" disabled="{{submitting}}">{{submitting ? '正在确认…' : '确认登录研伴'}}</button>
-      <button class="ghost" bindtap="cancel">取消</button>
+      <view class="confirm-title">确认登录研伴桌面端？</view>
+      <view class="account-card confirm-account">
+        <view class="account-avatar">{{avatarText}}</view>
+        <view class="account-main">
+          <view class="account-name">{{displayName}}</view>
+          <view class="account-sub">{{accountHint}}</view>
+        </view>
+      </view>
+      <view class="perm-list">
+        <view class="perm-item"><view class="perm-dot"></view><view class="perm-text">确认后将授权桌面研伴使用当前研伴账号</view></view>
+        <view class="perm-item"><view class="perm-dot"></view><view class="perm-text">首次确认会自动创建研伴账号</view></view>
+        <view class="perm-item"><view class="perm-dot"></view><view class="perm-text">小程序不会读取或上传你的其他个人信息</view></view>
+      </view>
+      <button class="btn-primary confirm-btn" hover-class="btn-hover" bindtap="confirmLogin" disabled="{{submitting}}">
+        <view wx:if="{{submitting}}" class="btn-spinner"></view>
+        <text>{{submitting ? '正在确认…' : '确认登录'}}</text>
+      </button>
+      <button class="btn-outline confirm-btn" hover-class="btn-hover" bindtap="cancel" disabled="{{submitting}}">取消</button>
     </block>
 
     <block wx:elif="{{state === 'success'}}">
-      <view class="icon ok">✓</view>
+      <view class="result-icon result-success">
+        <view class="check-circle">
+          <view class="check-mark"></view>
+        </view>
+      </view>
       <view class="title">登录确认成功</view>
-      <view class="desc">请回到电脑端研伴，登录会自动完成，可以关闭本页面。</view>
+      <view class="desc">已授权桌面研伴登录。请回到电脑端继续使用，也可以关闭本页面。</view>
+      <button class="btn-primary confirm-btn" hover-class="btn-hover" bindtap="goHome">完成，返回首页</button>
     </block>
 
-    <block wx:elif="{{state === 'expired'}}">
-      <view class="icon warn">!</view>
-      <view class="title">二维码已过期</view>
-      <view class="desc">请回到电脑端刷新二维码后重新扫码。</view>
-    </block>
-
-    <block wx:elif="{{state === 'used'}}">
-      <view class="icon warn">!</view>
-      <view class="title">二维码已使用</view>
-      <view class="desc">该登录请求已经完成或失效，请回到电脑端刷新二维码。</view>
+    <block wx:elif="{{state === 'expired' || state === 'used' || state === 'invalid'}}">
+      <view class="result-icon result-warn">
+        <view class="warn-circle">!</view>
+      </view>
+      <view class="title">{{failTitle}}</view>
+      <view class="desc">{{failDesc}}</view>
+      <button class="btn-primary confirm-btn" hover-class="btn-hover" bindtap="retry">{{retryText}}</button>
+      <button class="btn-outline confirm-btn" hover-class="btn-hover" bindtap="goHome">返回首页</button>
     </block>
 
     <block wx:elif="{{state === 'guide'}}">
-      <view class="logo">研</view>
+      <view class="guide-tile">扫</view>
       <view class="title">研伴AI助手</view>
-      <view class="desc">这里用于确认桌面研伴的扫码登录。没有登录请求时，可以前往首页查看项目、对话、产物或派发任务。</view>
-      <button class="primary" bindtap="goHome">前往首页</button>
+      <view class="desc">这里用于确认桌面研伴的扫码登录。没有待确认的登录请求时，可以前往首页查看项目、对话、产物或派发任务。</view>
+      <button class="btn-primary confirm-btn" hover-class="btn-hover" bindtap="goHome">前往首页</button>
     </block>
 
     <block wx:else>
-      <view class="icon warn">!</view>
+      <view class="result-icon result-warn">
+        <view class="warn-circle">!</view>
+      </view>
       <view class="title">无法确认登录</view>
       <view class="desc">{{error || '登录请求无效，请回到电脑端重新扫码。'}}</view>
+      <button class="btn-primary confirm-btn" hover-class="btn-hover" bindtap="goHome">返回首页</button>
     </block>
   </view>
+
   <view class="foot">研伴 · 本地优先的 AI 工作伙伴</view>
 </view>

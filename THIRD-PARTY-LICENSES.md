@@ -1,5 +1,41 @@
 # Third-party licenses
 
+## Magpie
+
+- Project: Magpie — https://github.com/yetone/magpie
+- License: MIT
+- Notice: MIT License, Copyright (c) 2025 yetone
+- Detail notice: `docs/MAGPIE-NOTICE.md`
+
+Yanban 1.3.10 independently reimplements the following Magpie mechanisms in Rust
+(no Go source copied):
+
+- `crates/yanban-core/src/custom_protocol.rs` — five-protocol adaptation (OpenAI Chat / OpenAI Responses / Anthropic / Gemini / System One), model catalogue pull, per-model probe and balance probe (from TASK140's custom provider work).
+- `crates/yanban-core/src/provider_icon.rs` — provider icon discovery in the spirit of `internal/provider/favicon.go` (`FaviconFor`): progressive parent-domain probing, homepage `<link rel="icon"/apple-touch-icon>` selection (SVG first, smallest size ≥ 64), `/favicon.ico`, new-api/one-api `/api/status` logo (stock panel logo ignored), and coloured initial-tile fallback.
+- Custom provider model checklist UI (`apps/yanban-desktop/ui/custom-provider-ui.js`) — chosen-picks checklist with brand icon, search, only-selected filter, new-model badge and save-selected-only behaviour.
+
+MIT License
+
+Copyright (c) 2025 yetone
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Freefall
 
 - Project: Freefall — https://github.com/walidboulanouar/freefall

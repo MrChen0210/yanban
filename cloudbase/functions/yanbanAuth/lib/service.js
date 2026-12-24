@@ -3,14 +3,16 @@ const {
   CloudError, sha256Hex, randomHex, maskEmail, maskPhone,
   validateEmail, validateAccount, validatePassword, requireString
 } = require('./util');
+const mcp = require('./mcp');
 
 const SYNC_FIELDS = new Set(['sync_id', 'content', 'source', 'level', 'project_id', 'updated_at_ms', 'deleted', 'base_revision']);
 const FORBIDDEN_FIELD_MARKERS = ['password', 'token', 'secret', 'api_key', 'apikey', 'credential', 'openid', 'private_key', 'authorization'];
-const MSYNC_KINDS = new Set(['project', 'conversation', 'artifact', 'device']);
+// 1.0.7: approval=桌面上报的待审批项；skill/expert/connector/schedule=桌面同步给手机「+」面板的目录。
+const MSYNC_KINDS = new Set(['project', 'conversation', 'artifact', 'device', 'model', 'setting', 'approval', 'skill', 'expert', 'connector', 'schedule']);
 const MSYNC_ITEM_FIELDS = new Set(['kind', 'sync_id', 'payload', 'updated_at_ms', 'deleted']);
 const MSYNC_MAX_ITEMS = 100;
 const MSYNC_MAX_PAYLOAD_BYTES = 128 * 1024;
-const MTASK_STATUSES = new Set(['running', 'done', 'failed']);
+const MTASK_STATUSES = new Set(['running', 'done', 'failed', 'waiting_approval']);
 const MTASK_RESULT_MAX = 16000;
 const MTASK_LIST_SUMMARY_MAX = 2000;
 
@@ -73,7 +75,16 @@ function publicTask(task) {
     claimed_at_ms: Number(task.claimed_at_ms) || 0,
     started_at_ms: Number(task.started_at_ms) || 0,
     finished_at_ms: Number(task.finished_at_ms) || 0,
-    device: task.device || ''
+    device: task.device || '',
+    model: task.model || '',
+    conversation_sync_id: task.conversation_sync_id || '',
+    task_kind: task.task_kind || 'task',
+    parent_task_id: task.parent_task_id || '',
+    retry_of: task.retry_of || '',
+    thinking: task.thinking || '',
+    permission: task.permission || '',
+    approval_id: task.approval_id || '',
+    steps: Array.isArray(task.steps) ? task.steps : []
   };
 }
 
@@ -125,6 +136,10 @@ function createService(deps) {
   const mailer = deps.mailer;
   const now = deps.now || (() => Date.now());
   const random = deps.random || randomHex;
+  const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  // CloudBase HTTP trigger timeout is configured at 20s; leave margin for the response.
+  const mcpCallWaitMs = Number.isFinite(Number(deps.mcpCallWaitMs)) ? Number(deps.mcpCallWaitMs) : 15000;
+  const mcpPairWaitMs = Number.isFinite(Number(deps.mcpPairWaitMs)) ? Number(deps.mcpPairWaitMs) : 9000;
   const publicBaseUrl = deps.publicBaseUrl || process.env.PUBLIC_BASE_URL || '';
 
   async function createSession(user) {
@@ -681,6 +696,12 @@ function createService(deps) {
     const title = validateTaskTitle(event.title);
     const content = validateTaskContent(event.content);
     const projectSyncId = String(event.project_sync_id == null ? '' : event.project_sync_id).trim().slice(0, 128);
+    const model = String(event.model == null ? '' : event.model).trim().slice(0, 128);
+    const conversationSyncId = String(event.conversation_sync_id == null ? '' : event.conversation_sync_id).trim().slice(0, 128);
+    const taskKind = event.task_kind === 'followup' ? 'followup' : 'task';
+    const parentTaskId = String(event.parent_task_id == null ? (event.followup_of == null ? '' : event.followup_of) : event.parent_task_id).trim().slice(0, 128);
+    const thinking = ['low', 'medium', 'high', 'max'].includes(event.thinking) ? event.thinking : '';
+    const permission = ['ask', 'session', 'auto', 'readonly'].includes(event.permission) ? event.permission : '';
     const taskId = random(16);
     const ts = now();
     const task = {
@@ -695,19 +716,36 @@ function createService(deps) {
       claimed_at_ms: 0,
       started_at_ms: 0,
       finished_at_ms: 0,
-      device: ''
+      device: '',
+      model,
+      conversation_sync_id: conversationSyncId,
+      task_kind: taskKind,
+      parent_task_id: parentTaskId,
+      retry_of: '',
+      thinking,
+      permission,
+      approval_id: '',
+      steps: []
     };
     await store.saveTask({ _id: taskId, kind: 'mtask', user_id: user._id, ...task });
     return { task: publicTask(task) };
   }
 
-  async function mtaskList(token) {
+  async function mtaskList(token, event) {
     const { user } = await authenticate(token);
-    const docs = await store.listTasks(user._id, 50);
+    const limitRaw = Number(event && event.limit);
+    const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 50;
+    let docs = (await store.listTasks(user._id, limit)).filter((doc) => doc.status !== 'deleted');
+    const conv = String((event && event.conversation_sync_id) || '').trim();
+    if (conv) docs = docs.filter((doc) => (doc.conversation_sync_id || '') === conv);
+    const statusFilter = String((event && event.status) || '').trim();
+    if (statusFilter) docs = docs.filter((doc) => (doc.status || '') === statusFilter);
     return {
       items: docs.map((doc) => {
         const task = publicTask(doc);
-        task.result = task.result.slice(0, MTASK_LIST_SUMMARY_MAX);
+        const wantFull = event && event.task_id && String(event.task_id) === task.task_id;
+        task.result_truncated = !wantFull && task.result.length > MTASK_LIST_SUMMARY_MAX;
+        if (!wantFull) task.result = task.result.slice(0, MTASK_LIST_SUMMARY_MAX);
         return task;
       })
     };
@@ -732,7 +770,19 @@ function createService(deps) {
     if (!existing) throw new CloudError('MTASK_NOT_FOUND', '任务不存在或不属于当前账号');
     const ts = now();
     const patch = { status, result, updated_at_ms: ts };
-    if (status === 'running') {
+    if (event.approval_id != null) patch.approval_id = String(event.approval_id).trim().slice(0, 128);
+    if (event.steps != null) {
+      if (!Array.isArray(event.steps) || event.steps.length > 50) throw new CloudError('MTASK_STEPS_INVALID', '执行步骤无效（最多 50 步）');
+      patch.steps = event.steps.map((step) => {
+        const item = step && typeof step === 'object' ? step : {};
+        return {
+          label: String(item.label == null ? '' : item.label).slice(0, 120),
+          status: ['pending', 'running', 'done', 'failed', 'waiting'].includes(item.status) ? item.status : 'pending',
+          detail: String(item.detail == null ? '' : item.detail).slice(0, 500)
+        };
+      }).filter((step) => step.label);
+    }
+    if (status === 'running' || status === 'waiting_approval') {
       if (!existing.started_at_ms) patch.started_at_ms = ts;
     } else {
       patch.finished_at_ms = ts;
@@ -741,7 +791,231 @@ function createService(deps) {
     return { task: publicTask({ ...existing, ...patch }) };
   }
 
+
+  // ---- 小程序完整版（1.0.6）：项目增删改 / 追问 / 取消重试 / 收藏 / 设备 / 设置 ----
+  function msyncDocId(userId, kind, syncId) {
+    return sha256Hex(userId + '|' + kind + '|' + syncId).slice(0, 32);
+  }
+  async function msyncGetPayload(userId, kind, syncId) {
+    if (typeof store.msyncGet !== 'function') return null;
+    const doc = await store.msyncGet(userId, kind, syncId);
+    if (!doc || doc.deleted) return null;
+    try { return { doc, payload: JSON.parse(doc.payload || '{}') }; } catch (error) { return { doc, payload: {} }; }
+  }
+  async function msyncWritePayload(userId, kind, syncId, payload, deleted) {
+    const ts = now();
+    const doc = {
+      _id: msyncDocId(userId, kind, syncId),
+      kind: 'msync', sync_kind: kind, sync_id: syncId, user_id: userId,
+      payload: JSON.stringify(payload), updated_at_ms: ts,
+      deleted: deleted === true, synced_at_ms: ts
+    };
+    await store.msyncUpsert([doc]);
+    return doc;
+  }
+  async function mprojectSave(token, event) {
+    const { user } = await authenticate(token);
+    const name = String(event.name == null ? '' : event.name).trim();
+    if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) {
+      throw new CloudError('MPROJECT_NAME_INVALID', '项目名称须为 1–60 个字符');
+    }
+    const description = String(event.description == null ? '' : event.description).trim().slice(0, 500);
+    let syncId = String(event.sync_id == null ? '' : event.sync_id).trim().slice(0, 128);
+    const existing = syncId ? await msyncGetPayload(user._id, 'project', syncId) : null;
+    if (!syncId) syncId = 'mini-' + random(12);
+    const payload = Object.assign({}, existing ? existing.payload : {}, {
+      name, description, origin: existing && existing.payload.origin ? existing.payload.origin : 'mini',
+      updated_at_ms: now()
+    });
+    if (payload.task_count == null) payload.task_count = 0;
+    await msyncWritePayload(user._id, 'project', syncId, payload, false);
+    return { project: { sync_id: syncId, name, description, task_count: payload.task_count || 0, updated_at_ms: payload.updated_at_ms } };
+  }
+  async function mprojectDelete(token, event) {
+    const { user } = await authenticate(token);
+    const syncId = String(event.sync_id == null ? '' : event.sync_id).trim().slice(0, 128);
+    if (!syncId) throw new CloudError('MPROJECT_NOT_FOUND', '项目不存在');
+    const existing = await msyncGetPayload(user._id, 'project', syncId);
+    if (!existing) throw new CloudError('MPROJECT_NOT_FOUND', '项目不存在或已删除');
+    await msyncWritePayload(user._id, 'project', syncId, existing.payload, true);
+    return { deleted: true, sync_id: syncId };
+  }
+  async function mconversationFollowup(token, event) {
+    const content = validateTaskContent(event.content);
+    if (!content.trim()) throw new CloudError('MTASK_CONTENT_INVALID', '追问内容不能为空');
+    const conversationSyncId = String(event.conversation_sync_id == null ? '' : event.conversation_sync_id).trim().slice(0, 128);
+    const titleRaw = String(event.title == null ? '' : event.title).trim().slice(0, 100);
+    const title = validateTaskTitle(titleRaw ? '追问：' + titleRaw : '追问：' + content.trim().slice(0, 40));
+    return mtaskCreate(token, {
+      title, content,
+      project_sync_id: event.project_sync_id,
+      model: event.model,
+      thinking: event.thinking,
+      permission: event.permission,
+      conversation_sync_id: conversationSyncId,
+      task_kind: 'followup'
+    });
+  }
+  async function mtaskCancel(token, event) {
+    const { user } = await authenticate(token);
+    const taskId = String(event.task_id == null ? '' : event.task_id).trim();
+    const existing = taskId ? await store.getTask(user._id, taskId) : null;
+    if (!existing) throw new CloudError('MTASK_NOT_FOUND', '任务不存在或不属于当前账号');
+    if (existing.status === 'done' || existing.status === 'failed' || existing.status === 'cancelled') {
+      throw new CloudError('MTASK_NOT_CANCELLABLE', '任务已结束，不能取消');
+    }
+    const ts = now();
+    const patch = { status: 'cancelled', updated_at_ms: ts, finished_at_ms: ts };
+    await store.updateTask(taskId, patch);
+    return { task: publicTask({ ...existing, ...patch }) };
+  }
+  async function mtaskRetry(token, event) {
+    const { user } = await authenticate(token);
+    const taskId = String(event.task_id == null ? '' : event.task_id).trim();
+    const existing = taskId ? await store.getTask(user._id, taskId) : null;
+    if (!existing) throw new CloudError('MTASK_NOT_FOUND', '任务不存在或不属于当前账号');
+    if (existing.status !== 'failed' && existing.status !== 'cancelled') {
+      throw new CloudError('MTASK_NOT_RETRYABLE', '只有失败或已取消的任务可以重试');
+    }
+    const created = await mtaskCreate(token, {
+      title: existing.title, content: existing.content,
+      project_sync_id: existing.project_sync_id, model: existing.model,
+      conversation_sync_id: existing.conversation_sync_id,
+      thinking: existing.thinking || '',
+      permission: existing.permission || '',
+      task_kind: existing.task_kind || 'task',
+      parent_task_id: existing.parent_task_id || ''
+    });
+    await store.updateTask(created.task.task_id, { retry_of: taskId });
+    created.task.retry_of = taskId;
+    return created;
+  }
+  async function martifactFavorite(token, event) {
+    const { user } = await authenticate(token);
+    const syncId = String(event.sync_id == null ? '' : event.sync_id).trim().slice(0, 128);
+    if (!syncId) throw new CloudError('MARTIFACT_NOT_FOUND', '产物不存在');
+    const existing = await msyncGetPayload(user._id, 'artifact', syncId);
+    if (!existing) throw new CloudError('MARTIFACT_NOT_FOUND', '产物不存在或尚未同步');
+    const favorite = event.favorite === true;
+    const payload = Object.assign({}, existing.payload, { favorite });
+    await msyncWritePayload(user._id, 'artifact', syncId, payload, false);
+    return { sync_id: syncId, favorite };
+  }
+  async function mdeviceList(token) {
+    const { user } = await authenticate(token);
+    const items = await store.msyncPull(user._id, ['device'], 0);
+    const ts = now();
+    const devices = items.map((item) => {
+      let payload = {};
+      try { payload = JSON.parse(item.payload || '{}'); } catch (error) { payload = {}; }
+      const lastSeen = Number(payload.last_seen_ms || item.updated_at_ms || 0);
+      return {
+        sync_id: item.sync_id,
+        name: payload.name || '桌面电脑',
+        platform: payload.platform || '',
+        app_version: payload.app_version || '',
+        last_seen_ms: lastSeen,
+        online: lastSeen > 0 && ts - lastSeen <= 5 * 60 * 1000
+      };
+    }).sort((a, b) => b.last_seen_ms - a.last_seen_ms);
+    return { items: devices, server_time_ms: ts };
+  }
+  async function msettingsGet(token) {
+    const { user } = await authenticate(token);
+    const existing = await msyncGetPayload(user._id, 'setting', 'mini-settings');
+    const payload = existing ? existing.payload : {};
+    return { settings: { notify: payload.notify !== false, sync: payload.sync !== false } };
+  }
+  async function msettingsSave(token, event) {
+    const { user } = await authenticate(token);
+    const settings = { notify: event.notify !== false, sync: event.sync !== false, updated_at_ms: now() };
+    await msyncWritePayload(user._id, 'setting', 'mini-settings', settings, false);
+    return { settings: { notify: settings.notify, sync: settings.sync } };
+  }
+
+  // ---- 小程序 1.0.7：排队编辑/删除 + 审批直批 ----
+  // 审批数据来源：桌面研伴经 msync_push(kind=approval) 上报，payload 含
+  // {title, detail, task_id, conversation_sync_id, status:'pending', created_at_ms}。
+  // 手机决定写回同一条 approval 记录，桌面经 msync_pull(kinds=['approval']) 读回执行。
+  // 桌面未上报时列表为空，手机如实显示空态，不造假。
+  async function mtaskEdit(token, event) {
+    const { user } = await authenticate(token);
+    const taskId = String(event.task_id == null ? '' : event.task_id).trim();
+    const existing = taskId ? await store.getTask(user._id, taskId) : null;
+    if (!existing || existing.status === 'deleted') throw new CloudError('MTASK_NOT_FOUND', '任务不存在或不属于当前账号');
+    if (existing.status !== 'pending') throw new CloudError('MTASK_NOT_EDITABLE', '只有排队中的任务可以编辑');
+    const patch = { updated_at_ms: now() };
+    if (event.title != null) patch.title = validateTaskTitle(event.title);
+    if (event.content != null) {
+      patch.content = validateTaskContent(event.content);
+      if (!patch.content.trim()) throw new CloudError('MTASK_CONTENT_INVALID', '任务内容不能为空');
+    }
+    await store.updateTask(taskId, patch);
+    return { task: publicTask({ ...existing, ...patch }) };
+  }
+  async function mtaskDelete(token, event) {
+    const { user } = await authenticate(token);
+    const taskId = String(event.task_id == null ? '' : event.task_id).trim();
+    const existing = taskId ? await store.getTask(user._id, taskId) : null;
+    if (!existing || existing.status === 'deleted') throw new CloudError('MTASK_NOT_FOUND', '任务不存在或不属于当前账号');
+    if (existing.status === 'running' || existing.status === 'claimed' || existing.status === 'waiting_approval') {
+      throw new CloudError('MTASK_NOT_DELETABLE', '任务执行中，请先取消再删除');
+    }
+    if (typeof store.deleteTask === 'function') await store.deleteTask(taskId);
+    else await store.updateTask(taskId, { status: 'deleted', updated_at_ms: now() });
+    return { deleted: true, task_id: taskId };
+  }
+  function publicApproval(syncId, payload, updatedAtMs) {
+    return {
+      approval_id: syncId,
+      title: String(payload.title || '待审批操作').slice(0, 160),
+      detail: String(payload.detail || '').slice(0, 2000),
+      task_id: String(payload.task_id || ''),
+      conversation_sync_id: String(payload.conversation_sync_id || ''),
+      status: String(payload.status || 'pending'),
+      feedback: String(payload.feedback || ''),
+      created_at_ms: Number(payload.created_at_ms) || Number(updatedAtMs) || 0,
+      decided_at_ms: Number(payload.decided_at_ms) || 0,
+      source: 'desktop'
+    };
+  }
+  async function mapprovalList(token, event) {
+    const { user } = await authenticate(token);
+    const items = await store.msyncPull(user._id, ['approval'], 0);
+    const conv = String((event && event.conversation_sync_id) || '').trim();
+    const list = items.map((item) => {
+      let payload = {};
+      try { payload = JSON.parse(item.payload || '{}'); } catch (error) { payload = {}; }
+      return publicApproval(item.sync_id, payload, item.updated_at_ms);
+    }).filter((a) => !conv || a.conversation_sync_id === conv)
+      .sort((a, b) => {
+        const rank = (x) => (x.status === 'pending' ? 0 : 1);
+        return rank(a) - rank(b) || b.created_at_ms - a.created_at_ms;
+      });
+    return { items: list, server_time_ms: now() };
+  }
+  async function mapprovalDecide(token, event) {
+    const { user } = await authenticate(token);
+    const approvalId = String(event.approval_id == null ? '' : event.approval_id).trim().slice(0, 128);
+    const decision = String(event.decision || '').trim();
+    if (!['once', 'session', 'reject'].includes(decision)) throw new CloudError('MAPPROVAL_DECISION_INVALID', '审批决定无效');
+    const feedback = String(event.feedback == null ? '' : event.feedback).trim().slice(0, 200);
+    const existing = approvalId ? await msyncGetPayload(user._id, 'approval', approvalId) : null;
+    if (!existing) throw new CloudError('MAPPROVAL_NOT_FOUND', '审批项不存在或尚未同步');
+    if (String(existing.payload.status || 'pending') !== 'pending') {
+      throw new CloudError('MAPPROVAL_DECIDED', '这条审批已经处理过了');
+    }
+    const status = decision === 'once' ? 'approved_once' : decision === 'session' ? 'approved_session' : 'rejected';
+    const payload = Object.assign({}, existing.payload, {
+      status, feedback, decided_at_ms: now(), decided_via: 'mini'
+    });
+    await msyncWritePayload(user._id, 'approval', approvalId, payload, false);
+    return { approval: publicApproval(approvalId, payload, payload.decided_at_ms) };
+  }
+
   const RELAY_BOX = /^[0-9a-f]{32}$/;
+  // 旧帧 sid 为 8–32 位 hex；远程 MCP 帧用 mcp+hex 前缀区分，总长不超过 32。
+  const RELAY_SID = /^(?:[0-9a-f]{8,32}|mcp[0-9a-f]{4,29})$/;
   const RELAY_SIDES = new Set(['h', 'c']);
   const RELAY_TTL_MS = 10 * 60 * 1000;
   function relayBox(value) {
@@ -760,7 +1034,7 @@ function createService(deps) {
     const data = requireString(event.data, 'data', 700 * 1024);
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new CloudError('RELAY_DATA_INVALID', '中继帧编码无效');
     const sid = String(event.sid == null ? '' : event.sid).trim();
-    if (sid && !/^[0-9a-f]{8,32}$/.test(sid)) throw new CloudError('RELAY_SID_INVALID', '中继会话标识无效');
+    if (sid && !RELAY_SID.test(sid)) throw new CloudError('RELAY_SID_INVALID', '中继会话标识无效');
     const seq = Math.max(0, Number(event.seq) || 0);
     const ts = now();
     const expireAt = ts + RELAY_TTL_MS;
@@ -812,6 +1086,240 @@ function createService(deps) {
     }
     return { alive: true, peer_online: peerOnline, server_time_ms: ts };
   }
+  const ROUTE_HASH = /^[0-9a-f]{64}$/;
+  const ROUTE_BOX = /^[0-9a-f]{32}$/;
+  function routeHashOf(value) {
+    const hash = String(value == null ? '' : value).trim().toLowerCase();
+    if (!ROUTE_HASH.test(hash)) throw new CloudError('MCP_ROUTE_HASH_INVALID', '远程 MCP 路由标识无效');
+    return hash;
+  }
+  function routeBoxOf(value) {
+    const box = String(value == null ? '' : value).trim().toLowerCase();
+    if (!ROUTE_BOX.test(box)) throw new CloudError('MCP_ROUTE_BOX_INVALID', '远程 MCP 信箱标识无效');
+    return box;
+  }
+  function routeAssistantOf(value, required) {
+    const name = String(value == null ? '' : value).trim();
+    if (!name && !required) return '';
+    if (!name || name.length > 48 || /[\u0000-\u001f\u007f]/.test(name)) {
+      throw new CloudError('MCP_ROUTE_ASSISTANT_INVALID', '助理名称无效');
+    }
+    return name;
+  }
+  async function mcpRouteRegister(event) {
+    const routeHash = routeHashOf(event.route_hash);
+    const box = routeBoxOf(event.box);
+    const bound = event.bound === true;
+    const assistant = routeAssistantOf(event.assistant, bound);
+    const expiresRaw = Number(event.expires != null ? event.expires : event.expires_ms);
+    if (!bound && (!Number.isFinite(expiresRaw) || expiresRaw <= now())) {
+      throw new CloudError('MCP_ROUTE_EXPIRED', '远程 MCP 路由有效期无效');
+    }
+    const existing = await store.getMcpRoute(routeHash);
+    if (existing && existing.box !== box) throw new CloudError('MCP_ROUTE_CONFLICT', '远程 MCP 路由已存在');
+    const isBound = bound || Boolean(existing && existing.bound === true);
+    const doc = {
+      kind: 'mcp_route',
+      route_hash: routeHash,
+      box,
+      bound: isBound,
+      assistant: assistant || (existing && existing.assistant) || '',
+      expires_at_ms: isBound ? 0 : Math.floor(expiresRaw),
+      created_at_ms: existing ? Number(existing.created_at_ms) || now() : now(),
+      updated_at_ms: now()
+    };
+    await store.saveMcpRoute(doc);
+    return { registered: true, bound: isBound, expires_at_ms: doc.expires_at_ms };
+  }
+  async function mcpRouteBind(event) {
+    const routeHash = routeHashOf(event.route_hash);
+    const box = routeBoxOf(event.box);
+    const assistant = routeAssistantOf(event.assistant, true);
+    const existing = await store.getMcpRoute(routeHash);
+    if (!existing || existing.box !== box) throw new CloudError('MCP_ROUTE_NOT_FOUND', '远程 MCP 路由不存在');
+    if (existing.bound !== true && Number(existing.expires_at_ms) <= now()) {
+      throw new CloudError('MCP_ROUTE_EXPIRED', '远程 MCP 邀请已过期');
+    }
+    await store.saveMcpRoute({
+      ...existing,
+      kind: 'mcp_route',
+      bound: true,
+      assistant,
+      expires_at_ms: 0,
+      updated_at_ms: now()
+    });
+    return { bound: true, assistant };
+  }
+  async function mcpRouteRevoke(event) {
+    const routeHash = routeHashOf(event.route_hash);
+    const box = routeBoxOf(event.box);
+    const existing = await store.getMcpRoute(routeHash);
+    if (!existing) return { revoked: false };
+    if (existing.box !== box) throw new CloudError('MCP_ROUTE_FORBIDDEN', '远程 MCP 路由校验失败');
+    await store.deleteMcpRoute(routeHash);
+    return { revoked: true };
+  }
+  async function lookupMcpRoute(token) {
+    if (!token) throw new CloudError('MCP_UNAUTHORIZED', '缺少远程 MCP 连接令牌', 401);
+    const routeHash = sha256Hex(token);
+    const route = await store.getMcpRoute(routeHash);
+    if (!route) throw new CloudError('MCP_UNAUTHORIZED', '远程 MCP 连接未注册或已撤销', 401);
+    if (route.bound !== true && Number(route.expires_at_ms) <= now()) {
+      try { await store.deleteMcpRoute(routeHash); } catch (error) { /* best effort */ }
+      throw new CloudError('MCP_UNAUTHORIZED', '远程 MCP 连接已过期', 401);
+    }
+    return route;
+  }
+  async function mcpForwardTool(route, name, args) {
+    const sid = 'mcp' + random(8);
+    const reqId = random(12);
+    const ts = now();
+    const data = Buffer.from(JSON.stringify({ req_id: reqId, name, arguments: args }), 'utf8').toString('base64');
+    const frameId = await store.relayPut({
+      kind: 'frame', box: route.box, from: 'c', sid, seq: 1, data,
+      created_at_ms: ts, expire_at_ms: ts + RELAY_TTL_MS, acked: false
+    });
+    const waitMs = name === 'pair' ? mcpPairWaitMs : mcpCallWaitMs;
+    // Poll deadline uses wall-clock so injected fixed test clocks do not hang the wait loop.
+    const deadline = Date.now() + waitMs;
+    let peerOnline = false;
+    while (true) {
+      const tick = now();
+      await store.relayCleanup(tick);
+      const online = await store.relayPresence(route.box, 'c', tick, 60000);
+      if (online) peerOnline = true;
+      const docs = await store.relayPoll(route.box, 'c', tick);
+      const consumed = [];
+      for (const doc of docs) {
+        if ((doc.sid || '') !== sid) {
+          // 清理上一次超时调用遗留的桌面回帧，避免占满 32 帧窗口。
+          if (Number(doc.created_at_ms) && tick - Number(doc.created_at_ms) > 16000) consumed.push(doc._id);
+          continue;
+        }
+        consumed.push(doc._id);
+        let parsed = null;
+        try {
+          parsed = JSON.parse(Buffer.from(String(doc.data || ''), 'base64').toString('utf8'));
+        } catch (error) { parsed = null; }
+        if (parsed && parsed.req_id === reqId) {
+          if (consumed.length) await store.relayAck(route.box, consumed);
+          if (parsed.error != null) {
+            return { content: [{ type: 'text', text: String(parsed.error) }], isError: true };
+          }
+          const text = parsed.result === undefined ? '' : JSON.stringify(parsed.result);
+          return { content: [{ type: 'text', text }], isError: false };
+        }
+      }
+      if (consumed.length) await store.relayAck(route.box, consumed);
+      if (Date.now() >= deadline) break;
+      await sleep(Math.min(200, Math.max(0, deadline - Date.now())));
+    }
+    if (name === 'pair') {
+      return {
+        content: [{ type: 'text', text: '已发出连接请求，请在研伴界面点允许后重试 pair' }],
+        isError: true
+      };
+    }
+    // 非 pair 请求桌面未取走时撤回，避免桌面稍后上线执行过期指令。
+    try { await store.relayAck(route.box, [frameId]); } catch (error) { /* best effort */ }
+    return {
+      content: [{
+        type: 'text',
+        text: peerOnline ? '等待研伴执行超时，请确认研伴正在运行后重试' : '桌面端不在线，请确认研伴已运行后重试'
+      }],
+      isError: true
+    };
+  }
+  function mcpRpcError(id, code, message) {
+    return { jsonrpc: '2.0', id: id === undefined ? null : id, error: { code, message } };
+  }
+  function mcpResponse(statusCode, payload, extraHeaders) {
+    const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(extraHeaders || {}) };
+    return { statusCode, headers, body: payload === null ? '' : JSON.stringify(payload) };
+  }
+  async function mcpHttp(request) {
+    const method = String((request && request.method) || 'POST').toUpperCase();
+    if (method !== 'POST') {
+      return { statusCode: 405, headers: { allow: 'POST', 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(mcpRpcError(null, -32000, 'Method not allowed')) };
+    }
+    const query = (request && request.query) || {};
+    const token = String((request && request.token) || query.t || '').trim();
+    let route;
+    try {
+      route = await lookupMcpRoute(token);
+    } catch (error) {
+      if (error instanceof CloudError) return mcpResponse(error.status || 401, mcpRpcError(null, -32001, error.message));
+      return mcpResponse(401, mcpRpcError(null, -32001, '远程 MCP 连接校验失败'));
+    }
+    if (request && request.parseError) return mcpResponse(400, mcpRpcError(null, -32700, 'Parse error'));
+    const body = request && request.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return mcpResponse(400, mcpRpcError(null, -32600, 'Invalid Request'));
+    }
+    const id = body.id;
+    const rpcMethod = typeof body.method === 'string' ? body.method : '';
+    if (body.jsonrpc !== '2.0' || !rpcMethod) {
+      return mcpResponse(200, mcpRpcError(id === undefined ? null : id, -32600, 'Invalid Request'));
+    }
+    if (id === undefined || rpcMethod.startsWith('notifications/')) {
+      return { statusCode: 202, headers: { 'cache-control': 'no-store' }, body: '' };
+    }
+    const params = body.params && typeof body.params === 'object' ? body.params : {};
+    if (rpcMethod === 'initialize') {
+      const requested = params.protocolVersion;
+      const version = mcp.PROTOCOL_VERSIONS.includes(requested) ? requested : mcp.PROTOCOL_VERSIONS[mcp.PROTOCOL_VERSIONS.length - 1];
+      const result = {
+        protocolVersion: version,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: mcp.SERVER_NAME, version: mcp.SERVER_VERSION }
+      };
+      return mcpResponse(200, { jsonrpc: '2.0', id, result }, { 'mcp-session-id': random(16) });
+    }
+    if (rpcMethod === 'ping') return mcpResponse(200, { jsonrpc: '2.0', id, result: {} });
+    if (rpcMethod === 'tools/list') return mcpResponse(200, { jsonrpc: '2.0', id, result: { tools: mcp.tools() } });
+    if (rpcMethod === 'tools/call') {
+      const name = typeof params.name === 'string' ? params.name : '';
+      const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : {};
+      if (!mcp.toolNames().includes(name)) {
+        return mcpResponse(200, { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: '未知工具' }], isError: true } });
+      }
+      if (route.bound !== true && name !== 'pair') {
+        return mcpResponse(200, {
+          jsonrpc: '2.0', id,
+          result: {
+            content: [{ type: 'text', text: '尚未完成配对，请先在连接器调用 pair 输入 8 位配对码与助理名称，并在研伴界面点「允许」' }],
+            isError: true
+          }
+        });
+      }
+      const result = await mcpForwardTool(route, name, args);
+      return mcpResponse(200, { jsonrpc: '2.0', id, result });
+    }
+    return mcpResponse(200, mcpRpcError(id, -32601, 'Method not found'));
+  }
+  async function mcpHttpAction(event) {
+    const method = String(event.http_method || event.httpMethod || 'POST').toUpperCase();
+    const token = String(event.token || '').trim();
+    let rpcBody = null;
+    let parseError = false;
+    const rpc = event.rpc;
+    if (typeof rpc === 'string') {
+      const trimmed = rpc.trim();
+      if (trimmed) {
+        try { rpcBody = JSON.parse(trimmed); } catch (error) { parseError = true; }
+      }
+    } else if (rpc && typeof rpc === 'object') {
+      rpcBody = rpc;
+    }
+    const result = await mcpHttp({
+      method,
+      token,
+      query: token ? { t: token } : {},
+      body: rpcBody,
+      parseError
+    });
+    return { status: result.statusCode, body: result.body };
+  }
   async function handle(event, context) {
     try {
       const action = String(event.action || '').trim();
@@ -843,15 +1351,32 @@ function createService(deps) {
         case 'msync_push': data = await msyncPush(bearer, event); break;
         case 'msync_pull': data = await msyncPull(bearer, event); break;
         case 'mtask_create': data = await mtaskCreate(bearer, event); break;
-        case 'mtask_list': data = await mtaskList(bearer); break;
+        case 'mtask_list': data = await mtaskList(bearer, event); break;
         case 'mtask_poll': data = await mtaskPoll(bearer, event); break;
         case 'mtask_update': data = await mtaskUpdate(bearer, event); break;
+        case 'mproject_save': data = await mprojectSave(bearer, event); break;
+        case 'mproject_delete': data = await mprojectDelete(bearer, event); break;
+        case 'mconversation_followup': data = await mconversationFollowup(bearer, event); break;
+        case 'mtask_cancel': data = await mtaskCancel(bearer, event); break;
+        case 'mtask_retry': data = await mtaskRetry(bearer, event); break;
+        case 'martifact_favorite': data = await martifactFavorite(bearer, event); break;
+        case 'mdevice_list': data = await mdeviceList(bearer); break;
+        case 'msettings_get': data = await msettingsGet(bearer); break;
+        case 'msettings_save': data = await msettingsSave(bearer, event); break;
+        case 'mtask_edit': data = await mtaskEdit(bearer, event); break;
+        case 'mtask_delete': data = await mtaskDelete(bearer, event); break;
+        case 'mapproval_list': data = await mapprovalList(bearer, event); break;
+        case 'mapproval_decide': data = await mapprovalDecide(bearer, event); break;
         case 'wechat_login': data = await wechatLogin(event); break;
         case 'relay_ping': data = await relayPing(event); break;
         case 'relay_put': data = await relayPut(event); break;
         case 'relay_poll': data = await relayPoll(event); break;
         case 'relay_ack': data = await relayAck(event); break;
         case 'relay_claim': data = await relayClaim(event); break;
+        case 'mcp_route_register': data = await mcpRouteRegister(event); break;
+        case 'mcp_route_bind': data = await mcpRouteBind(event); break;
+        case 'mcp_route_revoke': data = await mcpRouteRevoke(event); break;
+        case 'mcp_http': data = await mcpHttpAction(event); break;
         default: throw new CloudError('UNKNOWN_ACTION', '未知操作：' + action);
       }
       if (action === 'usage_upload') return { ok: true, accepted: data.accepted, duplicates: data.duplicates, data };
@@ -862,7 +1387,7 @@ function createService(deps) {
     }
   }
 
-  return { handle, publicUser };
+  return { handle, publicUser, mcpHttp };
 }
 
 module.exports = { createService, validateSyncItem, validateMsyncItem, publicUser, SYNC_FIELDS, MSYNC_KINDS };

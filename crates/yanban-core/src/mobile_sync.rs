@@ -86,6 +86,20 @@ pub struct Mtask {
     pub finished_at_ms: u64,
     #[serde(default)]
     pub device: String,
+    /// 手机选的模型："channel|model" 或纯 model_id，空=桌面默认（TASK142）。
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub conversation_sync_id: String,
+    /// "task" | "followup"（追问原对话）。
+    #[serde(default)]
+    pub task_kind: String,
+    #[serde(default)]
+    pub thinking: String,
+    #[serde(default)]
+    pub permission: String,
+    #[serde(default)]
+    pub approval_id: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -171,6 +185,11 @@ pub fn conversation_item(thread: &ThreadView) -> MsyncItem {
             "title": task.title,
             "project_sync_id": task.project_id,
             "state": task.state,
+            "model": task.model,
+            "channel_id": task.channel_id,
+            "pinned": task.pinned,
+            "unread": task.unread,
+            "inbox_state": task.inbox_state,
             "created_at_ms": task.created_at_ms,
             "updated_at_ms": task.updated_at_ms,
             "messages": messages
@@ -184,6 +203,40 @@ pub fn conversation_item(thread: &ThreadView) -> MsyncItem {
     }
 }
 
+/// 手机模型选择上行（TASK142）：sync_id 与 payload.model_id 均为
+/// "channel|model"，桌面领取任务时据此选通道与模型；不含任何密钥。
+pub fn model_item(channel_id: &str, channel_name: &str, model_id: &str, model_name: &str, updated_at_ms: u64) -> MsyncItem {
+    let sync_id = format!("{channel_id}|{model_id}");
+    let payload = json!({
+        "model_id": sync_id,
+        "name": if model_name.trim().is_empty() { model_id } else { model_name },
+        "channel_id": channel_id,
+        "channel_name": channel_name
+    });
+    MsyncItem::new("model", sync_id, payload.to_string(), updated_at_ms)
+}
+
+/// 待审批上报（TASK142）：手机经 mapproval_decide 写回同一记录，
+/// 桌面 msync_pull(kinds=["approval"]) 读回直批结果。
+pub fn approval_item(
+    request_id: &str,
+    title: &str,
+    detail: &str,
+    task_id: &str,
+    conversation_sync_id: &str,
+    created_at_ms: u64,
+) -> MsyncItem {
+    let payload = json!({
+        "title": title,
+        "detail": detail,
+        "task_id": task_id,
+        "conversation_sync_id": conversation_sync_id,
+        "status": "pending",
+        "created_at_ms": created_at_ms
+    });
+    MsyncItem::new("approval", request_id, payload.to_string(), created_at_ms)
+}
+
 pub fn artifact_item(artifact: &ArtifactView) -> MsyncItem {
     let latest = artifact.versions.iter().max_by_key(|version| version.version);
     let raw = latest.map(|version| version.content.as_str()).unwrap_or("");
@@ -193,6 +246,7 @@ pub fn artifact_item(artifact: &ArtifactView) -> MsyncItem {
         let payload = json!({
             "title": artifact.title,
             "type": artifact.kind,
+            "favorite": artifact.star,
             "version": latest.map(|version| version.version).unwrap_or(0),
             "content": content,
             "truncated": truncated,
@@ -238,6 +292,8 @@ mod tests {
             depth: 0,
             pinned: false,
             archived: false,
+            inbox_state: String::new(),
+            snoozed_until_ms: 0,
             verdict: None,
             acceptance_for: None,
             team_run: None,
@@ -380,10 +436,21 @@ mod tests {
         let payload: Value = serde_json::from_str(&item.payload).unwrap();
         assert_eq!(payload["name"], "示例项目");
         assert!(payload.get("instructions").is_none());
-        let device = device_item("local-desktop", "本机", "Windows x86_64", "1.3.9", 99);
+        let device = device_item("local-desktop", "本机", "Windows x86_64", "1.3.10", 99);
         let payload: Value = serde_json::from_str(&device.payload).unwrap();
-        assert_eq!(payload["app_version"], "1.3.9");
+        assert_eq!(payload["app_version"], "1.3.10");
         assert_eq!(payload["last_seen_ms"], 99);
+        let model = model_item("magpie:codearts", "CodeArts", "deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash", 42);
+        assert_eq!(model.kind, "model");
+        assert_eq!(model.sync_id, "magpie:codearts|deepseek-v4.1-flash-1017");
+        let payload: Value = serde_json::from_str(&model.payload).unwrap();
+        assert_eq!(payload["model_id"], "magpie:codearts|deepseek-v4.1-flash-1017");
+        assert_eq!(payload["name"], "DeepSeek V4.1 Flash");
+        let approval = approval_item("req-1", "写文件确认", "将写入 a.txt", "7", "task-7", 99);
+        assert_eq!(approval.kind, "approval");
+        let payload: Value = serde_json::from_str(&approval.payload).unwrap();
+        assert_eq!(payload["status"], "pending");
+        assert_eq!(payload["conversation_sync_id"], "task-7");
         for key in payload.as_object().unwrap().keys() {
             let lower = key.to_lowercase();
             for marker in ["password", "token", "secret", "api_key", "apikey", "credential", "openid", "private_key", "authorization"] {

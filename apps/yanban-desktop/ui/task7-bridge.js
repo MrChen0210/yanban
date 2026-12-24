@@ -142,8 +142,8 @@
       const connected = row.connected === true;
       const disabled = pluginOn ? '' : ' disabled style="opacity:.45"';
       const action = connected
-        ? '<button class="wb-btn-dark" data-ext-try="' + id + '"' + disabled + '>立即试用</button>'
-        : '<button class="wb-btn-outline" data-ext-install="' + id + '"' + disabled + '>安装 ' + icon('<path d="M7 17 17 7M9 7h8v8"/>', 14) + '</button>';
+        ? '<button class="wb-btn-dark btn btn-primary" data-ext-try="' + id + '"' + disabled + '>立即试用</button>'
+        : '<button class="wb-btn-outline btn btn-secondary" data-ext-install="' + id + '"' + disabled + '>安装 ' + icon('<path d="M7 17 17 7M9 7h8v8"/>', 14) + '</button>';
       const desc = connected
         ? ('扩展心跳正常' + (row.tab_title ? ' · 当前标签页：' + escHtml(row.tab_title) : ''))
         : '安装此扩展程序，连接到 ' + name + ' 浏览器（仅心跳到达后显示已安装）';
@@ -205,19 +205,19 @@
       let html = stepHtml(1, 'done', '扩展包已准备到本机',
         '<p>下一步在浏览器里选中这个文件夹（第 3 步用），先不用打开它。</p>' +
         '<div class="t19-install-path">' + escHtml(path) + '</div>' +
-        '<div class="t19-step-btns"><button class="t19-step-btn" data-guide="copy-path">复制这个路径</button></div>');
+        '<div class="t19-step-btns"><button class="t19-step-btn btn btn-secondary" data-guide="copy-path">复制这个路径</button></div>');
       if (info.source_available === false) {
         html += '<div class="t19-warn">提醒：扩展源码目录不可用，这个路径里可能没有完整文件。如果第 3 步加载时报错，说明这版安装包没带上扩展，请更新研伴后再试，或先用内置浏览器。</div>';
       }
       html += stepHtml(2, opened === true ? 'done' : 'on', '打开 ' + guide.name + ' 的扩展管理页',
         opened === true
-          ? '<p>已经帮你打开了，切到 ' + guide.name + ' 窗口继续第 3 步。</p><div class="t19-step-btns"><button class="t19-step-btn" data-guide="open-page">没看到？再打开一次</button></div>'
+          ? '<p>已经帮你打开了，切到 ' + guide.name + ' 窗口继续第 3 步。</p><div class="t19-step-btns"><button class="t19-step-btn btn btn-secondary" data-guide="open-page">没看到？再打开一次</button></div>'
           : opened === false
             ? '<p>没能自动打开（可能没找到 ' + guide.name + '，或它被系统拦下了）。请自己打开 ' + guide.name + '，在地址栏输入下面这串地址回车：</p>' +
               '<div class="t19-install-path">' + escHtml(guide.url) + '</div>' +
-              '<div class="t19-step-btns"><button class="t19-step-btn primary" data-guide="open-page">再试一次自动打开</button><button class="t19-step-btn" data-guide="copy-url">复制地址</button></div>'
+              '<div class="t19-step-btns"><button class="t19-step-btn primary btn btn-primary" data-guide="open-page">再试一次自动打开</button><button class="t19-step-btn btn btn-secondary" data-guide="copy-url">复制地址</button></div>'
             : '<p>点下面按钮，研伴会打开 ' + guide.name + ' 的扩展管理页，然后你切过去操作。</p>' +
-              '<div class="t19-step-btns"><button class="t19-step-btn primary" data-guide="open-page">打开扩展管理页</button></div>');
+              '<div class="t19-step-btns"><button class="t19-step-btn primary btn btn-primary" data-guide="open-page">打开扩展管理页</button></div>');
       html += stepHtml(3, connected ? 'done' : (opened === null ? '' : 'on'), '在扩展管理页里加载',
         '<p>' + guide.dev + '；然后' + guide.load + '，在弹出的文件夹选择框里选中第 1 步那个文件夹（可以把复制好的路径粘贴到选择框的路径栏）。列表里出现「研伴」扩展就装上了。</p>');
       if (connected) {
@@ -226,7 +226,7 @@
         html += '<div class="t19-wait"><span class="t19-wait-dot"></span><span>正在等扩展连上来…装好后这里会自动变成已安装（已等 ' + waitSeconds + ' 秒）</span></div>';
         if (waitSeconds >= 90) {
           html += '<div class="t19-warn">等了这么久还没连上，逐项检查：① ' + guide.name + ' 是否开着、扩展列表里有没有「研伴」且开关打开；② 第 3 步选的文件夹对不对（要选第 1 步的路径本身）；③ 公司/学校电脑可能被策略禁止装扩展，这种情况装不了，只能用内置浏览器；④ 防火墙是否拦了本机连接。改完不用重来，扩展连上后这里会自动更新。</div>' +
-            '<div class="t19-step-btns"><button class="t19-step-btn" data-guide="open-page">重新打开扩展管理页</button><button class="t19-step-btn" data-guide="log">打开日志排查</button></div>';
+            '<div class="t19-step-btns"><button class="t19-step-btn btn btn-secondary" data-guide="open-page">重新打开扩展管理页</button><button class="t19-step-btn btn btn-secondary" data-guide="log">打开日志排查</button></div>';
         }
       }
       body.innerHTML = html;
@@ -472,7 +472,7 @@
     const desc = [device.kind_label || device.kind, device.platform, paired ? '配对于 ' + paired : '', seen ? '最近活动 ' + seen : '']
       .filter(Boolean).join(' · ');
     const action = device.can_disconnect
-      ? '<button class="wb-btn-outline" data-device-disconnect="' + escHtml(device.id) + '">断开</button>'
+      ? '<button class="wb-btn-outline btn btn-secondary" data-device-disconnect="' + escHtml(device.id) + '">断开</button>'
       : '<span class="wb-desc">当前设备</span>';
     return '<div class="wb-row" data-device-row="' + escHtml(device.id) + '"><div><div class="wb-label">' +
       escHtml(device.name || '未命名设备') + (isLocal ? ' <span class="ext-installed">本机</span>' : '') +

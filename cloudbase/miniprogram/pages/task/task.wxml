@@ -1,0 +1,66 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="loading-box"><view class="loading-spinner"></view><text>正在加载任务…</text></view>
+  <view wx:elif="{{error}}" class="state-box">
+    <view class="state-tile state-tile-warn">!</view>
+    <view class="state-title">暂时无法查看任务</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" hover-class="btn-hover" bindtap="load">重试</button>
+  </view>
+  <block wx:elif="{{task}}">
+    <view class="hero">
+      <view class="row">
+        <view class="hero-title" style="flex:1;margin-bottom:0">{{task.title}}</view>
+        <text class="tag {{task.status_class}}">{{task.status_label}}</text>
+      </view>
+      <view class="hero-desc" style="margin-top:14rpx">创建于 {{task.created_text}} · 更新于 {{task.updated_text}}<text wx:if="{{task.model}}"> · 模型 {{task.model}}</text><text wx:if="{{task.device}}"> · 设备 {{task.device}}</text></view>
+    </view>
+    <approval-card wx:for="{{approvals}}" wx:key="approval_id" approval="{{item}}" bind:decided="onApprovalDecided" />
+    <view wx:if="{{task.status === 'waiting_approval' && !approvals.length}}" class="confirm-pill">? 待你确认，审批卡同步后出现在这里</view>
+    <view class="section-title"><text>任务内容</text></view>
+    <view class="card"><view class="pre-wrap item-desc">{{task.content || '（无内容）'}}</view></view>
+    <block wx:if="{{task.steps.length}}">
+      <view class="section-title"><text>执行步骤</text></view>
+      <view class="card">
+        <view class="step-flow" style="margin-top:0">
+          <view class="step-item" wx:for="{{task.steps}}" wx:key="label">
+            <view class="step-dot step-dot-{{item.status}}"></view>
+            <text class="step-label">{{item.label}}</text>
+            <view class="step-spin" wx:if="{{item.status === 'running'}}"></view>
+            <view class="step-detail" wx:if="{{item.detail}}">{{item.detail}}</view>
+          </view>
+        </view>
+      </view>
+    </block>
+    <view class="section-title"><text>执行结果</text></view>
+    <view class="card">
+      <view wx:if="{{task.result}}" class="pre-wrap" style="font-size:29rpx;line-height:1.8">{{task.result}}</view>
+      <view wx:elif="{{task.status === 'pending'}}" class="item-desc">排队中，等待桌面研伴领取。桌面离线时任务将排队，上线后自动执行。</view>
+      <view wx:elif="{{task.status === 'claimed' || task.status === 'running'}}" class="item-desc">桌面研伴正在执行，完成后结果会自动出现在这里。</view>
+      <view wx:elif="{{task.status === 'waiting_approval'}}" class="item-desc">桌面已暂停，等待你审批后继续。</view>
+      <view wx:elif="{{task.status === 'cancelled'}}" class="item-desc">任务已取消，可以点下方重试重新派发。</view>
+      <view wx:else class="item-desc">暂无结果。</view>
+    </view>
+    <view class="action-row">
+      <view class="action-btn" wx:if="{{task.result}}" bindtap="copyResult">复制结果</view>
+      <view class="action-btn action-btn-line" wx:if="{{task.can_edit}}" bindtap="openEdit">编辑排队任务</view>
+      <view class="action-btn" wx:if="{{task.can_cancel}}" bindtap="cancelTask">取消任务</view>
+      <view class="action-btn action-btn-primary" wx:if="{{task.can_retry}}" bindtap="retryTask">重试</view>
+      <view class="action-btn action-btn-danger" wx:if="{{task.can_delete}}" bindtap="deleteTask">删除</view>
+    </view>
+  </block>
+
+  <block wx:if="{{editOpen}}">
+    <view class="sheet-mask" bindtap="closeEdit"></view>
+    <view class="sheet">
+      <view class="sheet-grab"></view>
+      <view class="sheet-title">编辑排队任务</view>
+      <view class="sheet-sub">桌面还没领取，改完仍按原顺序排队执行。</view>
+      <view class="field-label">任务标题</view>
+      <input class="input" data-field="editTitle" value="{{editTitle}}" bindinput="onEditInput" maxlength="120" />
+      <view class="field-label">任务内容</view>
+      <textarea class="textarea" data-field="editContent" value="{{editContent}}" bindinput="onEditInput" maxlength="8000" style="min-height:200rpx" />
+      <button class="btn-primary" hover-class="btn-hover" bindtap="saveEdit">保存修改</button>
+      <button class="btn-outline" hover-class="btn-hover" bindtap="closeEdit">取消</button>
+    </view>
+  </block>
+</view>

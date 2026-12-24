@@ -58,6 +58,9 @@ pub struct TaskSummary {
     pub depth: u8,
     pub pinned: bool,
     pub archived: bool,
+    /// 收件箱：""=活跃 / "snoozed"=稍后 / "settled"=已处理。
+    pub inbox_state: String,
+    pub snoozed_until_ms: u64,
     pub verdict: Option<Verdict>,
     pub acceptance_for: Option<u64>,
     pub team_run: Option<crate::teams::TeamRun>,
@@ -162,6 +165,8 @@ struct TaskData {
     finished_at_ms: Option<u64>,
     pinned: bool,
     archived_at_ms: Option<u64>,
+    inbox_state: String,
+    snoozed_until_ms: u64,
     schedule_id: Option<String>,
     system_prompt: String,
     team_run: Option<crate::teams::TeamRun>,
@@ -854,6 +859,48 @@ impl DesktopSession {
         })
     }
 
+    /// 收件箱三分（TASK142）：settle=已处理 / snooze=稍后（默认明天此时）/
+    /// unsnooze、unsettle=回到活跃。归档仍走 archive()。
+    pub fn inbox_action(&self, id: u64, action: &str, snoozed_until_ms: u64) -> Result<Snapshot, String> {
+        self.with_mut(|session| {
+            let task = session.data.iter_mut().find(|task| task.id == id).ok_or("找不到这项任务")?;
+            match action {
+                "settle" => { task.inbox_state = "settled".into(); task.snoozed_until_ms = 0; task.unread = false; }
+                "snooze" => {
+                    task.inbox_state = "snoozed".into();
+                    task.snoozed_until_ms = if snoozed_until_ms > now_ms() { snoozed_until_ms } else { now_ms() + 24 * 60 * 60 * 1000 };
+                }
+                "unsnooze" | "unsettle" | "activate" => { task.inbox_state = String::new(); task.snoozed_until_ms = 0; }
+                _ => return Err("收件箱操作无效".into()),
+            }
+            session.touch(id);
+            Ok(session.snapshot())
+        })
+    }
+
+    /// 手机端项目新建/改名合并（TASK142）：以云端 updated_at_ms 为准，
+    /// 只在云端更新时覆盖本地名称/描述，保留本地指令；不存在则按原 id 建。
+    /// 返回是否实际改动了本地。
+    pub fn project_apply_remote(&self, id: &str, name: &str, description: &str, updated_at_ms: u64) -> Result<bool, String> {
+        if id.is_empty() || id == "default-project" || name.trim().is_empty() { return Ok(false); }
+        self.with_mut(|session| {
+            if let Some(project) = session.recent.projects.iter_mut().find(|project| project.id == id) {
+                if updated_at_ms <= project.updated_at_ms { return Ok(false); }
+                project.name = name.trim().to_string();
+                project.description = description.trim().to_string();
+                project.updated_at_ms = updated_at_ms;
+                session.recent.revision += 1;
+                return Ok(true);
+            }
+            session.recent.projects.push(crate::recent::RecentProject {
+                id: id.to_string(), name: name.trim().to_string(), description: description.trim().to_string(),
+                instructions: String::new(), created_at_ms: updated_at_ms, updated_at_ms,
+            });
+            session.recent.revision += 1;
+            Ok(true)
+        })
+    }
+
     pub fn delete(&self, id: u64) -> Result<Snapshot, String> {
         self.with_mut(|session| {
             if session.data.iter().any(|t|t.team_run.as_ref().is_some_and(|r|t.id==id || r.member_task_ids.contains(&id))) { return Err("专家团任务保留整组追溯关系，暂不支持单独删除；可归档已完成任务".into()); }
@@ -907,7 +954,7 @@ impl DesktopSession {
         if message_index>=d.messages.len(){return Err("分支位置无效".into());}
         let next=s.scheduler.submit(&a.channel_id,&a.model,now_ms());s.scheduler.pause(next)?;
         d.id=next;d.title=format!("{} · 分支",d.display_title());d.title_override=None;d.messages.truncate(message_index+1);
-        d.generation=Default::default();d.context=Default::default();d.failure=None;d.team_run=None;d.schedule_id=None;d.pinned=false;d.archived_at_ms=None;d.created_at_ms=now_ms();d.updated_at_ms=now_ms();d.revision=1;d.started_at_ms=None;d.finished_at_ms=None;
+        d.generation=Default::default();d.context=Default::default();d.failure=None;d.team_run=None;d.schedule_id=None;d.pinned=false;d.archived_at_ms=None;d.inbox_state=String::new();d.snoozed_until_ms=0;d.created_at_ms=now_ms();d.updated_at_ms=now_ms();d.revision=1;d.started_at_ms=None;d.finished_at_ms=None;
         d.messages.push(Message{reasoning:String::new(),role:"system".into(),text:format!("从会话#{id}第{}条消息创建分支",message_index+1),input_text:String::new(),attachments:vec![],created_at_ms:now_ms(),index:d.messages.len()});
         s.data.push(d);s.current=Some(next);Ok(s.snapshot())
     })}
@@ -1152,6 +1199,8 @@ impl Session {
                 finished_at_ms: task.finished_at_ms,
                 pinned: task.pinned,
                 archived_at_ms: task.archived_at_ms,
+                inbox_state: task.inbox_state,
+                snoozed_until_ms: task.snoozed_until_ms,
                 schedule_id: task.schedule_id,
                 system_prompt: task.system_prompt,
                 team_run: task.team_run,
@@ -1210,6 +1259,8 @@ impl Session {
                 acceptance_for: agent.acceptance_for,
                 pinned: data.pinned,
                 archived_at_ms: data.archived_at_ms,
+                inbox_state: data.inbox_state.clone(),
+                snoozed_until_ms: data.snoozed_until_ms,
                 title_override: data.title_override.clone(),
                 schedule_id: data.schedule_id.clone(),
                 system_prompt: data.system_prompt.clone(),
@@ -1345,6 +1396,8 @@ impl Session {
                     finished_at_ms: None,
                     pinned: false,
                     archived_at_ms: None,
+                    inbox_state: String::new(),
+                    snoozed_until_ms: 0,
                     schedule_id: request.schedule_id.clone(),
                     system_prompt: request.extra_context.clone(),
                     team_run: None,
@@ -1424,6 +1477,8 @@ impl Session {
             finished_at_ms: None,
             pinned: false,
             archived_at_ms: None,
+            inbox_state: String::new(),
+            snoozed_until_ms: 0,
             schedule_id: None,
             system_prompt: request.extra_context,
             team_run: None,
@@ -1637,6 +1692,8 @@ fn summary(data: &TaskData, agent: &AgentTask) -> TaskSummary {
         depth: agent.depth,
         pinned: data.pinned,
         archived: data.archived_at_ms.is_some(),
+        inbox_state: data.inbox_state.clone(),
+        snoozed_until_ms: data.snoozed_until_ms,
         verdict: agent.verdict.clone(),
         acceptance_for: agent.acceptance_for,
         team_run: data.team_run.clone(),
@@ -2085,6 +2142,8 @@ mod tests {
                 finished_at_ms: Some(index),
                 pinned: false,
                 archived_at_ms: None,
+                inbox_state: String::new(),
+                snoozed_until_ms: 0,
                 schedule_id: None,
                 system_prompt: String::new(),
                 team_run: None,
@@ -2151,6 +2210,30 @@ mod tests {
         assert_eq!(visible_ids(&session.pin(a,true).unwrap()), vec![a,b]);
         assert_eq!(visible_ids(&session.pin(a,false).unwrap()), vec![b,a]);
         drop(session); assert_eq!(DesktopSession::open(dir.clone()).unwrap().snapshot().unwrap().recent.state.preferences,p);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn inbox_settle_snooze_activate_persist_and_remote_project_merge() {
+        let dir = temp_dir(); let session = DesktopSession::open(dir.clone()).unwrap();
+        let id = recent_task(&session, "inbox");
+        let snap = session.inbox_action(id, "snooze", crate::task6::now_ms() + 3600_000).unwrap();
+        let task = snap.tasks.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(task.inbox_state, "snoozed"); assert!(task.snoozed_until_ms > 0);
+        let snap = session.inbox_action(id, "settle", 0).unwrap();
+        let task = snap.tasks.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(task.inbox_state, "settled"); assert_eq!(task.snoozed_until_ms, 0); assert!(!task.unread);
+        assert!(session.inbox_action(id, "bogus", 0).is_err());
+        drop(session);
+        let session = DesktopSession::open(dir.clone()).unwrap();
+        assert_eq!(session.thread(id).unwrap().task.inbox_state, "settled");
+        let snap = session.inbox_action(id, "activate", 0).unwrap();
+        assert_eq!(snap.tasks.iter().find(|t| t.id == id).unwrap().inbox_state, "");
+        // 手机新建 + 改名合并：云端更新才覆盖，旧时间不覆盖。
+        assert!(session.project_apply_remote("mini-abc", "手机项目", "说明", 1000).unwrap());
+        assert!(!session.project_apply_remote("mini-abc", "旧名", "", 500).unwrap());
+        assert!(session.project_apply_remote("mini-abc", "手机改名", "新说明", 2000).unwrap());
+        let project = session.project("mini-abc").unwrap().unwrap();
+        assert_eq!(project.name, "手机改名"); assert_eq!(project.updated_at_ms, 2000);
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]

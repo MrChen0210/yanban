@@ -98,12 +98,12 @@
     <div class="kn-inner">
       <div class="kn-head">
         <h1>知识库</h1>
-        <button class="kn-btn" id="knAddFolder">添加文件夹</button>
-        <button class="kn-btn" id="knUpload">上传文档</button>
-        <button class="kn-btn" id="knAddItem">添加条目</button>
-        <button class="kn-btn primary" id="knOrganize">立即整理</button>
-        <button class="kn-btn" id="knReports">整理报告</button>
-        <button class="kn-btn" id="knConflicts">待确认冲突 <span id="knConflictBadge">0</span></button>
+        <button class="kn-btn btn btn-secondary" id="knAddFolder">添加文件夹</button>
+        <button class="kn-btn btn btn-secondary" id="knUpload">上传文档</button>
+        <button class="kn-btn btn btn-secondary" id="knAddItem">添加条目</button>
+        <button class="kn-btn primary btn btn-primary" id="knOrganize">立即整理</button>
+        <button class="kn-btn btn btn-secondary" id="knReports">整理报告</button>
+        <button class="kn-btn btn btn-secondary" id="knConflicts">待确认冲突 <span id="knConflictBadge">0</span></button>
       </div>
       <div class="kn-status" id="knStatus">正在读取本地知识库…</div>
       <div class="kn-toolbar">
@@ -223,7 +223,7 @@
     const schedule = esc(status.organize_time || '03:00');
     node.innerHTML += `
       <div class="kn-rowline"><span>对话自动收录</span><button class="kn-switch ${status.auto_ingest ? 'on' : ''}" id="knAutoIngest" aria-label="对话自动收录开关"></button><span class="kn-desc">${auto}；关闭后不再从新对话抽取记忆</span></div>
-      <div class="kn-rowline"><span>每日自动整理</span><input class="kn-time" id="knOrganizeTime" value="${schedule}" aria-label="每日整理时间"><button class="kn-btn" id="knSaveTime">保存时间</button><span class="kn-desc">默认凌晨自动整理，设置会保存在本机</span></div>
+      <div class="kn-rowline"><span>每日自动整理</span><input class="kn-time" id="knOrganizeTime" value="${schedule}" aria-label="每日整理时间"><button class="kn-btn btn btn-secondary" id="knSaveTime">保存时间</button><span class="kn-desc">默认凌晨自动整理，设置会保存在本机</span></div>
       <div class="kn-rowline"><span>语义搜索模型</span><span class="kn-desc">下载后可按意思搜索；没下载前只用全文搜索</span></div>
       <div class="kn-embed" id="knEmbed"></div>`;
     const switchNode = $('#knAutoIngest');
@@ -254,8 +254,8 @@
       <span class="kn-folder" data-embed="${esc(model.id)}">
         <b title="${esc(model.path)}">${esc(model.name)}</b>
         <span>${esc(model.size_label)} · ${model.downloaded ? '已下载' : '未下载'}</span>
-        <button class="kn-btn" data-embed-download="${esc(model.id)}">${model.downloaded ? '重新下载' : '下载'}</button>
-        ${model.downloaded ? `<button class="kn-btn danger" data-embed-delete="${esc(model.id)}">删除</button>` : ''}
+        <button class="kn-btn btn btn-secondary" data-embed-download="${esc(model.id)}">${model.downloaded ? '重新下载' : '下载'}</button>
+        ${model.downloaded ? `<button class="kn-btn danger btn btn-danger-soft" data-embed-delete="${esc(model.id)}">删除</button>` : ''}
       </span>`).join('');
     $$('[data-embed-download]', root).forEach((button) => button.onclick = async () => {
       const id = button.dataset.embedDownload;
@@ -319,7 +319,7 @@
           <div class="kn-item-meta">来源：${esc(item.source || '本地知识库')}${item.path ? ' · ' + esc(item.path) : ''} · 更新 ${esc(timeText(item.updated_at_ms))}${item.kind === 'memory' ? ' · 层级 ' + esc(item.level === 'project' ? '项目' : '用户') : ''}</div>
           <div class="kn-item-snippet">${esc(item.snippet)}</div>
         </div>
-        <div class="kn-item-actions"><button class="kn-btn danger" data-item-delete="${esc(item.item_id)}">删除</button></div>
+        <div class="kn-item-actions"><button class="kn-btn danger btn btn-danger-soft" data-item-delete="${esc(item.item_id)}">删除</button></div>
       </div>`).join('') + abnormal.map((file) => `
       <div class="kn-item">
         <div class="kn-item-main">
@@ -367,7 +367,7 @@
     openModal('添加关注文件夹', `
       <p class="kn-sub">填写本机文件夹的完整路径。放入 Word、Excel、PDF、PPT 或文本文件会自动收录；图片里的文字暂时识别不了，会如实标注；删除或修改文件会同步更新，不会删改原文件。</p>
       <div class="kn-field"><label>文件夹路径</label><input id="knFolderPath" placeholder="例如：D:\\资料\\项目文档"></div>
-      <div class="kn-actions"><button class="kn-btn" id="knCancel">取消</button><button class="kn-btn primary" id="knFolderSave">添加并收录</button></div>`);
+      <div class="kn-actions"><button class="kn-btn btn btn-secondary" id="knCancel">取消</button><button class="kn-btn primary btn btn-primary" id="knFolderSave">添加并收录</button></div>`);
     $('#knCancel').onclick = closeModal;
     $('#knFolderSave').onclick = async () => {
       const path = $('#knFolderPath').value.trim();
@@ -413,7 +413,7 @@
       <div class="kn-field"><label>内容</label><textarea id="knItemContent" placeholder="写入要长期保留的知识或约定"></textarea></div>
       <div class="kn-field"><label>层级</label><select id="knItemLevel"><option value="user">用户级（所有对话可用）</option><option value="project">项目级（指定项目可用）</option></select></div>
       <div class="kn-field"><label>项目 ID（项目级时填写）</label><input id="knItemProject" placeholder="例如：project-1"></div>
-      <div class="kn-actions"><button class="kn-btn" id="knCancel">取消</button><button class="kn-btn primary" id="knItemSave">保存</button></div>`);
+      <div class="kn-actions"><button class="kn-btn btn btn-secondary" id="knCancel">取消</button><button class="kn-btn primary btn btn-primary" id="knItemSave">保存</button></div>`);
     $('#knCancel').onclick = closeModal;
     $('#knItemSave').onclick = async () => {
       try {
@@ -445,8 +445,8 @@
           <div class="kn-conflict-new">新事实：${esc(item.new_content)}</div>
           <div class="kn-conflict-meta">来源：${esc(item.source)} · 层级：${esc(item.level === 'project' ? '项目' : '用户')} · ${esc(timeText(item.created_at_ms))}</div>
           <div class="kn-conflict-actions">
-            <button class="kn-btn" data-conflict-old="${item.id}">保留旧</button>
-            <button class="kn-btn primary" data-conflict-new="${item.id}">保留新</button>
+            <button class="kn-btn btn btn-secondary" data-conflict-old="${item.id}">保留旧</button>
+            <button class="kn-btn primary btn btn-primary" data-conflict-new="${item.id}">保留新</button>
           </div>
         </div>`).join('') : '<div class="kn-empty">没有待确认冲突。</div>', true);
       $$('[data-conflict-old]').forEach((button) => button.onclick = async () => {
@@ -506,7 +506,7 @@
             <div class="kn-item-meta">来源：${esc(item.source || '本地知识库')}${item.path ? ' · ' + esc(item.path) : ''}</div>
             <div class="kn-item-snippet">${esc(item.snippet)}</div>
           </div>
-          <div class="kn-item-actions"><button class="kn-btn primary" data-pick-item="${esc(item.item_id)}">引用</button></div>
+          <div class="kn-item-actions"><button class="kn-btn primary btn btn-primary" data-pick-item="${esc(item.item_id)}">引用</button></div>
         </div>`).join('') : '<div class="kn-empty">知识库为空，请先添加资料。</div>', true);
       $$('[data-pick-item]').forEach((button) => button.onclick = () => {
         window.__yanbanLibraryIds.add(button.dataset.pickItem);

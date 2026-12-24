@@ -165,6 +165,9 @@ function createCloudStore(db, cloud) {
         updated_at_ms: Number(doc.updated_at_ms) || 0
       }));
     },
+    async msyncGet(userId, kind, syncId) {
+      return one(memories.where({ user_id: userId, kind: 'msync', sync_kind: kind, sync_id: syncId }));
+    },
     async saveTask(doc) {
       const { _id, ...rest } = doc;
       await memories.doc(_id).set(rest);
@@ -202,6 +205,9 @@ function createCloudStore(db, cloud) {
     },
     async updateTask(taskId, patch) {
       await memories.doc(taskId).update(patch);
+    },
+    async deleteTask(taskId) {
+      await memories.doc(taskId).remove();
     },
     async code2session(code) {
       const appid = process.env.WECHAT_APPID;
@@ -254,6 +260,19 @@ function createCloudStore(db, cloud) {
     },
     async relayCleanup(nowMs) {
       try { await relayFrames.where({ expire_at_ms: _.lte(nowMs) }).remove(); } catch (error) { /* best effort */ }
+    },
+    async getMcpRoute(routeHash) {
+      try {
+        const doc = docData(await memories.doc(routeHash).get());
+        return doc && doc.kind === 'mcp_route' ? doc : null;
+      } catch (error) { return null; }
+    },
+    async saveMcpRoute(doc) {
+      const { _id, ...rest } = doc;
+      await memories.doc(doc.route_hash).set(rest);
+    },
+    async deleteMcpRoute(routeHash) {
+      try { await memories.doc(routeHash).remove(); } catch (error) { /* already gone */ }
     },
     async createMiniProgramCode(scene) {
       const appid = process.env.WECHAT_APPID;

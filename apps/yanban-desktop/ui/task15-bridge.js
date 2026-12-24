@@ -247,12 +247,12 @@
         '<div><h3 style="margin:0 0 4px">研伴</h3><p class="preferences-description" id="task15AboutVersion">版本 ' + escape(current) + ' · ' + escape(lastStatus ? lastStatus.channel : 'stable') + ' 通道</p></div></div>' +
         '<div class="wb-card">' +
         '<div class="wb-row"><div><div class="wb-label">检查更新</div><div class="wb-desc" id="task15AboutUpdateResult">通过 GitHub 官方通道检查是否有新版本。</div></div>' +
-        '<div class="wb-ctrl"><button class="wb-btn-outline" data-task15="check-update">检查更新</button></div></div>' +
+        '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-task15="check-update">检查更新</button></div></div>' +
         '<div class="wb-row"><div><div class="wb-label">当前版本</div><div class="wb-desc">构建时注入的真实版本号，不写死。</div></div><div class="wb-ctrl"><span class="sm-value">' + escape(current) + '</span></div></div>' +
         '</div></div>' +
         '<div class="sm-section"><div class="wb-cap">帮助与支持</div><div class="wb-card">' +
-        '<div class="wb-row"><div><div class="wb-label">帮助中心</div><div class="wb-desc">打开随安装包打包的离线帮助页，覆盖主要功能入口。</div></div><div class="wb-ctrl"><button class="wb-btn-outline" data-task15="open-help">打开</button></div></div>' +
-        '<div class="wb-row"><div><div class="wb-label">联系支持</div><div class="wb-desc">生成诊断包（日志脱敏 + 版本 + 系统信息）并打开反馈渠道，由你确认后发送。</div></div><div class="wb-ctrl"><button class="wb-btn-outline" data-task15="diagnostics">生成诊断包</button></div></div>' +
+        '<div class="wb-row"><div><div class="wb-label">帮助中心</div><div class="wb-desc">打开随安装包打包的离线帮助页，覆盖主要功能入口。</div></div><div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-task15="open-help">打开</button></div></div>' +
+        '<div class="wb-row"><div><div class="wb-label">联系支持</div><div class="wb-desc">生成诊断包（日志脱敏 + 版本 + 系统信息）并打开反馈渠道，由你确认后发送。</div></div><div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-task15="diagnostics">生成诊断包</button></div></div>' +
         '<div class="wb-desc" id="task15DiagResult"></div>' +
         '</div></div>';
     }
@@ -260,8 +260,8 @@
       return '<div class="sm-section"><h3>获取帮助</h3>' +
         '<p class="preferences-description">帮助中心为本地打包文档，断网也可查看。遇到问题时先生成诊断包，再通过反馈渠道发送给支持团队。</p>' +
         '<div class="wb-card">' +
-        '<div class="wb-row"><div><div class="wb-label">帮助中心</div><div class="wb-desc">对话、项目、插件、定时任务、资料库、设置、托盘与更新说明。</div></div><div class="wb-ctrl"><button class="wb-btn-outline" data-task15="open-help">打开帮助中心</button></div></div>' +
-        '<div class="wb-row"><div><div class="wb-label">联系支持</div><div class="wb-desc">诊断包只在本机生成，不会自动上传；打开反馈页后由你确认发送。</div></div><div class="wb-ctrl"><button class="wb-btn-outline" data-task15="diagnostics">生成诊断包</button></div></div>' +
+        '<div class="wb-row"><div><div class="wb-label">帮助中心</div><div class="wb-desc">对话、项目、插件、定时任务、资料库、设置、托盘与更新说明。</div></div><div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-task15="open-help">打开帮助中心</button></div></div>' +
+        '<div class="wb-row"><div><div class="wb-label">联系支持</div><div class="wb-desc">诊断包只在本机生成，不会自动上传；打开反馈页后由你确认发送。</div></div><div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-task15="diagnostics">生成诊断包</button></div></div>' +
         '<div class="wb-desc" id="task15DiagResult"></div>' +
         '</div></div>';
     }
@@ -347,7 +347,7 @@
           const bundle = await invoke('support_diagnostics');
           if (diag) {
             diag.innerHTML = '诊断包已生成：<code>' + escape(bundle.path) + '</code>（不会自动上传）。' +
-              ' <button class="wb-btn-outline" data-task15="reveal-diagnostics">在文件夹中显示</button>';
+              ' <button class="wb-btn-outline btn btn-secondary" data-task15="reveal-diagnostics">在文件夹中显示</button>';
             diag.dataset.path = bundle.path;
           }
           invoke('open_feedback').catch((error) => toast(String(error)));
@@ -404,8 +404,8 @@
       '<div class="close-choice-head"><span class="close-choice-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="4" y="5" width="16" height="12" rx="2.5"/><path d="M9 21h6M12 17v4"/></svg></span>' +
       '<div><h2 id="closeChoiceTitle">关闭研伴？</h2><p>选择最小化到托盘，任务与配对连接将继续在后台运行；也可以直接退出研伴。</p></div></div>' +
       '<label class="close-choice-remember"><input type="checkbox" id="closeChoiceRemember"><span>以后都按此选择，不再询问</span></label>' +
-      '<div class="close-choice-actions"><button type="button" class="close-choice-secondary" id="closeChoiceQuit">直接关闭</button>' +
-      '<button type="button" class="close-choice-primary" id="closeChoiceTray">最小化到托盘</button></div></div>';
+      '<div class="close-choice-actions"><button type="button" class="close-choice-secondary btn btn-secondary" id="closeChoiceQuit">直接关闭</button>' +
+      '<button type="button" class="close-choice-primary btn btn-primary" id="closeChoiceTray">最小化到托盘</button></div></div>';
     document.body.appendChild(overlay);
 
     function hide() {

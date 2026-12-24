@@ -1,24 +1,59 @@
-<view class="page">
-  <view class="hero">
-    <view class="hero-title">产物</view>
-    <view class="hero-desc">桌面研伴生成的文档、表格、图表等产物会同步到这里，可只读查看文本内容。</view>
-  </view>
-
+<view class="page {{batchMode ? 'page-with-batch' : ''}}">
   <block wx:if="{{!loggedIn}}">
-    <view class="card empty">登录并与桌面研伴同步后，这里会显示产物列表。</view>
-    <button class="btn-primary" bindtap="goLogin">去登录</button>
-  </block>
-
-  <block wx:else>
-    <view wx:if="{{error}}" class="error-box">{{error}}</view>
-    <view wx:if="{{loading}}" class="empty">正在加载产物…</view>
-    <view wx:elif="{{!artifacts.length}}" class="card empty">还没有同步到产物。在桌面研伴生成产物并登录同一账号后会自动同步。</view>
-    <view class="card" wx:for="{{artifacts}}" wx:key="sync_id" data-sync-id="{{item.sync_id}}" bindtap="openArtifact">
-      <view class="row">
-        <view class="item-title">{{item.title}}</view>
-        <text class="tag">{{item.type_label}}</text>
-      </view>
-      <view class="muted" style="margin-top:10rpx">版本 v{{item.version}} · 更新于 {{item.updated_text}}<text wx:if="{{item.truncated}}"> · 内容已截断</text></view>
+    <view class="state-box">
+      <view class="state-tile">物</view>
+      <view class="state-title">登录后查看产物</view>
+      <view class="state-desc">登录并与桌面研伴同步后，这里会显示文档、表格、图表等产物。</view>
+      <button class="btn-primary" hover-class="btn-hover" bindtap="goLogin">去登录</button>
     </view>
   </block>
+  <block wx:else>
+    <view class="topbar">
+      <view>
+        <view class="topbar-title">产物</view>
+        <view class="topbar-sub">桌面生成 · 手机预览、收藏、分享</view>
+      </view>
+      <view class="action-btn action-btn-line" bindtap="toggleBatch">{{batchMode ? '取消多选' : '多选'}}</view>
+    </view>
+    <view class="search-bar">
+      <input class="search-input" placeholder="搜索产物标题或内容" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
+      <text wx:if="{{keyword}}" class="search-clear" bindtap="clearSearch">×</text>
+    </view>
+    <view class="chip-row">
+      <view class="chip {{filter === 'all' ? 'chip-active' : ''}}" data-filter="all" bindtap="setFilter">全部</view>
+      <view class="chip {{filter === 'favorite' ? 'chip-active' : ''}}" data-filter="favorite" bindtap="setFilter">★ 已收藏</view>
+    </view>
+    <view wx:if="{{error}}" class="error-box">{{error}}</view>
+    <view wx:if="{{loading}}" class="loading-box"><view class="loading-spinner"></view><text>正在加载产物…</text></view>
+    <view wx:elif="{{!artifacts.length}}" class="state-box">
+      <view class="state-tile">物</view>
+      <view class="state-title">{{keyword || filter === 'favorite' ? '没有符合条件的产物' : '还没有同步到产物'}}</view>
+      <view class="state-desc">{{filter === 'favorite' ? '点产物右侧的星标即可收藏。' : '在桌面研伴生成产物并登录同一账号后，会自动同步到这里。'}}</view>
+    </view>
+    <view class="list-card" wx:for="{{artifacts}}" wx:key="sync_id">
+      <view class="list-row">
+        <view class="select-box {{selected[item.sync_id] ? 'select-box-on' : ''}}" wx:if="{{batchMode}}" data-sync-id="{{item.sync_id}}" bindtap="toggleSelect">{{selected[item.sync_id] ? '✓' : ''}}</view>
+        <view class="list-tile" data-sync-id="{{item.sync_id}}" bindtap="openArtifact">{{item.tile}}</view>
+        <view class="list-main" data-sync-id="{{item.sync_id}}" bindtap="openArtifact">
+          <view class="list-title">{{item.title}}</view>
+          <view class="list-desc" wx:if="{{item.preview}}">{{item.preview}}</view>
+          <view class="list-meta">{{item.type_label}} · v{{item.version}} · {{item.updated_text}}<text wx:if="{{item.truncated}}"> · 已截断</text></view>
+        </view>
+        <view class="fav-star {{item.favorite ? 'fav-star-on' : ''}}" wx:if="{{!batchMode}}" data-sync-id="{{item.sync_id}}" bindtap="toggleFavorite">{{item.favorite ? '★' : '☆'}}</view>
+      </view>
+    </view>
+    <view class="notice" wx:if="{{artifacts.length && !batchMode}}">保存说明：小程序不能把任意文件直接存到手机，可用「多选 → 保存」复制文本，或分享给好友；完整文件在桌面研伴导出。</view>
+  </block>
+
+  <view class="batch-bar" wx:if="{{batchMode}}">
+    <text class="batch-count">已选 {{selectedCount}}</text>
+    <button class="batch-btn" disabled="{{!selectedCount}}" bindtap="batchFavorite" hover-class="btn-hover">收藏</button>
+    <button class="batch-btn" disabled="{{!selectedCount}}" open-type="share" hover-class="btn-hover">分享</button>
+    <button class="batch-btn batch-btn-primary" disabled="{{!selectedCount}}" bindtap="batchSave" hover-class="btn-hover">保存</button>
+    <button class="batch-btn batch-btn-danger" disabled="{{!selectedCount}}" bindtap="batchDelete" hover-class="btn-hover">删除</button>
+  </view>
+  <view class="undo-bar" wx:if="{{undo}}">
+    <text class="undo-text">{{undo.text}}</text>
+    <text class="undo-btn" bindtap="onUndoTap">撤销</text>
+  </view>
 </view>

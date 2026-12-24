@@ -50,7 +50,9 @@
     '.t20-chip-pending{opacity:.65}.t20-chip-failed{background:#fdecec;color:#9b1c1c}',
     '.t20-gen{align-self:flex-start;font-size:13px;color:#7f7f7f;margin:6px 0}',
     '.t20-dispatch{align-self:flex-start;background:#eef3fa;border-radius:12px;padding:9px 14px;font-size:13.5px;margin:6px 0;display:flex;gap:10px;align-items:center}',
-    '.send-btn.t20-pause{background:#191919!important;color:#fff!important}',
+    '.send-btn.t20-pause{background:#171717!important;color:#fafafa!important}',
+    '.t20-row-title.unread{font-weight:700}',
+    '.t20-inbox-note{font-size:12.5px;color:#8a8a8a;margin:2px 0 10px;padding:0 12px}',
   ].join('\n');
   document.head.appendChild(style);
 
@@ -77,11 +79,21 @@
     const search = $('#t20AllSearch'); if (search) search.focus();
   }
   function closeAll() { page.classList.remove('open'); }
+  // 收件箱分区（TASK142）：置顶 / 活跃 / 运行中 / 稍后 / 已处理。
+  function inboxBucket(t) {
+    if (t.inbox_state === 'settled') return '已处理';
+    if (t.inbox_state === 'snoozed' && (t.snoozed_until_ms || 0) > Date.now()) return '稍后';
+    if (t.pinned) return '置顶';
+    if (['running', 'queued', 'paused'].includes(t.state)) return '运行中';
+    return '活跃';
+  }
   function filtered() {
     let rows = allTasks.slice();
     if (allFilter === 'pinned') rows = rows.filter((t) => t.pinned && !t.archived);
     else if (allFilter === 'unread') rows = rows.filter((t) => t.unread && !t.archived);
-    else if (allFilter === 'running') rows = rows.filter((t) => ['running', 'queued'].includes(t.state));
+    else if (allFilter === 'running') rows = rows.filter((t) => ['running', 'queued'].includes(t.state) && !t.archived);
+    else if (allFilter === 'snoozed') rows = rows.filter((t) => !t.archived && inboxBucket(t) === '稍后');
+    else if (allFilter === 'settled') rows = rows.filter((t) => !t.archived && inboxBucket(t) === '已处理');
     else if (allFilter === 'archived') rows = rows.filter((t) => t.archived);
     else rows = rows.filter((t) => !t.archived);
     if (allQuery) { const q = allQuery.toLowerCase(); rows = rows.filter((t) => String(t.title || '').toLowerCase().includes(q) || initials(t.title).includes(q)); }
@@ -89,7 +101,7 @@
     return rows;
   }
   function groupOf(t) {
-    if (t.pinned && allFilter === 'all') return '置顶';
+    if (allFilter === 'all') return inboxBucket(t);
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const ms = t.updated_at_ms || t.created_at_ms || 0;
     if (ms >= today.getTime()) return '今天';
@@ -100,24 +112,26 @@
   }
   function renderAll() {
     const counts = { all: allTasks.filter((t) => !t.archived).length, pinned: allTasks.filter((t) => t.pinned && !t.archived).length,
-      unread: allTasks.filter((t) => t.unread && !t.archived).length, running: allTasks.filter((t) => ['running', 'queued'].includes(t.state)).length,
+      unread: allTasks.filter((t) => t.unread && !t.archived).length, running: allTasks.filter((t) => ['running', 'queued'].includes(t.state) && !t.archived).length,
+      snoozed: allTasks.filter((t) => !t.archived && inboxBucket(t) === '稍后').length,
+      settled: allTasks.filter((t) => !t.archived && inboxBucket(t) === '已处理').length,
       archived: allTasks.filter((t) => t.archived).length };
-    const tabs = [['all', '全部'], ['pinned', '置顶'], ['unread', '未读'], ['running', '运行中'], ['archived', '已归档']];
+    const tabs = [['all', '收件箱'], ['pinned', '置顶'], ['unread', '未读'], ['running', '运行中'], ['snoozed', '稍后'], ['settled', '已处理'], ['archived', '已归档']];
     const rows = filtered();
     const groups = [];
     rows.forEach((t) => { const g = groupOf(t); let bucket = groups.find((x) => x.name === g); if (!bucket) { bucket = { name: g, rows: [] }; groups.push(bucket); } bucket.rows.push(t); });
-    const order = ['置顶', '今天', '昨天', '最近 7 天', '最近 30 天', '更早'];
+    const order = ['置顶', '活跃', '运行中', '稍后', '已处理', '今天', '昨天', '最近 7 天', '最近 30 天', '更早'];
     groups.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
-    page.innerHTML = '<div class="t20-all-inner"><div class="t20-all-head"><h1>全部对话</h1><span><button class="t20-btn black" id="t20AllNew">新建对话</button> <button class="t20-btn" id="t20AllClose">关闭</button></span></div><div class="t20-all-bar">' +
+    page.innerHTML = '<div class="t20-all-inner"><div class="t20-all-head"><h1>收件箱</h1><span><button class="t20-btn black btn btn-primary" id="t20AllNew">新建对话</button> <button class="t20-btn btn btn-secondary" id="t20AllClose">关闭</button></span></div><div class="t20-all-bar">' +
       '<input class="t20-all-search" id="t20AllSearch" placeholder="搜索对话（支持拼音首字母）" value="' + esc(allQuery) + '" aria-label="搜索对话">' +
       '<select id="t20AllSort" aria-label="排序"><option value="recent">最近更新</option><option value="title">按标题</option></select></div>' +
       '<div class="t20-tabs" role="tablist">' + tabs.map(([k, label]) => '<button class="t20-tab' + (allFilter === k ? ' on' : '') + '" data-filter="' + k + '" role="tab">' + label + ' ' + counts[k] + '</button>').join('') + '</div>' +
       (rows.length ? groups.map((g) => '<div class="t20-group">' + g.name + '</div><div class="t20-card">' + g.rows.map((t) =>
-        '<div class="t20-row" tabindex="0" data-id="' + t.id + '"><span class="t20-row-main"><span class="t20-row-title">' + esc(t.title || '未命名对话') + '</span>' +
-        (t.model || t.unread || t.pinned ? '<span class="t20-row-sub" style="display:block">' + [t.pinned ? '置顶' : '', t.unread ? '未读' : '', t.model || ''].filter(Boolean).map(esc).join(' · ') + '</span>' : '') + '</span>' +
+        '<div class="t20-row" tabindex="0" data-id="' + t.id + '" data-bucket="' + inboxBucket(t) + '"><span class="t20-row-main"><span class="t20-row-title' + (t.unread ? ' unread' : '') + '">' + esc(t.title || '未命名对话') + '</span>' +
+        '<span class="t20-row-sub" style="display:block">' + [inboxBucket(t), t.state_label || '', t.pinned ? '置顶' : '', t.unread ? '未读' : '', t.model || ''].filter(Boolean).map(esc).join(' · ') + '</span></span>' +
         '<span class="t20-row-meta">' + relTime(t.updated_at_ms || t.created_at_ms || Date.now()) + '</span>' +
         '<button class="t20-row-menu" data-menu="' + t.id + '" aria-label="对话菜单">⋯</button></div>').join('') + '</div>').join('')
-        : '<p style="color:#8a8a8a;padding:32px 12px;text-align:center">没有符合条件的对话。' + (allQuery || allFilter !== 'all' ? ' <button class="t20-btn" id="t20AllClear">清除筛选</button>' : '') + '</p>') + '</div>';
+        : '<p style="color:#8a8a8a;padding:32px 12px;text-align:center">没有符合条件的对话。' + (allQuery || allFilter !== 'all' ? ' <button class="t20-btn btn btn-secondary" id="t20AllClear">清除筛选</button>' : '') + '</p>') + '</div>';
     $('#t20AllSort').value = allSort;
     $('#t20AllSearch').oninput = (e) => { allQuery = e.target.value.trim(); const pos = e.target.selectionStart; renderAll(); const s = $('#t20AllSearch'); s.focus(); s.setSelectionRange(pos, pos); };
     $('#t20AllSort').onchange = (e) => { allSort = e.target.value; renderAll(); };
@@ -128,24 +142,34 @@
     $$('.t20-row', page).forEach((row) => {
       const open = async () => { closeAll(); try { await invoke('select_task', { taskId: Number(row.dataset.id) }); if (window.showView) window.showView('chat'); } catch (e) { toast(String(e)); } };
       row.onclick = (e) => { if (!e.target.closest('[data-menu]')) open(); };
+      row.oncontextmenu = (e) => { e.preventDefault(); rowMenu(row, allTasks.find((t) => String(t.id) === row.dataset.id), e.clientX, e.clientY); };
       row.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
     });
     $$('[data-menu]', page).forEach((btn) => { btn.onclick = (e) => { e.stopPropagation(); rowMenu(btn, allTasks.find((t) => String(t.id) === btn.dataset.menu)); }; });
   }
-  function rowMenu(anchor, task) {
+  function rowMenu(anchor, task, clientX, clientY) {
     $$('.t20-menu').forEach((m) => m.remove());
     if (!task) return;
     const menu = document.createElement('div'); menu.className = 't20-menu';
+    // Settle / Snooze / Archive 三分（TASK142），右键与 ⋯ 共用。
     const items = task.archived ? [['恢复', 'restore'], ['删除', 'delete']]
-      : [[task.pinned ? '取消置顶' : '置顶', 'pin'], ['重命名', 'rename'], ['归档', 'archive'], ['删除', 'delete']];
+      : [
+          ...(task.inbox_state === 'settled' ? [['恢复活跃', 'activate']] : [['已处理', 'settle']]),
+          ...(task.inbox_state === 'snoozed' ? [['取消稍后', 'activate']] : [['稍后处理', 'snooze']]),
+          [task.pinned ? '取消置顶' : '置顶', 'pin'], ['重命名', 'rename'], ['归档', 'archive'], ['删除', 'delete']
+        ];
     menu.innerHTML = items.map(([label, act]) => '<button data-act="' + act + '">' + label + '</button>').join('');
     document.body.appendChild(menu);
     const r = anchor.getBoundingClientRect();
-    menu.style.left = Math.min(window.innerWidth - 190, r.left) + 'px'; menu.style.top = (r.bottom + 4) + 'px';
+    menu.style.left = Math.min(window.innerWidth - 190, clientX != null ? clientX : r.left) + 'px';
+    menu.style.top = ((clientY != null ? clientY : r.bottom) + 4) + 'px';
     menu.onclick = async (e) => {
       const act = e.target.dataset.act; if (!act) return; menu.remove();
       try {
-        if (act === 'pin') await invoke('pin_task', { taskId: task.id, pinned: !task.pinned });
+        if (act === 'settle') { await invoke('inbox_action', { taskId: task.id, action: 'settle' }); toast('已处理'); }
+        else if (act === 'snooze') { await invoke('inbox_action', { taskId: task.id, action: 'snooze', snoozedUntilMs: Date.now() + 24 * 3600e3 }); toast('已移到稍后，明天再看'); }
+        else if (act === 'activate') { await invoke('inbox_action', { taskId: task.id, action: 'activate' }); toast('已恢复活跃'); }
+        else if (act === 'pin') await invoke('pin_task', { taskId: task.id, pinned: !task.pinned });
         else if (act === 'archive') await invoke('archive_task', { taskId: task.id, archived: true });
         else if (act === 'restore') await invoke('archive_task', { taskId: task.id, archived: false });
         else if (act === 'delete') { if (!window.confirm('删除对话「' + task.title + '」？')) return; await invoke('delete_task', { taskId: task.id }); }
@@ -206,7 +230,7 @@
         } else if (act === 'edit') {
           if ($('.t20-edit')) return;
           const box = document.createElement('div'); box.className = 't20-edit';
-          box.innerHTML = '<textarea rows="3" aria-label="编辑消息"></textarea><div class="t20-edit-bar"><span>ⓘ 编辑后将从此处重新开始对话，产物也将回退至此信息前版本</span><span><button class="t20-btn" data-x="cancel">取消</button> <button class="t20-btn black" data-x="send">发送</button></span></div>';
+          box.innerHTML = '<textarea rows="3" aria-label="编辑消息"></textarea><div class="t20-edit-bar"><span>ⓘ 编辑后将从此处重新开始对话，产物也将回退至此信息前版本</span><span><button class="t20-btn btn btn-secondary" data-x="cancel">取消</button> <button class="t20-btn black btn btn-primary" data-x="send">发送</button></span></div>';
           node.after(box); node.style.display = 'none'; bar.style.display = 'none';
           const ta = $('textarea', box); ta.value = original; ta.focus();
           const sendBtn = $('[data-x="send"]', box);
@@ -432,7 +456,7 @@
       let node = $('.t20-dispatch[data-id="' + record.id + '"]');
       if (payload.phase === 'started') {
         node = document.createElement('div'); node.className = 't20-dispatch'; node.dataset.id = record.id;
-        node.innerHTML = '<span>' + esc(record.annotation || '子模型派活中') + '（第 ' + record.depth + ' 层）</span><button class="t20-btn">取消子任务</button>';
+        node.innerHTML = '<span>' + esc(record.annotation || '子模型派活中') + '（第 ' + record.depth + ' 层）</span><button class="t20-btn btn btn-secondary">取消子任务</button>';
         $('button', node).onclick = async () => { try { await invoke('model_dispatch_cancel', { dispatchId: record.id }); toast('已取消子任务'); } catch (e) { toast(String(e)); } };
         chat.appendChild(node);
       } else if (node) {

@@ -1,4 +1,8 @@
 {
   "navigationBarTitleText": "研伴AI助手",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "composer": "/components/composer/composer",
+    "approval-card": "/components/approval-card/approval-card"
+  }
 }

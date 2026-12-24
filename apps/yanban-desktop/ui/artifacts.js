@@ -403,7 +403,7 @@ function renderArtifacts(){
   body.innerHTML='<div class="art-empty"><span class="art-illus">'+ART_ILLUS+'</span>'+
    '<h2>还没有产物</h2>'+
    '<p>在对话里让研伴「把数据做成图表」「整理成一份文档」「写个小工具页面」，生成的东西就会收在这里。也可以先新建一个空白产物。</p>'+
-   '<button class="art-empty-btn" data-art-new-empty>新建产物</button></div>';
+   '<button class="art-empty-btn btn btn-primary" data-art-new-empty>新建产物</button></div>';
   return;
  }
  var list=artFiltered();

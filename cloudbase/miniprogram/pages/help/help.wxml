@@ -1,0 +1,41 @@
+<view class="page">
+  <view class="hero">
+    <view class="hero-title">研伴移动端</view>
+    <view class="hero-desc">研伴是本地优先的 AI 工作伙伴。桌面研伴负责模型调用、项目与对话保存、任务执行；小程序是随身入口，查看同步内容、派发任务、继续追问。</view>
+  </view>
+  <view class="section-title"><text>怎么用</text></view>
+  <view class="card">
+    <view class="item-title">1. 同账号登录</view>
+    <view class="item-desc">桌面研伴和小程序登录同一个研伴账号，项目、对话、产物、设备状态会自动同步。</view>
+  </view>
+  <view class="card">
+    <view class="item-title">2. 手机派任务</view>
+    <view class="item-desc">在「任务」页新建任务，桌面研伴在线且已配置模型时自动领取执行，结果回传手机，可取消、重试、复制。</view>
+  </view>
+  <view class="card">
+    <view class="item-title">3. 对话继续追问</view>
+    <view class="item-desc">打开任意同步对话，在底部输入框追问，桌面研伴接着执行，回复直接出现在对话里。</view>
+  </view>
+  <view class="card">
+    <view class="item-title">4. 首页直接派活与审批</view>
+    <view class="item-desc">首页底部输入栏直接派任务，点场景标签填引导语；桌面请求审批时，审批卡会置顶在首页和任务页，可允许一次、本会话允许或拒绝并附一句话。桌面离线时任务排队，排队消息可编辑、删除。</view>
+  </view>
+  <view class="card">
+    <view class="item-title">5. 扫码登录桌面</view>
+    <view class="item-desc">桌面研伴登录页打开「微信登录」，用小程序「扫码登录」或微信扫一扫确认。</view>
+  </view>
+  <view class="section-title"><text>常见问题</text></view>
+  <view class="card">
+    <view class="item-title">任务一直等待怎么办？</view>
+    <view class="item-desc">确认桌面研伴已打开、登录同一账号并配置了可用模型；离线时任务会排队，上线后自动执行。</view>
+  </view>
+  <view class="card">
+    <view class="item-title">小程序会自己生成 AI 内容吗？</view>
+    <view class="item-desc">不会。所有 AI 执行都在你自己的桌面研伴上完成，小程序只负责派发和查看。</view>
+  </view>
+  <view class="card">
+    <view class="item-title">会同步密码或密钥吗？</view>
+    <view class="item-desc">不会。只同步项目、对话、产物文本、设备基本信息和你保存的设置。</view>
+  </view>
+  <view class="sync-line">研伴AI助手 · 移动端 1.0.7</view>
+</view>

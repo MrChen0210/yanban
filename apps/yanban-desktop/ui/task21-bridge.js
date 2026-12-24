@@ -24,8 +24,8 @@
       bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:14px;z-index:90;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:12px;box-shadow:0 10px 30px rgba(15,35,70,.14);padding:10px 14px;display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ink,#111)';
       bar.innerHTML = '<span>上次有 ' + list.length + ' 个任务中断（' + esc(list[0].title || list[0].task_key) +
         ' · 第 ' + fmt(list[0].step_index) + ' 步 ' + esc(list[0].step_name) + '）</span>' +
-        '<button id="t21ResumeBtn" style="background:#111;color:#fff;border:0;border-radius:8px;padding:6px 12px;cursor:pointer">断点续跑</button>' +
-        '<button id="t21ResumeDismiss" style="background:transparent;border:0;color:var(--sub,#666);cursor:pointer">稍后</button>';
+        '<button id="t21ResumeBtn" class="asst-btn-primary btn btn-primary btn-sm">断点续跑</button>' +
+        '<button id="t21ResumeDismiss" class="text-button btn btn-ghost btn-sm">稍后</button>';
       document.body.appendChild(bar);
       bar.querySelector('#t21ResumeBtn').onclick = async () => {
         for (const cp of list) await invoke('checkpoint_resume', { taskKey: cp.task_key });
@@ -74,9 +74,9 @@
         '<div style="color:var(--sub,#666);font-size:12px;margin-top:2px">' + esc(h.memory.layer_label) +
         ' · 来源 ' + esc(h.memory.source) + ' · ' + new Date(h.memory.updated_at_ms).toLocaleString('zh-CN', { hour12: false }) +
         ' · ' + esc(h.reason) + '</div>' +
-        '<button data-del="' + h.memory.id + '" style="margin-top:4px;background:transparent;border:1px solid var(--border,#ddd);border-radius:7px;padding:2px 10px;cursor:pointer">删除这条</button></div>').join('')
+        '<button data-del="' + h.memory.id + '" class="kn-btn danger btn btn-danger-soft btn-sm" style="margin-top:4px">删除这条</button></div>').join('')
         : '<div style="color:var(--sub,#666)">没有召回记忆</div>') +
-      '<button id="t21RecallClose" style="margin-top:10px;background:#111;color:#fff;border:0;border-radius:8px;padding:6px 14px;cursor:pointer">关闭</button>';
+      '<button id="t21RecallClose" class="asst-btn-primary btn btn-primary" style="margin-top:10px">关闭</button>';
     document.body.appendChild(box);
     box.querySelector('#t21RecallClose').onclick = () => box.remove();
     box.querySelectorAll('[data-del]').forEach((btn) => {

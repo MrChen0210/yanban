@@ -10,12 +10,13 @@ function createMemoryStore() {
   const memories = new Map();
   const shares = new Map();
   const relayFrames = new Map();
+  const mcpRoutes = new Map();
   const msyncs = new Map();
   const tasks = new Map();
   let relaySeq = 0;
   let userSeq = 0;
   return {
-    users, sessions, scenes, emails, memories, shares, relayFrames, msyncs, tasks,
+    users, sessions, scenes, emails, memories, shares, relayFrames, mcpRoutes, msyncs, tasks,
     async code2session(code) {
       if (!code || code === 'invalid-code') throw new Error('invalid code');
       return { openid: 'openid-' + code };
@@ -160,6 +161,9 @@ function createMemoryStore() {
         if (Number(doc.expire_at_ms) <= nowMs) relayFrames.delete(id);
       }
     },
+    async getMcpRoute(routeHash) { return mcpRoutes.get(routeHash) || null; },
+    async saveMcpRoute(doc) { mcpRoutes.set(doc.route_hash, { ...doc }); },
+    async deleteMcpRoute(routeHash) { mcpRoutes.delete(routeHash); },
     async createMiniProgramCode(scene) { return Buffer.from('mini-code-' + scene); }
   };
 }

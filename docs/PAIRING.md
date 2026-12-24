@@ -4,9 +4,8 @@
 
 ## 1. 配对码
 
-- 每次生成使用 15 字节系统 CSPRNG（`getrandom`）随机数据，编码为无填充 Base32，共 24 个字符。
-- 界面按每 4 个字符一组显示（例如 `ABCD-EFGH-IJKL-MNOP-QRST-UVWX`），复制和扫码均为同一内容。
-- 配对码为一次性码，有效期 **3 分钟（180000 毫秒）**。过期、被重新生成或被取消后立即失效。
+- 每次生成使用 8 位系统 CSPRNG 数字配对码（旧版 24 位码已失效），错码 5 次锁定 10 分钟。
+- 配对码为一次性码，有效期 **2 分钟（120000 毫秒）**。过期、被重新生成或被取消后立即失效。
 - 配对码只保存在研伴进程内存中，不写磁盘、不进日志。设置页的 `pairing_status` 不返回配对码本身。
 
 ## 2. 初始密钥
@@ -42,7 +41,7 @@ invite_key = SHA-256("yanban/invite/v1/" + 去连字符大写配对码)
 
 ## 6. MCP 接口
 
-外部助理通过 `yanban-assistant.exe` 或 `yanban-desktop.exe --mcp-assistant` 以标准 MCP stdio 服务接入。可用工具：
+本地助理通过 `yanban-assistant.exe` 或 `yanban-desktop.exe --mcp-assistant` 以标准 MCP stdio 服务接入。云端助理（Dot / ChatGPT 连接器）使用 HTTP 云函数入口的远程 MCP URL：中继地址形如 `https://<域名>/yanbanAuth` 时，桌面推导为 `https://<域名>/yanbanMcp/mcp/<token>`（Streamable HTTP；`yanbanMcp` 为纯 Node HTTP Web 函数，监听 9000，从 `req.url` 提取 token 后以 `{action:'mcp_http', token, rpc, http_method}` 转发到 `yanbanAuth` 事件入口，再把返回的 `{status, body}` 原样回给客户端，转发等待上限 55 秒，上游错误返回 JSON-RPC `-32603`）；自定义中继非 `/yanbanAuth` 形态时回退为 `<中继地址>/mcp/<token>` 并在接入指令中提示。CloudBase 事件入口会剥离 path/query/headers，因此不再依赖事件入口的路径式/查询式触发；`?mcp=1&t=<token>` 与路径提取代码仅保留给本地测试/其他入口兼容。桌面在邀请时生成高熵 token，仅将 `sha256(token)` 与独立远程信箱注册到云端，消息经现有信箱帧转发到桌面，复用同一套 handle / 审批 / 六开关。可用工具：
 
 | 工具 | 作用 |
 |---|---|

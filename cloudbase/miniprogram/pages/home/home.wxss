@@ -1,3 +1,33 @@
-.hero {
+.home-hero {
   margin-top: 8rpx;
+}
+.home-brand-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 24rpx;
+}
+.home-brand-row .brand-tile-sm {
+  margin-right: 20rpx;
+}
+.home-hero .hero-title {
+  margin-bottom: 10rpx;
+}
+.feature-item {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 16rpx;
+}
+.feature-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #171717;
+  margin: 14rpx 18rpx 0 4rpx;
+  flex-shrink: 0;
+}
+.feature-text {
+  flex: 1;
+  font-size: 28rpx;
+  color: #525252;
+  line-height: 1.65;
 }

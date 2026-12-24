@@ -1,0 +1,42 @@
+<view class="page">
+  <view class="search-bar">
+    <input class="search-input" placeholder="搜索对话标题或内容" value="{{keyword}}" bindinput="onSearch" confirm-type="search" />
+    <text wx:if="{{keyword}}" class="search-clear" bindtap="clearSearch">×</text>
+  </view>
+  <view wx:if="{{loading}}" class="loading-box"><view class="loading-spinner"></view><text>正在加载对话…</text></view>
+  <view wx:elif="{{error}}" class="state-box">
+    <view class="state-tile state-tile-warn">!</view>
+    <view class="state-title">加载失败</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" hover-class="btn-hover" bindtap="load">重试</button>
+  </view>
+  <view wx:elif="{{!conversations.length}}" class="state-box">
+    <view class="state-tile">话</view>
+    <view class="state-title">{{keyword ? '没有匹配的对话' : '还没有同步到对话'}}</view>
+    <view class="state-desc">{{keyword ? '换个关键词试试。' : '桌面研伴登录同一账号后，对话会自动同步到这里。'}}</view>
+  </view>
+  <view class="swipe-wrap" wx:for="{{conversations}}" wx:key="sync_id">
+    <view class="swipe-actions">
+      <view class="swipe-act swipe-act-done" data-sync-id="{{item.sync_id}}" bindtap="handleConversation">已处理</view>
+      <view class="swipe-act swipe-act-del" data-sync-id="{{item.sync_id}}" bindtap="deleteConversation">删除</view>
+    </view>
+    <view class="swipe-body" style="transform:translateX({{item.swipeX}}rpx)"
+      data-sync-id="{{item.sync_id}}" bindtap="openConversation" bindlongpress="onLongPress"
+      bindtouchstart="onSwipeStart" bindtouchmove="onSwipeMove" bindtouchend="onSwipeEnd">
+      <view class="list-row">
+        <text class="pin-flag" wx:if="{{item.pinned}}">置顶</text>
+        <view class="list-main">
+          <view class="list-title {{item.unread ? 'title-unread' : ''}}">{{item.title}}</view>
+          <view class="list-desc">{{item.preview}}</view>
+          <view class="list-meta"><text wx:if="{{item.project_name}}">{{item.project_name}} · </text>{{item.message_count}} 条消息 · {{item.updated_text}}<text wx:if="{{item.handled}}"> · 已处理</text></view>
+        </view>
+        <view class="status-mark" wx:if="{{item.unread}}"><view class="mark-unread"></view></view>
+        <text class="chevron" wx:else>›</text>
+      </view>
+    </view>
+  </view>
+  <view class="undo-bar" wx:if="{{undo}}">
+    <text class="undo-text">{{undo.text}}</text>
+    <text class="undo-btn" bindtap="onUndoTap">撤销</text>
+  </view>
+</view>

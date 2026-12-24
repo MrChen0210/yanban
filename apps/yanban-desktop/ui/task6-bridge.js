@@ -298,16 +298,16 @@
     const email = prefs ? (prefs.email || '') : '';
     return '<div class="sm-section"><h3>个人资料</h3>' +
       smRow('照片', '', '<span class="avatar" style="display:inline-flex;width:40px;height:40px;border-radius:9px;background:var(--input);align-items:center;justify-content:center;margin-right:8px">研</span>' +
-        '<button class="sm-btn" data-toast="登录功能接入后可用">更换照片</button>') +
+        '<button class="sm-btn btn btn-secondary" data-toast="登录功能接入后可用">更换照片</button>') +
       smRow('昵称', '', '<input class="sm-input" id="accountNickname" maxlength="60" value="' + escHtml(nickname) + '" placeholder="未设置" aria-label="昵称">') +
       smRow('电子邮件', '', '<input class="sm-input" id="accountEmail" type="email" maxlength="120" value="' + escHtml(email) + '" placeholder="未设置" aria-label="电子邮件">') +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">绑定的账号</div><div class="wb-card">' +
       '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定</div></div>' +
-      '<div class="wb-ctrl"><button class="wb-btn-outline" data-toast="登录功能接入后可用">更换</button></div></div>' +
+      '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-toast="登录功能接入后可用">更换</button></div></div>' +
       '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">未绑定</div></div>' +
-      '<div class="wb-ctrl"><button class="wb-btn-outline" data-toast="登录功能接入后可用">解绑</button>' +
-      '<button class="wb-btn-outline" data-toast="登录功能接入后可用">更换</button></div></div>' +
+      '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-toast="登录功能接入后可用">解绑</button>' +
+      '<button class="wb-btn-outline btn btn-secondary" data-toast="登录功能接入后可用">更换</button></div></div>' +
       '</div></div>';
   };
 
@@ -320,7 +320,7 @@
       wbRowHtml('对话自动入库', '从新对话抽取明确的长期偏好、决定与项目事实，先与本机旧事实比对；冲突会标为待确认，不静默覆盖。', '<button class="wb-switch" id="task6KnAuto" role="switch" aria-checked="true" aria-label="对话自动入库"></button>') +
       '</div>' +
       '<div class="wb-card">' +
-      wbRowHtml('管理本地记忆', '本机记忆库，可导入、编辑、删除。', '<button class="wb-btn-outline mem-import-btn" id="task6MemOpen">管理记忆</button>') +
+      wbRowHtml('管理本地记忆', '本机记忆库，可导入、编辑、删除。', '<button class="wb-btn-outline mem-import-btn btn btn-secondary" id="task6MemOpen">管理记忆</button>') +
       '</div>' +
       '<p class="wb-desc">云端同步：待 CloudBase 接入后启用，本页不显示虚假的已上云状态。</p></div>';
   };
@@ -448,8 +448,8 @@
       '<div class="wb-card">' +
       wbRowHtml('电脑应用操控', '安装成功后，研伴可使用电脑操控能力，你可以随时停止。使用过程中可能会截屏或读取窗口内容，相关权限可在系统设置中收回。', wbSwitchHtml('agentControl', '电脑应用操控')) +
       '<div class="agent-installed">电脑操控插件未接入 · 待接入（本任务提供禁止列表强制拦截层，不伪装已安装版本）</div>' +
-      wbRowHtml('禁止研伴操作的应用', '执行层会强制拒绝列表内应用的操控请求。', '<button class="wb-btn-outline" data-agent-add>添加应用</button>') +
-      '<div class="agent-blocked-add" id="agentBlockedAdd" hidden><input id="agentBlockedName" maxlength="80" placeholder="输入应用名称，例如：微信" aria-label="禁止操作的应用名称"><button class="wb-btn-outline" id="agentBlockedConfirm">添加</button></div>' +
+      wbRowHtml('禁止研伴操作的应用', '执行层会强制拒绝列表内应用的操控请求。', '<button class="wb-btn-outline btn btn-secondary" data-agent-add>添加应用</button>') +
+      '<div class="agent-blocked-add" id="agentBlockedAdd" hidden><input id="agentBlockedName" maxlength="80" placeholder="输入应用名称，例如：微信" aria-label="禁止操作的应用名称"><button class="wb-btn-outline btn btn-secondary" id="agentBlockedConfirm">添加</button></div>' +
       '<div data-agent-blocked>' + agentBlockedHtml() + '</div>' +
       '</div></div>';
   };
@@ -510,18 +510,18 @@
   /* ---------- data management ---------- */
   window.smDataHtml = function () {
     return '<div class="sm-section"><h3>数据管理</h3>' +
-      smRow('备份数据', '将设置、个性化与全部对话导出为压缩包，可自行解压查看。', '<button class="sm-btn" id="task6DataExport">导出数据</button>') +
-      smRow('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger" id="task6DataClear">清空数据</button>') +
+      smRow('备份数据', '将设置、个性化与全部对话导出为压缩包，可自行解压查看。', '<button class="sm-btn btn btn-secondary" id="task6DataExport">导出数据</button>') +
+      smRow('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger btn btn-danger" id="task6DataClear">清空数据</button>') +
       '</div>' +
       '<div class="sm-section"><h3>隐私脱敏</h3>' +
       smRow('发送前脱敏', '所有出站模型请求强制在本机识别并替换密钥、密码、手机号、邮箱、身份证号、银行卡号、护照号、IBAN、出生日期、MAC 地址、序列号与自定义词；原文不出本机，没有关闭开关。', '<span class="sm-value">已强制开启</span>') +
       '<div class="wb-card"><div class="wb-cap">试一试脱敏</div><div class="wb-row"><div style="flex:1"><div class="wb-desc">粘贴一段文字，在本机预览发送前会替换成什么；不发送、不保存。</div>' +
       '<textarea id="redactTryInput" rows="3" style="width:100%;margin-top:8px" placeholder="例如：我的手机 13800138000，密钥 sk-…"></textarea>' +
-      '<div style="margin-top:8px"><button class="sm-btn" id="redactTryBtn">预览脱敏结果</button></div>' +
+      '<div style="margin-top:8px"><button class="sm-btn btn btn-secondary" id="redactTryBtn">预览脱敏结果</button></div>' +
       '<div id="redactTryOut" class="wb-desc" style="margin-top:8px;white-space:pre-wrap;word-break:break-all"></div></div></div></div>' +
       '<div class="wb-card"><div class="wb-cap">自定义脱敏词</div><div class="wb-row"><div style="flex:1"><div class="wb-desc">你自己的词（项目代号、内部名称等）一律替换，一行一个，只存本机。</div>' +
       '<textarea id="redactWordsInput" rows="3" style="width:100%;margin-top:8px" placeholder="一行一个词"></textarea>' +
-      '<div style="margin-top:8px"><button class="sm-btn" id="redactWordsSave">保存自定义词</button></div></div></div></div>' +
+      '<div style="margin-top:8px"><button class="sm-btn btn btn-secondary" id="redactWordsSave">保存自定义词</button></div></div></div></div>' +
       '<div class="wb-card" id="redactionLogCard"><div class="wb-cap">脱敏记录</div><div id="redactionLogList"><div class="wb-row"><div><div class="wb-label">读取中</div><div class="wb-desc">只显示类型、数量和时间。</div></div></div></div></div>' +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">归档任务</div>' +
@@ -624,7 +624,7 @@
       body.innerHTML = '<div class="proj-empty"><span class="proj-illus">' + PROJ_ILLUS + '</span>' +
         '<h2>想要创建项目吗？</h2>' +
         '<p>在一个空间内上传素材、设置自定义指令并整理会话。</p>' +
-        '<button class="proj-empty-btn" data-proj-new>新建项目</button></div>';
+        '<button class="proj-empty-btn btn btn-primary" data-proj-new>新建项目</button></div>';
       return;
     }
     const query = (projState.query || '').trim().toLowerCase();
@@ -636,7 +636,7 @@
       const open = projState.openId === project.id;
       const sessionHtml = open ? '<div class="task6-proj-detail">' +
         '<div class="task6-proj-instructions"><strong>项目指令</strong><p>' + escHtml(project.instructions || '未设置自定义指令') + '</p></div>' +
-        '<div class="task6-proj-session-head"><strong>项目会话（' + sessions.length + '）</strong><button class="wb-btn-outline" data-proj-new-chat="' + project.id + '">在项目中新建会话</button></div>' +
+        '<div class="task6-proj-session-head"><strong>项目会话（' + sessions.length + '）</strong><button class="wb-btn-outline btn btn-secondary" data-proj-new-chat="' + project.id + '">在项目中新建会话</button></div>' +
         (sessions.length ? sessions.map((task) => '<button class="task6-proj-session" data-proj-task="' + task.id + '" data-proj-task-title="' + escHtml(task.title) + '"><span>' + escHtml(task.title) + '</span><small>' + escHtml(task.state_label || task.state) + '</small></button>').join('') : '<div class="task6-proj-empty">暂无会话，点击右上角开始或在最近列表「添加到项目」。</div>') +
         '</div>' : '';
       return '<article class="proj-card' + (open ? ' open' : '') + '" data-proj-card="' + project.id + '" tabindex="0">' +

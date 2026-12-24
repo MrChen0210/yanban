@@ -86,7 +86,7 @@
         '<div class="orch-run-main"><div class="orch-run-title">#' + run.id + ' ' + esc(run.goal) + '</div>' +
         '<div class="orch-run-meta">' + statusPill(run.state) + ' · 成功 ' + run.succeeded + ' / 失败 ' + run.failed +
         (run.running ? ' · 运行中 ' + run.running : '') + ' · ' + timeText(run.created_at_ms) + '</div></div>' +
-        '<div class="wb-ctrl"><button class="wb-btn-outline" data-orch-open="' + run.id + '">' + (active ? '刷新' : '查看') + '</button></div></div>';
+        '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-orch-open="' + run.id + '">' + (active ? '刷新' : '查看') + '</button></div></div>';
     }).join('');
   }
 
@@ -96,7 +96,7 @@
     ).join('');
     const reassign = task.status === 'failed' || task.status === 'blocked'
       ? '<select data-orch-target-select="' + esc(task.id) + '">' + (options || '<option value="">无可用目标</option>') + '</select>' +
-        '<button class="orch-btn ghost" data-orch-reassign="' + esc(task.id) + '">改派</button>'
+        '<button class="orch-btn ghost btn btn-secondary" data-orch-reassign="' + esc(task.id) + '">改派</button>'
       : '';
     const retry = task.status === 'failed'
       ? '<button class="orch-btn danger" data-orch-retry="' + esc(task.id) + '">重试（同指派）</button>'
@@ -138,7 +138,7 @@
     const summary = run.summary;
     const note = summary ? summary.report : (run.state === 'running' ? '编排运行中，尚在等待子任务完成…' : '');
     return '<div><div class="wb-cap-row"><div class="wb-cap">运行 #' + run.id + ' · ' + esc(RUN_LABELS[run.state] || run.state) + '</div>' +
-      '<button class="wb-btn-outline" data-orch-refresh>刷新</button></div>' +
+      '<button class="wb-btn-outline btn btn-secondary" data-orch-refresh>刷新</button></div>' +
       '<div class="wb-card"><div class="wb-label">' + esc(run.goal) + '</div>' +
       '<div class="wb-desc">项目：' + esc(run.project_dir) + ' · ' + (run.is_git ? 'git worktree 隔离' : '非 git 独立子目录') +
       ' · 总控：' + esc((run.planner && run.planner.channel_id) || '') + ' / ' + esc((run.planner && run.planner.model) || '') +

@@ -1,26 +1,36 @@
 .msg {
-  border-radius: 22rpx;
-  padding: 22rpx 24rpx;
-  margin-bottom: 18rpx;
-  border: 1rpx solid #e3eaf5;
+  border-radius: 24rpx;
+  padding: 24rpx 26rpx;
+  margin-bottom: 20rpx;
+  border: 1rpx solid #e5e5e5;
   background: #ffffff;
 }
 .msg-user {
-  background: #EEF3FA;
-  border-color: #dbe5f3;
+  background: #f5f5f5;
+  border-color: #e5e5e5;
+  box-shadow: none;
+}
+.msg-system {
+  background: #fafafa;
+  border-color: #e5e5e5;
+  box-shadow: none;
 }
 .msg-error {
-  background: #fdecea;
-  border-color: #f6c9c4;
+  background: #fdecec;
+  border-color: #f5c2c7;
+  box-shadow: none;
 }
 .msg-role {
-  font-size: 24rpx;
+  font-size: 25rpx;
   font-weight: 600;
-  color: #274B73;
+  color: #171717;
+}
+.msg-error .msg-role {
+  color: #e40014;
 }
 .msg-content {
   margin-top: 12rpx;
-  font-size: 27rpx;
-  line-height: 1.75;
-  color: #1f2a37;
+  font-size: 29rpx;
+  line-height: 1.8;
+  color: #171717;
 }

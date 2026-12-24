@@ -88,7 +88,7 @@
     return '<div class="agent-blocked-list">' + blocklist.map((app) =>
       '<div class="agent-blocked-row" data-t18-blocked="' + app.id + '"><span class="agent-blocked-ico" style="background:#7C8DA6">' + (app.app_name || '?').slice(0, 1) + '</span>' +
       '<span class="agent-blocked-name" title="' + escapeHtml(app.exe_path) + '">' + escapeHtml(app.app_name) + '</span>' +
-      '<button class="wb-btn-outline" data-t18-blocked-remove="' + app.id + '">移除</button></div>').join('') + '</div>';
+      '<button class="wb-btn-outline btn btn-secondary" data-t18-blocked-remove="' + app.id + '">移除</button></div>').join('') + '</div>';
   }
 
   function escapeHtml(value) {
@@ -115,11 +115,11 @@
       '<div class="wb-card">' +
       wbRowHtml('电脑应用操控', '安装成功后，研伴可使用电脑操控能力，你可以随时停止。使用过程中可能会截屏或读取窗口内容。', controlSwitchHtml(controlOn)) +
       '<div class="agent-installed" id="t18ControlVersion">读取内置组件版本…</div>' +
-      '<div class="agent-installed" id="t18PauseNote" hidden>你已接管鼠标键盘，操控暂停。<button class="wb-btn-outline" data-t18-resume>恢复操控</button></div>' +
+      '<div class="agent-installed" id="t18PauseNote" hidden>你已接管鼠标键盘，操控暂停。<button class="wb-btn-outline btn btn-secondary" data-t18-resume>恢复操控</button></div>' +
       '<div class="t18-control-box"><div class="t18-control-label">操控模式</div>' + modeSegHtml(p.agent_control_mode || 'plan_only') + '<div class="agent-installed" id="t18ControlModesNote">四模式会同步到语音界面与对话工具栏；Esc 随时全停。</div></div>' +
       '<div class="t18-control-box" id="t18StreamBox"><div class="t18-control-label">流式状态</div><div class="agent-installed" id="t18StreamStatus" data-t18-stream-status>读取流式状态…</div><div class="agent-installed" id="t18StreamLatency" data-t18-stream-latency></div></div>' +
-      wbRowHtml('禁止研伴操作的应用', '执行层每次操控前校验目标进程路径与窗口标题，命中即拒绝并说明。', '<button class="wb-btn-outline" data-agent-add>添加应用</button><button class="wb-btn-outline" id="t18AddWindow">从运行窗口选择</button>') +
-      '<div class="agent-blocked-add" id="agentBlockedAdd" hidden><input id="agentBlockedName" maxlength="80" placeholder="应用名称" aria-label="禁止操作的应用名称"><input id="agentBlockedPath" maxlength="1024" placeholder="程序完整路径（.exe）" aria-label="应用程序路径"><button class="wb-btn-outline" id="agentBlockedConfirm">添加</button></div>' +
+      wbRowHtml('禁止研伴操作的应用', '执行层每次操控前校验目标进程路径与窗口标题，命中即拒绝并说明。', '<button class="wb-btn-outline btn btn-secondary" data-agent-add>添加应用</button><button class="wb-btn-outline btn btn-secondary" id="t18AddWindow">从运行窗口选择</button>') +
+      '<div class="agent-blocked-add" id="agentBlockedAdd" hidden><input id="agentBlockedName" maxlength="80" placeholder="应用名称" aria-label="禁止操作的应用名称"><input id="agentBlockedPath" maxlength="1024" placeholder="程序完整路径（.exe）" aria-label="应用程序路径"><button class="wb-btn-outline btn btn-secondary" id="agentBlockedConfirm">添加</button></div>' +
       '<div data-agent-blocked>' + blockedRowsHtml() + '</div>' +
       '</div></div>';
   };

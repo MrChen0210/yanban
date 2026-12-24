@@ -1,21 +1,25 @@
 <view class="page">
-  <view class="hero">
-    <view class="hero-title">登录研伴账号</view>
-    <view class="hero-desc">与桌面研伴使用同一账号，即可同步项目、对话、产物并派发手机任务。</view>
+  <view class="login-brand">
+    <view class="brand-tile brand-tile-lg">研</view>
+    <view class="brand-name">研伴AI助手</view>
+    <view class="brand-sub">与桌面研伴使用同一账号，同步项目、对话、产物并派发手机任务</view>
   </view>
 
-  <view class="card">
+  <view class="card login-card">
     <view class="item-title">微信一键登录</view>
     <view class="item-desc">使用当前微信身份登录；首次登录会自动创建研伴账号。</view>
-    <button class="btn-primary" bindtap="wechatLogin" disabled="{{submitting}}">{{submitting ? '请稍候…' : '微信一键登录'}}</button>
+    <button class="btn-primary" hover-class="btn-hover" bindtap="wechatLogin" disabled="{{submitting}}">
+      <view wx:if="{{submitting}}" class="btn-spinner"></view>
+      <text>{{submitting ? '请稍候…' : '微信一键登录'}}</text>
+    </button>
   </view>
 
-  <view class="card">
-    <view class="row" style="margin-bottom:12rpx">
-      <view class="item-title" style="margin-bottom:0">账号密码</view>
-      <view>
-        <text class="btn-small" data-mode="password" bindtap="switchMode" style="{{mode === 'password' ? 'background:#274B73;color:#ffffff' : ''}}">登录</text>
-        <text class="btn-small" data-mode="register" bindtap="switchMode" style="{{mode === 'register' ? 'background:#274B73;color:#ffffff' : ''}}">注册</text>
+  <view class="card login-card">
+    <view class="row login-switch-head">
+      <view class="item-title login-switch-title">账号密码</view>
+      <view class="seg">
+        <view class="seg-item {{mode === 'password' ? 'seg-active' : ''}}" data-mode="password" bindtap="switchMode">登录</view>
+        <view class="seg-item {{mode === 'register' ? 'seg-active' : ''}}" data-mode="register" bindtap="switchMode">注册</view>
       </view>
     </view>
     <view class="field-label">账号</view>
@@ -27,9 +31,22 @@
       <input class="input" data-field="nickname" value="{{nickname}}" bindinput="onInput" placeholder="未填写时使用账号" maxlength="60" />
     </block>
     <view wx:if="{{error}}" class="error-box">{{error}}</view>
-    <button wx:if="{{mode === 'password'}}" class="btn-primary" bindtap="submitPassword" disabled="{{submitting}}">{{submitting ? '正在登录…' : '登录'}}</button>
-    <button wx:else class="btn-primary" bindtap="submitRegister" disabled="{{submitting}}">{{submitting ? '正在注册…' : '注册并登录'}}</button>
+    <button wx:if="{{mode === 'password'}}" class="btn-primary" bindtap="submitPassword" disabled="{{submitting}}">
+      <view wx:if="{{submitting}}" class="btn-spinner"></view>
+      <text>{{submitting ? '正在登录…' : '登录'}}</text>
+    </button>
+    <button wx:else class="btn-primary" bindtap="submitRegister" disabled="{{submitting}}">
+      <view wx:if="{{submitting}}" class="btn-spinner"></view>
+      <text>{{submitting ? '正在注册…' : '注册并登录'}}</text>
+    </button>
   </view>
 
-  <button class="btn-outline" bindtap="backHome">返回首页</button>
+  <view class="agree-row" bindtap="toggleAgree">
+    <view class="agree-check {{agreed ? 'agree-check-on' : ''}}">
+      <view wx:if="{{agreed}}" class="agree-tick"></view>
+    </view>
+    <view class="agree-text">我已阅读并同意<text class="agree-link" catchtap="showAgreement" data-kind="user">《用户协议》</text>和<text class="agree-link" catchtap="showAgreement" data-kind="privacy">《隐私政策》</text></view>
+  </view>
+
+  <button class="btn-outline" hover-class="btn-hover" bindtap="backHome">返回首页</button>
 </view>

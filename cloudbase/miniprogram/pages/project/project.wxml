@@ -1,0 +1,32 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="loading-box"><view class="loading-spinner"></view><text>正在加载项目…</text></view>
+  <block wx:else>
+    <view class="card">
+      <view class="field-label">项目名称</view>
+      <input class="input" data-field="name" value="{{name}}" bindinput="onInput" placeholder="例如：地下水氟研究" maxlength="60" />
+      <view class="field-label">项目说明</view>
+      <textarea class="textarea" style="min-height:160rpx" data-field="description" value="{{description}}" bindinput="onInput" placeholder="这个项目是做什么的（可选）" maxlength="500" />
+      <view wx:if="{{error}}" class="error-box">{{error}}</view>
+      <button class="btn-primary" hover-class="btn-hover" bindtap="save" disabled="{{saving}}">
+        <view wx:if="{{saving}}" class="btn-spinner"></view>
+        <text>{{saving ? '正在保存…' : (isNew ? '创建项目' : '保存修改')}}</text>
+      </button>
+      <button wx:if="{{!isNew}}" class="btn-outline" bindtap="newTaskInProject">在这个项目里派任务</button>
+    </view>
+
+    <block wx:if="{{!isNew}}">
+      <view class="section-title"><text>项目对话</text><text class="muted">{{conversations.length}} 个</text></view>
+      <view wx:if="{{!conversations.length}}" class="state-box">
+        <view class="state-tile">话</view>
+        <view class="state-title">这个项目还没有对话</view>
+        <view class="state-desc">派一条任务，或在桌面研伴这个项目里开始对话后同步过来。</view>
+      </view>
+      <view class="list-card card-tap" wx:for="{{conversations}}" wx:key="sync_id" data-sync-id="{{item.sync_id}}" bindtap="openConversation" hover-class="card-hover">
+        <view class="list-title">{{item.title}}</view>
+        <view class="list-desc">{{item.preview}}</view>
+        <view class="list-meta">{{item.updated_text}}</view>
+      </view>
+      <button class="btn-danger" hover-class="btn-hover" bindtap="deleteProject">删除项目</button>
+    </block>
+  </block>
+</view>

@@ -185,6 +185,7 @@ pub async fn assistant_connect(
     id: String,
     config: Option<CustomAssistant>,
     relay: Option<String>,
+    assistant: Option<String>,
 ) -> Result<Value, String> {
     if id == "custom" {
         let config = config.ok_or("请填写自定义助理 MCP 配置")?;
@@ -202,7 +203,16 @@ pub async fn assistant_connect(
     if !matches!(id.as_str(), "muse" | "dot" | "xiaodou") {
         return Err("未知助理".into());
     }
-    let invite = app.state::<Pairing>().host()?.invite(relay.as_deref())?;
+    let default_name = match id.as_str() {
+        "muse" => "Muse",
+        "dot" => "Dot",
+        "xiaodou" => "小豆",
+        _ => "助理",
+    };
+    let invite = app.state::<Pairing>().host()?.invite_for(
+        relay.as_deref(),
+        assistant.as_deref().filter(|name| !name.trim().is_empty()).or(Some(default_name)),
+    )?;
     Ok(json!({"assistant": id, "kind": "pairing", "invite": invite}))
 }
 
@@ -284,8 +294,8 @@ pub fn pairing_status(app: AppHandle) -> Result<Value, String> {
     Ok(app.state::<Pairing>().host()?.status())
 }
 #[tauri::command]
-pub fn pairing_begin(app: AppHandle, relay: Option<String>) -> Result<Value, String> {
-    app.state::<Pairing>().host()?.invite(relay.as_deref())
+pub fn pairing_begin(app: AppHandle, relay: Option<String>, assistant: Option<String>) -> Result<Value, String> {
+    app.state::<Pairing>().host()?.invite_for(relay.as_deref(), assistant.as_deref())
 }
 #[tauri::command]
 pub fn pairing_approve(app: AppHandle, allow: bool) -> Result<Value, String> {

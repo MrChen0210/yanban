@@ -612,6 +612,13 @@ fn archive_task(task_id: u64, archived: bool, services: tauri::State<'_, Service
 }
 
 #[tauri::command]
+fn inbox_action(task_id: u64, action: String, snoozed_until_ms: Option<u64>, services: tauri::State<'_, Services>) -> Result<Snapshot, String> {
+    let snapshot = services.session.inbox_action(task_id, &action, snoozed_until_ms.unwrap_or(0))?;
+    session_changed(&services.app);
+    Ok(snapshot)
+}
+
+#[tauri::command]
 fn delete_task(task_id: u64, services: tauri::State<'_, Services>) -> Result<Snapshot, String> {
     let snapshot = services.session.delete(task_id)?;
     session_changed(&services.app);
@@ -1234,6 +1241,7 @@ fn main() {
             rename_task,
             pin_task,
             archive_task,
+            inbox_action,
             delete_task,
             rollback_task,
             magpie_state,

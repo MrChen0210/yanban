@@ -45,6 +45,7 @@ pub mod task6;
 pub mod transfer;
 pub mod model_registry;
 pub mod custom_protocol;
+pub mod provider_icon;
 pub mod local_agent;
 pub mod orchestration;
 pub mod documents;

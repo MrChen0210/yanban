@@ -24,6 +24,8 @@ fn sample_task() -> SessionTask {
         acceptance_for: None,
         pinned: false,
         archived_at_ms: None,
+        inbox_state: String::new(),
+        snoozed_until_ms: 0,
         title_override: None,
         schedule_id: None,
         system_prompt: String::new(),

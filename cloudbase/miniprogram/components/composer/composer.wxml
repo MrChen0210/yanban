@@ -1,0 +1,113 @@
+<view class="composer-wrap">
+  <scroll-view class="scene-scroll" scroll-x="true" wx:if="{{scenes.length}}" style="margin:0 -24rpx 14rpx;padding:0 24rpx">
+    <view class="scene-chip" wx:for="{{scenes}}" wx:key="label" data-index="{{index}}" bindtap="onScene" hover-class="scene-chip-hover">{{item.label}}</view>
+  </scroll-view>
+  <view class="composer-offline" wx:if="{{offline}}">桌面离线，任务将排队，桌面上线后自动执行；草稿会保留。</view>
+  <view class="composer-tags" wx:if="{{tags.length}}">
+    <view class="ctx-tag" wx:for="{{tags}}" wx:key="label">
+      <text>{{item.label}}</text>
+      <view class="ctx-tag-x" data-index="{{index}}" bindtap="removeTag">×</view>
+    </view>
+  </view>
+  <view class="composer-box">
+    <view class="composer-plus" bindtap="openPanel" hover-class="btn-hover">+</view>
+    <view class="composer-perm" bindtap="openPerm" hover-class="btn-hover">
+      <text>权限 · {{permissionLabel}}</text>
+    </view>
+    <textarea class="composer-input2" value="{{input}}" bindinput="onInput" placeholder="{{placeholder}}" maxlength="8000" auto-height="true" />
+    <button class="send-circle" bindtap="onSendTap" disabled="{{!running && (sending || !input)}}" hover-class="send-hover">
+      <view wx:if="{{running}}" class="send-stop"></view>
+      <view wx:else class="send-arrow"></view>
+    </button>
+  </view>
+  <view class="composer-model-row" wx:if="{{showModel}}">
+    <view class="model-pill" bindtap="openModel" hover-class="btn-hover">
+      <text>{{selectedModel.name}}</text><text>· 思考{{thinking === 'low' ? '低' : thinking === 'high' ? '高' : thinking === 'max' ? '最高' : '中'}}</text><text>▾</text>
+    </view>
+    <text class="composer-hint">{{running ? '执行中，点 ■ 停止' : '发送给桌面研伴执行'}}</text>
+  </view>
+</view>
+
+<!-- + 面板：技能 / 专家 / 连接器 / 文件 / 定时 -->
+<block wx:if="{{panelOpen}}">
+  <view class="sheet-mask" bindtap="closePanel"></view>
+  <view class="sheet">
+    <view class="sheet-grab"></view>
+    <view class="sheet-title">添加到任务</view>
+    <view class="sheet-sub">选中的会以标签贴在输入框上方，发送时拼进任务指令发给桌面研伴。</view>
+    <view class="sheet-tabs">
+      <view class="sheet-tab {{panelTab === 'skill' ? 'sheet-tab-active' : ''}}" data-tab="skill" bindtap="setTab">技能</view>
+      <view class="sheet-tab {{panelTab === 'expert' ? 'sheet-tab-active' : ''}}" data-tab="expert" bindtap="setTab">专家</view>
+      <view class="sheet-tab {{panelTab === 'connector' ? 'sheet-tab-active' : ''}}" data-tab="connector" bindtap="setTab">连接器</view>
+      <view class="sheet-tab {{panelTab === 'file' ? 'sheet-tab-active' : ''}}" data-tab="file" bindtap="setTab">文件</view>
+      <view class="sheet-tab {{panelTab === 'schedule' ? 'sheet-tab-active' : ''}}" data-tab="schedule" bindtap="setTab">定时</view>
+    </view>
+    <scroll-view class="sheet-scroll" scroll-y="true" style="max-height:44vh">
+      <block wx:if="{{panelTab === 'file'}}">
+        <view class="sheet-empty">小程序暂时不能把手机文件传到桌面研伴。&#10;可以填写桌面电脑上的文件路径或文件名，桌面执行时会按路径读取。</view>
+      </block>
+      <block wx:else>
+        <view wx:if="{{!catalog[panelTab].length}}" class="sheet-empty">桌面研伴尚未同步{{panelTab === 'skill' ? '技能' : panelTab === 'expert' ? '专家' : panelTab === 'connector' ? '连接器' : '定时任务'}}列表。&#10;也可以在下方手动填写名称，发送时拼进指令。</view>
+        <view class="sheet-row" wx:for="{{catalog[panelTab]}}" wx:key="name" data-kind="{{panelTab}}" data-name="{{item.name}}" bindtap="toggleTag">
+          <view class="sheet-row-main">
+            <view class="sheet-row-title">{{item.name}}</view>
+            <view class="sheet-row-sub" wx:if="{{item.description}}">{{item.description}}</view>
+          </view>
+          <view class="sheet-check {{item.selected ? 'sheet-check-on' : ''}}">{{item.selected ? '✓' : ''}}</view>
+        </view>
+      </block>
+    </scroll-view>
+    <view class="sheet-manual">
+      <input class="sheet-manual-input" value="{{manualText}}" bindinput="onManualInput" placeholder="{{panelTab === 'file' ? '填写桌面文件路径，如 D:\\data\\a.xlsx' : '手动填写名称'}}" maxlength="200" />
+      <view class="sheet-manual-btn" bindtap="addManual" hover-class="btn-hover">添加</view>
+    </view>
+    <view class="sheet-close" bindtap="closePanel" hover-class="btn-hover">完成</view>
+  </view>
+</block>
+
+<!-- 权限档 -->
+<block wx:if="{{permOpen}}">
+  <view class="sheet-mask" bindtap="closePerm"></view>
+  <view class="sheet">
+    <view class="sheet-grab"></view>
+    <view class="sheet-title">执行权限</view>
+    <view class="sheet-sub">随任务一起发给桌面研伴，桌面按此档位执行。</view>
+    <view class="sheet-row" wx:for="{{permissions}}" wx:key="value" data-value="{{item.value}}" bindtap="choosePerm">
+      <view class="sheet-row-main">
+        <view class="sheet-row-title">{{item.label}}</view>
+        <view class="sheet-row-sub">{{item.desc}}</view>
+      </view>
+      <view class="sheet-check {{permission === item.value ? 'sheet-check-on' : ''}}">{{permission === item.value ? '✓' : ''}}</view>
+    </view>
+    <view class="sheet-close" bindtap="closePerm" hover-class="btn-hover">取消</view>
+  </view>
+</block>
+
+<!-- 模型选择：收藏 + 搜索（不自动聚焦）+ 思考等级 -->
+<block wx:if="{{modelOpen}}">
+  <view class="sheet-mask" bindtap="closeModel"></view>
+  <view class="sheet">
+    <view class="sheet-grab"></view>
+    <view class="sheet-title">选择模型</view>
+    <view class="sheet-sub">模型列表来自桌面研伴同步；没有同步时用桌面默认模型。星标收藏的排在前面。</view>
+    <view class="model-search">
+      <input class="model-search-input" value="{{modelKeyword}}" bindinput="onModelSearch" placeholder="搜索模型" confirm-type="search" />
+    </view>
+    <scroll-view class="sheet-scroll" scroll-y="true" style="max-height:36vh">
+      <view wx:if="{{!filteredModels.length}}" class="sheet-empty">没有匹配的模型。</view>
+      <view class="sheet-row" wx:for="{{filteredModels}}" wx:key="model_id">
+        <view class="sheet-row-main" data-model-id="{{item.model_id}}" bindtap="chooseModel">
+          <view class="sheet-row-title">{{item.name}}</view>
+          <view class="sheet-row-sub" wx:if="{{item.model_id}}">{{item.model_id}}</view>
+        </view>
+        <view class="model-fav {{item.favorite ? 'model-fav-on' : ''}}" wx:if="{{item.model_id}}" data-model-id="{{item.model_id}}" bindtap="toggleModelFav">{{item.favorite ? '★' : '☆'}}</view>
+        <view class="sheet-check {{selectedModel.model_id === item.model_id ? 'sheet-check-on' : ''}}" data-model-id="{{item.model_id}}" bindtap="chooseModel">{{selectedModel.model_id === item.model_id ? '✓' : ''}}</view>
+      </view>
+    </scroll-view>
+    <view class="field-label">思考等级</view>
+    <view class="think-row">
+      <view class="think-item {{thinking === item.value ? 'think-active' : ''}}" wx:for="{{thinkingOptions}}" wx:key="value" data-value="{{item.value}}" bindtap="chooseThinking">{{item.label}}</view>
+    </view>
+    <view class="sheet-close" bindtap="closeModel" hover-class="btn-hover">完成</view>
+  </view>
+</block>

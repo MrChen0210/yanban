@@ -1,14 +1,32 @@
 <view class="page">
-  <view wx:if="{{loading}}" class="empty">正在加载产物…</view>
-  <view wx:elif="{{error}}" class="error-box">{{error}}</view>
+  <view wx:if="{{loading}}" class="loading-box"><view class="loading-spinner"></view><text>正在加载产物…</text></view>
+  <view wx:elif="{{error}}" class="state-box">
+    <view class="state-tile state-tile-warn">!</view>
+    <view class="state-title">暂时无法查看产物</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" hover-class="btn-hover" bindtap="load">重试</button>
+  </view>
   <block wx:else>
     <view class="hero">
-      <view class="hero-title">{{title}}</view>
-      <view class="hero-desc">{{typeLabel}} · 版本 v{{version}} · 更新于 {{updatedText}}</view>
+      <view class="row">
+        <view class="hero-title" style="flex:1;margin-bottom:0">{{title}}</view>
+        <view class="fav-star {{favorite ? 'fav-star-on' : ''}}" bindtap="toggleFavorite">{{favorite ? '★' : '☆'}}</view>
+      </view>
+      <view class="hero-desc" style="margin-top:14rpx">{{typeLabel}} · 版本 v{{version}} · 更新于 {{updatedText}}</view>
     </view>
-    <view wx:if="{{truncated}}" class="notice">内容较长，这里只显示前 64KiB 文本；请在桌面研伴查看全文。</view>
+    <view wx:if="{{truncated}}" class="notice">内容较长，这里只显示前一部分文本；请在桌面研伴查看全文。</view>
     <view class="card">
+      <view class="row">
+        <view class="item-title artifact-label">文本内容</view>
+        <view class="action-btn" bindtap="copyContent">复制</view>
+      </view>
       <view class="artifact-content pre-wrap">{{content || '（暂无文本内容）'}}</view>
     </view>
+    <view class="action-row">
+      <button class="action-btn action-btn-primary share-btn-reset" style="padding:12rpx 32rpx" open-type="share">分享给好友</button>
+      <view class="action-btn" bindtap="saveContent">保存（复制文本）</view>
+      <view class="action-btn" bindtap="toggleFavorite">{{favorite ? '取消收藏' : '收藏'}}</view>
+    </view>
+    <view class="notice" style="margin-top:20rpx">保存说明：小程序不能把任意文件直接存到手机，保存即复制文本；完整文件在桌面研伴导出。</view>
   </block>
 </view>

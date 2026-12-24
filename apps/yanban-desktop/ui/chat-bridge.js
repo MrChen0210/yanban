@@ -254,12 +254,14 @@
   function onPermissionRequested(payload) {
     if (!payload || !payload.request_id) return;
     permissionQueue.push(payload);
+    renderRecents();
     showNextPermission();
   }
 
   function onPermissionResolved(payload) {
     if (!payload || !payload.request_id) return;
     permissionQueue = permissionQueue.filter((item) => item.request_id !== payload.request_id);
+    renderRecents();
     if (activePermission && activePermission.request_id === payload.request_id) {
       activePermission = null;
       if (permissionOverlay) permissionOverlay.classList.remove('open');
@@ -288,13 +290,39 @@
     return node;
   }
 
+  // 侧栏状态字形（TASK142）：优先级 待审批 > 需输入 > 运行中 > 失败 > 完成未读 > 空闲。
+  function approvalTaskIds() {
+    const ids = new Set();
+    permissionQueue.forEach((item) => { if (item && item.task_id) ids.add(String(item.task_id)); });
+    if (activePermission && activePermission.task_id) ids.add(String(activePermission.task_id));
+    return ids;
+  }
+  function statusGlyph(task, approvals) {
+    if (approvals.has(String(task.id))) return { kind: 'approval', label: '待审批', text: '?' };
+    if (task.state === 'paused') return { kind: 'input', label: '需输入', text: '?' };
+    if (task.state === 'running' || task.state === 'queued') return { kind: 'running', label: '运行中', text: '' };
+    if (task.state === 'failed' || task.state === 'interrupted') return { kind: 'failed', label: task.state_label || '失败', text: '' };
+    if (task.state === 'done' && task.unread) return { kind: 'done', label: '完成未读', text: '' };
+    return { kind: 'idle', label: task.state_label || '空闲', text: '' };
+  }
   function updateRunCount() {
     const node = ensureRunCount();
     if (!node) return;
     let running = 0;
     runs.forEach((run) => { if (run.phase === 'running') running += 1; });
-    node.textContent = running > 0 ? '运行 ' + running : '';
-    node.style.display = running > 0 ? '' : 'none';
+    const approvals = approvalTaskIds();
+    let waiting = 0;
+    tasks.forEach((task) => {
+      if (task.archived) return;
+      const kind = statusGlyph(task, approvals).kind;
+      if (kind === 'approval' || kind === 'input') waiting += 1;
+    });
+    const parts = [];
+    if (waiting > 0) parts.push('等你 ' + waiting + ' 个');
+    if (running > 0) parts.push('运行 ' + running);
+    node.textContent = parts.join(' · ');
+    node.style.display = parts.length ? '' : 'none';
+    node.dataset.waiting = String(waiting);
   }
 
   function brandKey(channel, model) {
@@ -487,8 +515,10 @@
       empty.textContent = query ? '没有匹配的对话' : '还没有对话';
       list.appendChild(empty);
     }
+    const approvals = approvalTaskIds();
     visible.forEach((task) => {
       const run = runs.get(String(task.id));
+      const glyph = statusGlyph(task, approvals);
       const row = document.createElement('div');
       row.className = 'recent-item' +
         (task.unread ? ' unread' : '') +
@@ -496,6 +526,7 @@
         (run ? ' has-run run-open ' + (run.phase === 'running' ? 'is-running' : 'is-done') : '');
       row.dataset.id = String(task.id);
       row.dataset.title = task.title;
+      row.dataset.status = glyph.kind;
 
       const main = document.createElement('div');
       main.className = 'recent-main';
@@ -506,12 +537,12 @@
         pin.innerHTML = window.PIN_ICON || '';
         main.appendChild(pin);
       }
-      if (task.unread) {
-        const dot = document.createElement('span');
-        dot.className = 'unread-dot';
-        dot.title = '未读';
-        main.appendChild(dot);
-      }
+      const glyphEl = document.createElement('span');
+      glyphEl.className = 'status-glyph glyph-' + glyph.kind;
+      glyphEl.title = glyph.label + (task.unread ? ' · 未读' : '');
+      glyphEl.setAttribute('aria-label', glyph.label);
+      glyphEl.textContent = glyph.text;
+      main.appendChild(glyphEl);
       const title = document.createElement('span');
       title.className = 'recent-title';
       title.textContent = task.title;
@@ -543,6 +574,7 @@
         row.appendChild(status);
       }
       row.onclick = () => { if (!row.querySelector('.rename-input')) openTaskById(task.id); };
+      row.oncontextmenu = (event) => { event.preventDefault(); openRecentMenu(task.title, row); };
       list.appendChild(row);
     });
     updateRunCount();
@@ -580,6 +612,8 @@
       window.rmItem('重命名', 'R', 'rename') +
       window.rmSubItem('添加到项目', 'project', names.concat(['新建项目…'])) +
       '<div class="rm-sep"></div>' +
+      (task.inbox_state === 'settled' ? window.rmItem('恢复活跃', 'E', 'activate') : window.rmItem('已处理', 'E', 'settle')) +
+      (task.inbox_state === 'snoozed' ? window.rmItem('取消稍后', 'S', 'activate') : window.rmItem('稍后处理', 'S', 'snooze')) +
       window.rmItem('归档', 'A', 'archive') +
       window.rmItem('删除', 'Backspace', 'delete', true);
     menu.classList.add('open');
@@ -684,6 +718,16 @@
     if (action === 'pin') return actionPin(task);
     if (action === 'rename') { startRename(task.title); return; }
     if (action === 'project') return actionProject(task, name);
+    if (action === 'settle' || action === 'snooze' || action === 'activate') {
+      try {
+        applySnapshot(await invoke('inbox_action', {
+          taskId: task.id, action,
+          snoozedUntilMs: action === 'snooze' ? Date.now() + 24 * 3600e3 : null
+        }));
+        toast(action === 'settle' ? '已处理「' + task.title + '」' : action === 'snooze' ? '已移到稍后，明天再看' : '已恢复活跃');
+      } catch (error) { toastError(error); }
+      return;
+    }
     if (action === 'archive') return actionArchive(task);
     if (action === 'delete') return actionDelete(task);
   }

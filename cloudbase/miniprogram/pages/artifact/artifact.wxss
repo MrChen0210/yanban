@@ -1,5 +1,8 @@
+.artifact-label {
+  margin-bottom: 16rpx;
+}
 .artifact-content {
-  font-size: 27rpx;
-  line-height: 1.8;
-  color: #1f2a37;
+  font-size: 29rpx;
+  line-height: 1.85;
+  color: #171717;
 }

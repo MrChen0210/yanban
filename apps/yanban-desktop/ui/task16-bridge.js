@@ -119,7 +119,7 @@
     '构建时注入的真实版本号，不写死。': 'Real version injected at build time, never hard-coded.',
     '检查更新': 'Check for updates', '版本 1.1.0 · stable 通道': 'Version 1.1.0 · stable channel',
     '助手': 'Assistants', '助理': 'Assistants', '配对总控': 'Pairing control',
-    '让 Muse 等主力 AI 配对接入研伴，获得全部接口权限，帮你完成对话与任务。': 'Connect primary assistants such as Muse to Yanban with full API permissions.',
+    '让主力 AI 助理接入研伴，获得全部接口权限，帮你完成对话与任务。': 'Connect primary AI assistants to Yanban with full API permissions.',
     '生成配对码': 'Generate pairing code', '重新生成配对码': 'Regenerate pairing code', '已连接的助理': 'Connected assistants',
     '尚未配对任何助理，连接后可管理接口权限。': 'No assistant paired yet; API permissions are manageable after connecting.',
     '接口权限': 'API permissions', '已连接的助理可调用的接口范围，可随时关闭。': 'API scope available to connected assistants; can be disabled anytime.',
@@ -519,13 +519,13 @@ const status = await invoke('file_assoc_set', { scope });
   const baseInitDataUI = window.initDataUI;
   window.smDataHtml = function () {
     return '<div class="sm-section"><h3>数据管理</h3>' +
-      smRow('清除对话历史', '删除全部对话历史；清除前会自动备份，项目、设置、记忆与知识库保留。', '<button class="sm-btn danger" id="task16HistoryClear">清除</button>') +
+      smRow('清除对话历史', '删除全部对话历史；清除前会自动备份，项目、设置、记忆与知识库保留。', '<button class="sm-btn danger btn btn-danger" id="task16HistoryClear">清除</button>') +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">归档任务</div>' +
       '<div class="wb-card" id="archList">' + archivedListHtml() + '</div></div>' +
       '<div class="sm-section data-migrate"><div class="wb-cap">数据迁移</div><div class="wb-card">' +
-      wbRowHtml('导出数据', '将设置、个性化、记忆、项目、会话、技能与知识库导出为压缩包，可迁移到另一台电脑。点击后自选保存位置和文件名。', '<button class="wb-btn-outline" id="task16DataExport">导出数据</button>') +
-      wbRowHtml('导入数据', '从导出的压缩包恢复数据；导入先校验、预览覆盖项并自动备份当前数据。', '<button class="wb-btn-outline" id="task16DataImport">导入数据</button>' +
+      wbRowHtml('导出数据', '将设置、个性化、记忆、项目、会话、技能与知识库导出为压缩包，可迁移到另一台电脑。点击后自选保存位置和文件名。', '<button class="wb-btn-outline btn btn-secondary" id="task16DataExport">导出数据</button>') +
+      wbRowHtml('导入数据', '从导出的压缩包恢复数据；导入先校验、预览覆盖项并自动备份当前数据。', '<button class="wb-btn-outline btn btn-secondary" id="task16DataImport">导入数据</button>' +
         '<input type="file" id="task16ImportFile" accept=".zip" hidden aria-label="选择要导入的数据文件">') +
       '</div></div>' +
       '<div class="sm-section"><h3>隐私脱敏</h3>' +
@@ -533,9 +533,9 @@ const status = await invoke('file_assoc_set', { scope });
       '<div class="wb-card" id="redactionLogCard"><div class="wb-cap">脱敏记录</div><div id="redactionLogList"><div class="wb-row"><div><div class="wb-label">读取中</div><div class="wb-desc">只显示类型、数量和时间。</div></div></div></div></div>' +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">高级</div><div class="wb-card">' +
-      wbRowHtml('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger" id="task6DataClear">清空数据</button>') +
+      wbRowHtml('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger btn btn-danger" id="task6DataClear">清空数据</button>') +
       '<div class="wb-row"><div><div class="wb-label">备份数据（原始格式）</div><div class="wb-desc">将设置与全部对话导出为压缩包，可自行解压查看。点击后自选保存位置。</div></div>' +
-      '<div class="wb-ctrl"><button class="sm-btn" id="task6DataExport">导出数据</button></div></div>' +
+      '<div class="wb-ctrl"><button class="sm-btn btn btn-secondary" id="task6DataExport">导出数据</button></div></div>' +
       '</div></div>';
   };
 

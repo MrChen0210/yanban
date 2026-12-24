@@ -335,7 +335,7 @@ class McpClient {
   const searchOn = await ipc(page, 'agent_search', { query: '研伴', limit: 5 });
   check('B25 开启时返回真实范围与未连接来源标注', searchOn.scope.includes('本地知识库') && searchOn.privacy.includes('不出本机') && Array.isArray(searchOn.skipped), { scope: searchOn.scope, skipped: searchOn.skipped });
 
-  /* 6. B28 配对：8 位码、5 分钟、指令复制、无二维码、错码锁定、旧码失效 */
+  /* 6. B28 配对：8 位码、2 分钟、指令复制、无二维码、错码锁定、旧码失效 */
   await page.evaluate(`window.openSettingsModal('assistant')`);
   await waitFor(page, `document.getElementById('asstGenBtn') !== null`, 10000, 'assistant page');
   await page.evaluate(`document.getElementById('asstGenBtn').click()`);
@@ -343,8 +343,8 @@ class McpClient {
   const pairCode = await page.evaluate(`window.asstState.code`);
   const pairInstruction = await page.evaluate(`window.asstState.instruction`);
   const pairStatus = await ipc(page, 'pairing_status');
-  check('B28 主配对为 8 位数字且 5 分钟有效',
-    /^\d{8}$/.test(pairCode) && pairStatus.pending && pairStatus.pending.expires_ms - Date.now() > 290000 && pairStatus.pending.expires_ms - Date.now() <= 300000,
+  check('B28 主配对为 8 位数字且 2 分钟有效',
+    /^\d{8}$/.test(pairCode) && pairStatus.pending && pairStatus.pending.expires_ms - Date.now() > 110000 && pairStatus.pending.expires_ms - Date.now() <= 120000,
     { code: pairCode, expires_in_ms: pairStatus.pending ? pairStatus.pending.expires_ms - Date.now() : null });
   check('B28 接入指令含专属标识与连接地址且不含配对码',
     !!pairInstruction && /专属标识/.test(pairInstruction) && /连接地址/.test(pairInstruction) && !pairInstruction.includes(pairCode),

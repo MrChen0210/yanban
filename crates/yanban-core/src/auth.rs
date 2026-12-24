@@ -205,6 +205,10 @@ pub trait AuthProvider: Send + Sync {
     fn msync_pull<'a>(&'a self, access_token: &'a str, kinds: Option<Vec<String>>, since_ms: Option<u64>) -> BoxFuture<'a, Result<MsyncPull>>;
     fn mtask_poll<'a>(&'a self, access_token: &'a str, device: &'a str) -> BoxFuture<'a, Result<MtaskList>>;
     fn mtask_update<'a>(&'a self, access_token: &'a str, task_id: &'a str, status: &'a str, result: &'a str) -> BoxFuture<'a, Result<MtaskUpdateResult>>;
+    /// 查手机任务当前状态（取消检测用，TASK142）。
+    fn mtask_list<'a>(&'a self, access_token: &'a str, limit: u32) -> BoxFuture<'a, Result<MtaskList>>;
+    /// 带 approval_id 的状态回传（waiting_approval 时关联审批项）。
+    fn mtask_update_ex<'a>(&'a self, access_token: &'a str, task_id: &'a str, status: &'a str, result: &'a str, approval_id: &'a str) -> BoxFuture<'a, Result<MtaskUpdateResult>>;
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -244,6 +248,8 @@ impl AuthProvider for MissingAuthProvider {
     fn msync_pull<'a>(&'a self, _: &'a str, _: Option<Vec<String>>, _: Option<u64>) -> BoxFuture<'a, Result<MsyncPull>> { Box::pin(async { Self::err() }) }
     fn mtask_poll<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<MtaskList>> { Box::pin(async { Self::err() }) }
     fn mtask_update<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<MtaskUpdateResult>> { Box::pin(async { Self::err() }) }
+    fn mtask_list<'a>(&'a self, _: &'a str, _: u32) -> BoxFuture<'a, Result<MtaskList>> { Box::pin(async { Self::err() }) }
+    fn mtask_update_ex<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<MtaskUpdateResult>> { Box::pin(async { Self::err() }) }
 }
 
 /// 真实 CloudBase HTTP 触发器客户端。
@@ -442,6 +448,20 @@ impl AuthProvider for CloudAuthProvider {
             self.call_as(
                 "mtask_update",
                 serde_json::json!({ "task_id": task_id, "status": status, "result": result }),
+                Some(access_token),
+            ).await
+        })
+    }
+    fn mtask_list<'a>(&'a self, access_token: &'a str, limit: u32) -> BoxFuture<'a, Result<MtaskList>> {
+        Box::pin(async move {
+            self.call_as("mtask_list", serde_json::json!({ "limit": limit }), Some(access_token)).await
+        })
+    }
+    fn mtask_update_ex<'a>(&'a self, access_token: &'a str, task_id: &'a str, status: &'a str, result: &'a str, approval_id: &'a str) -> BoxFuture<'a, Result<MtaskUpdateResult>> {
+        Box::pin(async move {
+            self.call_as(
+                "mtask_update",
+                serde_json::json!({ "task_id": task_id, "status": status, "result": result, "approval_id": approval_id }),
                 Some(access_token),
             ).await
         })

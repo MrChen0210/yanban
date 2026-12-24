@@ -1,8 +1,7 @@
-//! Full-field custom provider commands. Secrets stay in the local credential
+﻿//! Full-field custom provider commands. Secrets stay in the local credential
 //! vault; only an environment-variable name reaches preferences.
 
 use crate::Services;
-use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
@@ -324,23 +323,37 @@ pub async fn custom_provider_balance_preview(url: String, method: String, api_ke
 }
 
 #[tauri::command]
-pub async fn custom_provider_fetch_icon(base_url: String) -> Result<String, String> {
-    let url = reqwest::Url::parse(base_url.trim()).map_err(|_| "Base URL 无效")?;
-    let host = url.host_str().ok_or("Base URL 缺少主机名")?;
-    let candidates = [format!("{}://{}/favicon.ico", url.scheme(), host), format!("{}://{}/favicon.png", url.scheme(), host)];
-    let client = yanban_core::productivity::network(reqwest::Client::builder())
-        .connect_timeout(std::time::Duration::from_secs(3))
-        .timeout(std::time::Duration::from_secs(8))
-        .build()
-        .map_err(|_| "无法创建图标客户端")?;
-    for candidate in candidates {
-        let Ok(response) = client.get(&candidate).send().await else { continue };
-        if !response.status().is_success() { continue; }
-        let Some(kind) = response.headers().get("content-type").and_then(|value| value.to_str().ok()).map(str::to_string) else { continue };
-        if !kind.starts_with("image/") { continue; }
-        let bytes = response.bytes().await.map_err(|_| "读取图标失败")?;
-        if bytes.is_empty() || bytes.len() > 512 * 1024 { continue; }
-        return Ok(format!("data:{kind};base64,{}", STANDARD.encode(bytes)));
+pub async fn custom_provider_fetch_icon(base_url: String, icon_url: Option<String>, website: Option<String>, name: Option<String>) -> Result<yanban_core::provider_icon::IconResult, String> {
+    Ok(yanban_core::provider_icon::fetch_icon(
+        &base_url,
+        icon_url.as_deref(),
+        website.as_deref(),
+        name.as_deref().unwrap_or(""),
+    ).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_models_only_are_persisted() {
+        let input = CustomProviderInput {
+            name: "测试中转".into(),
+            protocol: "openai_chat".into(),
+            endpoint: "https://api.example.com/v1".into(),
+            icon: "cloud".into(),
+            models: "deepseek-chat, claude-sonnet, deepseek-chat".into(),
+            ..Default::default()
+        };
+        let cp = to_provider(&input, None).unwrap();
+        assert_eq!(cp.models, vec!["deepseek-chat", "claude-sonnet"]);
+        assert!(!cp.models.iter().any(|model| model == "unchecked-model"));
     }
-    Err("未获取到图标：站点未提供 favicon.ico / favicon.png（可改用选择图片或内置图标）".into())
+
+    #[test]
+    fn split_models_accepts_checked_rows_and_manual_entries() {
+        assert_eq!(split_models(" a , b\n c ，d "), vec!["a", "b", "c", "d"]);
+        assert_eq!(split_models(""), Vec::<String>::new());
+    }
 }

@@ -1,0 +1,15 @@
+<view class="approval-card" wx:if="{{approval}}">
+  <view class="approval-head">
+    <text class="approval-badge">待你审批</text>
+    <text class="muted">{{timeText}}</text>
+  </view>
+  <view class="approval-title">{{approval.title}}</view>
+  <view class="approval-detail" wx:if="{{approval.detail}}">{{approval.detail}}</view>
+  <input class="approval-feedback" value="{{feedback}}" bindinput="onFeedback" placeholder="一句话反馈（可选，拒绝时说明原因）" maxlength="200" />
+  <view class="approval-actions">
+    <view class="ap-btn ap-once" data-decision="once" bindtap="decide" hover-class="btn-hover">{{deciding ? '提交中…' : '允许一次'}}</view>
+    <view class="ap-btn ap-session" data-decision="session" bindtap="decide" hover-class="btn-hover">本会话允许</view>
+    <view class="ap-btn ap-reject" data-decision="reject" bindtap="decide" hover-class="btn-hover">拒绝</view>
+  </view>
+  <view class="approval-source">来源：桌面研伴上报 · 决定会同步回桌面执行</view>
+</view>

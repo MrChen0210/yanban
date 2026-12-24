@@ -25,8 +25,8 @@
       overlay.className = 'task17-confirm-overlay open';
       overlay.innerHTML = '<div class="task17-confirm-card" role="alertdialog" aria-modal="true">' +
         '<h3></h3><p></p><div class="task17-confirm-actions">' +
-        '<button type="button" class="wb-btn-outline" data-task17-cancel>取消</button>' +
-        '<button type="button" class="sm-btn danger" data-task17-ok></button></div></div>';
+        '<button type="button" class="wb-btn-outline btn btn-secondary" data-task17-cancel>取消</button>' +
+        '<button type="button" class="sm-btn danger btn btn-danger" data-task17-ok></button></div></div>';
       overlay.querySelector('h3').textContent = title;
       overlay.querySelector('p').textContent = text;
       overlay.querySelector('[data-task17-ok]').textContent = okText || '确定';
@@ -82,42 +82,42 @@
       badge = '<span class="local-model-badge downloading">' + (verifying ? '校验中' : '下载中') + '</span>';
       desc = verifying ? '正在校验 ' + model.label + ' 下载是否完整…' : '正在下载 ' + model.label + '（' + model.size_label + '）… ' + status.percent + '%。下载完成后将自动启用。' + (status.engine_available ? '' : ' ' + engineStateText(status) + '。');
       bar = '<div class="local-model-progress" role="progressbar" aria-label="本地预测模型下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + status.percent + '"><i style="width:' + status.percent + '%"></i></div>' + engineProgressBar(status);
-      ctrl = '<button class="wb-btn-dark" disabled aria-disabled="true">' + (verifying ? '正在校验' : '正在下载 ' + status.percent + '%') + '</button>' +
-        '<button class="wb-btn-outline" data-lm-cancel>取消</button>';
+      ctrl = '<button class="wb-btn-dark btn btn-primary" disabled aria-disabled="true">' + (verifying ? '正在校验' : '正在下载 ' + status.percent + '%') + '</button>' +
+        '<button class="wb-btn-outline btn btn-secondary" data-lm-cancel>取消</button>';
     } else if (status.downloaded && status.ready) {
       badge = '<span class="local-model-badge ready">已就绪</span>';
       desc = model.label + ' · ' + model.size_label + '。模型与推理引擎已就绪，预测在本机完成。';
-      ctrl = '<button class="wb-btn-outline" data-lm-delete>删除模型</button>';
+      ctrl = '<button class="wb-btn-outline btn btn-secondary" data-lm-delete>删除模型</button>';
     } else if (status.downloaded && !status.engine_available) {
       if (engineBusy) {
         badge = '<span class="local-model-badge downloading">引擎下载中</span>';
         desc = model.label + ' · ' + model.size_label + '。模型已下载，' + engineStateText(status) + '，完成后自动启用预测。';
         bar = engineProgressBar(status);
-        ctrl = '<button class="wb-btn-outline" data-lm-engine-cancel>取消引擎下载</button><button class="wb-btn-outline" data-lm-delete>删除模型</button>';
+        ctrl = '<button class="wb-btn-outline btn btn-secondary" data-lm-engine-cancel>取消引擎下载</button><button class="wb-btn-outline btn btn-secondary" data-lm-delete>删除模型</button>';
       } else if (status.engine_state === 'failed') {
         badge = '<span class="local-model-badge">模型已下载 · 引擎失败</span>';
         desc = model.label + ' · ' + model.size_label + '。' + (status.engine_error || '推理引擎下载失败') + '。可重试下载官方推理引擎安装包。';
-        ctrl = '<button class="wb-btn-dark" data-lm-engine-download>重试引擎</button><button class="wb-btn-outline" data-lm-delete>删除模型</button>';
+        ctrl = '<button class="wb-btn-dark btn btn-primary" data-lm-engine-download>重试引擎</button><button class="wb-btn-outline btn btn-secondary" data-lm-delete>删除模型</button>';
       } else {
         badge = '<span class="local-model-badge">已下载 · 引擎未就绪</span>';
         desc = model.label + ' · ' + model.size_label + '。' + status.engine_detail + '。';
-        ctrl = '<button class="wb-btn-dark" data-lm-engine-download>下载引擎</button><button class="wb-btn-outline" data-lm-delete>删除模型</button>';
+        ctrl = '<button class="wb-btn-dark btn btn-primary" data-lm-engine-download>下载引擎</button><button class="wb-btn-outline btn btn-secondary" data-lm-delete>删除模型</button>';
       }
     } else if (status.state === 'failed') {
       badge = '<span class="local-model-badge">下载失败</span>';
       desc = status.error || '下载失败，请重试。';
-      ctrl = '<button class="wb-btn-dark" data-lm-download>重新下载</button><button class="wb-btn-outline" data-lm-delete>删除</button>';
+      ctrl = '<button class="wb-btn-dark btn btn-primary" data-lm-download>重新下载</button><button class="wb-btn-outline btn btn-secondary" data-lm-delete>删除</button>';
     } else if (status.state === 'partial') {
       badge = '<span class="local-model-badge">未下载</span>';
       desc = model.label + ' · ' + model.size_label + '。已有 ' + status.percent + '% 的下载内容，点击继续将断点续传。' + (status.engine_available ? '' : ' ' + engineStateText(status) + '。');
       bar = '<div class="local-model-progress" role="progressbar" aria-label="本地预测模型下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + status.percent + '"><i style="width:' + status.percent + '%"></i></div>' + engineProgressBar(status);
-      ctrl = '<button class="wb-btn-dark" data-lm-download><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M5 20h14"/></svg>继续下载</button><button class="wb-btn-outline" data-lm-delete>删除</button>';
+      ctrl = '<button class="wb-btn-dark btn btn-primary" data-lm-download><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M5 20h14"/></svg>继续下载</button><button class="wb-btn-outline btn btn-secondary" data-lm-delete>删除</button>';
     } else {
       badge = '<span class="local-model-badge">未下载</span>';
       desc = model.label + ' · ' + model.size_label + '。' + (tier === '2b'
         ? '为「对话后续推荐」提供本地预测，下载后自动启用，可随时删除以释放空间。'
         : '占用更少空间与内存，预测效果略逊于 1.7B；下载后自动启用，可随时删除。') + ' ' + engineStateText(status) + '。';
-      ctrl = '<button class="wb-btn-dark" data-lm-download><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M5 20h14"/></svg>下载模型</button>';
+      ctrl = '<button class="wb-btn-dark btn btn-primary" data-lm-download><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M5 20h14"/></svg>下载模型</button>';
     }
     return '<div><div class="wb-label local-model-label">本地预测模型' + badge + '</div>' +
       '<div class="wb-desc" aria-live="polite">' + esc(desc) + '</div>' + tiers + bar + '</div>' +
@@ -488,8 +488,8 @@
     const summary = report ? report.summary : '还没有整理报告。点击「立即整理」生成第一份报告。';
     bar.innerHTML = '<div class="task17-tidy-main"><span class="task17-tidy-label">' + esc(statusText) + '</span>' +
       '<span class="task17-tidy-summary">' + esc(summary) + '</span></div>' +
-      '<div class="task17-tidy-actions"><button class="wb-btn-outline" data-tidy-run>立即整理</button>' +
-      '<button class="wb-btn-outline" data-tidy-view aria-expanded="false">查看报告</button></div>' +
+      '<div class="task17-tidy-actions"><button class="wb-btn-outline btn btn-secondary" data-tidy-run>立即整理</button>' +
+      '<button class="wb-btn-outline btn btn-secondary" data-tidy-view aria-expanded="false">查看报告</button></div>' +
       '<div class="task17-tidy-reports" id="task17TidyReports" hidden></div>';
     const run = $('[data-tidy-run]', bar);
     if (run) run.onclick = async () => {

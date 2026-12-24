@@ -404,7 +404,7 @@ async function waitFor(page, expression, timeoutMs, label) {
     const canceledInvite = await ipc('pairing_begin', { relay: null });
     await ipc('pairing_clear', { unbind: false });
     reply = await unusable.tool('pair', { code: canceledInvite.code, assistant: 'Test', confirm: true });
-    failureModes.expired_or_canceled = { kind: '实测（取消一次性码后立即尝试）+ 单测覆盖 5 分钟到期与 10 分钟锁定分支', message: reply.text };
+    failureModes.expired_or_canceled = { kind: '实测（取消一次性码后立即尝试）+ 单测覆盖 2 分钟到期与 10 分钟锁定分支', message: reply.text };
     check('failure mode: expired/canceled code is distinguished', /配对码已过期或无效|已撤销/.test(reply.text), reply.text);
     unusable.stop();
     try { relay.kill(); } catch (error) { /* ignore */ }

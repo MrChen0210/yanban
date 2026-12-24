@@ -1,6 +1,8 @@
 {
-  "description": "研伴AI助手 - 小程序移动伴侣版 1.0.4",
-  "packOptions": { "ignore": [] },
+  "description": "研伴AI助手 - 小程序移动伴侣版 1.0.10",
+  "packOptions": {
+    "ignore": []
+  },
   "setting": {
     "urlCheck": true,
     "es6": true,
@@ -11,5 +13,5 @@
   "compileType": "miniprogram",
   "libVersion": "3.0.0",
   "appid": "wxc0778c1c823f9761",
-  "projectname": "yanban-miniprogram"
+  "projectname": "yanban-1.0.10"
 }

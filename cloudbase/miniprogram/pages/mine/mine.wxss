@@ -1,22 +1,45 @@
+.profile-head {
+  display: flex;
+  align-items: center;
+  background: linear-gradient(135deg, #f5f5f5 0%, #fafafa 100%);
+  border: 1rpx solid #e5e5e5;
+  border-radius: 28rpx;
+  padding: 30rpx 32rpx;
+  margin-bottom: 28rpx;
+  box-sizing: border-box;
+}
+.profile-avatar {
+  width: 104rpx;
+  height: 104rpx;
+  font-size: 44rpx;
+  margin-right: 24rpx;
+}
+.state-box-compact {
+  padding: 48rpx 32rpx;
+}
 .info-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 24rpx;
-  padding: 14rpx 0;
-  border-bottom: 1rpx solid #eef3fa;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #f5f5f5;
 }
 .info-row:last-child {
   border-bottom: none;
+  padding-bottom: 4rpx;
+}
+.info-row:first-child {
+  padding-top: 4rpx;
 }
 .info-label {
-  color: #52687f;
-  font-size: 26rpx;
+  color: #525252;
+  font-size: 27rpx;
   flex-shrink: 0;
 }
 .info-value {
-  color: #1f2a37;
-  font-size: 27rpx;
+  color: #171717;
+  font-size: 28rpx;
   text-align: right;
   word-break: break-all;
 }
