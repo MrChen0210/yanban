@@ -68,6 +68,61 @@ pub struct ProviderModel {
     pub max_output: Option<u64>,
     #[serde(default)]
     pub brand_icon: String,
+    #[serde(default)]
+    pub thinking_levels: Vec<String>,
+    #[serde(default)]
+    pub default_thinking_level: Option<String>,
+}
+
+/// 自定义供应商模型思考等级：来源目录报告的优先；未报告时按模型家族
+/// 实际能力给英文档位（调用时真传 reasoning_effort / thinkingLevel /
+/// thinking budget），未知家族不硬编。
+pub fn thinking_levels_for(model_id: &str, row: Option<&Value>) -> (Vec<String>, Option<String>) {
+    if let Some(row) = row {
+        let mut levels: Vec<String> = Vec::new();
+        let mut push = |value: &str| {
+            let value = value.trim();
+            if !value.is_empty() && value.len() <= 64 && !levels.iter().any(|item| item == value) {
+                levels.push(value.to_string());
+            }
+        };
+        for key in ["reasoning_levels", "supported_reasoning_levels", "supportedReasoningEfforts", "reasoning_efforts", "thinking_levels"] {
+            if let Some(items) = row[key].as_array() {
+                for item in items.iter().take(32) {
+                    if let Some(value) = item.as_str().or_else(|| item["effort"].as_str()).or_else(|| item["reasoningEffort"].as_str()).or_else(|| item["value"].as_str()) {
+                        push(value);
+                    }
+                }
+            }
+        }
+        if !levels.is_empty() {
+            let default = row["defaultReasoningEffort"].as_str()
+                .or_else(|| row["default_effort"].as_str())
+                .or_else(|| row["default_thinking_level"].as_str())
+                .filter(|value| levels.iter().any(|item| item == value))
+                .map(str::to_string)
+                .or_else(|| levels.iter().find(|item| *item == "high").cloned())
+                .or_else(|| levels.get(levels.len() / 2).cloned());
+            return (levels, default);
+        }
+    }
+    let id = model_id.to_ascii_lowercase();
+    let family: (&[&str], &str) = if id.contains("deepseek") {
+        (&["none", "low", "high", "max"], "high")
+    } else if id.contains("claude") || id.contains("opus") || id.contains("sonnet") || id.contains("haiku") {
+        (&["low", "medium", "high", "xhigh", "max"], "high")
+    } else if id.contains("gemini") {
+        (&["minimal", "low", "medium", "high"], "medium")
+    } else if id.contains("gpt-5") || id.contains("gpt5") || id.contains("codex") || id.starts_with("o1") || id.starts_with("o3") || id.starts_with("o4") || id.contains("/o3") || id.contains("/o4") {
+        (&["minimal", "low", "medium", "high", "xhigh"], "medium")
+    } else if id.contains("grok") {
+        (&["low", "high"], "high")
+    } else if ["qwen", "kimi", "moonshot", "glm", "minimax", "doubao", "hunyuan", "ernie", "seed-"].iter().any(|needle| id.contains(needle)) {
+        (&["low", "medium", "high"], "medium")
+    } else {
+        return (Vec::new(), None);
+    };
+    (family.0.iter().map(|value| value.to_string()).collect(), Some(family.1.to_string()))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -201,6 +256,8 @@ fn parse_openai_models(value: &Value) -> Vec<ProviderModel> {
             context_window: read_json_value(row, &["context_window", "context_length", "max_input_tokens", "inputTokenLimit"]),
             max_output: read_json_value(row, &["max_output_tokens", "max_output", "outputTokenLimit"]),
             brand_icon: crate::model_registry::brand_icon_for(provider, id, name, row["brand_icon"].as_str().or_else(|| row["icon"].as_str())),
+            thinking_levels: thinking_levels_for(id, Some(row)).0,
+            default_thinking_level: thinking_levels_for(id, Some(row)).1,
         });
         if out.len() >= 256 {
             break;
@@ -218,7 +275,7 @@ fn parse_anthropic_models(value: &Value) -> Vec<ProviderModel> {
             continue;
         }
         let name = row["display_name"].as_str().or_else(|| row["displayName"].as_str()).unwrap_or(id);
-        out.push(ProviderModel { id: id.into(), name: name.into(), context_window: read_json_value(row, &["context_window", "max_input_tokens", "inputTokenLimit"]), max_output: read_json_value(row, &["max_output_tokens"]), brand_icon: crate::model_registry::brand_icon_for("anthropic", id, name, None) });
+        out.push(ProviderModel { id: id.into(), name: name.into(), context_window: read_json_value(row, &["context_window", "max_input_tokens", "inputTokenLimit"]), max_output: read_json_value(row, &["max_output_tokens"]), brand_icon: crate::model_registry::brand_icon_for("anthropic", id, name, None), thinking_levels: thinking_levels_for(id, Some(row)).0, default_thinking_level: thinking_levels_for(id, Some(row)).1 });
     }
     out
 }
@@ -231,7 +288,7 @@ fn parse_gemini_models(value: &Value) -> Vec<ProviderModel> {
             continue;
         }
         let display = row["displayName"].as_str().or_else(|| row["display_name"].as_str()).unwrap_or(id);
-        out.push(ProviderModel { id: id.into(), name: display.into(), context_window: read_json_value(row, &["inputTokenLimit", "context_window"]), max_output: read_json_value(row, &["outputTokenLimit"]), brand_icon: crate::model_registry::brand_icon_for("gemini", id, display, None) });
+        out.push(ProviderModel { id: id.into(), name: display.into(), context_window: read_json_value(row, &["inputTokenLimit", "context_window"]), max_output: read_json_value(row, &["outputTokenLimit"]), brand_icon: crate::model_registry::brand_icon_for("gemini", id, display, None), thinking_levels: thinking_levels_for(id, Some(row)).0, default_thinking_level: thinking_levels_for(id, Some(row)).1 });
         if out.len() >= 256 {
             break;
         }
@@ -398,8 +455,20 @@ fn anthropic_body(model: &str, messages: Vec<Value>, effort: Option<&str>, tools
     if tools.as_array().is_some_and(|items| !items.is_empty()) {
         body["tools"] = anthropic_tools(tools);
     }
-    if let Some(_effort) = effort.filter(|effort| !effort.is_empty()) {
-        body["thinking"] = json!({"type":"enabled","budget_tokens":(max_output / 2).max(1024)});
+    if let Some(effort) = effort.filter(|effort| !effort.is_empty() && *effort != "none") {
+        let budget = match effort {
+            "minimal" => 1024,
+            "low" => 2048,
+            "medium" => 8192,
+            "high" => 16384,
+            "xhigh" => 32768,
+            "max" => 65536,
+            _ => (max_output / 2).max(1024),
+        };
+        body["thinking"] = json!({"type":"enabled","budget_tokens":budget});
+        if body["max_tokens"].as_u64().unwrap_or(0) <= budget {
+            body["max_tokens"] = json!(budget + 4096);
+        }
     }
     body
 }
@@ -834,6 +903,19 @@ pub fn per_model_context(spec: &str, model: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_model_thinking_levels_family_and_source() {
+        let (levels, default) = thinking_levels_for("deepseek-v4.1-flash-1214", None);
+        assert_eq!(levels, ["none", "low", "high", "max"]);
+        assert_eq!(default.as_deref(), Some("high"));
+        let row = json!({"id":"deepseek-v4.1-flash-1214","reasoning_levels":["low","max"],"default_effort":"max"});
+        let (levels, default) = thinking_levels_for("deepseek-v4.1-flash-1214", Some(&row));
+        assert_eq!(levels, ["low", "max"]);
+        assert_eq!(default.as_deref(), Some("max"));
+        assert!(thinking_levels_for("unknown-model-xyz", None).0.is_empty());
+        let body = openai_chat_body("deepseek-v4.1-flash-1214", vec![], Some("max"), &json!([]), false, 0);
+        assert_eq!(body["reasoning_effort"], "max");
+    }
     #[test]
     fn protocol_keys_roundtrip() {
         for protocol in ApiProtocol::all() {

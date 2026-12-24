@@ -163,7 +163,7 @@
   const syncIso=el('div','settings-card');syncIso.append(el('strong',null,'本地账号隔离'),el('p','exception-note','同步按微信 openid/unionid 派生的哈希隔离命名空间；不同账号绝不合并，跨账号解密与合并都会被拒绝。密钥只在内存派生，绝不明文落盘或写日志。'));pages.sync.append(syncIso);
   const syncRecent=el('div','settings-card');syncRecent.append(el('strong',null,'最近同步'),el('p','exception-note','云同步未启用：本机持久化正常，云端通道待接入（见跳过清单）。'));pages.sync.append(syncRecent);
   const syncDevice=el('div','settings-card');syncDevice.append(el('strong',null,'设备同步状态'));const syncBody=el('div');syncBody.id='sync-device-body';syncBody.append(el('p','exception-note','读取中…'));syncDevice.append(syncBody);pages.sync.append(syncDevice);
-  async function refreshSyncDevice(){const body=$('sync-device-body');if(!body)return;body.replaceChildren();const row=(l,v)=>body.append(el('p','exception-note',l+'：'+v));try{const muse=await invoke('muse_status').catch(()=>null);const pairing=await invoke('pairing_status').catch(()=>null);if(muse){row('本机 Muse（电脑总控）',muse.enabled?(muse.listening?('在线 · 端口 '+muse.port):'已启用未监听'):'未启用');if(muse.last_auth_at_ms)row('最近鉴权',new Date(muse.last_auth_at_ms).toLocaleString());}else row('本机 Muse','不可用（IPC 未返回）');if(pairing){const b=pairing.bound;row('配对设备',b?('已绑定 '+b.assistant+(b.ready?' · 在线':' · 离线')):'未绑定');if(pairing.last_seen_ms)row('最近心跳',new Date(pairing.last_seen_ms).toLocaleString());row('本地配对端口',pairing.local_ready?('可用 · '+pairing.local_port):'不可用');row('配对中继',pairing.default_relay||'本机直连（无中继）');}else row('配对状态','不可用（IPC 未返回）');row('可执行指令','send / pause / cancel / switch_model（手机下发，电脑执行，只读状态）');}catch(e){body.append(el('p','exception-note','读取设备状态失败：'+String(e)));}}
+  async function refreshSyncDevice(){const body=$('sync-device-body');if(!body)return;body.replaceChildren();const row=(l,v)=>body.append(el('p','exception-note',l+'：'+v));try{const muse=await invoke('muse_status').catch(()=>null);const pairing=await invoke('pairing_status').catch(()=>null);if(muse){row('本机 Muse（电脑总控）',muse.enabled?(muse.listening?('在线 · 端口 '+muse.port):'已启用未监听'):'未启用');if(muse.last_auth_at_ms)row('最近鉴权',new Date(muse.last_auth_at_ms).toLocaleString());}else row('本机 Muse','不可用（IPC 未返回）');if(pairing){const b=pairing.bound;row('配对设备',b?('已绑定 '+b.assistant+(b.ready?' · 在线':' · 离线')):'未绑定');if(pairing.last_seen_ms)row('最近心跳',new Date(pairing.last_seen_ms).toLocaleString());row('配对中继',pairing.default_relay||'云端远程 MCP');}else row('配对状态','不可用（IPC 未返回）');row('可执行指令','send / pause / cancel / switch_model（手机下发，电脑执行，只读状态）');}catch(e){body.append(el('p','exception-note','读取设备状态失败：'+String(e)));}}
   window.__YanbanSync={refresh:refreshSyncDevice};
   const aboutBrand=el('div','about-brand');
   aboutBrand.innerHTML='<svg class="leaf" viewBox="0 0 52 52" aria-hidden="true"><use href="#yanban-leaf"/></svg>';
@@ -303,9 +303,7 @@
   }
   async function removeCustomProvider(id){
     const cp=customOf(id);if(!cp)return;
-    let ok=true;
-    if(window.showModal){ok=await window.showModal({title:'删除自定义提供方',text:`删除「${cp.name}」？其地址与配置将被移除。`,okText:'删除',danger:true});}
-    else if(window.confirm){ok=window.confirm(`删除自定义提供方「${cp.name}」？其地址与配置将被移除。`);}
+    const ok=window.showModal?await window.showModal({title:'删除自定义提供方',text:`删除「${cp.name}」？其地址与配置将被移除。`,okText:'删除',danger:true}):false;
     if(!ok)return;
     await change(p=>{p.custom_channels=(p.custom_channels||[]).filter(x=>x.id!==id);delete p.channels[id];});
     if(registrySel.channels===id)registrySel.channels='';

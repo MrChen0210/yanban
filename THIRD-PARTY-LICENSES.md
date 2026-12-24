@@ -80,3 +80,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## BGE Small 中文 v1.5（语义搜索模型，1.3.11 起随安装包内置）
+
+- 模型：BAAI/bge-small-zh-v1.5，ONNX 量化版来自 Xenova/bge-small-zh-v1.5（onnx/model_quantized.onnx + vocab.txt）
+- 许可证：MIT License（BAAI 官方仓库声明）
+- 用途：知识库本地语义搜索嵌入推理，模型文件随安装包分发到 models/bge-small-zh-v1.5/

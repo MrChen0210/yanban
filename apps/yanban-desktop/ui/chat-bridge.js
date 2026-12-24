@@ -654,7 +654,9 @@
     if (!name) return;
     try {
       if (name === '新建项目…') {
-        const created = window.prompt('新建项目名称');
+        const created = typeof window.showModal === 'function'
+          ? await window.showModal({ title: '新建项目', text: '输入新项目名称，当前对话将移动到该项目。', input: true, okText: '创建项目' })
+          : null;
         if (!created || !created.trim()) return;
         applySnapshot(await invoke('recent_action', { action: { kind: 'create_project', task_id: task.id, name: created.trim() } }));
         toast('已创建并移动到「' + created.trim() + '」');
@@ -1346,7 +1348,9 @@
   }
 
   function providersFromCatalog() {
-    return catalog.filter((channel) => channel.enabled).map((channel) => ({
+    // 未安装/未登录/未接通的通道不进模型选择，避免点选后报错堵路；
+    // 安装与登录引导在设置·模型页完成，接通后自动出现。
+    return catalog.filter((channel) => channel.enabled && channel.status === 'available' && channel.models && channel.models.length).map((channel) => ({
       key: channel.id,
       name: channel.name,
       icon: iconForChannel(channel),

@@ -114,6 +114,27 @@
     if (failure.kind === 'not_installed') return '未安装';
     return esc(failure.kind || '');
   }
+  const CLI_INSTALLABLE = { codex: '@openai/codex', claude: '@anthropic-ai/claude-code', opencode: 'opencode-ai' };
+  function providerActionHtml(provider) {
+    const kind = provider.kind || '';
+    if (provider.status === 'not_found' || provider.status === 'unavailable' || provider.status === 'unsupported') {
+      if (CLI_INSTALLABLE[kind]) {
+        return '<div class="prov-field-row"><div><div class="ft">尚未安装</div><div class="fd">点安装将通过官方 npm 包 ' + esc(CLI_INSTALLABLE[kind]) + ' 自动安装，装好后自动重新检测；未接通前不会出现在模型选择里</div></div>' +
+          '<div class="fc"><button class="prov-btn primary btn btn-primary" data-cli-install="' + esc(kind) + '">安装 ' + esc(provider.label) + '</button></div></div>';
+      }
+      if (kind === 'antigravity') {
+        return '<div class="prov-field-row"><div><div class="ft">尚未安装</div><div class="fd">Antigravity 暂不支持自动安装，请手动安装后点「重新检测」；未接通前不会出现在模型选择里</div></div>' +
+          '<div class="fc"><button class="prov-btn btn btn-secondary" data-cli-redetect>重新检测</button></div></div>';
+      }
+      return '<div class="prov-field-row"><div><div class="ft">尚未接通</div><div class="fd">完成上方配置或安装后点「重新检测」；未接通前不会出现在模型选择里</div></div>' +
+        '<div class="fc"><button class="prov-btn btn btn-secondary" data-cli-redetect>重新检测</button></div></div>';
+    }
+    if (provider.status === 'not_logged_in' || provider.status === 'installed_unchecked' || provider.status === 'command_failed' || provider.status === 'timeout') {
+      return '<div class="prov-field-row"><div><div class="ft">需要登录</div><div class="fd">已安装但未确认登录。点登录会在终端打开 ' + esc(provider.label) + ' 自己的登录流程，完成后自动回检；未接通前不会出现在模型选择里</div></div>' +
+        '<div class="fc"><button class="prov-btn primary btn btn-primary" data-cli-login="' + esc(kind) + '">登录 ' + esc(provider.label) + '</button><button class="prov-btn btn btn-secondary" data-cli-redetect>重新检测</button></div></div>';
+    }
+    return '';
+  }
   function renderProviderEditor(root) {
     const editor = root.querySelector('[data-prov-editor]');
     if (!editor) return;
@@ -128,17 +149,18 @@
     const modelCount = (provider.models || []).length;
     editor.innerHTML =
       '<div class="prov-sec-head">' + providerLogo(provider) + '<h2>' + esc(provider.label) + '</h2></div>' +
-      '<div class="prov-field-row"><div><div class="ft">Status</div><div class="fd">' + esc(provider.detail || '') + (failureDetail(provider) ? ' · ' + failureDetail(provider) : '') + '</div></div>' +
+      '<div class="prov-field-row"><div><div class="ft">状态</div><div class="fd">' + esc(provider.detail || '') + (failureDetail(provider) ? ' · ' + failureDetail(provider) : '') + '</div></div>' +
       '<div class="fc"><span class="prov-status-val"><span class="prov-dot ' + statusClass(provider) + '"></span>' + esc(statusTextCn(provider)) + '</span></div></div>' +
-      '<div class="prov-field-row"><div><div class="ft">Display name</div><div class="fd">在列表与会话中显示的名称</div></div>' +
+      providerActionHtml(provider) +
+      '<div class="prov-field-row"><div><div class="ft">显示名称</div><div class="fd">在列表与会话中显示的名称</div></div>' +
       '<div class="fc"><input class="prov-input" data-provider-label value="' + esc(provider.label) + '" aria-label="显示名称"></div></div>' +
       '<div class="prov-sub-head">安装</div>' +
-      '<div class="prov-field-row"><div><div class="ft">binaryPath</div><div class="fd">' + esc(provider.path_source || '留空则从 PATH 与已知安装目录查找') + '</div></div>' +
+      '<div class="prov-field-row"><div><div class="ft">可执行文件路径</div><div class="fd">' + esc(provider.path_source || '留空则从 PATH 与已知安装目录查找') + '</div></div>' +
       '<div class="fc"><input class="prov-input mono" data-provider-executable value="' + esc(provider.executable || '') + '" placeholder="自动发现" aria-label="可执行文件路径"></div></div>' +
-      '<div class="prov-field-row"><div><div class="ft">Version</div><div class="fd">' + esc(provider.models_source || '真实探测结果') + '</div></div>' +
+      '<div class="prov-field-row"><div><div class="ft">版本</div><div class="fd">' + esc(provider.models_source || '真实探测结果') + '</div></div>' +
       '<div class="fc"><span class="prov-status-val">' + esc(provider.version ? versionLabel(provider.version) : '—') + ' · ' + esc(provider.executable_kind || '') + '</span></div></div>' +
       '<div class="prov-sub-head">运行</div>' +
-      '<div class="prov-field-row"><div><div class="ft">Enabled</div><div class="fd">关闭后该提供方不参与模型选择</div></div>' +
+      '<div class="prov-field-row"><div><div class="ft">启用</div><div class="fd">关闭后该提供方不参与模型选择</div></div>' +
       '<div class="fc">' + switchHtml(provider) + '</div></div>' +
       '<div class="prov-sub-head">环境变量</div>' +
       (envRows || '<div class="prov-field-row"><div><div class="ft">环境变量</div><div class="fd">启动提供方进程时注入的环境变量；密钥类自动进入本机凭据库</div></div><div class="fc"><span class="prov-status-val">未设置</span></div></div>') +
@@ -202,7 +224,7 @@
         refresh.classList.add('spinning');
         const label = refresh.querySelector('span');
         if (label) label.textContent = '检查中…';
-        providers = providers.map((provider) => ({ ...provider, status: 'checking', status_label: 'Checking provider status' }));
+        providers = providers.map((provider) => ({ ...provider, status: 'checking', status_label: '正在检测提供方状态' }));
         renderProviders(root);
         try {
           await loadProviders(true);
@@ -215,6 +237,50 @@
       };
     }
     root.onclick = async (event) => {
+      const installBtn = event.target.closest('[data-cli-install]');
+      if (installBtn) {
+        const kind = installBtn.dataset.cliInstall;
+        const label = installBtn.textContent;
+        installBtn.disabled = true; installBtn.textContent = '正在安装…（可能需要几分钟）';
+        try {
+          const probe = await invoke('cli_install', { kind });
+          toast(probe && probe.installed ? '已安装，正在重新检测登录状态' : '安装完成，正在重新检测');
+          await loadProviders(true); renderProviders(root);
+          if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
+        } catch (error) { toast(error); installBtn.disabled = false; installBtn.textContent = label; }
+        return;
+      }
+      const loginBtn = event.target.closest('[data-cli-login]');
+      if (loginBtn) {
+        const kind = loginBtn.dataset.cliLogin;
+        loginBtn.disabled = true;
+        try {
+          toast(await invoke('cli_login', { kind }));
+          for (let i = 0; i < 24; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 5000));
+            const probes = await invoke('cli_probe_all').catch(() => []);
+            const probe = (probes || []).find((item) => item.kind === kind);
+            if (probe && (probe.login === 'logged_in' || probe.status === 'available')) {
+              toast('登录成功，已接通');
+              await loadProviders(true); renderProviders(root);
+              if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
+              return;
+            }
+          }
+          toast('还没检测到登录完成，登录后点「重新检测」即可');
+          await loadProviders(true); renderProviders(root);
+        } catch (error) { toast(error); }
+        finally { loginBtn.disabled = false; }
+        return;
+      }
+      if (event.target.closest('[data-cli-redetect]')) {
+        try {
+          await loadProviders(true); renderProviders(root);
+          if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
+          toast('已重新探测本机 CLI 与提供方状态');
+        } catch (error) { toast(error); }
+        return;
+      }
       const toggle = event.target.closest('[data-provider-switch]');
       if (toggle) {
         event.stopPropagation();
@@ -465,7 +531,7 @@
     if (!st) return;
     window.provModalState = st;
     const steps = $('#provSteps');
-    if (steps) steps.innerHTML = ['Provider', 'Identity', 'Config'].map((name, index) => '<div class="prov-step' + (index === st.step ? ' cur' : index < st.step ? ' done' : '') + '"><span class="prov-step-num">' + (index < st.step ? '✓' : index + 1) + '</span><span>' + name + '</span></div>').join('');
+    if (steps) steps.innerHTML = ['提供方', '标识', '配置'].map((name, index) => '<div class="prov-step' + (index === st.step ? ' cur' : index < st.step ? ' done' : '') + '"><span class="prov-step-num">' + (index < st.step ? '✓' : index + 1) + '</span><span>' + name + '</span></div>').join('');
     const body = $('#provStepBody');
     if (!body) return;
     let html = '';
@@ -478,33 +544,33 @@
           '<span class="prov-opt-check"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span></button>';
       }).join('') + '</div>';
       const anyFolded = (providerDefs || []).some((definition) => definition.folded);
-      if (anyFolded && !st.showMore) html += '<button class="prov-show-more" data-prov-more>Show more</button>';
+      if (anyFolded && !st.showMore) html += '<button class="prov-show-more" data-prov-more>显示更多</button>';
     } else if (st.step === 1) {
       const definition = modalSelectedDefinition();
-      html = '<div class="prov-form-row"><div><div class="ft">Label</div><div class="fd">这个实例的显示名称</div></div>' +
-        '<input class="prov-input" id="provLabel" value="' + esc(st.label || (definition ? definition.name : '')) + '" aria-label="Label"></div>' +
-        '<div class="prov-form-row"><div><div class="ft">Instance ID</div><div class="fd">唯一标识，仅小写字母、数字与连字符</div></div>' +
-        '<input class="prov-input mono" id="provInstanceId" value="' + esc(st.instanceId || (definition ? definition.kind : '')) + '" aria-label="Instance ID"></div>' +
-        '<div class="prov-form-row"><div><div class="ft">Accent color</div><div class="fd">列表中标识这个实例的颜色</div></div>' +
-        '<span class="prov-color-wrap"><input type="color" class="prov-color" id="provColor" value="' + st.color + '" aria-label="Accent color">' +
-        '<input class="prov-input mono" id="provColorHex" value="' + st.color + '" style="width:96px" aria-label="Accent color hex"></span></div>';
+      html = '<div class="prov-form-row"><div><div class="ft">显示名称</div><div class="fd">这个实例的显示名称</div></div>' +
+        '<input class="prov-input" id="provLabel" value="' + esc(st.label || (definition ? definition.name : '')) + '" aria-label="显示名称"></div>' +
+        '<div class="prov-form-row"><div><div class="ft">实例标识</div><div class="fd">唯一标识，仅小写字母、数字与连字符</div></div>' +
+        '<input class="prov-input mono" id="provInstanceId" value="' + esc(st.instanceId || (definition ? definition.kind : '')) + '" aria-label="实例标识"></div>' +
+        '<div class="prov-form-row"><div><div class="ft">标识颜色</div><div class="fd">列表中标识这个实例的颜色</div></div>' +
+        '<span class="prov-color-wrap"><input type="color" class="prov-color" id="provColor" value="' + st.color + '" aria-label="标识颜色">' +
+        '<input class="prov-input mono" id="provColorHex" value="' + st.color + '" style="width:96px" aria-label="标识颜色十六进制"></span></div>';
     } else {
       const definition = modalSelectedDefinition();
       if (definition && definition.kind === 'magpie') {
         html = magpieConfigHtml(st);
       } else if (definition && definition.cli) {
-        html = '<div class="prov-form-row"><div><div class="ft">binaryPath</div><div class="fd">' + esc(definition.name) + ' CLI 的可执行文件路径，留空则从 PATH 与已知安装目录查找</div></div>' +
+        html = '<div class="prov-form-row"><div><div class="ft">可执行文件路径</div><div class="fd">' + esc(definition.name) + ' CLI 的可执行文件路径，留空则从 PATH 与已知安装目录查找</div></div>' +
           '<input class="prov-input mono" id="provBinary" value="' + esc(st.binaryPath) + '" placeholder="' + esc(definition.binary) + '" aria-label="可执行文件路径"></div>' +
-          '<div class="prov-form-row"><div><div class="ft">环境变量</div><div class="fd">添加后可在编辑器 Environment 中继续配置</div></div><span class="prov-status-val">未设置</span></div>';
+          '<div class="prov-form-row"><div><div class="ft">环境变量</div><div class="fd">添加后可在编辑器的环境变量中继续配置</div></div><span class="prov-status-val">未设置</span></div>';
       } else {
         html = '<div class="prov-noconfig">' + esc(definition ? definition.name : '') + ' 无需额外配置。<br>添加后将通过注册表发现可用的模型。</div>';
       }
     }
     body.innerHTML = html;
     const back = $('#provBack');
-    if (back) { back.style.display = st.step === 0 ? 'none' : ''; back.textContent = 'Back'; }
+    if (back) { back.style.display = st.step === 0 ? 'none' : ''; back.textContent = '上一步'; }
     const next = $('#provNext');
-    if (next) next.textContent = st.step === 2 ? '添加实例' : 'Next';
+    if (next) next.textContent = st.step === 2 ? '添加实例' : '下一步';
     body.querySelectorAll('[data-prov-opt]').forEach((element) => {
       element.onclick = () => {
         st.defKey = element.dataset.provOpt;

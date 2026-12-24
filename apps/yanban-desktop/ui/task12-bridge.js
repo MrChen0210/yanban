@@ -283,7 +283,10 @@
     if (openLogin) openLogin.onclick = showLogin;
     const logout = $('#task12Logout', root);
     if (logout) logout.onclick = async () => {
-      if (!window.confirm('退出登录？退出后云端数据将从本机界面隐藏，本地记忆仍可用。')) return;
+      const ok = typeof window.showModal === 'function'
+        ? await window.showModal({ title: '退出登录', text: '退出后云端数据将从本机界面隐藏，本地记忆仍可用。', okText: '退出登录' })
+        : false;
+      if (!ok) return;
       const result = await call('auth_logout');
       if (!result.ok) { toast(result.error); return; }
       session = result.value;

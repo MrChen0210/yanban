@@ -1596,7 +1596,8 @@ impl KnowledgeStore {
         let active = self.active_engine_label();
         let mut out = Vec::new();
         for def in embedding_catalog() {
-            let path = model_dir.join(def.id).join("model.onnx");
+            let meta_path = self.get_meta("embedding_model_path").ok().flatten().map(PathBuf::from);
+            let path = if downloaded_id == def.id { meta_path.clone().unwrap_or_else(|| model_dir.join(def.id).join("model.onnx")) } else { model_dir.join(def.id).join("model.onnx") };
             let downloaded = downloaded_id == def.id && path.exists();
             let sha = self.get_meta("embedding_model_sha256").ok().flatten().unwrap_or_default();
             let engine = if downloaded { active.clone() } else { "not_ready".into() };
@@ -1622,6 +1623,25 @@ impl KnowledgeStore {
             });
         }
         out
+    }
+
+    /// 安装包内置语义模型开箱注册：已有用户下载/选择的模型不覆盖；
+    /// 内置模型文件就位时登记并建索引，语义搜索默认可用。
+    pub fn register_builtin_embedding(&self, model_path: &Path) -> Result<bool, String> {
+        let current = self.get_meta("embedding_model_id")?.unwrap_or_default();
+        if !current.is_empty() {
+            // 已登记但文件被删（如旧安装目录）时允许内置模型接管。
+            let existing = self.get_meta("embedding_model_path")?.map(PathBuf::from);
+            if existing.as_ref().is_some_and(|path| path.is_file()) {
+                if !self.vector_ready() { self.rebuild_vector_index()?; }
+                return Ok(false);
+            }
+        }
+        if !model_path.is_file() || !model_path.parent().is_some_and(|dir| dir.join("vocab.txt").is_file()) {
+            return Ok(false);
+        }
+        self.set_embedding_downloaded("bge-small-zh-v1.5", model_path, "builtin")?;
+        Ok(true)
     }
 
     pub fn set_embedding_downloaded(&self, id: &str, path: &Path, sha256: &str) -> Result<(), String> {
@@ -1874,8 +1894,7 @@ pub fn sqlite_vec_version() -> Option<String> {
 
 fn embedding_catalog() -> &'static [EmbeddingDef] {
     &[
-        EmbeddingDef { id: "bge-small-zh-v1.5", name: "BGE Small 中文 v1.5（ONNX 神经嵌入）", size_bytes: 95_000_000, url: "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model.onnx", vocab_url: "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/vocab.txt" },
-        EmbeddingDef { id: "gte-small-zh", name: "GTE Small 中文（ONNX 神经嵌入）", size_bytes: 67_000_000, url: "https://huggingface.co/thenlper/gte-small-zh/resolve/main/onnx/model.onnx", vocab_url: "https://huggingface.co/thenlper/gte-small-zh/resolve/main/vocab.txt" },
+        EmbeddingDef { id: "bge-small-zh-v1.5", name: "BGE Small 中文 v1.5（内置语义搜索模型）", size_bytes: 94_851_877, url: "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model.onnx", vocab_url: "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/vocab.txt" },
     ]
 }
 

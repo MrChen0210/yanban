@@ -385,13 +385,17 @@ async fn discover_one(mut c:Channel,p:&Settings,ctx:&DiscoveryContext)->Vec<Chan
         let mut models:Vec<Model>=vec![];
         let source=format!("{} GET /models",protocol.label());
         match &fetched {
-            Ok(list)=>{models=list.iter().map(|item|{let mut model=raw_model(&item.id,&source);model.name=item.name.clone();model.provider=cp.name.clone();model.brand_icon=item.brand_icon.clone();model.context_window=item.context_window;model.max_output=item.max_output;model}).collect();}
+            Ok(list)=>{models=list.iter().map(|item|{let mut model=raw_model(&item.id,&source);model.name=item.name.clone();model.provider=cp.name.clone();model.brand_icon=item.brand_icon.clone();model.context_window=item.context_window;model.max_output=item.max_output;model.efforts=item.thinking_levels.iter().map(|value|Effort{value:value.clone(),description:String::new()}).collect();model.default_effort=item.default_thinking_level.clone();if !model.efforts.is_empty(){model.effort_source=format!("{source} / 模型家族能力");}model}).collect();}
             Err(_)=>models=vec![],
         }
         for id in &cp.models {
             if !models.iter().any(|model|model.id==*id) {
                 let mut model=raw_model(id,"用户手动添加模型ID");
                 model.provider=cp.name.clone();
+                let (levels,default)=crate::custom_protocol::thinking_levels_for(id,None);
+                model.efforts=levels.iter().map(|value|Effort{value:value.clone(),description:String::new()}).collect();
+                model.default_effort=default;
+                if !model.efforts.is_empty(){model.effort_source="模型家族能力（手动模型ID）".into();}
                 model.context_window=crate::custom_protocol::per_model_context(&cp.context_windows,id).or_else(||crate::custom_protocol::parse_token_size(&cp.context_window));
                 model.max_output=crate::custom_protocol::parse_token_size(&cp.max_output);
                 models.push(model);

@@ -26,11 +26,13 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    net::{TcpListener, TcpStream},
     sync::{watch, Semaphore},
     time::{sleep, timeout},
 };
 use vault::Vault;
+#[cfg(test)]
+use tokio::net::{TcpListener, TcpStream};
+#[cfg(test)]
 use wire::{tag, Channel};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -154,10 +156,8 @@ struct State {
     approval: Option<Approval>,
     bindings: Vec<Binding>,
     active: Option<String>,
-    ready: Vec<Tag>,
     remote_ready: Vec<String>,
     last_seen: Option<u64>,
-    local: bool,
     failed_attempts: u32,
     locked_until: u64,
 }
@@ -305,11 +305,9 @@ impl Host {
         let mut s = self.state.lock().unwrap();
         s.revoke_expired();
         let online = |l: &Link| {
-            if l.relay.is_some() {
-                s.ready.contains(&tag(&l.key))
-            } else {
-                s.local
-            }
+            l.remote
+                .as_ref()
+                .is_some_and(|r| s.remote_ready.contains(&r.box_hex))
         };
         let active_binding = s.active.as_ref().and_then(|name| s.bindings.iter().find(|binding| binding.assistant == *name));
         let route_ready = |binding: &Binding| {
@@ -325,7 +323,7 @@ impl Host {
             "active": s.active.as_deref() == Some(binding.assistant.as_str())
         })).collect::<Vec<_>>();
         let locked = s.locked_until > now_ms();
-        json!({"schema_version":1,"local_port":self.port,"local_ready":s.local,"last_seen_ms":s.last_seen,
+        json!({"schema_version":1,"last_seen_ms":s.last_seen,
             "default_relay":default_relay(),
             "pending":s.invite.as_ref().map(|x|json!({"expires_ms":x.expires,"ready":online(&x.link),"relay":x.link.relay,"invite_id":x.id,
                 "remote":x.link.remote.is_some(),
@@ -341,13 +339,13 @@ impl Host {
     pub fn invite(&self, relay: Option<&str>) -> Result<Value> {
         self.invite_for(relay, None)
     }
-    /// 生成配对邀请；`assistant` 为界面上选中的助理名称，用于接入提示词与
-    /// stdio 配置片段（避免所有助理都套用同一个写死名称）。
+    /// 生成配对邀请；`assistant` 为界面上选中的助理名称，用于接入提示词
+    /// （避免所有助理都套用同一个写死名称）。1.3.11 起只走云端远程 MCP：
+    /// 非 HTTPS 中继地址一律回落默认云端中继，不再生成本机直连邀请。
     pub fn invite_for(&self, relay: Option<&str>, assistant: Option<&str>) -> Result<Value> {
-        // 默认走云端信箱中继；本机同机仍可用 127.0.0.1:端口 作为备选。
         let relay = Some(match relay.map(str::trim).filter(|v| !v.is_empty()) {
-            Some(value) => address(value)?,
-            None => default_relay(),
+            Some(value) if value.starts_with("https://") => address(value)?,
+            _ => default_relay(),
         });
         let assistant_name = assistant
             .map(str::trim)
@@ -365,24 +363,19 @@ impl Host {
         let code = numeric_pair_code(8)?;
         let expires = now_ms() + TTL;
         let invite_id = format!("YANBAN-{}", crate::crypto::random_hex(6)?.to_ascii_uppercase());
-        let connect_address = relay.clone().unwrap_or_else(|| format!("127.0.0.1:{}", self.port));
-        // Remote MCP 仅走云端 HTTPS 中继；本地直连不生成远程 URL。
-        let mut remote_url: Option<String> = None;
-        let mut remote_fallback_note = String::new();
-        let mut remote: Option<RemoteRoute> = None;
-        if connect_address.starts_with("https://") {
-            let token = URL_SAFE_NO_PAD.encode(random_bytes(32)?);
-            let route_hash = crate::crypto::sha256_hex(token.as_bytes());
-            let box_hex = crate::crypto::sha256_hex(format!("yanban/mcp/box/v1/{token}").as_bytes())[..32].to_string();
-            let (url, http_entry) = remote_mcp_url(&connect_address, &token);
-            remote_url = Some(url);
-            remote_fallback_note = if http_entry {
-                String::new()
-            } else {
-                "\n提示：当前中继地址不是默认 CloudBase 形态，远程 MCP URL 回退为 <中继地址>/mcp/<token>；如使用云端助理请确认已部署 yanbanMcp HTTP 云函数。".to_string()
-            };
-            remote = Some(RemoteRoute { route_hash, box_hex });
-        }
+        let connect_address = relay.clone().unwrap_or_else(default_relay);
+        // 远程 MCP 只走云端 HTTPS 中继，邀请必然带远程 URL。
+        let token = URL_SAFE_NO_PAD.encode(random_bytes(32)?);
+        let route_hash = crate::crypto::sha256_hex(token.as_bytes());
+        let box_hex = crate::crypto::sha256_hex(format!("yanban/mcp/box/v1/{token}").as_bytes())[..32].to_string();
+        let (url, http_entry) = remote_mcp_url(&connect_address, &token);
+        let remote_url = Some(url.clone());
+        let remote_fallback_note = if http_entry {
+            String::new()
+        } else {
+            "\n提示：当前中继地址不是默认 CloudBase 形态，远程 MCP URL 回退为 <中继地址>/mcp/<token>；请确认已部署 yanbanMcp HTTP 云函数。".to_string()
+        };
+        let remote = Some(RemoteRoute { route_hash, box_hex });
         let link = Link {
             key: code_key(&code)?,
             relay: relay.clone(),
@@ -392,26 +385,13 @@ impl Host {
         let connect_link = format!(
             "yanban://pair?addr={connect_address}&code={code}&id={invite_id}"
         );
-        let snippet_key = match &assistant_name {
-            Some(name) => serde_json::to_string(name).unwrap_or_else(|_| "\"yanban\"".into()),
-            None => "\"yanban\"".into(),
-        };
-        let local_snippet = format!(
-            r#"{{"mcpServers":{{{snippet_key}:{{"command":"<研伴安装路径>\\研伴.exe","args":["--mcp-assistant"]}}}}}}"#
-        );
         let assistant_line = assistant_name
             .as_ref()
             .map(|name| format!("助理名称：{name}\n"))
             .unwrap_or_default();
-        let instruction = if let Some(url) = &remote_url {
-            format!(
-                "研伴接入指令\n专属标识：{invite_id}\n{assistant_line}远程 MCP URL（云端助理 Dot/ChatGPT 连接器专用，请勿外传）：{url}\n本地连接地址：{connect_address}\n两种走法：\n1. 云端助理（Dot/ChatGPT 连接器）：在连接器里添加远程 MCP 服务器（No authentication），URL 填上面的远程 MCP URL；再让助理调用 pair，输入研伴界面单独显示的 8 位配对码、助理名称并确认（confirm=true），最后在研伴界面点「允许」。\n2. 本地助理（Claude Code/Codex 等）：MCP 配置 {local_snippet}；让助理调用 pair，输入 8 位配对码、助理名称并确认，并把上面的本地连接地址填到 relay 参数。\n配对码由用户在研伴界面另外提供，不在本指令和 URL 中；研伴界面点「允许」后生效。链接 2 分钟内有效，刷新后旧链接作废。远程 MCP URL 是专属连接地址，不要外传。{remote_fallback_note}"
-            )
-        } else {
-            format!(
-                "研伴接入指令\n专属标识：{invite_id}\n{assistant_line}本地连接地址：{connect_address}\n本地助理（Claude Code/Codex 等）：MCP 配置 {local_snippet}；让助理调用 pair，输入研伴界面单独显示的 8 位配对码、助理名称并确认（confirm=true），并把连接地址填到 relay 参数。\n云端助理（Dot/ChatGPT 连接器）请使用默认云端中继生成远程 MCP URL。\n配对码由用户在研伴界面另外提供，不在本指令中；研伴界面点「允许」后生效。链接 2 分钟内有效，刷新后旧链接作废。"
-            )
-        };
+        let instruction = format!(
+            "研伴接入指令\n专属标识：{invite_id}\n{assistant_line}远程 MCP URL（专属连接地址，不要外传）：{url}\n接入方法：在助理的连接器里添加远程 MCP 服务器（No authentication，无需认证），URL 填上面的远程 MCP URL；再让助理调用 pair，输入研伴界面单独显示的 8 位配对码、助理名称并确认（confirm=true）；研伴界面点「允许」后，再次调用 pair 即完成配对。\n配对码由用户在研伴界面另外提供，不在本指令和 URL 中。链接 2 分钟内有效，刷新后旧链接作废。{remote_fallback_note}"
+        );
         let remote_instruction = instruction.clone();
         let qr = qr_data_uri(&connect_link).ok();
         let old = {
@@ -442,16 +422,15 @@ impl Host {
     pub fn binding_names(&self) -> Vec<String> {
         self.state.lock().unwrap().bindings.iter().map(|binding| binding.assistant.clone()).collect()
     }
-    /// Live state of the currently effective binding (relay readiness or local listener).
+    /// Live state of the currently effective binding (remote route readiness).
     pub fn binding_ready(&self) -> bool {
         let s = self.state.lock().unwrap();
         let Some(active) = s.active.as_ref() else { return false };
         s.bindings.iter().find(|binding| binding.assistant == *active).is_some_and(|b| {
-            if b.link.relay.is_some() {
-                s.ready.contains(&tag(&b.link.key))
-            } else {
-                s.local
-            }
+            b.link
+                .remote
+                .as_ref()
+                .is_some_and(|r| s.remote_ready.contains(&r.box_hex))
         })
     }
     fn save(&self, bindings: &[Binding], active: Option<&str>) -> Result<()> {
@@ -711,8 +690,16 @@ impl Host {
             "active": s.active.as_deref() == Some(binding.assistant.as_str())
         }))
     }
-    /// 远程帧复用本地 handle：pair 走审批+confirm，其余校验 binding 后走 handler。
-    async fn handle_remote_request(&self, box_hex: &str, req: &Value) -> Result<Value> {
+    /// 远程帧处理：pair 登记审批后立即回「待允许」，后台等用户点允许再确认绑定，
+    /// 避免云函数长时间挂起等审批（1.3.10 pair 被平台超时杀掉的根因之一）；
+    /// 用户点允许后助理再次调用 pair，由 remote_pair_retry 幂等返回绑定。
+    /// 其余工具校验 binding 后走 handler。
+    async fn handle_remote_request(
+        self: &Arc<Self>,
+        addr: &str,
+        box_hex: &str,
+        req: &Value,
+    ) -> Result<Value> {
         let method = req["name"].as_str().unwrap_or_default();
         let args = req["arguments"].clone();
         if method == "pair" {
@@ -749,6 +736,34 @@ impl Host {
                     return Err(INVALID.into());
                 }
             }
+            // 审批已登记（待决或已点允许、后台正在确认绑定）都回待确认，
+            // 不能重复登记审批把已做的决定清掉。
+            let pending = {
+                let s = self.state.lock().unwrap();
+                s.approval
+                    .as_ref()
+                    .is_some_and(|a| a.link == link && a.decision != Some(false))
+            };
+            if !pending {
+                self.request_approval(&link, &args)?;
+                let host = self.clone();
+                let addr = addr.to_string();
+                let box_hex = box_hex.to_string();
+                let link = link.clone();
+                let args = args.clone();
+                tokio::spawn(async move {
+                    if host.wait_approval(&link).await.is_ok()
+                        && host.confirm(&link, &args).is_ok()
+                    {
+                        host.bind_remote_route(&addr, &box_hex).await;
+                    }
+                });
+            }
+            return Ok(json!({
+                "pending": true,
+                "assistant": args["assistant"].as_str().unwrap_or_default().trim(),
+                "message": "已发出连接请求，请在研伴界面点「允许」后再次调用 pair 完成配对"
+            }));
         }
         self.handle(&link, req.clone()).await
     }
@@ -820,13 +835,10 @@ impl Host {
         let tool_req = json!({"name": req["name"].clone(), "arguments": req["arguments"].clone()});
         let result = timeout(
             Duration::from_secs(310),
-            self.handle_remote_request(&box_hex, &tool_req),
+            self.handle_remote_request(&addr, &box_hex, &tool_req),
         )
         .await
         .unwrap_or_else(|_| Err("操作超时，请先查询状态".into()));
-        if tool_req["name"] == "pair" && result.is_ok() {
-            self.bind_remote_route(&addr, &box_hex).await;
-        }
         let res = match result {
             Ok(v) => json!({"req_id": req_id, "result": v}),
             Err(e) => json!({"req_id": req_id, "error": e}),
@@ -858,7 +870,6 @@ impl Host {
                     }
                     if !frames.is_empty() {
                         let ids: Vec<String> = frames.iter().map(|f| f.id.clone()).collect();
-                        let _ = cloud::ack(&addr, &box_hex, &ids).await;
                         for frame in frames.into_iter().filter(|f| f.sid.starts_with("mcp")) {
                             let host = self.clone();
                             let addr = addr.clone();
@@ -867,6 +878,7 @@ impl Host {
                                 let _ = host.serve_remote_frame(addr, box_hex, frame).await;
                             });
                         }
+                        let _ = cloud::ack(&addr, &box_hex, &ids).await;
                     }
                 }
                 Err(_) => {
@@ -880,188 +892,8 @@ impl Host {
         }
         self.state.lock().unwrap().remote_ready.retain(|v| v != &box_hex);
     }
-    async fn serve(self: Arc<Self>, mut socket: TcpStream, remote: Option<Tag>) -> Result<()> {
-        let _slot = self.slots.try_acquire().map_err(|_| "连接过多")?;
-        let (mut wire, link, req) = timeout(Duration::from_secs(8), async {
-            let id = if let Some(id) = remote {
-                id
-            } else {
-                let (hosting, id) = relay::parse(&mut socket).await?;
-                if hosting {
-                    return Err(INVALID.to_owned());
-                }
-                id
-            };
-            let link = {
-                let mut state = self.state.lock().unwrap();
-                state.revoke_expired();
-                let found = state
-                    .links()
-                    .find(|l| tag(&l.key) == id && l.relay.is_some() == remote.is_some())
-                    .cloned();
-                match found {
-                    Some(link) => link,
-                    None => {
-                        state.register_failed_attempt();
-                        return Err(INVALID.to_owned());
-                    }
-                }
-            };
-            let mut wire = Channel::open(socket, &link.key, false).await?;
-            let req = wire.receive().await?;
-            Ok((wire, link, req))
-        })
-        .await
-        .map_err(|_| INVALID)??;
-        let result = timeout(Duration::from_secs(310), self.handle(&link, req))
-            .await
-            .unwrap_or_else(|_| Err("操作超时，请先查询状态".into()));
-        let res = match result {
-            Ok(v) => json!({"result":v}),
-            Err(e) => json!({"error":e}),
-        };
-        timeout(Duration::from_secs(10), wire.send(&res))
-            .await
-            .map_err(|_| INVALID)?
-    }
-    async fn serve_cloud(
-        self: Arc<Self>,
-        addr: String,
-        box_hex: String,
-        sid: String,
-        frames: Vec<cloud::Frame>,
-        id: Tag,
-    ) -> Result<()> {
-        let _slot = self.slots.try_acquire().map_err(|_| "连接过多")?;
-        let link = {
-            let mut state = self.state.lock().unwrap();
-            state.revoke_expired();
-            let found = state.links().find(|l| tag(&l.key) == id && l.relay.is_some()).cloned();
-            match found {
-                Some(link) => link,
-                None => {
-                    state.register_failed_attempt();
-                    return Err(INVALID.to_owned());
-                }
-            }
-        };
-        let stream = cloud::stream(&addr, &box_hex, "h", &sid, frames);
-        let mut wire = timeout(Duration::from_secs(12), Channel::open(stream, &link.key, false))
-            .await
-            .map_err(|_| INVALID)??;
-        let req = timeout(Duration::from_secs(8), wire.receive())
-            .await
-            .map_err(|_| INVALID)??;
-        let result = timeout(Duration::from_secs(310), self.handle(&link, req))
-            .await
-            .unwrap_or_else(|_| Err("操作超时，请先查询状态".into()));
-        let res = match result {
-            Ok(v) => json!({"result":v}),
-            Err(e) => json!({"error":e}),
-        };
-        timeout(Duration::from_secs(10), wire.send(&res))
-            .await
-            .map_err(|_| INVALID)??;
-        let _ = wire.get_ref().flush_cloud(Duration::from_secs(12)).await;
-        Ok(())
-    }
-    async fn listen_cloud(
-        self: Arc<Self>,
-        id: Tag,
-        addr: String,
-        mut changes: watch::Receiver<()>,
-    ) {
-        let box_hex = cloud::box_id(&id);
-        loop {
-            match cloud::poll(&addr, &box_hex, "h").await {
-                Ok(frames) if !frames.is_empty() => {
-                    {
-                        let mut s = self.state.lock().unwrap();
-                        if !s.ready.contains(&id) {
-                            s.ready.push(id);
-                        }
-                    }
-                    let sid = frames[0].sid.clone();
-                    let selected: Vec<cloud::Frame> =
-                        frames.into_iter().filter(|f| f.sid == sid).collect();
-                    let ids: Vec<String> = selected.iter().map(|f| f.id.clone()).collect();
-                    let _ = cloud::ack(&addr, &box_hex, &ids).await;
-                    let host = self.clone();
-                    let _ = host
-                        .serve_cloud(addr.clone(), box_hex.clone(), sid.clone(), selected, id)
-                        .await;
-                    if let Ok(rest) = cloud::poll(&addr, &box_hex, "h").await {
-                        let stale: Vec<String> = rest
-                            .into_iter()
-                            .filter(|f| f.sid == sid)
-                            .map(|f| f.id)
-                            .collect();
-                        if !stale.is_empty() {
-                            let _ = cloud::ack(&addr, &box_hex, &stale).await;
-                        }
-                    }
-                }
-                Ok(_) => {
-                    let mut s = self.state.lock().unwrap();
-                    if !s.ready.contains(&id) {
-                        s.ready.push(id);
-                    }
-                }
-                Err(_) => {
-                    self.state.lock().unwrap().ready.retain(|v| *v != id);
-                }
-            }
-            tokio::select! {
-                _ = changes.changed() => break,
-                _ = sleep(Duration::from_millis(650)) => {}
-            }
-        }
-        self.state.lock().unwrap().ready.retain(|v| *v != id);
-    }
-    async fn listen_relay(
-        self: Arc<Self>,
-        id: Tag,
-        addr: String,
-        mut changes: watch::Receiver<()>,
-    ) {
-        if cloud::is_cloud(&addr) {
-            self.listen_cloud(id, addr, changes).await;
-            return;
-        }
-        loop {
-            let join = timeout(Duration::from_secs(6), relay::join(&addr, id, true));
-            let Ok(Ok(mut s)) = (tokio::select! {_=changes.changed()=>break,r=join=>r}) else {
-                tokio::select! {_=changes.changed()=>break,_=sleep(Duration::from_secs(2))=>continue}
-            };
-            self.state.lock().unwrap().ready.push(id);
-            let matched = tokio::select! {_=changes.changed()=>None,r=timeout(Duration::from_secs(28),relay::matched(&mut s))=>Some(r)};
-            self.state.lock().unwrap().ready.retain(|v| *v != id);
-            match matched {
-                None => break,
-                Some(Ok(Ok(()))) => {
-                    let host = self.clone();
-                    tokio::spawn(async move {
-                        let _ = host.serve(s, Some(id)).await;
-                    });
-                }
-                _ => (),
-            }
-        }
-    }
+    /// 只监听云端远程 MCP 信箱（1.3.11 删除本机直连监听与中继直连）。
     pub async fn start(self: Arc<Self>) {
-        if let Ok(listener) = TcpListener::bind(("127.0.0.1", self.port)).await {
-            self.state.lock().unwrap().local = true;
-            let host = self.clone();
-            tokio::spawn(async move {
-                while let Ok((socket, _)) = listener.accept().await {
-                    let h = host.clone();
-                    tokio::spawn(async move {
-                        let _ = h.serve(socket, None).await;
-                    });
-                }
-                host.state.lock().unwrap().local = false;
-            });
-        }
         let mut changes = self.change.subscribe();
         loop {
             changes.borrow_and_update();
@@ -1074,16 +906,9 @@ impl Host {
                 s.revoke_expired();
                 let mut remote_jobs: Vec<(String, String)> = Vec::new();
                 for l in s.links() {
-                    if let Some(addr) = &l.relay {
-                        tokio::spawn(self.clone().listen_relay(
-                            tag(&l.key),
-                            addr.clone(),
-                            changes.clone(),
-                        ));
-                        if let Some(remote) = &l.remote {
-                            if cloud::is_cloud(addr) {
-                                remote_jobs.push((addr.clone(), remote.box_hex.clone()));
-                            }
+                    if let (Some(addr), Some(remote)) = (&l.relay, &l.remote) {
+                        if cloud::is_cloud(addr) {
+                            remote_jobs.push((addr.clone(), remote.box_hex.clone()));
                         }
                     }
                 }

@@ -43,7 +43,7 @@
 .cp-detect-row.bad .cp-dot{background:#D05A4E}
 .cp-icon-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cp-icon-preview{width:34px;height:34px;border-radius:9px;background:#EEF3FA;display:inline-flex;align-items:center;justify-content:center;overflow:hidden}
-.cp-icon-preview img{width:100%;height:100%;object-fit:cover}
+.cp-icon-preview img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;display:block}
 .cp-icon-preview svg{width:20px;height:20px}
 .cp-builtin-letter{font-size:15px;color:#3D5A80;font-weight:600}
 .cp-icon-url-row{margin-top:2px}
@@ -90,3 +90,4 @@
 .prov-custom-actions .prov-btn{flex:1}
 .prov-custom-head{font-size:11.5px;color:var(--sub,#63768D);padding:4px 2px}
 @media(max-width:720px){.cp-grid{grid-template-columns:1fr}.cp-modal{width:calc(100vw - 24px)}}
+.cp-model-ico{overflow:hidden}.cp-model-ico img{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;display:block}

@@ -33,15 +33,14 @@ invite_key = SHA-256("yanban/invite/v1/" + 去连字符大写配对码)
 - 二维码使用 Q 级纠错，中心叠加研伴图标，不影响扫码。
 - 跨设备使用中继时，助理端还需填写相同的中继地址（`主机名:端口` 或 `wss://主机[:端口][/路径]`）。
 
-## 5. 本机与中继
+## 5. 云端远程 MCP（唯一走法）
 
-- 本机直连默认端口：`127.0.0.1:3472`，可通过 `YANBAN_PAIR_PORT` 覆盖（>=1024）。
-- 中继服务默认端口：`3473`。
-- 本机直连不经过云端；跨设备中继只转发端到端加密数据。
+- 1.3.11 起删除本机直连，助理接入只走云端远程 MCP：桌面生成远程 MCP URL 与 8 位配对码，助理在连接器里添加该 URL（No authentication），调用 `pair` 输入配对码与助理名称，桌面点「允许」后再次调用 `pair` 完成绑定。
+- 非 HTTPS 中继地址一律回落默认云端中继；中继只转发端到端加密数据。
 
 ## 6. MCP 接口
 
-本地助理通过 `yanban-assistant.exe` 或 `yanban-desktop.exe --mcp-assistant` 以标准 MCP stdio 服务接入。云端助理（Dot / ChatGPT 连接器）使用 HTTP 云函数入口的远程 MCP URL：中继地址形如 `https://<域名>/yanbanAuth` 时，桌面推导为 `https://<域名>/yanbanMcp/mcp/<token>`（Streamable HTTP；`yanbanMcp` 为纯 Node HTTP Web 函数，监听 9000，从 `req.url` 提取 token 后以 `{action:'mcp_http', token, rpc, http_method}` 转发到 `yanbanAuth` 事件入口，再把返回的 `{status, body}` 原样回给客户端，转发等待上限 55 秒，上游错误返回 JSON-RPC `-32603`）；自定义中继非 `/yanbanAuth` 形态时回退为 `<中继地址>/mcp/<token>` 并在接入指令中提示。CloudBase 事件入口会剥离 path/query/headers，因此不再依赖事件入口的路径式/查询式触发；`?mcp=1&t=<token>` 与路径提取代码仅保留给本地测试/其他入口兼容。桌面在邀请时生成高熵 token，仅将 `sha256(token)` 与独立远程信箱注册到云端，消息经现有信箱帧转发到桌面，复用同一套 handle / 审批 / 六开关。可用工具：
+助理（Muse、Dot / ChatGPT 连接器等）使用 HTTP 云函数入口的远程 MCP URL：中继地址形如 `https://<域名>/yanbanAuth` 时，桌面推导为 `https://<域名>/yanbanMcp/mcp/<token>`（Streamable HTTP；`yanbanMcp` 为纯 Node HTTP Web 函数，监听 9000，从 `req.url` 提取 token 后以 `{action:'mcp_http', token, rpc, http_method}` 转发到 `yanbanAuth` 事件入口，再把返回的 `{status, body}` 原样回给客户端，转发等待上限 55 秒，上游错误返回 JSON-RPC `-32603`）；自定义中继非 `/yanbanAuth` 形态时回退为 `<中继地址>/mcp/<token>` 并在接入指令中提示。CloudBase 事件入口会剥离 path/query/headers，因此不再依赖事件入口的路径式/查询式触发；`?mcp=1&t=<token>` 与路径提取代码仅保留给本地测试/其他入口兼容。桌面在邀请时生成高熵 token，仅将 `sha256(token)` 与独立远程信箱注册到云端，消息经现有信箱帧转发到桌面，复用同一套 handle / 审批 / 六开关。可用工具：
 
 | 工具 | 作用 |
 |---|---|

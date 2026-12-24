@@ -229,11 +229,12 @@ fn cloud_relay_address_and_default_invite() {
         assert_eq!(connect, DEFAULT_RELAY);
     }
     let instruction = offer["instruction"].as_str().unwrap();
-    assert!(instruction.contains("relay") && instruction.contains(connect));
+    assert!(instruction.contains("远程 MCP URL"));
     assert!(h.status()["default_relay"].as_str().unwrap().starts_with("https://"));
-    // 本地同机仍保留备选直连地址。
+    // 1.3.11 删除本机直连：传本机地址也回落默认云端中继并生成远程 URL。
     let local = h.invite(Some("127.0.0.1:3472")).unwrap();
-    assert_eq!(local["connect_address"].as_str().unwrap(), "127.0.0.1:3472");
+    assert!(local["connect_address"].as_str().unwrap().starts_with("https://"));
+    assert!(local["remote_url"].as_str().is_some());
 }
 
 #[test]
@@ -453,7 +454,8 @@ fn remote_mcp_invite_binding_persistence_and_token_redaction() {
     let instruction = offer["instruction"].as_str().unwrap();
     let remote_instruction = offer["remote_instruction"].as_str().unwrap();
     assert!(instruction.contains(&url) && remote_instruction.contains(&url));
-    assert!(instruction.contains("本地连接地址") && instruction.contains("两种走法"));
+    assert!(instruction.contains("远程 MCP URL") && instruction.contains("No authentication"));
+    assert!(!instruction.contains("本地连接地址") && !instruction.contains("mcpServers") && !instruction.contains("stdio"));
     assert!(instruction.contains("2 分钟内有效"));
     assert!(instruction.contains("不要外传"));
     assert!(!instruction.contains(offer["code"].as_str().unwrap()));
@@ -478,10 +480,10 @@ fn remote_mcp_invite_binding_persistence_and_token_redaction() {
     assert_eq!(status["bound"]["route_ready"], false);
     assert_eq!(status["bindings"][0]["remote"], true);
     assert!(!status.to_string().contains(&token));
-    // 本地直连不生成远程 URL。
+    // 本机地址回落云端，仍生成远程 URL。
     let local = h2.invite(Some("127.0.0.1:3472")).unwrap();
-    assert!(local["remote_url"].is_null());
-    assert!(local["instruction"].as_str().unwrap().contains("本地连接地址"));
+    assert!(local["remote_url"].as_str().is_some());
+    assert!(!local["instruction"].as_str().unwrap().contains("本地连接地址"));
 }
 
 #[test]
@@ -501,21 +503,18 @@ fn remote_mcp_custom_relay_falls_back_with_hint() {
 }
 
 #[test]
-fn invite_for_binds_snippet_and_instruction_to_selected_assistant() {
+fn invite_for_binds_instruction_to_selected_assistant() {
     let h = host(Memory::default());
     for name in ["Muse", "Dot", "小豆", "我的 MCP 助理"] {
-        let offer = h.invite_for(Some("127.0.0.1:3472"), Some(name)).unwrap();
+        let offer = h.invite_for(None, Some(name)).unwrap();
         let instruction = offer["instruction"].as_str().unwrap();
         assert!(instruction.contains(&format!("助理名称：{name}")), "{instruction}");
-        let quoted = serde_json::to_string(name).unwrap();
-        assert!(
-            instruction.contains(&format!("\"mcpServers\":{{{quoted}:")),
-            "配置片段应使用所选助理名称作为 MCP 服务名：{instruction}"
-        );
+        assert!(instruction.contains(offer["remote_url"].as_str().unwrap()));
+        assert!(!instruction.contains("mcpServers"), "不得再给本地配置片段：{instruction}");
         assert!(!offer["code"].as_str().unwrap().is_empty());
     }
-    let unknown = h.invite_for(Some("127.0.0.1:3472"), None).unwrap();
-    assert!(unknown["instruction"].as_str().unwrap().contains("\"mcpServers\":{\"yanban\":"));
+    let unknown = h.invite_for(None, None).unwrap();
+    assert!(unknown["instruction"].as_str().unwrap().contains("远程 MCP URL"));
 }
 
 #[tokio::test]
@@ -526,11 +525,12 @@ async fn remote_frame_pair_approval_idempotent_retry_and_revoke() {
     let code = offer["code"].as_str().unwrap().to_string();
     let link = h.state.lock().unwrap().invite.clone().unwrap().link;
     let box_hex = link.remote.as_ref().unwrap().box_hex.clone();
-    let before = h.handle_remote_request(&box_hex, &json!({"name":"status","arguments":{}})).await;
+    let before = h.handle_remote_request(DEFAULT_RELAY, &box_hex, &json!({"name":"status","arguments":{}})).await;
     assert!(before.is_err(), "未 pair 前非 pair 调用应被拒绝");
     let wrong_code = "00000000";
     let wrong = h
         .handle_remote_request(
+            DEFAULT_RELAY,
             &box_hex,
             &json!({"name":"pair","arguments":{"code":wrong_code,"assistant":"Dot","confirm":true}}),
         )
@@ -538,34 +538,44 @@ async fn remote_frame_pair_approval_idempotent_retry_and_revoke() {
     assert!(wrong.is_err(), "远程 pair 也必须校验 8 位配对码");
     assert_eq!(h.state.lock().unwrap().failed_attempts, 1, "远程错码同样计入错码锁定");
     assert!(h.status()["approval"].is_null());
-    let h2 = h.clone();
-    let box2 = box_hex.clone();
-    let code2 = code.clone();
-    let task = tokio::spawn(async move {
-        h2.handle_remote_request(&box2, &json!({"name":"pair","arguments":{"code":code2,"assistant":"Dot","confirm":true}})).await
-    });
-    for _ in 0..60 {
-        if !h.status()["approval"].is_null() {
+    // pair 立即回待确认，不挂起等审批；点允许后后台确认绑定。
+    let pending = h
+        .handle_remote_request(DEFAULT_RELAY, &box_hex, &json!({"name":"pair","arguments":{"code":code,"assistant":"Dot","confirm":true}}))
+        .await
+        .unwrap();
+    assert_eq!(pending["pending"], true);
+    assert_eq!(h.status()["approval"]["assistant"], "Dot");
+    // 重复 pair 在审批待决时仍回待确认，不报错。
+    let again = h
+        .handle_remote_request(DEFAULT_RELAY, &box_hex, &json!({"name":"pair","arguments":{"code":code,"assistant":"Dot","confirm":true}}))
+        .await
+        .unwrap();
+    assert_eq!(again["pending"], true);
+    h.approve(true).unwrap();
+    let mut reply = Value::Null;
+    for _ in 0..100 {
+        reply = h
+            .handle_remote_request(DEFAULT_RELAY, &box_hex, &json!({"name":"pair","arguments":{"code":code,"assistant":"Dot","confirm":true}}))
+            .await
+            .unwrap();
+        if reply["key"].is_array() {
             break;
         }
         sleep(Duration::from_millis(20)).await;
     }
-    assert_eq!(h.status()["approval"]["assistant"], "Dot");
-    h.approve(true).unwrap();
-    let reply = task.await.unwrap().unwrap();
     assert_eq!(reply["assistant"], "Dot");
     assert!(reply["key"].is_array());
     let status = h.status();
     assert_eq!(status["bound"]["assistant"], "Dot");
     assert_eq!(status["bound"]["remote"], true);
     let retry = h
-        .handle_remote_request(&box_hex, &json!({"name":"pair","arguments":{"code":code,"assistant":"Dot","confirm":true}}))
+        .handle_remote_request(DEFAULT_RELAY, &box_hex, &json!({"name":"pair","arguments":{"code":code,"assistant":"Dot","confirm":true}}))
         .await
         .unwrap();
     assert_eq!(retry["assistant"], "Dot");
     assert_eq!(retry["key"], reply["key"], "重试 pair 应幂等返回同一绑定");
     let called = h
-        .handle_remote_request(&box_hex, &json!({"name":"status","arguments":{"x":1}}))
+        .handle_remote_request(DEFAULT_RELAY, &box_hex, &json!({"name":"status","arguments":{"x":1}}))
         .await
         .unwrap();
     assert_eq!(called, json!({"x":1}), "绑定后远程调用复用本地 handler");
@@ -670,6 +680,8 @@ fn mcp_tools_match_remote_contract() {
     }
     let pair = &tools[0];
     assert!(pair["description"].as_str().unwrap().contains("8 位配对码"));
-    assert!(pair["description"].as_str().unwrap().contains("无需填写 relay"));
+    assert!(pair["description"].as_str().unwrap().contains("远程 MCP URL"));
+    assert!(pair["inputSchema"]["properties"].get("relay").is_none());
+    assert!(pair["inputSchema"]["properties"].get("port").is_none());
     assert_eq!(pair["inputSchema"]["required"], json!(["code", "assistant", "confirm"]));
 }

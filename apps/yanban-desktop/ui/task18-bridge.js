@@ -32,7 +32,11 @@
   function confirmDialog(title, text, okText) {
     return new Promise((resolve) => {
       const overlay = $('#confirmOverlay');
-      if (!overlay) { resolve(window.confirm(title + '\n' + text)); return; }
+      if (!overlay) {
+        if (typeof window.showModal === 'function') window.showModal({ title, text, okText: okText || '确定' }).then(resolve);
+        else resolve(false);
+        return;
+      }
       $('#confirmTitle').textContent = title;
       $('#confirmText').textContent = text;
       const ok = $('#confirmOk');

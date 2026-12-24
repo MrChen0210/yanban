@@ -47,8 +47,8 @@ tcb functions:deploy yanbanAuth -e horizontal-louse
 
 - 默认云端地址已内置在桌面端（`pairing/cloud.rs::DEFAULT_RELAY`）。
 - 可用环境变量 `YANBAN_RELAY`（运行时）或编译期 `YANBAN_DEFAULT_RELAY` 覆盖默认中继地址。
-- 配对页默认选「跨设备中继」并预填云端地址；同机仍可切到「本机直连」走 `127.0.0.1:3472` 备选。
-- 助理端调用 `pair` 工具时，把接入指令里的「连接地址」填到 `relay` 参数即可。
+- 配对页只提供云端远程 MCP 一种走法（1.3.11 删除本机直连），预填云端地址。
+- 助理端在连接器里添加接入指令里的远程 MCP URL，调用 `pair` 时输入配对码与助理名称即可。
 
 ## 5. 验证
 

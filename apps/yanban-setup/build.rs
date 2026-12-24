@@ -54,6 +54,20 @@ fn main() {
             fs::write(&target, []).expect("write empty voxcpm dll payload");
         }
     }
+    // 1.3.11：语义搜索模型随包内置（BGE Small 中文 v1.5 量化版约 24MB，
+    // 文件放 apps/yanban-desktop/models/bge-small-zh-v1.5/，同 voice-engine 惯例不入 git）。
+    let embed_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"))
+        .join("../yanban-desktop/models/bge-small-zh-v1.5");
+    for (source_name, target_name) in [("model.onnx", "embed-model.bin"), ("vocab.txt", "embed-vocab.bin")] {
+        let source = embed_dir.join(source_name);
+        println!("cargo:rerun-if-changed={}", source.display());
+        let target = out.join(target_name);
+        if source.is_file() {
+            fs::copy(&source, &target).unwrap_or_else(|error| panic!("copy {source_name} into installer: {error}"));
+        } else {
+            fs::write(&target, []).expect("write empty embed payload");
+        }
+    }
     #[cfg(windows)]
     {
         let icon = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"))

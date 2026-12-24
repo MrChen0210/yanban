@@ -509,6 +509,7 @@
       setStatus('cpSaveStatus', '正在保存并真实探测模型目录…');
       try {
         const view = await invoke('custom_provider_save', { provider: input, apiKey: key || null });
+        if (view && view.id) deletedCustomIds.delete(view.id);
         setStatus('cpSaveStatus', '已保存：' + view.name, true);
         if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
         if (typeof window.refreshCustomProviderSection === 'function') window.refreshCustomProviderSection();
@@ -628,11 +629,16 @@
   window.openCustomProviderForm = open;
   window.closeCustomProviderForm = close;
 
+  let customListGeneration = 0;
+  const deletedCustomIds = new Set();
   async function refreshCustomProviderSection() {
+    const generation = ++customListGeneration;
     const list = document.querySelector('[data-custom-provider-list]');
     if (!list) return;
     try {
-      const items = await invoke('custom_provider_list');
+      const items = (await invoke('custom_provider_list')).filter((item) => !deletedCustomIds.has(item.id));
+      // 并发刷新时只认最后一次，避免删除前的旧列表回写复活已删供应商
+      if (generation !== customListGeneration) return;
       if (!items.length) {
         list.innerHTML = '<div class="prov-models-note">尚未添加自定义供应商</div>';
         return;
@@ -652,13 +658,21 @@
         button.onclick = async (event) => {
           event.stopPropagation();
           const id = button.dataset.customProviderRemove;
-          if (!window.confirm('删除此自定义供应商？其地址与配置将被移除。')) return;
+          const row = button.closest('[data-custom-provider]');
+          const name = row && row.querySelector('.nm') ? row.querySelector('.nm').textContent : '此自定义供应商';
+          const ok = typeof window.showModal === 'function'
+            ? await window.showModal({ title: '删除自定义供应商', text: '删除「' + name + '」？其地址与配置将被移除。', okText: '删除', danger: true })
+            : false;
+          if (!ok) return;
           try {
+            deletedCustomIds.add(id);
+            customListGeneration += 1;
+            document.querySelectorAll('[data-custom-provider="' + id + '"]').forEach((el) => el.remove());
             await invoke('custom_provider_remove', { id });
-            if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
             await refreshCustomProviderSection();
+            if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
             toast('自定义供应商已删除');
-          } catch (error) { toast(error); }
+          } catch (error) { toast(error); await refreshCustomProviderSection().catch(() => {}); }
         };
       });
     } catch (error) {
@@ -666,6 +680,7 @@
     }
   }
   window.refreshCustomProviderSection = refreshCustomProviderSection;
+  window.__customProviderRevive = (id) => deletedCustomIds.delete(id);
   document.addEventListener('click', (event) => {
     const custom = event.target.closest('[data-prov-custom]');
     if (custom) { event.preventDefault(); open({ mode: 'custom' }); return; }

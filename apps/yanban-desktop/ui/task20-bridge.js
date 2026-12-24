@@ -172,8 +172,8 @@
         else if (act === 'pin') await invoke('pin_task', { taskId: task.id, pinned: !task.pinned });
         else if (act === 'archive') await invoke('archive_task', { taskId: task.id, archived: true });
         else if (act === 'restore') await invoke('archive_task', { taskId: task.id, archived: false });
-        else if (act === 'delete') { if (!window.confirm('删除对话「' + task.title + '」？')) return; await invoke('delete_task', { taskId: task.id }); }
-        else if (act === 'rename') { const title = window.prompt('重命名对话', task.title || ''); if (!title) return; await invoke('rename_task', { taskId: task.id, title }); }
+        else if (act === 'delete') { const ok = typeof window.showModal === 'function' ? await window.showModal({ title: '删除对话？', text: '将删除对话「' + task.title + '」，此操作无法撤销。', okText: '删除对话', danger: true }) : false; if (!ok) return; await invoke('delete_task', { taskId: task.id }); }
+        else if (act === 'rename') { const title = typeof window.showModal === 'function' ? await window.showModal({ title: '重命名对话', text: '输入新的对话名称。', input: true, value: task.title || '', okText: '保存' }) : null; if (!title || !String(title).trim()) return; await invoke('rename_task', { taskId: task.id, title: String(title).trim() }); }
         const state = await invoke('session_state'); allTasks = state.tasks || []; renderAll();
       } catch (err) { toast(String(err)); }
     };
@@ -202,7 +202,8 @@
     let hasArtifacts = false;
     try { const list = await invoke('artifact_list'); hasArtifacts = (list || []).some((a) => String(a.source) === String(taskId) && (a.versions || []).some((v) => v.source_message_seq != null && v.source_message_seq >= index)); } catch (e) { /* 无产物接口时按无产物 */ }
     const text = hasArtifacts ? '回退将删除这条及之后的消息，产物一并回退至此消息前版本。' : '当前对话无产物版本，回退将仅回退对话内容。';
-    if (!window.confirm('回退对话？\n' + text)) return null;
+    const ok = typeof window.showModal === 'function' ? await window.showModal({ title: '回退对话？', text, okText: '回退' }) : false;
+    if (!ok) return null;
     const result = await invoke('rollback_task', { taskId, messageIndex: index });
     return result;
   }

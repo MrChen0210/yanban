@@ -189,13 +189,10 @@ impl AssistantStore {
         if name.is_empty() || name.chars().count() > 48 || name.chars().any(char::is_control) {
             return Err("请填写 1–48 个字符的自定义助理名称".into());
         }
-        if config.transport != "stdio" && config.transport != "http" {
-            return Err("自定义助理连接方式应为 stdio 或 HTTP".into());
+        if config.transport != "http" {
+            return Err("自定义助理只支持 HTTP（MCP 服务）连接".into());
         }
-        if config.transport == "stdio" && config.command.trim().is_empty() {
-            return Err("请填写 MCP 启动命令".into());
-        }
-        if config.transport == "http" && config.url.trim().is_empty() {
+        if config.url.trim().is_empty() {
             return Err("请填写 MCP HTTP 地址".into());
         }
         let validated = CustomAssistant {

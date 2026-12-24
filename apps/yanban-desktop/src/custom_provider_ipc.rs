@@ -246,12 +246,26 @@ pub fn custom_provider_list(services: tauri::State<'_, Services>) -> Result<Vec<
 #[tauri::command]
 pub async fn custom_provider_remove(id: String, services: tauri::State<'_, Services>) -> Result<(), String> {
     let mut prefs = services.executor.models.settings.get()?;
+    let before = prefs.custom_channels.len();
     prefs.custom_channels.retain(|cp| cp.id != id);
+    if prefs.custom_channels.len() == before {
+        return Err("自定义供应商不存在或已删除".into());
+    }
     prefs.channels.remove(&id);
+    if prefs.default_channel == id {
+        prefs.default_channel = "xingchi".into();
+    }
+    prefs.favorite_models.retain(|fav| fav.channel_id != id);
     services.executor.models.settings.save(prefs)?;
     let _ = services.eco.connectors.save_secret(&format!("custom-provider-{id}-key"), "");
-    services.executor.models.discover(crate::models_ipc::context(&services)).await?;
-    let _ = services.app.emit("yanban://provider/changed", ());
+    // 删除已落盘；重新探测放后台，避免不可达端点拖住删除返回、界面迟迟不消失。
+    let executor = services.executor.clone();
+    let app = services.app.clone();
+    let ctx = crate::models_ipc::context(&services);
+    tauri::async_runtime::spawn(async move {
+        let _ = executor.models.discover(ctx).await;
+        let _ = app.emit("yanban://provider/changed", ());
+    });
     Ok(())
 }
 

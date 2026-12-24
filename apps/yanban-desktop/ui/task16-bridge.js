@@ -545,7 +545,7 @@ const status = await invoke('file_assoc_set', { scope });
     if (clear) clear.onclick = async () => {
       const answer = typeof window.showModal === 'function'
         ? await window.showModal({ title: '清除对话历史？', text: '将删除全部对话与附件引用，并先自动备份。请输入「清除」确认。', input: true, okText: '确认清除', danger: true })
-        : (window.prompt('请输入「清除」确认') || '');
+        : null;
       if (answer === null || answer === undefined) return;
       if (String(answer).trim() !== '清除') { toast('未输入「清除」，已取消'); return; }
       try {
@@ -594,7 +594,7 @@ const status = await invoke('file_assoc_set', { scope });
               text: '文件版本：' + preview.source_version + '；包含 ' + preview.file_count + ' 个文件。将覆盖：' + cover + '。导入前会自动备份当前数据，导入后研伴将自动重启。',
               okText: '导入并重启', danger: true
             })
-            : window.confirm('导入并覆盖当前数据？');
+            : false;
           if (!accepted) return;
           const result = await invoke('data_import_apply', { token: preview.token });
           toast('已备份当前数据：' + result.backup_path + '；正在重启导入…');

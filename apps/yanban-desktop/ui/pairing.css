@@ -1,4 +1,4 @@
-.pair-card {padding:20px;border:1px solid var(--border);border-radius:16px;background:var(--surface,var(--card));color:var(--text,var(--ink));font-size:14px;line-height:1.6}
+.pair-card {max-width:640px;margin:0 auto;padding:20px;border:1px solid var(--border);border-radius:16px;background:var(--surface,var(--card));color:var(--text,var(--ink));font-size:14px;line-height:1.6}
 .pair-card [hidden]{display:none!important}
 .pair-card h2 {margin:0 0 2px;font-size:18px;overflow-wrap:anywhere}
 .pair-header,.pair-footer,.pair-ticket{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -10,7 +10,7 @@
 #pair-address{display:block;width:100%;box-sizing:border-box;padding:9px;margin-top:6px;border-radius:8px;border:1px solid var(--border);background:var(--surface,var(--card));color:var(--text,var(--ink))}
 .pair-ticket{padding:12px;border-radius:10px;background:var(--background,var(--main));margin-bottom:16px;gap:18px}
 .pair-ticket-main{width:100%;min-width:0}
-.pair-paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:12px 0}
+.pair-paths{display:grid;grid-template-columns:minmax(0,560px);justify-content:center;gap:12px;margin:12px auto}
 .pair-path{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface,var(--card));min-width:0}
 .pair-path strong{display:block;margin-bottom:4px}
 .pair-path input,.pair-path pre{display:block;width:100%;box-sizing:border-box;padding:8px;margin:6px 0;border-radius:8px;border:1px solid var(--border);background:var(--background,var(--main));color:var(--text,var(--ink));font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -19,7 +19,10 @@
 .pair-instruction-note{font-size:12.5px;color:var(--muted,var(--sub));margin:4px 0 6px}
 #pair-code{margin:5px 0;font-size:16px;font-weight:600;color:var(--accent);letter-spacing:.04em;user-select:text;overflow-wrap:anywhere;max-width:305px}
 .pair-card .pair-primary{background:#245fcc;color:white;font-size:14px;font-weight:600;border-radius:10px;padding:10px 18px;border:0}
-.pair-help{font-size:14px;margin:18px 0;line-height:1.6;color:var(--muted,var(--sub));overflow-wrap:anywhere}
+.pair-help{max-width:640px;font-size:14px;margin:18px auto;line-height:1.6;color:var(--muted,var(--sub));overflow-wrap:anywhere}
 .pair-help summary{cursor:pointer;color:var(--text,var(--ink));font-weight:500}
 .pair-help .settings-card{margin-top:12px}#pair-ask{padding-top:10px}
 @media(max-width:650px){.pair-card{padding:12px}.pair-ticket{justify-content:center;text-align:center;gap:8px}#pair-code{max-width:220px}.pair-footer{gap:8px}}
+.pair-intro{max-width:640px;margin-left:auto;margin-right:auto}
+#pair-target{display:block;margin:10px 0 0;font-size:13px;color:var(--muted,var(--sub))}
+.pair-footer{justify-content:center}

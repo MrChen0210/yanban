@@ -5,7 +5,7 @@ Page({
     loggedIn: false, loading: false, error: '', user: null,
     devices: [], settings: { notify: true, sync: true },
     stats: { projects: 0, conversations: 0, artifacts: 0, tasks: 0 },
-    submitting: false
+    submitting: false, nicknameDraft: '', avatarUrl: '', profileSaving: false
   },
   onShow() { this.refresh(); },
   onPullDownRefresh() { this.refresh().finally(() => wx.stopPullDownRefresh()); },
@@ -16,7 +16,7 @@ Page({
     const stored = api.getSession();
     this.setData({ loading: true, error: '', user: this.decorateUser(stored && stored.user) });
     return Promise.all([
-      api.callAuth('session', {}).then((user) => { api.updateUser(user); this.setData({ user: this.decorateUser(user) }); }),
+      api.callAuth('session', {}).then((user) => { api.updateUser(user); this.setData({ user: this.decorateUser(user), nicknameDraft: user.nickname || '' }); this.loadAvatar(user); }),
       api.callAuth('mdevice_list', {}).then((data) => {
         this.setData({
           devices: (data.items || []).map((d) => Object.assign({}, d, {
@@ -51,6 +51,53 @@ Page({
       wechat_bound: Boolean(value.wechat_bound),
       wechat_text: value.wechat_bound ? '已绑定' : '未绑定'
     };
+  },
+  loadAvatar(user) {
+    if (!user || !user.avatar_ref) { this.setData({ avatarUrl: '' }); return; }
+    api.callAuth('avatar_download', {}).then((data) => {
+      if (data && data.bytes_base64) {
+        this.setData({ avatarUrl: 'data:image/' + (data.extension === 'png' ? 'png' : 'jpeg') + ';base64,' + data.bytes_base64 });
+      }
+    }).catch(() => {});
+  },
+  onNicknameInput(event) { this.setData({ nicknameDraft: event.detail.value }); },
+  onNicknameBlur(event) { if (event.detail && event.detail.value) this.setData({ nicknameDraft: event.detail.value }); },
+  saveProfile() {
+    const nickname = String(this.data.nicknameDraft || '').trim();
+    if (!nickname) { wx.showToast({ title: '请填写昵称', icon: 'none' }); return; }
+    this.setData({ profileSaving: true });
+    api.callAuth('profile_update', { nickname }).then((user) => {
+      api.updateUser(user);
+      this.setData({ user: this.decorateUser(user), nicknameDraft: user.nickname || nickname, profileSaving: false });
+      wx.showToast({ title: '昵称已同步到桌面', icon: 'success' });
+    }).catch((e) => {
+      this.setData({ profileSaving: false });
+      wx.showToast({ title: e.message || '保存失败', icon: 'none' });
+    });
+  },
+  onChooseAvatar(event) {
+    const tempPath = event.detail && event.detail.avatarUrl;
+    if (!tempPath) return;
+    this.setData({ avatarUrl: tempPath, profileSaving: true });
+    const fs = wx.getFileSystemManager();
+    fs.readFile({
+      filePath: tempPath, encoding: 'base64',
+      success: (res) => {
+        const ext = /\.png(\?|$)/i.test(tempPath) ? 'png' : 'jpg';
+        api.callAuth('avatar_upload', { extension: ext, bytes_base64: res.data }).then((user) => {
+          api.updateUser(user);
+          this.setData({ profileSaving: false });
+          wx.showToast({ title: '头像已同步到桌面', icon: 'success' });
+        }).catch((e) => {
+          this.setData({ profileSaving: false });
+          wx.showToast({ title: e.message || '头像保存失败', icon: 'none' });
+        });
+      },
+      fail: () => {
+        this.setData({ profileSaving: false });
+        wx.showToast({ title: '读取头像失败，请重试', icon: 'none' });
+      }
+    });
   },
   goLogin() { wx.navigateTo({ url: '/pages/login/login' }); },
   goHelp() { wx.navigateTo({ url: '/pages/help/help' }); },

@@ -150,13 +150,13 @@ async fn assistant_snapshot(app: &AppHandle) -> Result<Value, String> {
         "id": "custom",
         "name": custom_name,
         "kind": "custom",
-        "transport": custom_config.as_ref().map(|config| config.transport.clone()).unwrap_or_else(|| "stdio".into()),
+        "transport": custom_config.as_ref().map(|config| config.transport.clone()).unwrap_or_else(|| "http".into()),
         "connected": custom_connected_effective,
         "active": custom_active,
         "status": if custom_connected_effective {
             if custom_active { "已连接 · 当前生效".to_string() } else { "已连接 · 未生效".to_string() }
         } else if custom_config.is_some() { "已配置 · 未连接".to_string() } else { "未连接".to_string() },
-        "detail": if custom_config.is_some() { "标准 MCP 客户端（stdio / HTTP）；系统自动切换生效" } else { "添加标准 MCP（stdio / HTTP）助理" },
+        "detail": if custom_config.is_some() { "标准 MCP 客户端（HTTP）；系统自动切换生效" } else { "添加标准 MCP（HTTP）助理" },
         "tools": custom_tools
     }));
     let any_connected = assistants

@@ -135,6 +135,25 @@ impl OnnxEmbedder {
 mod tests {
     use super::*;
     #[test]
+    fn builtin_quantized_model_embeds_when_present() {
+        // 验收用：YANBAN_EMBED_MODEL_DIR 指向内置模型目录时真推理；
+        // 未设置（CI/无模型）跳过，不假装通过。
+        let Ok(dir) = std::env::var("YANBAN_EMBED_MODEL_DIR") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        let engine = OnnxEmbedder::load(&dir.join("model.onnx"), &dir.join("vocab.txt")).expect("内置量化模型应可加载");
+        let a = engine.embed("地下水氟含量超标治理").expect("embed a");
+        let b = engine.embed("地下水中氟化物浓度过高如何处理").expect("embed b");
+        let c = engine.embed("今天天气晴朗适合散步").expect("embed c");
+        assert_eq!(a.len(), b.len());
+        let cos = |x: &[f32], y: &[f32]| {
+            let dot: f32 = x.iter().zip(y).map(|(p, q)| p * q).sum();
+            let nx: f32 = x.iter().map(|p| p * p).sum::<f32>().sqrt();
+            let ny: f32 = y.iter().map(|p| p * p).sum::<f32>().sqrt();
+            dot / (nx * ny)
+        };
+        assert!(cos(&a, &b) > cos(&a, &c), "语义相近应更相似: {} vs {}", cos(&a, &b), cos(&a, &c));
+    }
+    #[test]
     fn tokenizer_is_wordpiece_and_cjk_aware_without_model() {
         let dir = std::env::temp_dir().join(format!("yanban-onnx-tokenizer-{}-{}", std::process::id(), crate::usage::now_ms()));
         std::fs::create_dir_all(&dir).unwrap();

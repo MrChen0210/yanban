@@ -137,9 +137,10 @@ function createService(deps) {
   const now = deps.now || (() => Date.now());
   const random = deps.random || randomHex;
   const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  // CloudBase HTTP trigger timeout is configured at 20s; leave margin for the response.
-  const mcpCallWaitMs = Number.isFinite(Number(deps.mcpCallWaitMs)) ? Number(deps.mcpCallWaitMs) : 15000;
-  const mcpPairWaitMs = Number.isFinite(Number(deps.mcpPairWaitMs)) ? Number(deps.mcpPairWaitMs) : 9000;
+  // yanbanAuth 平台超时须配置为 60s（cloudbaserc.json）；等待桌面回帧留足响应余量。
+  // 1.3.10 线上超时误为默认 3s，pair/status 等回帧时被平台杀掉，网关只能报上游无效。
+  const mcpCallWaitMs = Number.isFinite(Number(deps.mcpCallWaitMs)) ? Number(deps.mcpCallWaitMs) : 20000;
+  const mcpPairWaitMs = Number.isFinite(Number(deps.mcpPairWaitMs)) ? Number(deps.mcpPairWaitMs) : 12000;
   const publicBaseUrl = deps.publicBaseUrl || process.env.PUBLIC_BASE_URL || '';
 
   async function createSession(user) {
@@ -444,9 +445,10 @@ function createService(deps) {
     const { user } = await authenticate(token);
     const ext = String(event.extension || '').toLowerCase();
     if (!['png', 'jpg', 'jpeg'].includes(ext)) throw new CloudError('INVALID_AVATAR', '头像格式仅支持 PNG/JPG');
-    const hash = String(event.sha256 || '').toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(hash)) throw new CloudError('INVALID_AVATAR', '头像哈希无效');
     const buffer = Buffer.from(String(event.bytes_base64 || ''), 'base64');
+    let hash = String(event.sha256 || '').toLowerCase();
+    if (hash && !/^[0-9a-f]{64}$/.test(hash)) throw new CloudError('INVALID_AVATAR', '头像哈希无效');
+    if (!hash && buffer.length) hash = require('crypto').createHash('sha256').update(buffer).digest('hex');
     if (!buffer.length || buffer.length > 6 * 1024 * 1024) throw new CloudError('INVALID_AVATAR', '头像文件超过 6MB 或为空');
     const fileId = await store.uploadAvatar(user._id, ext, buffer);
     const updated = await store.updateUser(user._id, { avatar_ref: fileId, avatar_hash: hash, avatar_ext: ext, updated_at_ms: now() });
@@ -1183,11 +1185,16 @@ function createService(deps) {
     // Poll deadline uses wall-clock so injected fixed test clocks do not hang the wait loop.
     const deadline = Date.now() + waitMs;
     let peerOnline = false;
+    let lastHousekeeping = 0;
     while (true) {
       const tick = now();
-      await store.relayCleanup(tick);
-      const online = await store.relayPresence(route.box, 'c', tick, 60000);
-      if (online) peerOnline = true;
+      // 清理与在线探测降频：每轮只做一次 poll 查询，避免三连 DB 操作拖慢回帧感知。
+      if (tick - lastHousekeeping >= 4000) {
+        lastHousekeeping = tick;
+        await store.relayCleanup(tick);
+        const online = await store.relayPresence(route.box, 'c', tick, 60000);
+        if (online) peerOnline = true;
+      }
       const docs = await store.relayPoll(route.box, 'c', tick);
       const consumed = [];
       for (const doc of docs) {
@@ -1212,7 +1219,7 @@ function createService(deps) {
       }
       if (consumed.length) await store.relayAck(route.box, consumed);
       if (Date.now() >= deadline) break;
-      await sleep(Math.min(200, Math.max(0, deadline - Date.now())));
+      await sleep(Math.min(150, Math.max(0, deadline - Date.now())));
     }
     if (name === 'pair') {
       return {

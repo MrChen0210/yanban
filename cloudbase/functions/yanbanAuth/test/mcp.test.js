@@ -72,7 +72,7 @@ test('MCP：tools/list 与本地工具集一致且 pair 描述为远程走法', 
   const initBody = json(init);
   assert.equal(initBody.result.protocolVersion, '2025-11-25');
   assert.equal(initBody.result.serverInfo.name, 'yanban-assistant');
-  assert.equal(initBody.result.serverInfo.version, '1.3.10');
+  assert.equal(initBody.result.serverInfo.version, '1.3.11');
   assert.deepEqual(initBody.result.capabilities, { tools: { listChanged: false } });
   const listing = json(await post(service, { jsonrpc: '2.0', id: 2, method: 'tools/list' }));
   assert.deepEqual(listing.result.tools.map((tool) => tool.name), mcp.toolNames());
@@ -87,7 +87,9 @@ test('MCP：tools/list 与本地工具集一致且 pair 描述为远程走法', 
   const pair = listing.result.tools[0];
   assert.match(pair.description, /8 位配对码/);
   assert.match(pair.description, /confirm/);
-  assert.match(pair.description, /无需填写 relay/);
+  assert.match(pair.description, /远程 MCP URL/);
+  assert.equal(pair.inputSchema.properties.relay, undefined);
+  assert.equal(pair.inputSchema.properties.port, undefined);
   assert.deepEqual(pair.inputSchema.required, ['code', 'assistant', 'confirm']);
   const negotiated = json(await post(service, { jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2024-11-05' } }));
   assert.equal(negotiated.result.protocolVersion, '2024-11-05');

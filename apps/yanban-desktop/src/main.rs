@@ -818,9 +818,6 @@ fn provision_builtin_tools(eco: Arc<DesktopEcosystem>) {
 
 fn main() {
     let args:Vec<String>=std::env::args().collect();
-    if args.get(1).map(String::as_str)==Some("--mcp-assistant") {
-        if core::pairing::mcp::stdio().is_err(){std::process::exit(1)} return;
-    }
     if args.get(1).map(String::as_str)==Some("--mcp-filesystem") {
         if args.get(2).is_none_or(|p|core::mcp::serve_filesystem(std::path::Path::new(p)).is_err()){std::process::exit(1);}return;
     }
@@ -928,6 +925,18 @@ fn main() {
             auth.start_background();
             let knowledge=Arc::new(core::knowledge_store::KnowledgeStore::open(data_dir.join("knowledge-v1")).map_err(std::io::Error::other)?);
             let _ = knowledge_ipc::bootstrap_library(&eco, &knowledge);
+            {
+                // 内置语义搜索模型开箱注册（后台建索引，不阻塞启动）。
+                let knowledge = knowledge.clone();
+                std::thread::spawn(move || {
+                    if let Ok(exe) = std::env::current_exe() {
+                        if let Some(dir) = exe.parent() {
+                            let model = dir.join("models").join("bge-small-zh-v1.5").join("model.onnx");
+                            let _ = knowledge.register_builtin_embedding(&model);
+                        }
+                    }
+                });
+            }
             {
                 let prefs = settings.get().unwrap_or_default();
                 core::platform_settings::set_prevent_sleep(prefs.prevent_sleep);

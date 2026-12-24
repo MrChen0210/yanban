@@ -86,6 +86,19 @@
     .kn-rowline .kn-desc{color:var(--sub);font-size:12px}
     .kn-chip-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
     .kn-time{height:32px;width:100px;border:1px solid var(--border);border-radius:8px;padding:0 8px;background:var(--card);color:var(--ink)}
+    .kn-sub{width:100%;font-size:13px;color:var(--sub);margin-top:2px}
+    .kn-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+    .kn-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;background:var(--hover);color:var(--sub);font-size:12.5px}
+    .kn-chip b{color:var(--ink);font-weight:600}
+    .kn-chip .dot{width:7px;height:7px;border-radius:50%;background:#14C38E}
+    .kn-chip.warn .dot{background:#B45309}
+    .kn-settings{margin-top:26px;border-top:1px solid var(--border);padding-top:14px}
+    .kn-settings summary{cursor:pointer;font-size:13px;color:var(--sub);font-weight:500}
+    .kn-settings summary:hover{color:var(--ink)}
+    .kn-empty-box{padding:44px 20px;text-align:center;border:1px dashed var(--border);border-radius:14px}
+    .kn-empty-box h3{font-size:15px;font-weight:600}
+    .kn-empty-box p{margin:8px auto 16px;max-width:420px;font-size:13px;line-height:1.7;color:var(--sub)}
+    .kn-empty-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
   `;
   document.head.appendChild(style);
 
@@ -98,14 +111,12 @@
     <div class="kn-inner">
       <div class="kn-head">
         <h1>知识库</h1>
+        <button class="kn-btn primary btn btn-primary" id="knUpload">上传文档</button>
         <button class="kn-btn btn btn-secondary" id="knAddFolder">添加文件夹</button>
-        <button class="kn-btn btn btn-secondary" id="knUpload">上传文档</button>
         <button class="kn-btn btn btn-secondary" id="knAddItem">添加条目</button>
-        <button class="kn-btn primary btn btn-primary" id="knOrganize">立即整理</button>
-        <button class="kn-btn btn btn-secondary" id="knReports">整理报告</button>
-        <button class="kn-btn btn btn-secondary" id="knConflicts">待确认冲突 <span id="knConflictBadge">0</span></button>
+        <div class="kn-sub">把文档和约定收进来，对话时研伴会按意思找相近内容并标明出处。资料只存在本机。</div>
       </div>
-      <div class="kn-status" id="knStatus">正在读取本地知识库…</div>
+      <div class="kn-chips" id="knChips"></div>
       <div class="kn-toolbar">
         <label class="kn-search">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
@@ -116,6 +127,15 @@
       <div class="kn-folders" id="knFolders"></div>
       <div class="kn-summary" id="knSummary"></div>
       <div class="kn-list" id="knList"></div>
+      <details class="kn-settings" id="knSettings">
+        <summary>整理与搜索设置</summary>
+        <div class="kn-status" id="knStatus">正在读取…</div>
+        <div class="kn-chip-row">
+          <button class="kn-btn btn btn-secondary" id="knOrganize">立即整理</button>
+          <button class="kn-btn btn btn-secondary" id="knReports">整理报告</button>
+          <button class="kn-btn btn btn-secondary" id="knConflicts">待确认冲突 <span id="knConflictBadge">0</span></button>
+        </div>
+      </details>
     </div>
     <input id="knUploadInput" type="file" multiple hidden accept=".md,.markdown,.txt,.pdf,.docx,.xlsx,.xls,.xlsb,.ods,.pptx,.csv">`;
   scrollRoot.appendChild(page);
@@ -149,6 +169,8 @@
     return String(text || '')
       .replace(/SQLite|FTS5|BM25|RRF|ONNX|SHA-?256/gi, '')
       .replace(/向量/g, '语义搜索').replace(/嵌入/g, '语义搜索')
+      .replace(/\bskipped\b/gi, '已跳过').replace(/\bfailed\b/gi, '失败')
+      .replace(/\bok\b/gi, '完成').replace(/\bpending\b/gi, '待处理')
       .replace(/\s{2,}/g, ' ').replace(/^[\s·:：-]+|[\s·:：-]+$/g, '');
   }
   function timeText(ms) {
@@ -217,14 +239,20 @@
     const ingest = status.last_ingest_status
       ? `最近自动整理对话：${esc(plainReason(status.last_ingest_status))}${status.last_ingest_reason ? ' · ' + esc(plainReason(status.last_ingest_reason)) : ''}${status.last_ingest_at_ms ? ' · ' + esc(timeText(status.last_ingest_at_ms)) : ''}`
       : '最近自动整理对话：尚无记录';
-    node.innerHTML = `${fts}<br>${vector}<br>已收录 ${status.item_count} 条 · 关注文件 ${status.file_count} 个 · 记忆 ${status.memory_item_count} 条<br>${ingest}`;
+    const chips = $('#knChips');
+    if (chips) chips.innerHTML =
+      `<span class="kn-chip">已收录 <b>${status.item_count}</b> 条</span>` +
+      `<span class="kn-chip">关注文件 <b>${status.file_count}</b> 个</span>` +
+      `<span class="kn-chip">记忆 <b>${status.memory_item_count}</b> 条</span>` +
+      `<span class="kn-chip${status.vector_enabled ? '' : ' warn'}"><span class="dot"></span>${status.vector_enabled ? '语义搜索已开启' : '仅全文搜索'}</span>`;
+    node.innerHTML = `${fts}<br>${vector}<br>${ingest}`;
     $('#knVectorLabel').textContent = status.vector_enabled ? '全文 + 语义搜索' : '仅全文搜索';
     const auto = status.auto_ingest ? '已开启' : '已关闭';
     const schedule = esc(status.organize_time || '03:00');
     node.innerHTML += `
       <div class="kn-rowline"><span>对话自动收录</span><button class="kn-switch ${status.auto_ingest ? 'on' : ''}" id="knAutoIngest" aria-label="对话自动收录开关"></button><span class="kn-desc">${auto}；关闭后不再从新对话抽取记忆</span></div>
       <div class="kn-rowline"><span>每日自动整理</span><input class="kn-time" id="knOrganizeTime" value="${schedule}" aria-label="每日整理时间"><button class="kn-btn btn btn-secondary" id="knSaveTime">保存时间</button><span class="kn-desc">默认凌晨自动整理，设置会保存在本机</span></div>
-      <div class="kn-rowline"><span>语义搜索模型</span><span class="kn-desc">下载后可按意思搜索；没下载前只用全文搜索</span></div>
+      <div class="kn-rowline"><span>语义搜索模型</span><span class="kn-desc">已随安装包内置，开箱可用；也可换用下方其他模型</span></div>
       <div class="kn-embed" id="knEmbed"></div>`;
     const switchNode = $('#knAutoIngest');
     if (switchNode) switchNode.onclick = async () => {
@@ -263,7 +291,7 @@
       toast('开始下载语义搜索模型（请保持联网）…');
       try {
         await invoke('knowledge_embedding_download', { id });
-        toast('模型已下载并校验完整；语义搜索还在接入中，暂时仍用全文搜索');
+        toast('模型已下载并校验完整，语义搜索已启用');
         await refreshAll();
       } catch (error) { toast(String(error)); } finally { button.disabled = false; }
     });
@@ -309,7 +337,11 @@
     const items = state.items.filter((item) => item.kind !== 'file' || !state.files.some((file) => file.item_id === item.item_id));
     const abnormal = state.files.filter((file) => file.status !== 'indexed');
     if (!items.length && !abnormal.length) {
-      root.innerHTML = '<div class="kn-empty">知识库为空。可添加文件夹自动收录，或手动添加一条知识。</div>';
+      root.innerHTML = '<div class="kn-empty-box"><h3>还没有收录任何资料</h3><p>上传文档、添加一个关注文件夹（放入文件会自动收录），或手动写一条长期约定。收进来之后就能按意思搜索。</p><div class="kn-empty-actions"><button class="kn-btn primary btn btn-primary" data-kn-empty="upload">上传文档</button><button class="kn-btn btn btn-secondary" data-kn-empty="folder">添加文件夹</button><button class="kn-btn btn btn-secondary" data-kn-empty="item">添加条目</button></div></div>';
+      $$('[data-kn-empty]', root).forEach((button) => button.onclick = () => {
+        const target = { upload: '#knUpload', folder: '#knAddFolder', item: '#knAddItem' }[button.dataset.knEmpty];
+        const node = target && $(target); if (node) node.click();
+      });
       return;
     }
     root.innerHTML = items.map((item) => `

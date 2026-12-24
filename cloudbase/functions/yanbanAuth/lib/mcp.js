@@ -2,7 +2,7 @@
 // MCP Streamable HTTP tool definitions shared by tools/list and tests.
 // Keep in sync with crates/yanban-core/src/pairing/mcp.rs.
 const SERVER_NAME = 'yanban-assistant';
-const SERVER_VERSION = '1.3.10';
+const SERVER_VERSION = '1.3.11';
 const PROTOCOL_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'];
 
 function tools() {
@@ -27,13 +27,11 @@ function tools() {
   return [
     tool(
       'pair',
-      '确认授予本助理研伴全部业务功能权限。仅在用户明确同意后输入研伴界面单独显示的 8 位配对码与助理名称，并把 confirm 设为 true；远程 MCP 连接（如 ChatGPT 连接器）已通过专属远程地址连接，无需填写 relay，本地 stdio 接入时把接入指令里的连接地址填到 relay 参数。研伴界面点「允许」后生效。',
+      '确认授予本助理研伴全部业务功能权限。仅在用户明确同意后输入研伴界面单独显示的 8 位配对码与助理名称，并把 confirm 设为 true。已通过专属远程 MCP URL 连接；首次调用会请用户在研伴界面点「允许」，点完后再次调用 pair 即完成配对。',
       {
         code: text,
         assistant: { type: 'string', maxLength: 48 },
-        confirm: { type: 'boolean', const: true },
-        port: { type: 'integer' },
-        relay: text
+        confirm: { type: 'boolean', const: true }
       },
       ['code', 'assistant', 'confirm']
     ),

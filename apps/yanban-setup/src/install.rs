@@ -38,6 +38,8 @@ const UNINSTALLER: &str = "Uninstall.exe";
 const METADATA: &str = "install.json";
 const PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/desktop-payload.bin"));
 const VOXCPM_PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm2-cli.bin"));
+const EMBED_MODEL_PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embed-model.bin"));
+const EMBED_VOCAB_PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/embed-vocab.bin"));
 const VOXCPM_DLL_PAYLOADS: [(&str, &[u8]); 5] = [
     ("ggml-base.dll", include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm-ggml-base.dll.bin"))),
     ("ggml-cpu.dll", include_bytes!(concat!(env!("OUT_DIR"), "/voxcpm-ggml-cpu.dll.bin"))),
@@ -367,6 +369,13 @@ pub fn install(options: &Options) -> Result<()> {
                 }
             }
         }
+        // 1.3.11：内置语义搜索模型解到 models/bge-small-zh-v1.5/，桌面启动自动注册启用。
+        if EMBED_MODEL_PAYLOAD.len() > 1024 * 1024 && !EMBED_VOCAB_PAYLOAD.is_empty() {
+            let embed_dir = dir.join("models").join("bge-small-zh-v1.5");
+            fs::create_dir_all(&embed_dir).map_err(|e| message("无法创建语义模型目录", e))?;
+            copy_verified(&embed_dir.join("model.onnx"), EMBED_MODEL_PAYLOAD, options.upgrade)?;
+            copy_verified(&embed_dir.join("vocab.txt"), EMBED_VOCAB_PAYLOAD, options.upgrade)?;
+        }
         // Upgrade passes desktop/start=false to preserve existing shortcuts;
         // keep the previous record's flags so uninstall still cleans them up.
         let previous = if options.upgrade { read_record(dir).ok() } else { None };
@@ -394,6 +403,7 @@ pub fn install(options: &Options) -> Result<()> {
         for path in shortcuts { let _ = fs::remove_file(path); }
         for path in file_paths { let _ = fs::remove_file(path); }
         let _ = fs::remove_dir_all(dir.join("voice-engine"));
+        let _ = fs::remove_dir_all(dir.join("models"));
         if !was_present { let _ = fs::remove_dir(dir); }
     }
     result
@@ -472,6 +482,10 @@ pub fn uninstall(delete_data: bool) -> Result<()> {
     let voice_dir = dir.join("voice-engine");
     if voice_dir.exists() {
         fs::remove_dir_all(&voice_dir).map_err(|e| message("无法删除语音引擎，请先退出研伴", e))?;
+    }
+    let models_dir = dir.join("models");
+    if models_dir.exists() {
+        fs::remove_dir_all(&models_dir).map_err(|e| message("无法删除内置语义模型，请先退出研伴", e))?;
     }
     queue_uninstaller_removal(&dir)?;
     if !record.portable { hive(record.scope).delete_subkey(registry_path()).map_err(|e| message("无法移除 Windows 卸载入口", e))?; }

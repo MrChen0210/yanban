@@ -404,11 +404,17 @@ html[data-theme="dark"] body .send-btn.disabled,html[data-theme="dark"] body .se
 /* ---------- sidebar status glyphs (TASK142) ---------- */
 .status-glyph{width:14px;height:14px;flex:0 0 14px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;line-height:1}
 .glyph-approval,.glyph-input{color:#b45309;background:#fef3c7;border-radius:50%}
-.glyph-running{border:2px solid #d4d4d8;border-top-color:#171717;border-radius:50%;animation:yb-spin .8s linear infinite;box-sizing:border-box}
+/* 运行中：右侧垂直居中细环转圈（A 单色制），替代左上小转圈；其他状态字形不变 */
+.recent-item[data-status="running"] .status-glyph{position:absolute;right:12px;top:50%;width:16px;height:16px;flex:none;z-index:2}
+.glyph-running{border:1.5px solid #e4e4e7;border-top-color:#171717;border-radius:50%;animation:yb-spin-center .9s linear infinite;box-sizing:border-box}
+.glyph-running::after{content:'';width:4px;height:4px;border-radius:50%;background:#171717;opacity:.55}
+@keyframes yb-spin-center{from{transform:translateY(-50%) rotate(0deg)}to{transform:translateY(-50%) rotate(360deg)}}
+html[data-theme="dark"] .glyph-running{border-color:#3f3f46;border-top-color:#fafafa}
+html[data-theme="dark"] .glyph-running::after{background:#fafafa}
 .glyph-done::before{content:'';width:8px;height:8px;border-radius:50%;background:#16a34a}
 .glyph-failed::before{content:'';width:8px;height:8px;border-radius:50%;background:#e40014}
 .glyph-idle::before{content:'';width:8px;height:8px;border-radius:50%;background:#d4d4d8}
 @keyframes yb-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.glyph-running{animation:none}}
+@media (prefers-reduced-motion:reduce){.glyph-running{animation:none;transform:translateY(-50%)}}
 .recent-item.unread .recent-title{font-weight:700}
 .run-count{margin-left:6px;font-size:11px;color:#b45309;font-weight:600;white-space:nowrap}

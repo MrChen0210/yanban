@@ -15,7 +15,7 @@
   <block wx:else>
     <view wx:if="{{error}}" class="error-box">{{error}}</view>
     <view class="profile-head">
-      <view class="account-avatar profile-avatar">{{user.avatar_text}}</view>
+      <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" aria-label="更换头像"><image wx:if="{{avatarUrl}}" class="profile-avatar-img" src="{{avatarUrl}}" mode="aspectFill"></image><view wx:else class="account-avatar profile-avatar">{{user.avatar_text}}</view></button>
       <view class="account-main">
         <view class="account-name">{{user.nickname || '研伴用户'}}</view>
         <view class="account-sub">{{user.account}}</view>
@@ -67,6 +67,14 @@
         </view>
         <switch checked="{{settings.sync}}" color="#171717" data-field="sync" bindchange="onSettingChange" />
       </view>
+    </view>
+
+    <view class="section-title"><text>个人资料</text></view>
+    <view class="card">
+      <view class="info-row"><text class="info-label">头像</text><button class="link-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">使用微信头像 ›</button></view>
+      <view class="info-row"><text class="info-label">昵称</text><input class="nickname-input" type="nickname" value="{{nicknameDraft}}" placeholder="填写微信昵称或自定义昵称" bindinput="onNicknameInput" bindblur="onNicknameBlur" maxlength="60" /></view>
+      <view class="profile-note">微信不允许小程序自动读取你的微信头像与昵称；点「使用微信头像」选择、填写昵称后保存，会同步到桌面研伴左下角。</view>
+      <button class="btn-primary" hover-class="btn-hover" bindtap="saveProfile" disabled="{{profileSaving}}">{{profileSaving ? '正在保存…' : '保存昵称'}}</button>
     </view>
 
     <view class="section-title"><text>账号</text></view>

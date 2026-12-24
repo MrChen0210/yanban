@@ -45,6 +45,14 @@ function parseAuthEnvelope(text) {
     data = value.data;
   } else if (Number.isInteger(value.status) && typeof value.body === 'string') {
     data = value;
+  } else if (value.ok === false && value.error && typeof value.error === 'object') {
+    // yanbanAuth 业务错误信封：透传真因，不再笼统报上游无效。
+    const message = String(value.error.message || value.error.code || '远程 MCP 上游处理失败');
+    return { status: 502, body: JSON.stringify(jsonRpcError(null, -32603, message)) };
+  } else if (typeof value.errorMessage === 'string' || typeof value.errorCode === 'string') {
+    // 平台层错误（如函数超时被杀）：透传平台消息便于定位。
+    const message = String(value.errorMessage || value.errorCode || '远程 MCP 上游处理失败');
+    return { status: 502, body: JSON.stringify(jsonRpcError(null, -32603, '远程 MCP 上游失败：' + message)) };
   }
   if (!data) return null;
   const status = Number.isInteger(data.status) ? data.status
