@@ -393,23 +393,37 @@
     doc: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4v13H6Z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></svg>'
   };
 
-  function homeRecBox() {
-    let box = $('#task17HomeRec');
-    if (!box) {
-      box = document.createElement('div');
-      box.id = 'task17HomeRec';
-      box.className = 'task17-home-rec';
-      box.hidden = true;
-      const controls = $('#homeControls');
-      if (controls && controls.parentNode) controls.parentNode.insertBefore(box, controls);
-      else if ($('#homeComposerWrap')) $('#homeComposerWrap').after(box);
+  // 首页顺序：场景标签（输入框上）→ 输入框 → 模型/完全访问行（原位）→ 推荐条（居中）。
+  function homeRecBoxes() {
+    let tabsBox = $('#task17HomeTabs');
+    if (!tabsBox) {
+      tabsBox = document.createElement('div');
+      tabsBox.id = 'task17HomeTabs';
+      tabsBox.className = 'task17-home-tabs';
+      tabsBox.hidden = true;
+      const composer = $('#homeComposerWrap');
+      if (composer && composer.parentNode) composer.parentNode.insertBefore(tabsBox, composer);
     }
-    return box;
+    let listBox = $('#task17HomeRec');
+    if (!listBox) {
+      listBox = document.createElement('div');
+      listBox.id = 'task17HomeRec';
+      listBox.className = 'task17-home-rec';
+      listBox.hidden = true;
+      const controls = $('#homeControls');
+      if (controls && controls.parentNode) controls.after(listBox);
+      else if ($('#homeComposerWrap')) $('#homeComposerWrap').after(listBox);
+    }
+    return { tabsBox, listBox };
   }
 
   function hideHomeRecommendations() {
-    const box = $('#task17HomeRec');
-    if (box) { box.hidden = true; box.replaceChildren(); }
+    for (const id of ['#task17HomeTabs', '#task17HomeRec']) {
+      const box = $(id);
+      if (box) { box.hidden = true; box.replaceChildren(); }
+    }
+    const home = $('#home');
+    if (home) home.classList.remove('has-home-rec');
   }
 
   const HOME_SCENES = [
@@ -431,8 +445,9 @@
   let homePersonal = [];
 
   function renderHomeRec() {
-    const box = homeRecBox();
-    box.replaceChildren();
+    const { tabsBox, listBox } = homeRecBoxes();
+    tabsBox.replaceChildren();
+    listBox.replaceChildren();
     const tabs = document.createElement('div');
     tabs.className = 'task17-rec-tabs';
     HOME_SCENES.forEach(([name]) => {
@@ -443,7 +458,7 @@
       tab.onclick = () => { homeScene = homeScene === name ? '' : name; renderHomeRec(); };
       tabs.appendChild(tab);
     });
-    box.appendChild(tabs);
+    tabsBox.appendChild(tabs);
     const list = document.createElement('div');
     list.className = 'task17-rec-list';
     let prompts;
@@ -476,8 +491,11 @@
       };
       list.appendChild(button);
     });
-    box.appendChild(list);
-    box.hidden = false;
+    listBox.appendChild(list);
+    tabsBox.hidden = false;
+    listBox.hidden = false;
+    const home = $('#home');
+    if (home) home.classList.add('has-home-rec');
   }
 
   async function refreshHomeRecommendations() {
@@ -607,12 +625,15 @@
     .local-model-tiers button[disabled]{opacity:.55;cursor:default}
     @media (prefers-reduced-motion:reduce){.local-model-progress i{transition:none}}
     @media (max-width:760px){.local-model-row{flex-wrap:wrap}.local-model-row>div:first-child{flex:1 1 100%;min-width:0}.local-model-row .wb-ctrl{flex:1 1 100%;justify-content:flex-start}}
-    .task17-home-rec{margin:14px 0 0;position:relative;z-index:3}
-    .task17-rec-tabs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:12px}
+    .task17-home-tabs{margin:38px 0 0;position:relative;z-index:3;width:100%}
+    .task17-home-tabs[hidden]{display:none}
+    .home.has-home-rec .composer-wrap{margin-top:14px}
+    .task17-home-rec{margin:16px 0 0;position:relative;z-index:3;width:100%}
+    .task17-rec-tabs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
     .task17-rec-tab{height:32px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
     .task17-rec-tab:hover{background:var(--hover)}
     .task17-rec-tab.active{background:#171717;color:#fafafa;border-color:#171717}
-    .task17-rec-list{display:flex;flex-direction:column;gap:8px;max-width:640px;margin:0 auto}
+    .task17-rec-list{display:flex;flex-direction:column;gap:8px;width:100%;max-width:660px;margin:0 auto}
     .task17-rec-arrow{margin-left:auto;color:var(--sub);flex:0 0 auto}
     .task17-home-rec[hidden]{display:none}
     .task17-home-rec-card{display:flex;align-items:center;gap:10px;text-align:left;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.03);transition:background .12s ease,border-color .12s ease}

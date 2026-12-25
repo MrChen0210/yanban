@@ -97,6 +97,19 @@ pub fn setup(app: &tauri::AppHandle, settings: Arc<SettingsStore>) -> Result<(),
         "windows"
     };
     let engine = AutoUpdater::open(root.clone(), config, platform, yanban_core::VERSION)?;
+    if let Ok(current) = std::env::current_exe() {
+        engine.set_installed_exe(current.clone());
+        // 差分补丁替换留的旧版备份：新版成功启动后清理（延迟删，启动即崩还能手动回滚）。
+        if let Some(dir) = current.parent() {
+            let backup = dir.join("yanban-desktop.exe.bak");
+            if backup.exists() {
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(15));
+                    let _ = std::fs::remove_file(&backup);
+                });
+            }
+        }
+    }
     // Surface a failed restart-update in the UI instead of silently leaving
     // the restart icon: the helper drops this marker before relaunching.
     let marker = root.join("helper-failure.txt");
@@ -255,6 +268,7 @@ pub async fn install_update(app: tauri::AppHandle, s: tauri::State<'_, Updates>)
             .arg(&artifact)
             .arg(std::process::id().to_string())
             .arg(&dir)
+            .arg(&release.artifact_kind)
             .creation_flags(0x08000000)
             .spawn()
         {
@@ -285,6 +299,12 @@ pub fn whatsnew_current(s: tauri::State<'_, Updates>) -> Option<PendingWhatsNew>
         .map(|prefs| prefs.whats_new_dismissed)
         .unwrap_or_default();
     s.engine.whatsinfo(&dismissed)
+}
+
+/// 主动查看入口（设置·关于）：不看已看记录，返回最近一次更新的日志。
+#[tauri::command]
+pub fn whatsnew_latest(s: tauri::State<'_, Updates>) -> Option<PendingWhatsNew> {
+    s.engine.pending_whats_new()
 }
 
 #[tauri::command]
@@ -492,7 +512,7 @@ fn path_starts_with(path: &Path, root: &Path) -> bool {
 /// Runs in the detached helper process after the UI exits. The setup package is
 /// installed silently into the current directory, then the new executable is
 /// started with the same environment (data dir/proxy/debug port preserved).
-pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), String> {
+pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path, kind: &str) -> Result<(), String> {
     let log = setup
         .parent()
         .map(|parent| parent.join("helper.log"))
@@ -538,6 +558,63 @@ pub fn run_update_helper(setup: &Path, pid: u32, dir: &Path) -> Result<(), Strin
     }
     if process_alive(pid) {
         write_log("parent still alive after 90s; starting setup anyway");
+    }
+    if kind == "patch" {
+        // 仅为我档差分补丁：setup 参数是已还原验哈希的新版主程序。
+        // 旧 exe 备份后替换，失败回滚并拉起旧版；新版启动成功后删备份。
+        let desktop = dir.join("yanban-desktop.exe");
+        let backup = dir.join("yanban-desktop.exe.bak");
+        let _ = std::fs::remove_file(&backup);
+        let outcome = (|| -> Result<(), String> {
+            std::fs::rename(&desktop, &backup).map_err(|e| format!("备份旧版失败：{e}"))?;
+            let staged = std::fs::read(setup).map_err(|e| format!("读取新版失败：{e}"))?;
+            std::fs::write(&desktop, &staged).map_err(|e| format!("替换主程序失败：{e}"))?;
+            Ok(())
+        })();
+        match outcome {
+            Ok(()) => {
+                // 同步卸载入口版本号（仅为我档 HKCU；所有用户档由更新服务写 HKLM）。
+                #[cfg(windows)]
+                {
+                    use winreg::enums::*;
+                    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+                    if let Ok(key) = hkcu.open_subkey_with_flags(
+                        r"Software\Microsoft\Windows\CurrentVersion\Uninstall\cn.yanban.app",
+                        KEY_WRITE,
+                    ) {
+                        if let Some(version) = setup
+                            .parent()
+                            .and_then(|p| std::fs::read(p.join("state-v2.json")).ok())
+                            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                            .and_then(|v| {
+                                v["status"]["available_version"]
+                                    .as_str()
+                                    .map(str::to_string)
+                            })
+                        {
+                            let _ = key.set_value("DisplayVersion", &version);
+                        }
+                    }
+                }
+                write_log("patch applied; launching new version");
+                if let Some(marker) = &fail_marker {
+                    let _ = std::fs::remove_file(marker);
+                }
+                let _ = std::process::Command::new(&desktop).current_dir(dir).spawn();
+                return Ok(());
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&desktop);
+                let _ = std::fs::rename(&backup, &desktop);
+                let message = format!("上次重启更新未完成：{error}，已回滚旧版，可点击重试");
+                write_log(&message);
+                if let Some(marker) = &fail_marker {
+                    let _ = std::fs::write(marker, &message);
+                }
+                let _ = std::process::Command::new(&desktop).current_dir(dir).spawn();
+                return Err(message);
+            }
+        }
     }
     let scope_arg = upgrade_scope_arg(dir);
     write_log(&format!("setup scope {scope_arg}"));
@@ -762,7 +839,11 @@ fn install_via_update_service(
     let updates_dir = data.join("updates");
     std::fs::create_dir_all(&updates_dir)
         .map_err(|e| fail(format!("更新目录不可用（{e}），点重试继续")))?;
-    let staged = updates_dir.join(format!("Yanban-{}-setup.exe", release.version));
+    let staged = if release.artifact_kind == "patch" {
+        updates_dir.join(format!("Yanban-{}-desktop.exe", release.version))
+    } else {
+        updates_dir.join(format!("Yanban-{}-setup.exe", release.version))
+    };
     std::fs::copy(artifact, &staged)
         .map_err(|e| fail(format!("更新包暂存失败（{e}），点重试继续")))?;
     let _ = std::fs::remove_file(data.join("update-result.json"));
@@ -772,6 +853,8 @@ fn install_via_update_service(
         "setup": staged.to_string_lossy(),
         "dir": dir.to_string_lossy(),
         "pid": std::process::id(),
+        "kind": release.artifact_kind,
+        "asset": release.artifact_name,
     });
     std::fs::write(data.join("update-pending.json"), serde_json::to_vec(&pending).unwrap_or_default())
         .map_err(|e| fail(format!("更新请求写入失败（{e}），点重试继续")))?;

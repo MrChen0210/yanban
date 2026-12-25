@@ -33,6 +33,10 @@ pub const GITHUB_API_LATEST: &str =
     "https://api.github.com/repos/MrChen0210/yanban/releases/latest";
 pub const PRODUCTION_MANIFEST: &str =
     "https://github.com/MrChen0210/yanban/releases/latest/download/update-stable.json";
+/// 1.3.13 增量清单：v1 原样给旧客户端（deny_unknown_fields 加字段会让旧版解析失败），
+/// 差分补丁/完整版信息只放 v2，新客户端合并读取。
+pub const PRODUCTION_MANIFEST_V2: &str =
+    "https://github.com/MrChen0210/yanban/releases/latest/download/update-stable-v2.json";
 pub const PRODUCTION_SUMS: &str =
     "https://github.com/MrChen0210/yanban/releases/latest/download/SHA256SUMS.txt";
 pub const MAX_SETUP: u64 = 1024 * 1024 * 1024;
@@ -70,6 +74,47 @@ pub struct SimpleAsset {
     pub size: u64,
     #[serde(default)]
     pub sha256: String,
+    /// 运行时填充的下载地址（API 地址优先），清单文件里不写。
+    #[serde(default)]
+    pub urls: Vec<String>,
+}
+
+/// 差分补丁资产：zstd 以字典=上一版主程序压缩新版主程序，还原后验 target 哈希。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchAsset {
+    pub name: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+    pub base_version: String,
+    pub base_sha256: String,
+    pub target_sha256: String,
+    pub target_size: u64,
+    #[serde(default)]
+    pub urls: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManifestV2 {
+    pub schema_version: u32,
+    pub version: String,
+    #[serde(default)]
+    pub published_at: String,
+    #[serde(default)]
+    pub release_notes: ReleaseNotes,
+    #[serde(default)]
+    pub full_changelog_url: String,
+    /// 更新版 setup（不嵌模型，组件包兜底）。
+    pub windows: SimpleAsset,
+    /// 完整版 setup（含模型，首次安装/模型缺失）。
+    #[serde(default)]
+    pub full: Option<SimpleAsset>,
+    #[serde(default)]
+    pub patch: Option<PatchAsset>,
+    #[serde(default)]
+    pub sha256sums_url: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -176,6 +221,69 @@ pub fn parse_simple_manifest(bytes: &[u8], environment: &str) -> Result<SimpleMa
             .map_err(|_| "完整更新日志地址无效".to_string())?;
     }
     Ok(manifest)
+}
+
+fn validate_simple_asset(asset: &SimpleAsset, environment: &str, exe: bool) -> Result<(), String> {
+    if asset.name.trim().is_empty()
+        || asset.size == 0
+        || asset.size > MAX_SETUP
+        || (exe && !asset.name.to_ascii_lowercase().ends_with(".exe"))
+        || !is_hex64(&asset.sha256)
+    {
+        return Err("更新资产信息无效".into());
+    }
+    validate_asset_url(&asset.url, environment)
+}
+
+pub fn parse_manifest_v2(bytes: &[u8], environment: &str) -> Result<ManifestV2, String> {
+    let mut manifest: ManifestV2 =
+        serde_json::from_slice(bytes).map_err(|_| "v2 更新清单格式错误".to_string())?;
+    if manifest.schema_version != 2 || semver::Version::parse(&manifest.version).is_err() {
+        return Err("v2 更新清单版本不受支持".into());
+    }
+    validate_simple_asset(&manifest.windows, environment, true)?;
+    manifest.windows.urls = vec![manifest.windows.url.clone()];
+    if let Some(full) = &mut manifest.full {
+        validate_simple_asset(full, environment, true)?;
+        full.urls = vec![full.url.clone()];
+    }
+    if let Some(patch) = &mut manifest.patch {
+        if patch.name.trim().is_empty()
+            || patch.size == 0
+            || patch.size > MAX_SETUP
+            || patch.target_size == 0
+            || patch.target_size > MAX_SETUP
+            || !is_hex64(&patch.sha256)
+            || !is_hex64(&patch.base_sha256)
+            || !is_hex64(&patch.target_sha256)
+            || semver::Version::parse(&patch.base_version).is_err()
+        {
+            return Err("差分补丁信息无效".into());
+        }
+        validate_asset_url(&patch.url, environment)?;
+        patch.urls = vec![patch.url.clone()];
+    }
+    if !manifest.sha256sums_url.is_empty() {
+        validate_asset_url(&manifest.sha256sums_url, environment)?;
+    }
+    validate_notes(&manifest.release_notes)?;
+    Ok(manifest)
+}
+
+/// 用上一版主程序作字典还原差分补丁；窗口放宽到 27（基准约 83MB）。
+pub fn restore_patch(base: &[u8], patch: &[u8], target_size: u64) -> Result<Vec<u8>, String> {
+    let mut decoder = zstd::bulk::Decompressor::with_dictionary(base)
+        .map_err(|e| format!("补丁还原初始化失败：{e}"))?;
+    decoder
+        .window_log_max(27)
+        .map_err(|e| format!("补丁还原窗口设置失败：{e}"))?;
+    let restored = decoder
+        .decompress(patch, target_size as usize)
+        .map_err(|e| format!("补丁还原失败：{e}"))?;
+    if restored.len() as u64 != target_size {
+        return Err("补丁还原长度与清单不一致，已拒绝".into());
+    }
+    Ok(restored)
 }
 
 /// Parse a `SHA256SUMS.txt` line for `file_name` (GNU or BSD `*` prefix).
@@ -363,6 +471,20 @@ pub struct PreparedRelease {
     pub sha256: Option<String>,
     /// Present when the release shipped a signed `update-stable.json`.
     pub signed: Option<Release>,
+    /// 1.3.13 v2：差分补丁与完整版资产（旧 journal 无此字段时默认空）。
+    #[serde(default)]
+    pub patch: Option<PatchAsset>,
+    #[serde(default)]
+    pub full: Option<SimpleAsset>,
+    /// 下载完成后实际产物类型：setup / full / patch。
+    #[serde(default = "default_artifact_kind")]
+    pub artifact_kind: String,
+    #[serde(default)]
+    pub artifact_name: String,
+}
+
+fn default_artifact_kind() -> String {
+    "setup".into()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -406,6 +528,8 @@ pub struct AutoUpdater {
     platform: String,
     journal: Mutex<Journal>,
     busy: AtomicBool,
+    /// 已安装主程序路径：差分补丁基准哈希与模型是否已装都靠它判断。
+    installed_exe: Mutex<Option<PathBuf>>,
 }
 
 impl AutoUpdater {
@@ -491,6 +615,7 @@ impl AutoUpdater {
             platform: platform.into(),
             journal: Mutex::new(journal),
             busy: AtomicBool::new(false),
+            installed_exe: Mutex::new(None),
         });
         updater.persist()?;
         Ok(updater)
@@ -520,6 +645,62 @@ impl AutoUpdater {
 
     pub fn status(&self) -> AutoStatus {
         self.journal.lock().unwrap_or_else(|e| e.into_inner()).status.clone()
+    }
+
+    pub fn set_installed_exe(&self, path: PathBuf) {
+        if let Ok(mut slot) = self.installed_exe.lock() {
+            *slot = Some(path);
+        }
+    }
+
+    fn installed_exe(&self) -> Option<PathBuf> {
+        self.installed_exe.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    /// 语义模型是否已装完整；不知道安装位置时按已装处理（走旧路径）。
+    fn model_present(&self) -> bool {
+        let Some(exe) = self.installed_exe() else { return true };
+        let Some(dir) = exe.parent() else { return true };
+        let embed = dir.join("models").join("bge-small-zh-v1.5");
+        fs::metadata(embed.join("model.onnx")).is_ok_and(|m| m.len() > 1024 * 1024)
+            && fs::metadata(embed.join("vocab.txt")).is_ok_and(|m| m.len() > 1024)
+    }
+
+    /// 决定这次下载走哪条路：补丁（基准版本+哈希都对且模型在）→
+    /// 完整版（模型缺失）→ 更新版 setup 组件包。返回 (kind, 资产名, 大小, 清单哈希, 地址)。
+    fn download_plan(&self, release: &PreparedRelease) -> (String, String, u64, Option<String>, Vec<String>) {
+        if self.model_present() {
+            if let Some(patch) = &release.patch {
+                let base_ok = patch.base_version == self.status().current_version
+                    && self.installed_exe().is_some_and(|exe| {
+                        hash_file(&exe).is_ok_and(|hash| hash.eq_ignore_ascii_case(&patch.base_sha256))
+                    });
+                if base_ok {
+                    return (
+                        "patch".into(),
+                        patch.name.clone(),
+                        patch.size,
+                        Some(patch.sha256.clone()),
+                        patch.urls.clone(),
+                    );
+                }
+            }
+        } else if let Some(full) = &release.full {
+            return (
+                "full".into(),
+                full.name.clone(),
+                full.size,
+                Some(full.sha256.clone()),
+                full.urls.clone(),
+            );
+        }
+        (
+            "setup".into(),
+            release.setup_name.clone(),
+            release.setup_size,
+            release.sha256.clone(),
+            release.setup_urls.clone(),
+        )
     }
 
     fn journal(&self) -> Journal {
@@ -655,6 +836,34 @@ impl AutoUpdater {
             .map_err(|_| FetchError::new("manifest_invalid", "更新响应不是 UTF-8 文本"))
     }
 
+    /// 把 v2 清单的补丁/完整版资产合并进已准备的发布信息；版本对不上就忽略。
+    fn merge_v2(&self, prepared: &mut PreparedRelease, bytes: &[u8], environment: &str, api: Option<&ApiRelease>) {
+        let Ok(manifest) = parse_manifest_v2(bytes, environment) else { return };
+        if manifest.version != prepared.version {
+            return;
+        }
+        let api_urls = |name: &str, fallback: Vec<String>| -> Vec<String> {
+            if let Some(api) = api {
+                if let Some(asset) = api.assets.iter().find(|asset| asset.name == name) {
+                    let mut urls = vec![asset.url.clone()];
+                    if !asset.browser_download_url.is_empty() {
+                        urls.push(asset.browser_download_url.clone());
+                    }
+                    return urls;
+                }
+            }
+            fallback
+        };
+        if let Some(mut patch) = manifest.patch {
+            patch.urls = api_urls(&patch.name, patch.urls);
+            prepared.patch = Some(patch);
+        }
+        if let Some(mut full) = manifest.full {
+            full.urls = api_urls(&full.name, full.urls);
+            prepared.full = Some(full);
+        }
+    }
+
     async fn fetch_release(
         &self,
         proxy: &ProxySetting,
@@ -679,7 +888,7 @@ impl AutoUpdater {
             } else {
                 manifest.sha256sums_url.clone()
             };
-            return Ok(PreparedRelease {
+            let mut prepared = PreparedRelease {
                 version: manifest.version,
                 notes: manifest.release_notes.clone(),
                 release_notes_text: manifest.release_notes.plain_text(),
@@ -691,7 +900,16 @@ impl AutoUpdater {
                 sums_urls: vec![sums_url],
                 sha256: (!manifest.windows.sha256.is_empty()).then_some(manifest.windows.sha256),
                 signed: None,
-            });
+                patch: None,
+                full: None,
+                artifact_kind: default_artifact_kind(),
+                artifact_name: String::new(),
+            };
+            let v2_url = sibling_url(&config.endpoint, "update-stable-v2.json");
+            if let Ok(bytes) = self.fetch_bytes(proxy, &v2_url, MAX_MANIFEST_BYTES, "application/json").await {
+                self.merge_v2(&mut prepared, &bytes, "local-test", None);
+            }
+            return Ok(prepared);
         }
         // Production: official GitHub Releases API first. If it is temporarily
         // unavailable, try the canonical /latest/download manifest once.
@@ -702,21 +920,32 @@ impl AutoUpdater {
                     .fetch_bytes(proxy, PRODUCTION_MANIFEST, MAX_MANIFEST_BYTES, "application/json")
                     .await;
                 match direct {
-                    Ok(bytes) => self
-                        .release_from_bytes(
-                            proxy,
-                            &bytes,
-                            None,
-                            vec![PRODUCTION_SUMS.to_string()],
-                        )
-                        .await
+                    Ok(bytes) => {
+                        let prepared = self
+                            .release_from_bytes(
+                                proxy,
+                                &bytes,
+                                None,
+                                vec![PRODUCTION_SUMS.to_string()],
+                            )
+                            .await;
+                        match prepared {
+                            Ok(mut prepared) => {
+                                if let Ok(v2) = self.fetch_bytes(proxy, PRODUCTION_MANIFEST_V2, MAX_MANIFEST_BYTES, "application/json").await {
+                                    self.merge_v2(&mut prepared, &v2, "production", None);
+                                }
+                                Ok(prepared)
+                            }
+                            Err(error) => Err(error),
+                        }
                         .map_err(|error| {
                             if error.kind == "manifest_invalid" && api_error.kind == "network" {
                                 FetchError::new("manifest_invalid", error.message)
                             } else {
                                 error
                             }
-                        }),
+                        })
+                    }
                     Err(direct_error) => {
                         if direct_error.kind == "manifest_missing" || api_error.kind == "network" {
                             Err(direct_error)
@@ -801,12 +1030,18 @@ impl AutoUpdater {
                     "application/octet-stream",
                 )
                 .await?;
-            return self
+            let mut prepared = self
                 .release_from_bytes(proxy, &bytes, Some(&release), sums_urls.clone())
                 .await
                 .map_err(|error| {
                     FetchError::new("manifest_invalid", format!("更新清单校验失败：{}", error.message))
-                });
+                })?;
+            if let Some(v2_asset) = release.assets.iter().find(|asset| asset.name.eq_ignore_ascii_case("update-stable-v2.json")) {
+                if let Ok(v2) = self.fetch_bytes(proxy, &v2_asset.url, MAX_MANIFEST_BYTES, "application/octet-stream").await {
+                    self.merge_v2(&mut prepared, &v2, "production", Some(&release));
+                }
+            }
+            return Ok(prepared);
         }
         // Root-cause fix for releases that missed update-stable.json: use the
         // official asset list plus SHA256SUMS.txt. The release body supplies the
@@ -845,6 +1080,10 @@ impl AutoUpdater {
             sums_urls,
             sha256: Some(sha256),
             signed: None,
+                patch: None,
+                full: None,
+                artifact_kind: default_artifact_kind(),
+                artifact_name: String::new(),
         })
     }
 
@@ -920,6 +1159,10 @@ impl AutoUpdater {
                     sums_urls,
                     sha256: Some(artifact.sha256.clone()),
                     signed: Some(release),
+                    patch: None,
+                    full: None,
+                    artifact_kind: default_artifact_kind(),
+                    artifact_name: String::new(),
                 });
                 }
                 Err(error) => legacy_error = Some(error),
@@ -933,11 +1176,13 @@ impl AutoUpdater {
         }
         let manifest = parse_simple_manifest(bytes, "production")
             .map_err(|error| FetchError::new("manifest_invalid", error))?;
-        if let Some(api) = api {
-            let asset = api
-                .assets
-                .iter()
-                .find(|asset| asset.name == manifest.windows.name);
+        {
+            let api = api;
+            let asset = api.and_then(|api| {
+                api.assets
+                    .iter()
+                    .find(|asset| asset.name == manifest.windows.name)
+            });
             let mut urls = Vec::new();
             let mut size = manifest.windows.size;
             if let Some(asset) = asset {
@@ -960,13 +1205,12 @@ impl AutoUpdater {
                 sums_urls,
                 sha256: (!manifest.windows.sha256.is_empty()).then_some(manifest.windows.sha256),
                 signed: None,
+                patch: None,
+                full: None,
+                artifact_kind: default_artifact_kind(),
+                artifact_name: String::new(),
             });
         }
-        let _ = proxy;
-        Err(FetchError::new(
-            "manifest_invalid",
-            "更新清单格式错误或签名校验失败",
-        ))
     }
 
     pub async fn check(&self, proxy: &ProxySetting) -> Result<AutoStatus, String> {
@@ -990,6 +1234,7 @@ impl AutoUpdater {
                         self.fail("manifest_invalid", e.clone());
                         e
                     })?;
+                let plan_size = self.download_plan(&release).2;
                 let _ = self.edit(|journal| {
                     journal.status.phase = if is_new {
                         AutoPhase::Available
@@ -998,7 +1243,7 @@ impl AutoUpdater {
                     };
                     journal.status.available_version =
                         is_new.then(|| release.version.clone());
-                    journal.status.total = release.setup_size;
+                    journal.status.total = plan_size;
                     journal.status.downloaded = 0;
                     journal.status.release_notes = release.release_notes_text.clone();
                     journal.status.notes = release.notes.clone();
@@ -1052,60 +1297,106 @@ impl AutoUpdater {
         {
             return Err("已是最新版本".into());
         }
-        let _ = self.edit(|journal| {
-            journal.status.phase = AutoPhase::Downloading;
-            journal.status.error = None;
-            journal.status.error_kind = None;
-            journal.status.downloaded = 0;
-        });
+        // 先取 SHA256SUMS 全文，补丁/完整版/更新版任一资产都从同一份 sums 核对。
+        let mut sums_text: Option<String> = None;
         let mut sums_error = None;
-        let mut expected: Option<String> = None;
         for url in &release.sums_urls {
             match self.fetch_text(proxy, url, MAX_SUMS_BYTES).await {
                 Ok(text) => {
-                    expected = parse_sha256sums(&text, &release.setup_name);
-                    if expected.is_none() {
-                        sums_error = Some(format!(
-                            "SHA256SUMS.txt 中缺少 {}",
-                            release.setup_name
-                        ));
-                    }
+                    sums_text = Some(text);
                     break;
                 }
                 Err(error) => sums_error = Some(error.message),
             }
         }
-        let expected = expected.ok_or_else(|| {
-            let message = sums_error.unwrap_or_else(|| "SHA256SUMS.txt 不可用".into());
-            String::from(message)
+        let sums_text = sums_text.ok_or_else(|| {
+            sums_error.unwrap_or_else(|| "SHA256SUMS.txt 不可用".into())
         })?;
-        if let Some(declared) = &release.sha256 {
+        let (kind, name, size, declared, urls) = self.download_plan(&release);
+        match self
+            .download_asset(proxy, &release, &sums_text, &kind, &name, size, declared.as_deref(), &urls)
+            .await
+        {
+            Ok(status) => Ok(status),
+            Err(error) if kind == "patch" && error.starts_with("PATCH_REJECTED:") => {
+                // 补丁被篡改/还原对不上：拒绝补丁，自动回退更新版 setup 组件包。
+                let _ = fs::remove_file(self.partial_path());
+                let _ = fs::remove_file(self.part_meta_path());
+                self.download_asset(
+                    proxy,
+                    &release,
+                    &sums_text,
+                    "setup",
+                    &release.setup_name,
+                    release.setup_size,
+                    release.sha256.as_deref(),
+                    &release.setup_urls,
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn download_asset(
+        &self,
+        proxy: &ProxySetting,
+        release: &PreparedRelease,
+        sums_text: &str,
+        kind: &str,
+        name: &str,
+        size: u64,
+        declared: Option<&str>,
+        urls: &[String],
+    ) -> Result<AutoStatus, String> {
+        let expected = parse_sha256sums(sums_text, name)
+            .ok_or_else(|| format!("SHA256SUMS.txt 中缺少 {name}"))?;
+        if let Some(declared) = declared {
             if !declared.eq_ignore_ascii_case(&expected) {
-                let message = "更新清单与 SHA256SUMS.txt 的校验和不一致，已拒绝安装".to_string();
                 let _ = self.edit(|journal| {
                     journal.status.error_kind = Some("checksum_mismatch".into());
                 });
-                return Err(message);
+                return Err("更新清单与 SHA256SUMS.txt 的校验和不一致，已拒绝安装".into());
             }
         }
+        let _ = self.edit(|journal| {
+            journal.status.phase = AutoPhase::Downloading;
+            journal.status.error = None;
+            journal.status.error_kind = None;
+            journal.status.total = size;
+            journal.status.downloaded = 0;
+        });
         let path = self.partial_path();
-        // Leftover .part from an interrupted attempt is discarded and fetched
-        // again: an incomplete temporary file is never reused as an installer.
-        if path.exists() {
+        // 断点续传：.part 只在元数据（资产名/大小/哈希）完全一致时复用，
+        // 否则删掉重下；不完整文件永远不会被当安装包启动。
+        let meta = serde_json::json!({"name": name, "size": size, "sha256": expected});
+        let meta_ok = fs::read(self.part_meta_path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|value| value == meta);
+        if path.exists() && !meta_ok {
+            let _ = fs::remove_file(&path);
+        }
+        let _ = fs::write(
+            self.part_meta_path(),
+            serde_json::to_vec(&meta).unwrap_or_default(),
+        );
+        let existing = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if existing > size {
             let _ = fs::remove_file(&path);
         }
         let mut last_error = String::new();
-        let mut downloaded = false;
-        for url in &release.setup_urls {
-            match self
-                .stream_download(proxy, url, &path, release.setup_size)
-                .await
-            {
-                Ok(()) => {
-                    downloaded = true;
-                    break;
+        let mut downloaded = fs::metadata(&path).is_ok_and(|m| m.len() == size);
+        if !downloaded {
+            for url in urls {
+                match self.stream_download(proxy, url, &path, size).await {
+                    Ok(()) => {
+                        downloaded = true;
+                        break;
+                    }
+                    Err(message) => last_error = message,
                 }
-                Err(message) => last_error = message,
             }
         }
         if !downloaded {
@@ -1115,9 +1406,17 @@ impl AutoUpdater {
                 last_error
             });
         }
-        let _ = self.edit(|journal| journal.status.phase = AutoPhase::Verifying);
+        let _ = self.edit(|journal| {
+            journal.status.phase = AutoPhase::Verifying;
+            journal.status.downloaded = size;
+            journal.status.total = size;
+        });
         if let Err(error) = verify_sha256(&path, &expected) {
             let _ = fs::remove_file(&path);
+            let _ = fs::remove_file(self.part_meta_path());
+            if kind == "patch" {
+                return Err(format!("PATCH_REJECTED:{error}"));
+            }
             let _ = self.edit(|journal| {
                 journal.status.error_kind = Some("checksum_mismatch".into());
             });
@@ -1130,18 +1429,45 @@ impl AutoUpdater {
                 return Err(format!("更新签名校验失败：{error}"));
             }
         }
-        let final_path = self.final_artifact_path();
-        if final_path.exists() {
-            let _ = fs::remove_file(&final_path);
-        }
-        fs::rename(&path, &final_path)
-            .map_err(|_| "安装包改名失败，点重试继续".to_string())?;
+        // 补丁：本地还原新版主程序并验目标哈希，产物是已还原 exe；
+        // 安装包：.part 校验后改名 setup.exe（.part 永不直接启动）。
+        let (final_path, install_sha) = if kind == "patch" {
+            let patch = release.patch.as_ref().ok_or("差分补丁信息缺失")?;
+            let base_path = self.installed_exe().ok_or("找不到已安装主程序，无法还原补丁")?;
+            let base = fs::read(&base_path).map_err(|_| "已安装主程序不可读")?;
+            if !hash_bytes(&base).eq_ignore_ascii_case(&patch.base_sha256) {
+                return Err("PATCH_REJECTED:已安装主程序与补丁基准不一致".into());
+            }
+            let patch_bytes = fs::read(&path).map_err(|_| "补丁文件不可读")?;
+            let restored = restore_patch(&base, &patch_bytes, patch.target_size)
+                .map_err(|error| format!("PATCH_REJECTED:{error}"))?;
+            if !hash_bytes(&restored).eq_ignore_ascii_case(&patch.target_sha256) {
+                return Err("PATCH_REJECTED:补丁还原后哈希与清单不一致，已拒绝".into());
+            }
+            let final_path = self.restored_path();
+            fs::write(&final_path, &restored).map_err(|_| "已还原主程序落盘失败")?;
+            verify_sha256(&final_path, &patch.target_sha256)?;
+            let _ = fs::remove_file(&path);
+            (final_path, patch.target_sha256.clone())
+        } else {
+            let final_path = self.final_artifact_path();
+            if final_path.exists() {
+                let _ = fs::remove_file(&final_path);
+            }
+            fs::rename(&path, &final_path)
+                .map_err(|_| "安装包改名失败，点重试继续".to_string())?;
+            (final_path, expected.clone())
+        };
+        let _ = fs::remove_file(self.part_meta_path());
+        let _ = final_path;
         let _ = self.edit(|journal| {
             journal.status.phase = AutoPhase::PendingRestart;
-            journal.status.downloaded = release.setup_size;
-            journal.status.total = release.setup_size;
+            journal.status.downloaded = size;
+            journal.status.total = size;
             if let Some(release) = journal.release.as_mut() {
-                release.sha256 = Some(expected.clone());
+                release.sha256 = Some(install_sha.clone());
+                release.artifact_kind = kind.to_string();
+                release.artifact_name = name.to_string();
             }
         });
         Ok(self.status())
@@ -1154,30 +1480,60 @@ impl AutoUpdater {
         path: &Path,
         total: u64,
     ) -> Result<(), String> {
-        let mut response = self
+        // Range 断点续传：已有 .part 从断点续；服务器不支持 Range（回 200）
+        // 就截断重下；416 且已下满视为完成。
+        let mut offset = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        if offset > total {
+            let _ = fs::remove_file(path);
+            offset = 0;
+        }
+        if offset == total && total > 0 {
+            return Ok(());
+        }
+        let mut request = self
             .client(proxy)?
             .get(url)
-            .header("Accept", "application/octet-stream")
+            .header("Accept", "application/octet-stream");
+        if offset > 0 {
+            request = request.header("Range", format!("bytes={offset}-"));
+        }
+        let mut response = request
             .send()
             .await
             .map_err(|error| classify_network(&error))?;
-        if !response.status().is_success() {
-            return Err(format!("下载失败：HTTP {}", response.status().as_u16()));
+        let status = response.status();
+        if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE && offset == total {
+            return Ok(());
+        }
+        if offset > 0 && status == reqwest::StatusCode::OK {
+            // 服务器忽略 Range：从头重下。
+            offset = 0;
+        } else if offset > 0 && status != reqwest::StatusCode::PARTIAL_CONTENT {
+            return Err(format!("下载失败：HTTP {}", status.as_u16()));
+        } else if !status.is_success() {
+            return Err(format!("下载失败：HTTP {}", status.as_u16()));
         }
         if let Some(length) = response.content_length() {
-            if length != total {
+            if length != total - offset {
                 return Err(format!(
-                    "更新包大小与清单不一致（服务器 {length} 字节，清单 {total} 字节），已停止下载"
+                    "更新包大小与清单不一致（服务器 {length} 字节，清单剩余 {} 字节），已停止下载",
+                    total - offset
                 ));
             }
         }
-        let mut file = fs::File::create(path).map_err(|_| "更新缓存不可写")?;
-        let mut received = 0u64;
-        let mut saved = 0u64;
+        let mut file = if offset > 0 {
+            fs::OpenOptions::new().append(true).open(path)
+        } else {
+            fs::File::create(path)
+        }
+        .map_err(|_| "更新缓存不可写")?;
+        let mut received = offset;
+        let mut saved = offset;
+        let _ = self.edit(|journal| journal.status.downloaded = received);
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| "下载中断，点重试继续")?
+            .map_err(|_| "下载中断，点重试继续（已下载部分保留）")?
         {
             if received + chunk.len() as u64 > total {
                 return Err("下载超过清单声明大小，已停止下载".into());
@@ -1210,6 +1566,14 @@ impl AutoUpdater {
         self.root.join("setup.exe")
     }
 
+    fn part_meta_path(&self) -> PathBuf {
+        self.root.join("download-meta.json")
+    }
+
+    fn restored_path(&self) -> PathBuf {
+        self.root.join("restored-desktop.exe")
+    }
+
     pub fn validated_artifact(&self) -> Result<(PreparedRelease, PathBuf), String> {
         let journal = self.journal();
         if journal.status.phase != AutoPhase::PendingRestart {
@@ -1217,6 +1581,11 @@ impl AutoUpdater {
         }
         let release = journal.release.ok_or("没有待安装更新")?;
         let expected = release.sha256.as_deref().ok_or("缺少已校验的 SHA-256")?;
+        if release.artifact_kind == "patch" {
+            let restored = self.restored_path();
+            verify_sha256(&restored, expected)?;
+            return Ok((release, restored));
+        }
         let final_path = self.final_artifact_path();
         if final_path.is_file() {
             if verify_sha256(&final_path, expected).is_ok() {
@@ -1450,6 +1819,10 @@ mod tests {
                 sums_urls: vec![],
                 sha256,
                 signed: None,
+                patch: None,
+                full: None,
+                artifact_kind: default_artifact_kind(),
+                artifact_name: String::new(),
             }),
         }
     }
@@ -1695,6 +2068,85 @@ mod tests {
         assert!(updater.validated_artifact().is_err());
         assert!(!root.join("setup.exe").exists());
         assert!(!root.join("setup.part").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn manifest_v2_parsing_and_patch_roundtrip() {
+        let base: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let mut target = base.clone();
+        target[100_000..100_100].copy_from_slice(&[7u8; 100]);
+        target.extend_from_slice(b"new-version-tail");
+        let mut compressor = zstd::bulk::Compressor::with_dictionary(19, &base).unwrap();
+        compressor
+            .set_parameter(zstd::zstd_safe::CParameter::WindowLog(27))
+            .unwrap();
+        let patch = compressor.compress(&target).unwrap();
+        assert!(patch.len() < target.len() / 4, "patch {} vs target {}", patch.len(), target.len());
+        let restored = restore_patch(&base, &patch, target.len() as u64).unwrap();
+        assert_eq!(restored, target);
+        // 篡改补丁还原必须失败或哈希对不上。
+        let mut tampered = patch.clone();
+        let mid = tampered.len() / 2;
+        tampered[mid] ^= 0xff;
+        match restore_patch(&base, &tampered, target.len() as u64) {
+            Ok(bytes) => assert_ne!(hash_bytes(&bytes), hash_bytes(&target)),
+            Err(_) => {}
+        }
+        let v2 = serde_json::json!({
+            "schema_version": 2,
+            "version": "1.3.14",
+            "windows": {"name": "yanban-1.3.14-setup.exe", "url": "https://github.com/MrChen0210/yanban/releases/download/v1.3.14/yanban-1.3.14-setup.exe", "size": 100, "sha256": hash_bytes(b"setup")},
+            "full": {"name": "Yanban-1.3.14-full.exe", "url": "https://github.com/MrChen0210/yanban/releases/download/v1.3.14/Yanban-1.3.14-full.exe", "size": 200, "sha256": hash_bytes(b"full")},
+            "patch": {"name": "yanban-1.3.14-from-1.3.13.patch", "url": "https://github.com/MrChen0210/yanban/releases/download/v1.3.14/yanban-1.3.14-from-1.3.13.patch", "size": patch.len(), "sha256": hash_bytes(&patch), "base_version": "1.3.13", "base_sha256": hash_bytes(&base), "target_sha256": hash_bytes(&target), "target_size": target.len()},
+            "sha256sums_url": "https://github.com/MrChen0210/yanban/releases/download/v1.3.14/SHA256SUMS.txt"
+        });
+        let parsed = parse_manifest_v2(&serde_json::to_vec(&v2).unwrap(), "production").unwrap();
+        assert_eq!(parsed.patch.unwrap().base_version, "1.3.13");
+        assert!(parsed.full.is_some());
+    }
+
+    #[test]
+    fn resume_download_uses_range_and_keeps_part_on_interrupt() {
+        let payload: Vec<u8> = (0..1000u32).map(|i| (i % 253) as u8).collect();
+        let sha = hash_bytes(&payload);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let sums = format!("{sha} *setup.exe\n");
+        let tail = &payload[400..];
+        let mut range_response = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes 400-999/1000\r\nConnection: close\r\n\r\n",
+            tail.len()
+        )
+        .into_bytes();
+        range_response.extend_from_slice(tail);
+        let responses = vec![
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                sums.len(),
+                sums
+            )
+            .into_bytes(),
+            range_response,
+        ];
+        let server = std::thread::spawn(move || serve_once(listener, responses));
+        let journal = pending_journal_with_urls("1.3.3", &sha, 1000, &base);
+        let meta = serde_json::json!({"name": "setup.exe", "size": 1000, "sha256": sha});
+        let (root, updater) = open_pending(
+            "resume",
+            &journal,
+            &[
+                ("setup.part", &payload[..400]),
+                ("download-meta.json", &serde_json::to_vec(&meta).unwrap()),
+            ],
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let status = runtime.block_on(updater.download(&ProxySetting::Direct)).unwrap();
+        server.join().unwrap();
+        assert_eq!(status.phase, AutoPhase::PendingRestart);
+        assert_eq!(status.downloaded, 1000);
+        let (_release, path) = updater.validated_artifact().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), payload);
         fs::remove_dir_all(root).unwrap();
     }
 }

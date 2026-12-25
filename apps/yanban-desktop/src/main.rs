@@ -826,7 +826,7 @@ fn main() {
     if args.get(1).map(String::as_str)==Some("--update-helper") {
         let result=args.get(2).zip(args.get(3)).zip(args.get(4)).ok_or("安装助手参数缺失".to_string()).and_then(|((setup,pid),dir)|{
             let pid=pid.parse::<u32>().map_err(|_|"PID 无效")?;
-            updates::run_update_helper(std::path::Path::new(setup),pid,std::path::Path::new(dir))
+            updates::run_update_helper(std::path::Path::new(setup),pid,std::path::Path::new(dir),args.get(5).map(String::as_str).unwrap_or("setup"))
         });
         if result.is_err() {std::process::exit(1);}return;
     }
@@ -1244,7 +1244,7 @@ fn main() {
             experts_ipc::review_local_script, experts_ipc::confirm_local_script,
             select_expert, import_expert, import_expert_path, save_expert, delete_expert, export_expert, export_expert_file, save_expert_team, delete_expert_team, start_expert_team, set_expert_model,
             update_status, check_update, download_update, install_update,
-            updates::whatsnew_current, updates::whatsnew_dismiss,
+            updates::whatsnew_current, updates::whatsnew_latest, updates::whatsnew_dismiss,
             updates::open_help, updates::support_diagnostics, updates::reveal_diagnostics,
             updates::open_feedback, updates::open_external_url, updates::tray_info,
             updates::window_close_choice, tray_action,

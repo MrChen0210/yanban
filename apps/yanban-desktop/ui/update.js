@@ -9,7 +9,8 @@
     $('update-current').textContent=`当前版本 ${s.current_version} · ${s.channel} 通道`;
     $('update-status').textContent=(s.phase==='idle'&&!s.automatic?'尚未配置自动更新通道':labels[s.phase]||s.phase)+(s.available_version?` · ${s.available_version}`:'')+(s.phase==='downloading'?` · ${Math.floor(s.downloaded/Math.max(1,s.total)*100)}%`:'')+(s.phase==='pending_restart'?' · 已下载校验完成，悬停可重启安装':'');
     $('update-progress').hidden=!['downloading','verifying'].includes(s.phase);
-    $('update-progress').value=s.downloaded/Math.max(1,s.total)*100;
+    // 校验/待重启 = 已下载完，进度条给满 100，不卡下载末尾的 99%
+    $('update-progress').value=['verifying','pending_restart','pending_system'].includes(s.phase)?100:Math.max(0,Math.min(100,s.downloaded/Math.max(1,s.total)*100));
     $('update-error').textContent=actionError||s.error||'';
     $('install-update').disabled=busy; $('download-update').disabled=busy;
     $('download-update').hidden=!['available','failed'].includes(s.phase)||!s.available_version;

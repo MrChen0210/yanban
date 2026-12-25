@@ -49,6 +49,27 @@ const VOXCPM_DLL_PAYLOADS: [(&str, &[u8]); 5] = [
 ];
 pub const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+/// 1.3.13：载荷为 8 字节小端原始长度 + zstd 帧（build.rs pack）。
+fn payload_len(packed: &[u8]) -> u64 {
+    packed.get(..8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).unwrap_or(0)
+}
+
+fn unpack(packed: &[u8]) -> Result<Vec<u8>> {
+    if packed.is_empty() { return Ok(Vec::new()); }
+    let len = payload_len(packed) as usize;
+    let raw = zstd::bulk::decompress(&packed[8..], len)
+        .map_err(|e| message("安装载荷解压失败", e))?;
+    if raw.len() != len { return Err("安装载荷长度校验失败".into()); }
+    Ok(raw)
+}
+
+/// 已安装语义模型是否完整（更新版不嵌模型，升级时保留这一份）。
+fn existing_model_ok(dir: &Path) -> bool {
+    let embed = dir.join("models").join("bge-small-zh-v1.5");
+    fs::metadata(embed.join("model.onnx")).is_ok_and(|m| m.len() > 1024 * 1024)
+        && fs::metadata(embed.join("vocab.txt")).is_ok_and(|m| m.len() > 1024)
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Scope { #[default] User, Machine }
 
@@ -163,7 +184,12 @@ impl Space {
 
 pub fn required_space() -> u64 {
     let setup = std::env::current_exe().and_then(fs::metadata).map(|m| m.len()).unwrap_or(0);
-    (PAYLOAD.len() as u64).saturating_add(setup).saturating_add(8 * 1024 * 1024)
+    let payloads = payload_len(PAYLOAD)
+        .saturating_add(payload_len(VOXCPM_PAYLOAD))
+        .saturating_add(payload_len(EMBED_MODEL_PAYLOAD))
+        .saturating_add(payload_len(EMBED_VOCAB_PAYLOAD))
+        .saturating_add(VOXCPM_DLL_PAYLOADS.iter().map(|(_, b)| payload_len(b)).sum::<u64>());
+    payloads.saturating_add(setup).saturating_add(8 * 1024 * 1024)
 }
 
 pub fn space(options: &Options) -> Result<Space> {
@@ -297,6 +323,21 @@ fn copy_verified(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     Ok(())
 }
 
+/// 解压写载荷；升级时已有文件哈希相同则跳过不重写（模型/语音每版不变）。
+/// 返回是否真的写了文件（回滚时只删自己写的）。
+fn write_payload(path: &Path, packed: &[u8], replace: bool) -> Result<bool> {
+    let raw = unpack(packed)?;
+    if replace && path.exists() {
+        if let Ok(existing) = fs::read(path) {
+            if Sha256::digest(&existing) == Sha256::digest(&raw) {
+                return Ok(false);
+            }
+        }
+    }
+    copy_verified(path, &raw, replace)?;
+    Ok(true)
+}
+
 fn write_registration(dir: &Path, setup: &RegKey) -> io::Result<()> {
     let uninstall = dir.join(UNINSTALLER);
     let command = format!(r#""{}" --uninstall"#, uninstall.display());
@@ -314,7 +355,16 @@ fn write_registration(dir: &Path, setup: &RegKey) -> io::Result<()> {
 }
 
 pub fn install(options: &Options) -> Result<()> {
-    if PAYLOAD.get(..2) != Some(b"MZ") { return Err("安装包未包含桌面程序，请使用完整构件".into()); }
+    if payload_len(PAYLOAD) < 1024 * 1024 { return Err("安装包未包含桌面程序，请使用完整构件".into()); }
+    // 1.3.13 更新版不嵌语义模型：已有模型完整才可升级保留；缺失明确引导完整版，
+    // 不许静默装完把语义搜索关掉。检查在动任何文件之前。
+    let model_embedded = payload_len(EMBED_MODEL_PAYLOAD) > 1024 * 1024
+        && payload_len(EMBED_VOCAB_PAYLOAD) > 1024;
+    if !model_embedded && !existing_model_ok(&options.dir) {
+        return Err(format!(
+            "这是更新版安装包，不含语义搜索模型，本机也未检测到已有模型。请到 GitHub Release 下载完整版 Yanban-{VERSION}-full.exe 首次安装（完整版含模型）；已装过 1.3.11 或更新版的电脑可直接用应用内更新。"
+        ));
+    }
     if options.scope == Scope::Machine && !elevated() { return Err("为所有用户安装需要管理员权限".into()); }
     validate(options)?;
     if !options.upgrade {
@@ -353,28 +403,28 @@ pub fn install(options: &Options) -> Result<()> {
         // All files are created exclusively in an empty app directory.
         let self_bytes = fs::read(std::env::current_exe().map_err(|e| message("无法定位安装器", e))?)
             .map_err(|e| message("无法读取卸载载荷", e))?;
-        for (path, bytes) in [(&desktop, PAYLOAD), (&uninstaller, &self_bytes[..])] {
-            copy_verified(path, bytes, options.upgrade)?;
-            file_paths.push(path);
-        }
+        write_payload(&desktop, PAYLOAD, options.upgrade)?;
+        file_paths.push(&desktop);
+        copy_verified(&uninstaller, &self_bytes, options.upgrade)?;
+        file_paths.push(&uninstaller);
         // 任务21：voxcpm2-cli 随包分发到 voice-engine/（载荷为空则不写，界面如实回退）
-        if VOXCPM_PAYLOAD.get(..2) == Some(b"MZ") {
+        if payload_len(VOXCPM_PAYLOAD) > 1024 {
             let voice_dir = dir.join("voice-engine");
             fs::create_dir_all(&voice_dir).map_err(|e| message("无法创建语音引擎目录", e))?;
-            let voice_cli = voice_dir.join("voxcpm2-cli.exe");
-            copy_verified(&voice_cli, VOXCPM_PAYLOAD, options.upgrade)?;
+            write_payload(&voice_dir.join("voxcpm2-cli.exe"), VOXCPM_PAYLOAD, options.upgrade)?;
             for (name, bytes) in VOXCPM_DLL_PAYLOADS {
-                if bytes.get(..2) == Some(b"MZ") {
-                    copy_verified(&voice_dir.join(name), bytes, options.upgrade)?;
+                if payload_len(bytes) > 1024 {
+                    write_payload(&voice_dir.join(name), bytes, options.upgrade)?;
                 }
             }
         }
         // 1.3.11：内置语义搜索模型解到 models/bge-small-zh-v1.5/，桌面启动自动注册启用。
-        if EMBED_MODEL_PAYLOAD.len() > 1024 * 1024 && !EMBED_VOCAB_PAYLOAD.is_empty() {
+        // 1.3.13 更新版不嵌模型：已有模型原样保留（入口已校验完整），不重写不删除。
+        if model_embedded {
             let embed_dir = dir.join("models").join("bge-small-zh-v1.5");
             fs::create_dir_all(&embed_dir).map_err(|e| message("无法创建语义模型目录", e))?;
-            copy_verified(&embed_dir.join("model.onnx"), EMBED_MODEL_PAYLOAD, options.upgrade)?;
-            copy_verified(&embed_dir.join("vocab.txt"), EMBED_VOCAB_PAYLOAD, options.upgrade)?;
+            write_payload(&embed_dir.join("model.onnx"), EMBED_MODEL_PAYLOAD, options.upgrade)?;
+            write_payload(&embed_dir.join("vocab.txt"), EMBED_VOCAB_PAYLOAD, options.upgrade)?;
         }
         // Upgrade passes desktop/start=false to preserve existing shortcuts;
         // keep the previous record's flags so uninstall still cleans them up.
@@ -408,8 +458,11 @@ pub fn install(options: &Options) -> Result<()> {
         if registered { let _ = reg_hive.delete_subkey(registry_path()); }
         for path in shortcuts { let _ = fs::remove_file(path); }
         for path in file_paths { let _ = fs::remove_file(path); }
-        let _ = fs::remove_dir_all(dir.join("voice-engine"));
-        let _ = fs::remove_dir_all(dir.join("models"));
+        // 升级失败不许删已有语音/模型（更新版靠保留模型工作）。
+        if !options.upgrade {
+            let _ = fs::remove_dir_all(dir.join("voice-engine"));
+            let _ = fs::remove_dir_all(dir.join("models"));
+        }
         if !was_present { let _ = fs::remove_dir(dir); }
     }
     result
@@ -646,7 +699,14 @@ struct UpdatePending {
     dir: String,
     #[serde(default)]
     pid: u32,
+    /// 1.3.13 pending v2：setup（更新版/完整版安装包）或 patch（已还原验哈希的主程序）。
+    #[serde(default = "default_pending_kind")]
+    kind: String,
+    #[serde(default)]
+    asset: String,
 }
+
+fn default_pending_kind() -> String { "setup".into() }
 
 fn sha256_file(path: &Path) -> Result<String> {
     let bytes = fs::read(path).map_err(|e| message("无法读取更新包", e))?;
@@ -654,11 +714,18 @@ fn sha256_file(path: &Path) -> Result<String> {
 }
 
 fn fetch_official_manifest(version: &str) -> Result<serde_json::Value> {
+    fetch_official_manifest_file(version, "update-stable.json")
+}
+
+fn fetch_official_manifest_file(version: &str, file: &str) -> Result<serde_json::Value> {
     // 只接受官方 GitHub Release 清单；版本来自 pending 且先做格式校验防注入。
     if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return Err("更新版本号无效".into());
     }
-    let url = format!("https://github.com/MrChen0210/yanban/releases/download/v{version}/update-stable.json");
+    if !matches!(file, "update-stable.json" | "update-stable-v2.json") {
+        return Err("更新清单文件名无效".into());
+    }
+    let url = format!("https://github.com/MrChen0210/yanban/releases/download/v{version}/{file}");
     let curl = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32").join("curl.exe");
     let output = Command::new(&curl)
         .args(["-fsSL", "--max-time", "30", &url])
@@ -691,16 +758,34 @@ pub fn run_update_service() -> Result<()> {
             return Err("更新目标目录与安装记录不符，已拒绝".into());
         }
         // 每次更新前确认：官方清单版本 + 哈希与待装包三方一致才安装。
-        let manifest = fetch_official_manifest(&pending.version)?;
-        let manifest_version = manifest["version"].as_str().unwrap_or("");
-        let manifest_sha = manifest["windows"]["sha256"].as_str().unwrap_or("");
-        if manifest_version != pending.version {
-            return Err(format!("官方清单版本 {manifest_version} 与待更新版本 {} 不符，已停止", pending.version));
-        }
+        // patch：v2 清单 patch.target_sha256；setup：v1 windows 或 v2 full 的 sha256。
+        let manifest_sha = if pending.kind == "patch" {
+            let manifest = fetch_official_manifest_file(&pending.version, "update-stable-v2.json")?;
+            if manifest["version"].as_str().unwrap_or("") != pending.version {
+                return Err("官方 v2 清单版本与待更新版本不符，已停止".into());
+            }
+            manifest["patch"]["target_sha256"].as_str().unwrap_or("").to_string()
+        } else {
+            let manifest = fetch_official_manifest(&pending.version)?;
+            if manifest["version"].as_str().unwrap_or("") != pending.version {
+                return Err("官方清单版本与待更新版本不符，已停止".into());
+            }
+            let windows_sha = manifest["windows"]["sha256"].as_str().unwrap_or("");
+            if windows_sha.eq_ignore_ascii_case(&pending.sha256) {
+                windows_sha.to_string()
+            } else {
+                // 完整版（模型缺失时）：核对 v2 清单 full 资产。
+                let v2 = fetch_official_manifest_file(&pending.version, "update-stable-v2.json")?;
+                if v2["version"].as_str().unwrap_or("") != pending.version {
+                    return Err("官方 v2 清单版本与待更新版本不符，已停止".into());
+                }
+                v2["full"]["sha256"].as_str().unwrap_or("").to_string()
+            }
+        };
         if manifest_sha.len() != 64 || !manifest_sha.eq_ignore_ascii_case(&pending.sha256) {
             return Err("更新包哈希与官方清单不符，已停止更新".into());
         }
-        if !sha256_file(&setup)?.eq_ignore_ascii_case(manifest_sha) {
+        if !sha256_file(&setup)?.eq_ignore_ascii_case(&manifest_sha) {
             return Err("更新包文件哈希校验失败，已停止更新".into());
         }
         // 等桌面退出后静默升级（最多 90 秒）。
@@ -714,6 +799,24 @@ pub fn run_update_service() -> Result<()> {
                 if !alive { break; }
                 std::thread::sleep(std::time::Duration::from_millis(500));
             }
+        }
+        if pending.kind == "patch" {
+            // 差分补丁已在桌面端还原并验目标哈希，服务只做替换：旧 exe 备份、
+            // 替换失败回滚、新版启动成功后桌面删备份。
+            let desktop = install_dir.join(DESKTOP);
+            let backup = install_dir.join("yanban-desktop.exe.bak");
+            let _ = fs::remove_file(&backup);
+            fs::rename(&desktop, &backup).map_err(|e| message("备份旧版主程序失败", e))?;
+            let staged = fs::read(&setup).map_err(|e| message("读取已还原主程序失败", e))?;
+            if let Err(error) = copy_verified(&desktop, &staged, false) {
+                let _ = fs::remove_file(&desktop);
+                let _ = fs::rename(&backup, &desktop);
+                return Err(format!("替换主程序失败，已回滚旧版：{error}"));
+            }
+            if let Ok(key) = hive(Scope::Machine).open_subkey_with_flags(registry_path(), KEY_WRITE) {
+                let _ = key.set_value("DisplayVersion", &pending.version);
+            }
+            return Ok(pending.version);
         }
         let status = Command::new(&setup)
             .args(["--silent", "--all-users", "--upgrade", "--no-launch", "--no-desktop", "--no-start-menu", "--dir"])

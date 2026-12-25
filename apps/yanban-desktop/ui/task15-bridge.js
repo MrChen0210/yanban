@@ -91,9 +91,11 @@
   }
   function hideButton() {
     if (!button) return;
-    button.classList.remove('show');
+    button.classList.remove('show', 'tip-open');
     button.setAttribute('aria-hidden', 'true');
     button.tabIndex = -1;
+    // 清掉旧进度文字，防止下次显示时闪出上一轮的百分比/速度
+    if (pct) { pct.hidden = true; pct.textContent = ''; }
   }
   function renderUpdate(status) {
     lastStatus = status || lastStatus;
@@ -107,14 +109,16 @@
     if (dot) dot.hidden = phase !== 'available';
     if (button) button.classList.toggle('ready', phase === 'pending_restart' || phase === 'pending_system');
     if (phase === 'downloading' || phase === 'verifying') {
-      const percent = status.total ? Math.max(0, Math.min(100, Math.floor((status.downloaded || 0) / Math.max(1, status.total) * 100))) : 0;
+      // 校验中 = 已下载完，常驻进度直接 100%，不许卡在下载末尾的 99%
+      const percent = phase === 'verifying' ? 100
+        : status.total ? Math.max(0, Math.min(100, Math.floor((status.downloaded || 0) / Math.max(1, status.total) * 100))) : 0;
       if (ico) ico.innerHTML = ringSvg();
       const ring = ico ? ico.querySelector('#updateRing') : null;
       if (ring) ring.style.strokeDashoffset = (RING_C * (1 - percent / 100)).toFixed(2);
       if (phase === 'verifying') {
         resetSpeed();
-        if (pct) { pct.hidden = false; pct.textContent = percent + '%'; }
-        setTip('正在校验更新…');
+        if (pct) { pct.hidden = false; pct.textContent = '100%'; }
+        setTip('下载完成，正在校验更新…');
       } else {
         const speed = downloadSpeed(status);
         // 常驻只显示进度；速度只进悬停/点击的黑框第二行（主人 2026-12-24 定）
@@ -124,7 +128,10 @@
       return;
     }
     resetSpeed();
-    if (pct) pct.hidden = true;
+    // 完成/待重启：常驻只留绿色重启图标，百分比与速度一律收起并清空文字，
+    // 不许残留下载末尾的 99% / 速度（黑框里只说待重启）。
+    if (button) button.classList.remove('tip-open');
+    if (pct) { pct.hidden = true; pct.textContent = ''; }
     if (phase === 'pending_restart' || phase === 'pending_system') {
       if (ico) ico.innerHTML = ICON_RESTART;
       setTip(status.error ? status.error : '下载完成，点击重启更新');
@@ -208,8 +215,6 @@
     fillSection('.cl-section.new', notes.new);
     fillSection('.cl-section.opt', notes.improved);
     fillSection('.cl-section.fix', notes.fixed);
-    const noRemind = $('#clNoRemind');
-    if (noRemind) noRemind.checked = false;
     cl.classList.remove('closing');
     cl.classList.add('show');
     cl.removeAttribute('aria-hidden');
@@ -217,7 +222,6 @@
   }
   function closeWhatsNew() {
     if (!cl || !cl.classList.contains('show')) return;
-    const remember = !!($('#clNoRemind') && $('#clNoRemind').checked);
     const done = () => {
       cl.classList.add('closing');
       setTimeout(() => {
@@ -226,8 +230,9 @@
         cl.setAttribute('aria-hidden', 'true');
       }, 150);
     };
-    if (remember && pendingWhatsNew) {
-      invoke('whatsnew_dismiss', { version: pendingWhatsNew.version }).then(done).catch((error) => toast(String(error)));
+    // 更新后只弹一次：任何关闭方式都按版本记已看，重启不再弹。
+    if (pendingWhatsNew) {
+      invoke('whatsnew_dismiss', { version: pendingWhatsNew.version }).then(done).catch(() => done());
     } else {
       done();
     }
@@ -257,6 +262,7 @@
         '<div class="wb-card">' +
         '<div class="wb-row"><div><div class="wb-label">检查更新</div><div class="wb-desc" id="task15AboutUpdateResult">通过 GitHub 官方通道检查是否有新版本。</div></div>' +
         '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-task15="check-update">检查更新</button></div></div>' +
+        '<div class="wb-row"><div><div class="wb-label">更新日志</div><div class="wb-desc">查看当前版本的更新内容，弹窗只在更新后首次打开时出现。</div></div><div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-task15="whatsnew">查看更新日志</button></div></div>' +
         '<div class="wb-row"><div><div class="wb-label">当前版本</div><div class="wb-desc">构建时注入的真实版本号，不写死。</div></div><div class="wb-ctrl"><span class="sm-value">' + escape(current) + '</span></div></div>' +
         '</div></div>' +
         '<div class="sm-section"><div class="wb-cap">帮助与支持</div><div class="wb-card">' +
@@ -348,6 +354,12 @@
         } catch (error) {
           if (result) result.textContent = '检查失败：' + String(error);
         } finally { action.disabled = false; }
+      } else if (kind === 'whatsnew') {
+        try {
+          const payload = await invoke('whatsnew_latest');
+          if (payload) showWhatsNew(payload);
+          else toast('暂无更新日志（更新到新版本后这里可查看）');
+        } catch (error) { toast(String(error)); }
       } else if (kind === 'open-help') {
         openHelp();
       } else if (kind === 'diagnostics') {

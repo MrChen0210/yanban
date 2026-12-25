@@ -70,6 +70,12 @@ const sums = path.resolve(options.sums || path.join(path.dirname(output), 'SHA25
 const notesFile = options['notes-file'] && fs.existsSync(options['notes-file']) ? fs.readFileSync(options['notes-file'], 'utf8') : '';
 const fullChangelog = options['full-changelog'] || `https://github.com/MrChen0210/yanban/releases/tag/v${version}`;
 
+const assetOf = (file) => ({
+  name: path.basename(file),
+  url: `https://github.com/MrChen0210/yanban/releases/download/v${version}/${path.basename(file)}`,
+  size: fs.statSync(file).size,
+  sha256: sha256(file)
+});
 const manifest = {
   schema_version: 1,
   version,
@@ -87,11 +93,47 @@ const manifest = {
 fs.mkdirSync(path.dirname(output), { recursive: true });
 fs.writeFileSync(output, JSON.stringify(manifest, null, 2) + '\n');
 
+// 1.3.13 v2 清单：补丁/完整版只放这里，v1 原样给旧客户端。
+let v2Output = null;
+if (options['v2-output'] || options.full || options.patch) {
+  v2Output = path.resolve(options['v2-output'] || path.join(path.dirname(output), 'update-stable-v2.json'));
+  const v2 = {
+    schema_version: 2,
+    version,
+    published_at: publishedAt,
+    release_notes: manifest.release_notes,
+    full_changelog_url: fullChangelog,
+    windows: manifest.windows,
+    sha256sums_url: manifest.sha256sums_url
+  };
+  if (options.full) {
+    if (!fs.existsSync(options.full)) usage();
+    v2.full = assetOf(path.resolve(options.full));
+  }
+  if (options.patch) {
+    if (!fs.existsSync(options.patch)) usage();
+    for (const key of ['patch-base-version', 'patch-base-sha256', 'patch-target-sha256', 'patch-target-size']) {
+      if (!options[key]) usage();
+    }
+    v2.patch = {
+      ...assetOf(path.resolve(options.patch)),
+      base_version: options['patch-base-version'],
+      base_sha256: options['patch-base-sha256'],
+      target_sha256: options['patch-target-sha256'],
+      target_size: Number(options['patch-target-size'])
+    };
+  }
+  fs.writeFileSync(v2Output, JSON.stringify(v2, null, 2) + '\n');
+}
+
 const sumsLines = [`${setupSha} *${setupName}`];
+if (options.full) sumsLines.push(`${sha256(path.resolve(options.full))} *${path.basename(options.full)}`);
+if (options.patch) sumsLines.push(`${sha256(path.resolve(options.patch))} *${path.basename(options.patch)}`);
 if (options.apk && fs.existsSync(options.apk)) {
   const apk = path.resolve(options.apk);
   sumsLines.push(`${sha256(apk)} *${path.basename(apk)}`);
 }
 sumsLines.push(`${sha256(output)} *${path.basename(output)}`);
+if (v2Output) sumsLines.push(`${sha256(v2Output)} *${path.basename(v2Output)}`);
 fs.writeFileSync(sums, sumsLines.join('\n') + '\n');
 console.log(`wrote ${output} and ${sums} (${setupName}, ${setupSize} bytes, sha256=${setupSha})`);

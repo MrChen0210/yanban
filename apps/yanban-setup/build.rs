@@ -1,7 +1,25 @@
-use std::{env, fs, path::PathBuf};
+use std::{env, fs, path::{Path, PathBuf}};
+
+/// 1.3.13：载荷 zstd 压缩内嵌（8 字节小端原始长度 + zstd 帧），
+/// 在线升级包从 186MB 全量降到更新版约 26MB / 完整版约 74MB。
+fn pack(source: Option<&Path>, target: &Path) {
+    let raw = source.map(|path| fs::read(path).expect("read payload")).unwrap_or_default();
+    if raw.is_empty() {
+        fs::write(target, []).expect("write empty payload");
+        return;
+    }
+    let mut compressor = zstd::bulk::Compressor::new(19).expect("compressor");
+    let _ = compressor.set_parameter(zstd::zstd_safe::CParameter::NbWorkers(4));
+    let compressed = compressor.compress(&raw).expect("compress payload");
+    let mut packed = Vec::with_capacity(8 + compressed.len());
+    packed.extend_from_slice(&(raw.len() as u64).to_le_bytes());
+    packed.extend_from_slice(&compressed);
+    fs::write(target, packed).expect("write packed payload");
+}
 
 fn main() {
     println!("cargo:rerun-if-env-changed=YANBAN_DESKTOP_PAYLOAD");
+    println!("cargo:rerun-if-env-changed=YANBAN_SETUP_VARIANT");
     println!("cargo:rerun-if-env-changed=YANBAN_VOXCPM2_CLI");
     println!("cargo:rerun-if-env-changed=YANBAN_SETUP_PROFILE");
     println!("cargo:rerun-if-env-changed=YANBAN_SETUP_VERSION");
@@ -20,9 +38,9 @@ fn main() {
     let payload = out.join("desktop-payload.bin");
     if let Some(source) = env::var_os("YANBAN_DESKTOP_PAYLOAD") {
         println!("cargo:rerun-if-changed={}", PathBuf::from(&source).display());
-        fs::copy(source, payload).expect("copy desktop payload into installer");
+        pack(Some(&PathBuf::from(source)), &payload);
     } else {
-        fs::write(payload, []).expect("write empty development payload");
+        pack(None, &payload);
     }
     // 任务21：voxcpm2-cli 随包分发（可选载荷，未提供时为空，界面如实回退 SAPI）
     let voxcpm = out.join("voxcpm2-cli.bin");
@@ -33,9 +51,9 @@ fn main() {
     });
     if let Some(source) = voxcpm_source {
         println!("cargo:rerun-if-changed={}", source.display());
-        fs::copy(source, voxcpm).expect("copy voxcpm2-cli into installer");
+        pack(Some(&source), &voxcpm);
     } else {
-        fs::write(voxcpm, []).expect("write empty voxcpm payload");
+        pack(None, &voxcpm);
     }
     // 任务23：五个运行库随包；未提供时为空，安装器跳过（保留真实回退 SAPI）。
     let dlls = ["ggml-base.dll", "ggml-cpu.dll", "ggml.dll", "llama-common.dll", "llama.dll"];
@@ -49,23 +67,26 @@ fn main() {
             .unwrap_or_else(|| voice_dir.join(name));
         if source.is_file() {
             println!("cargo:rerun-if-changed={}", source.display());
-            fs::copy(&source, &target).unwrap_or_else(|error| panic!("copy {name} into installer: {error}"));
+            pack(Some(&source), &target);
         } else {
-            fs::write(&target, []).expect("write empty voxcpm dll payload");
+            pack(None, &target);
         }
     }
-    // 1.3.11：语义搜索模型随包内置（BGE Small 中文 v1.5 量化版约 24MB，
+    // 1.3.11：语义搜索模型随包内置（BGE Small 中文 v1.5 fp32 约 95MB，
     // 文件放 apps/yanban-desktop/models/bge-small-zh-v1.5/，同 voice-engine 惯例不入 git）。
+    // 1.3.13：YANBAN_SETUP_VARIANT=update 的更新版不嵌模型（升级保留已有模型），
+    // 完整版（默认/full）才嵌，供首次安装。
+    let update_variant = env::var("YANBAN_SETUP_VARIANT").as_deref() == Ok("update");
     let embed_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"))
         .join("../yanban-desktop/models/bge-small-zh-v1.5");
     for (source_name, target_name) in [("model.onnx", "embed-model.bin"), ("vocab.txt", "embed-vocab.bin")] {
         let source = embed_dir.join(source_name);
         println!("cargo:rerun-if-changed={}", source.display());
         let target = out.join(target_name);
-        if source.is_file() {
-            fs::copy(&source, &target).unwrap_or_else(|error| panic!("copy {source_name} into installer: {error}"));
+        if !update_variant && source.is_file() {
+            pack(Some(&source), &target);
         } else {
-            fs::write(&target, []).expect("write empty embed payload");
+            pack(None, &target);
         }
     }
     #[cfg(windows)]
