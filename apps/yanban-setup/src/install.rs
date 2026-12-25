@@ -671,12 +671,30 @@ pub fn register_update_service(dir: &Path) -> Result<()> {
     // 桌面（普通用户）需要写 pending 与安装包；服务执行前会按官方清单验哈希。
     let _ = run_hidden("icacls", &[&data.to_string_lossy(), "/grant", "BUILTIN\\Users:(OI)(CI)M", "/T", "/Q"]);
     let exe = dir.join(UNINSTALLER);
-    let action = format!("\"{}\" --update-service", exe.display());
+    // 用 XML 定义注册：schtasks /sd 日期格式随系统区域设置变化
+    // （中文区域要 yyyy/mm/dd，01/01/2099 会被拒），XML 与区域无关。
+    let xml_escape = |v: &str| v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n\
+<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n\
+  <RegistrationInfo><Description>研伴系统更新服务：仅在点击更新时由研伴激活，更新完自动停止。</Description></RegistrationInfo>\r\n\
+  <Triggers><TimeTrigger><StartBoundary>2099-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>\r\n\
+  <Principals><Principal id=\"Author\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n\
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT1H</ExecutionTimeLimit><Priority>7</Priority></Settings>\r\n\
+  <Actions Context=\"Author\"><Exec><Command>{}</Command><Arguments>--update-service</Arguments></Exec></Actions>\r\n\
+</Task>\r\n",
+        xml_escape(&exe.to_string_lossy())
+    );
+    let xml_path = updates.join("update-task.xml");
+    let utf16: Vec<u8> = std::iter::once(0xFEFFu16)
+        .chain(xml.encode_utf16())
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    fs::write(&xml_path, utf16).map_err(|e| message("无法写入更新服务定义", e))?;
     let status = run_hidden("schtasks", &[
-        "/create", "/tn", UPDATE_TASK, "/tr", &action,
-        "/sc", "ONCE", "/sd", "01/01/2099", "/st", "00:00",
-        "/ru", "SYSTEM", "/rl", "HIGHEST", "/f",
+        "/create", "/tn", UPDATE_TASK, "/xml", &xml_path.to_string_lossy(), "/f",
     ])?;
+    let _ = fs::remove_file(&xml_path);
     if !status.success() {
         return Err("注册系统更新服务失败".into());
     }

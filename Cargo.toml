@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/yanban-core", "apps/yanban-cli", "apps/yanban-desktop", "apps/yanban-mobile/src-tauri", "apps/yanban-setup"]
 
 [workspace.package]
-version = "1.3.13"
+version = "1.3.14"
 edition = "2021"
 license = "MIT"
 

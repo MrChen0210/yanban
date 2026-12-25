@@ -254,10 +254,11 @@ pub async fn install_update(app: tauri::AppHandle, s: tauri::State<'_, Updates>)
         s.engine.mark_installing()?;
         let _ = app.emit("update-status", s.engine.status());
         use std::os::windows::process::CommandExt;
-        let helper = s.engine.root.join("install-helper.exe");
-        let _ = std::fs::remove_file(&helper);
+        // 唯一名避开上一轮还在跑的安装助手文件锁（os error 32 同根因）。
+        let _ = std::fs::remove_file(s.engine.root.join("install-helper.exe"));
+        let helper = watcher_path(&s.engine.root, &attempt_suffix());
         if let Err(error) = std::fs::copy(&current, &helper) {
-            let message = format!("安装助手创建失败（{error}），点重试继续");
+            let message = human_io_error("安装助手创建失败", &error);
             let _ = s.engine.change_phase_pending();
             s.engine.note_install_failure(&message);
             let _ = app.emit("update-status", s.engine.status());
@@ -272,7 +273,7 @@ pub async fn install_update(app: tauri::AppHandle, s: tauri::State<'_, Updates>)
             .creation_flags(0x08000000)
             .spawn()
         {
-            let message = format!("安装助手启动失败（{error}），点重试继续");
+            let message = human_io_error("安装助手启动失败", &error);
             let _ = s.engine.change_phase_pending();
             s.engine.note_install_failure(&message);
             let _ = app.emit("update-status", s.engine.status());
@@ -814,6 +815,70 @@ mod scope_tests {
             "--current-user"
         );
     }
+
+    #[test]
+    fn watcher_names_unique_per_attempt_and_errors_human() {
+        // 占用场景：旧守望文件被进程握住时，新尝试必须换名而不是覆盖固定名。
+        let root = Path::new(r"C:\data\updates");
+        let a = watcher_path(root, "111-1000");
+        let b = watcher_path(root, "111-2000");
+        assert_ne!(a, b);
+        assert!(a.to_string_lossy().ends_with(".exe"));
+        assert_ne!(attempt_suffix(), String::new());
+        // os error 32 文案说人话，不甩原始错误码。
+        let locked = std::io::Error::from_raw_os_error(32);
+        let message = human_io_error("更新守望创建失败", &locked);
+        assert!(message.contains("正被占用"), "{message}");
+        assert!(message.contains("点重试继续"), "{message}");
+        assert!(!message.contains("os error"), "{message}");
+        let denied = std::io::Error::from_raw_os_error(5);
+        assert!(human_io_error("更新包暂存失败", &denied).contains("没有写入权限"));
+    }
+}
+
+/// 每次安装尝试用唯一后缀文件名（pid+毫秒时间戳）。
+/// 根因（1.3.14 主人实机 os error 32）：守望进程最长轮询 10 分钟，
+/// 上一次尝试的 install-helper.exe 还在运行时，固定名删除被忽略、
+/// 覆盖拷贝撞上运行中 exe 的文件锁。唯一名从根上避开占用，
+/// 旧守望文件只做尽力清理，删不掉不影响本次。
+fn attempt_suffix() -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("{}-{ms}", std::process::id())
+}
+
+fn watcher_path(root: &Path, suffix: &str) -> PathBuf {
+    root.join(format!("install-helper-{suffix}.exe"))
+}
+
+/// 错误文案说人话：不把 os error 原文甩给用户，只给原因类别+重试入口。
+fn human_io_error(action: &str, error: &std::io::Error) -> String {
+    let reason = match error.raw_os_error() {
+        Some(32) | Some(33) => "相关文件正被占用",
+        Some(5) => "没有写入权限",
+        Some(28) => "磁盘空间不足",
+        _ => "系统暂时无法完成这一步",
+    };
+    format!("{action}：{reason}，点重试继续")
+}
+
+/// 写文件带短重试：更新服务可能正读 pending/result，瞬时占用不直接报错。
+fn write_with_retry(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut last: Option<std::io::Error> = None;
+    for attempt in 0..5 {
+        match std::fs::write(path, bytes) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last = Some(e);
+                if attempt < 4 {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
+        }
+    }
+    Err(last.expect("write retry keeps last error"))
 }
 
 fn update_data_dir() -> Result<PathBuf, String> {
@@ -838,14 +903,16 @@ fn install_via_update_service(
     let data = update_data_dir().map_err(fail)?;
     let updates_dir = data.join("updates");
     std::fs::create_dir_all(&updates_dir)
-        .map_err(|e| fail(format!("更新目录不可用（{e}），点重试继续")))?;
+        .map_err(|e| fail(human_io_error("更新目录不可用", &e)))?;
+    // 暂存包同样用唯一名：上一轮服务可能还握着固定名文件句柄。
+    let suffix = attempt_suffix();
     let staged = if release.artifact_kind == "patch" {
-        updates_dir.join(format!("Yanban-{}-desktop.exe", release.version))
+        updates_dir.join(format!("Yanban-{}-desktop-{suffix}.exe", release.version))
     } else {
-        updates_dir.join(format!("Yanban-{}-setup.exe", release.version))
+        updates_dir.join(format!("Yanban-{}-setup-{suffix}.exe", release.version))
     };
     std::fs::copy(artifact, &staged)
-        .map_err(|e| fail(format!("更新包暂存失败（{e}），点重试继续")))?;
+        .map_err(|e| fail(human_io_error("更新包暂存失败", &e)))?;
     let _ = std::fs::remove_file(data.join("update-result.json"));
     let pending = serde_json::json!({
         "version": release.version,
@@ -856,13 +923,19 @@ fn install_via_update_service(
         "kind": release.artifact_kind,
         "asset": release.artifact_name,
     });
-    std::fs::write(data.join("update-pending.json"), serde_json::to_vec(&pending).unwrap_or_default())
-        .map_err(|e| fail(format!("更新请求写入失败（{e}），点重试继续")))?;
+    write_with_retry(
+        &data.join("update-pending.json"),
+        &serde_json::to_vec(&pending).unwrap_or_default(),
+    )
+    .map_err(|e| fail(human_io_error("更新请求写入失败", &e)))?;
     // 守望进程：等服务写 result，成功后拉起新版；失败把错误留给下次启动界面显示。
     let current = std::env::current_exe().map_err(|_| fail("当前构件路径不可用".into()))?;
-    let watcher = s.engine.root.join("install-helper.exe");
-    let _ = std::fs::remove_file(&watcher);
-    std::fs::copy(&current, &watcher).map_err(|e| fail(format!("更新守望创建失败（{e}），点重试继续")))?;
+    // 旧固定名守望尽力清理（还在跑就删不掉，无妨）；本次用唯一名，
+    // 不再覆盖运行中的守望 exe（os error 32 根因）。
+    let _ = std::fs::remove_file(s.engine.root.join("install-helper.exe"));
+    let watcher = watcher_path(&s.engine.root, &suffix);
+    std::fs::copy(&current, &watcher)
+        .map_err(|e| fail(human_io_error("更新守望创建失败", &e)))?;
     use std::os::windows::process::CommandExt;
     std::process::Command::new(&watcher)
         .arg("--update-watcher")
@@ -870,7 +943,7 @@ fn install_via_update_service(
         .arg(dir)
         .creation_flags(0x08000000)
         .spawn()
-        .map_err(|e| fail(format!("更新守望启动失败（{e}），点重试继续")))?;
+        .map_err(|e| fail(human_io_error("更新守望启动失败", &e)))?;
     let status = std::process::Command::new("schtasks")
         .args(["/run", "/tn", "YanbanUpdateService"])
         .creation_flags(0x08000000)

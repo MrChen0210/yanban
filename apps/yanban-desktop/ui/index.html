@@ -259,7 +259,10 @@ input,select,textarea{font:inherit;color:inherit}
    待重启时 pct.hidden=true 不生效，旧百分比/速度两行常驻在绿色重启图标旁。
    本页未加载带 [hidden]!important 的 style.css，必须在这里显式兜底。 */
 .update-pct[hidden],.update-dot[hidden]{display:none!important}
-.update-tip{position:absolute;right:-2px;bottom:calc(100% + 9px);background:#1F1F1F;color:#fff;font-size:12px;line-height:1.5;padding:7px 10px;border-radius:8px;white-space:pre-line;text-align:left;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:70;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+/* 黑框宽度（1.3.14）：绝对定位在窄更新按钮内，shrink-to-fit 被按钮宽度封顶，
+   pre-line 长文案被挤成逐字竖排。width:max-content 按内容撑开，
+   max-width 封顶 240px（侧栏按钮靠左，280 会溢出视口左缘），长错误文案合理换行。 */
+.update-tip{position:absolute;right:-2px;bottom:calc(100% + 9px);width:max-content;max-width:min(240px,calc(100vw - 32px));box-sizing:border-box;background:#1F1F1F;color:#fff;font-size:12px;line-height:1.5;padding:7px 10px;border-radius:8px;white-space:pre-line;word-break:normal;overflow-wrap:break-word;text-align:left;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:70;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .update-tip::after{content:"";position:absolute;right:14px;top:100%;border:5px solid transparent;border-top-color:#1F1F1F;border-bottom:none}
 .update-btn.show:hover .update-tip,.update-btn.show:focus-visible .update-tip,.update-btn.show.tip-open .update-tip{opacity:1;visibility:visible;transform:translateY(0)}
 /* 用量图标（更新图标左侧，常驻）+ 模型用量面板 */
@@ -269,7 +272,7 @@ input,select,textarea{font:inherit;color:inherit}
 .usage-btn:active{transform:scale(.92)}
 .usage-btn:focus-visible{outline:none;box-shadow:inset 0 0 0 2px #2F6BFF}
 .usage-btn svg{display:block}
-.usage-tip{position:absolute;right:-4px;bottom:calc(100% + 9px);background:#1F1F1F;color:#fff;font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:70;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.usage-tip{position:absolute;width:max-content;max-width:min(280px,calc(100vw - 32px));box-sizing:border-box;right:-4px;bottom:calc(100% + 9px);background:#1F1F1F;color:#fff;font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:70;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .usage-tip::after{content:"";position:absolute;right:16px;top:100%;border:5px solid transparent;border-top-color:#1F1F1F;border-bottom:none}
 .usage-btn:hover .usage-tip,.usage-btn:focus-visible .usage-tip{opacity:1;visibility:visible;transform:translateY(0)}
 .usage-btn.open .usage-tip{opacity:0;visibility:hidden}
@@ -475,7 +478,7 @@ html[data-theme="dark"] .cl-ok:hover{background:#4A82FF}
 .send-btn.voice-state:hover{background:var(--pill)}
 .send-btn.disabled:hover{background:var(--hover)}
 .send-btn.disabled:active{transform:none}
-.send-tip{position:absolute;right:-4px;bottom:calc(100% + 10px);background:var(--tooltip);color:var(--on-tooltip);font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:60;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.send-tip{position:absolute;width:max-content;max-width:min(280px,calc(100vw - 32px));box-sizing:border-box;right:-4px;bottom:calc(100% + 10px);background:var(--tooltip);color:var(--on-tooltip);font-size:12px;line-height:1.4;padding:7px 10px;border-radius:8px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:60;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .send-tip::after{content:"";position:absolute;right:16px;top:100%;border:5px solid transparent;border-top-color:var(--tooltip);border-bottom:none}
 .send-wrap:hover .send-tip,.send-wrap:focus-within .send-tip{opacity:1;visibility:visible;transform:translateY(0)}
 /* 语音对话（Claude 语音模式规格） */
@@ -541,7 +544,7 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
 .ctx-ring svg{width:16px;height:16px;display:block;transform:rotate(-90deg)}
 .ctx-ring .ctx-track{stroke:#e6e6e6}
 .ctx-ring .ctx-arc{stroke:#9ca3af;transition:stroke-dasharray .25s ease}
-.ctx-tooltip{position:absolute;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);background:#404040;color:#fff;font-size:12px;line-height:1.35;padding:6px 9px;border-radius:6px;white-space:nowrap;display:none;z-index:90;pointer-events:none}
+.ctx-tooltip{position:absolute;width:max-content;max-width:min(280px,calc(100vw - 32px));box-sizing:border-box;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);background:#404040;color:#fff;font-size:12px;line-height:1.35;padding:6px 9px;border-radius:6px;white-space:nowrap;display:none;z-index:90;pointer-events:none}
 .ctx-tooltip::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:5px solid transparent;border-top-color:#404040}
 .ctx-ring-wrap:hover .ctx-tooltip{display:block}
 .t18-ctrl-chip{display:none;align-items:center;height:24px;padding:0 8px;margin-right:8px;border-radius:12px;background:var(--pill);color:var(--sub);font-size:11.5px;cursor:pointer;white-space:nowrap}
