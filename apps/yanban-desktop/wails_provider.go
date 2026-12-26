@@ -113,7 +113,7 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 				http.Error(w, "invalid request", 400)
 				return
 			}
-			if q.Action != "save" && q.Action != "test" && q.Action != "models" {
+			if q.Action != "save" && q.Action != "test" && q.Action != "models" && q.Action != "delete" {
 				http.Error(w, "invalid action", 400)
 				return
 			}
@@ -123,14 +123,25 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 			return
 		}
 		s.mu.Lock()
+		view := func(cfg providerConfig) {
+			emitChat(w, map[string]any{"endpoint": cfg.Endpoint, "model": cfg.Model, "has_key": cfg.Key != ""})
+		}
+		if q.Action == "delete" {
+			// 删除不依赖旧配置可读：配置损坏时也能清掉重填。
+			e := os.Remove(s.path)
+			s.mu.Unlock()
+			if e != nil && !errors.Is(e, os.ErrNotExist) {
+				http.Error(w, "could not delete settings", 500)
+				return
+			}
+			view(providerConfig{})
+			return
+		}
 		old, e := s.read()
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			s.mu.Unlock()
 			http.Error(w, "stored settings unavailable", 500)
 			return
-		}
-		view := func(cfg providerConfig) {
-			emitChat(w, map[string]any{"endpoint": cfg.Endpoint, "model": cfg.Model, "has_key": cfg.Key != ""})
 		}
 		if r.Method == "GET" {
 			s.mu.Unlock()

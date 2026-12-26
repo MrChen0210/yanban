@@ -101,6 +101,8 @@ func (a roomTaskAPI) invoke(actor roomActor, tool string, raw json.RawMessage) (
 			{"name": "collab_task_reject", "params": []string{"task_id", "operation_id", "revision", "note"}},
 			{"name": "collab_message_send", "params": []string{"text", "to", "operation_id"}},
 			{"name": "collab_message_list", "params": []string{"since_id", "limit"}},
+			{"name": "collab_memory_write", "params": []string{"text"}},
+			{"name": "collab_memory_read", "params": []string{}},
 		}
 		return map[string]any{"actions": actions}, true, nil
 	case "action":
@@ -118,7 +120,7 @@ func (a roomTaskAPI) invoke(actor roomActor, tool string, raw json.RawMessage) (
 			v, e := a.perform(actor, strings.TrimPrefix(args.Action, "collab_task_"), args.Params)
 			return v, true, e
 		default:
-			return nil, true, errors.New("unsupported preview action")
+			return nil, true, errors.New("unsupported action: only collab_* actions are available in this desktop build")
 		}
 	default:
 		return nil, false, nil

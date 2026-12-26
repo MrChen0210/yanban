@@ -94,13 +94,13 @@ type guid struct {
 }
 
 var (
-	ole32              = syscall.NewLazyDLL("ole32.dll")
-	coInitializeEx     = ole32.NewProc("CoInitializeEx")
-	coUninitialize     = ole32.NewProc("CoUninitialize")
-	coCreateInstance   = ole32.NewProc("CoCreateInstance")
-	clsidShellLink     = guid{0x00021401, 0x0000, 0x0000, [8]byte{0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
-	iidIShellLinkW     = guid{0x000214F9, 0x0000, 0x0000, [8]byte{0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
-	iidIPersistFile    = guid{0x0000010B, 0x0000, 0x0000, [8]byte{0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
+	ole32            = syscall.NewLazyDLL("ole32.dll")
+	coInitializeEx   = ole32.NewProc("CoInitializeEx")
+	coUninitialize   = ole32.NewProc("CoUninitialize")
+	coCreateInstance = ole32.NewProc("CoCreateInstance")
+	clsidShellLink   = guid{0x00021401, 0x0000, 0x0000, [8]byte{0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
+	iidIShellLinkW   = guid{0x000214F9, 0x0000, 0x0000, [8]byte{0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
+	iidIPersistFile  = guid{0x0000010B, 0x0000, 0x0000, [8]byte{0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
 )
 
 // comCall 调用 COM 接口虚表第 idx 个方法，返回 HRESULT。
@@ -188,11 +188,11 @@ func runHidden(name string, args ...string) (string, error) {
 // 注册表直调 advapi32（1.3.16 每写一个值 spawn 一次 reg.exe，共 10 次；
 // 减少未签名核心的子进程 spawn 面，降低被杀软拦截概率）。
 var (
-	advapi32          = syscall.NewLazyDLL("advapi32.dll")
-	regCreateKeyExW   = advapi32.NewProc("RegCreateKeyExW")
-	regSetValueExW    = advapi32.NewProc("RegSetValueExW")
-	regDeleteTreeW    = advapi32.NewProc("RegDeleteTreeW")
-	regCloseKey       = advapi32.NewProc("RegCloseKey")
+	advapi32        = syscall.NewLazyDLL("advapi32.dll")
+	regCreateKeyExW = advapi32.NewProc("RegCreateKeyExW")
+	regSetValueExW  = advapi32.NewProc("RegSetValueExW")
+	regDeleteTreeW  = advapi32.NewProc("RegDeleteTreeW")
+	regCloseKey     = advapi32.NewProc("RegCloseKey")
 )
 
 const (
@@ -530,4 +530,16 @@ func platformCloseRunning(target string) ([]string, error) {
 		return closed, fmt.Errorf("以下进程未能关闭：%s", strings.Join(names, "、"))
 	}
 	return closed, nil
+}
+
+// platformLaunchApp 分离启动主程序（静默更新装完自动重启/失败重开旧版），
+// 无黑框，setup 退出不牵连新进程。
+func platformLaunchApp(exe string) error {
+	cmd := exec.Command(exe)
+	cmd.Dir = filepath.Dir(exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x00000200 | 0x00000008, // CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
+	}
+	return cmd.Start()
 }

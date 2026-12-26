@@ -588,3 +588,51 @@ func TestStaleStagingBackupCleanedOnRetry(t *testing.T) {
 		}
 	}
 }
+
+// 更新服务以 Uninstall.exe 身份运行、SelfExe 为空时，卸载程序
+// 不得被当作过时文件删掉（自删 bug 回归）。
+func TestUpdateServicePathKeepsUninstaller(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "Yanban")
+	in := testInstaller()
+	if _, err := in.Install(testOptions(t, target, "1.3.18", "app-v18")); err != nil {
+		t.Fatal(err)
+	}
+	opts := testOptions(t, target, "1.3.19", "app-v19")
+	opts.SelfExe = "" // 更新服务路径：不替换自身
+	if _, err := in.Install(opts); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(target, UninstallerExe))
+	if err != nil || string(raw) != "installer-bytes" {
+		t.Fatalf("Uninstall.exe 被删或被改：%q err=%v", raw, err)
+	}
+	manifest, ok := readManifest(target)
+	if !ok || manifest.Version != "1.3.19" {
+		t.Fatalf("清单异常：%+v ok=%v", manifest, ok)
+	}
+	found := false
+	for _, f := range manifest.Files {
+		if f.Path == UninstallerExe && f.SHA256 != "" && f.Size == int64(len("installer-bytes")) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("新清单未记录保留的 Uninstall.exe：%+v", manifest.Files)
+	}
+}
+
+func TestParseSilentUpdateFlags(t *testing.T) {
+	f, err := parseSilentUpdateFlags([]string{"--silent-update", "--target", `C:\Program Files\Yanban`,
+		"--scope", "all-users", "--restart", "--result-file", `C:\x\update-result.json`})
+	if err != nil || f.target != `C:\Program Files\Yanban` || f.scope != "all-users" || !f.restart ||
+		f.resultFile != `C:\x\update-result.json` {
+		t.Fatalf("解析异常：%+v err=%v", f, err)
+	}
+	if _, err := parseSilentUpdateFlags([]string{"--silent-update"}); err == nil {
+		t.Fatal("缺 --target 必须报错")
+	}
+	if _, err := parseSilentUpdateFlags([]string{"--silent-update", "--target", "x", "--bogus"}); err == nil {
+		t.Fatal("未知参数必须报错")
+	}
+}

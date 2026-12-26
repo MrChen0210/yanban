@@ -29,6 +29,9 @@ func main() { os.Exit(run(os.Args[1:])) }
 func run(args []string) int {
 	// 旧版注册表/计划任务的调用形式兼容。
 	for _, a := range args {
+		if a == "--silent-update" {
+			return runSilentUpdate(args)
+		}
 		if a == "--uninstall" {
 			return cmdUninstall(removeArg(args, "--uninstall"))
 		}

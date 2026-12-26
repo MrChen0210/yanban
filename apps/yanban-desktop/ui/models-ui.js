@@ -15,6 +15,7 @@
   let providerDefs = [];
   let selectedProviderId = '';
   let providerModelQuery = '';
+  let providerQuery = '';
   let providerPreferences = null;
   let providerLoading = null;
 
@@ -87,7 +88,22 @@
       : (p.enabled && switchUsable(p)) ? 1 : 2;
     const ordered = providers.map((p, i) => [rank(p), i, p])
       .sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
-    list.innerHTML = ordered.map(providerRow).join('');
+    // 五分类：本机已检测 CLI / 支持未安装 CLI / Magpie 独立入口
+    // （厂商预设与自定义连接在左栏下方区块，见 provPageHtml）
+    const q = providerQuery.trim().toLowerCase();
+    const match = (p) => !q || (p.label + ' ' + p.kind + ' ' + statusTextCn(p)).toLowerCase().indexOf(q) !== -1;
+    const groups = [
+      ['本机已检测 CLI', ordered.filter((p) => p.kind !== 'magpie' && switchUsable(p) && match(p))],
+      ['支持未安装 CLI', ordered.filter((p) => p.kind !== 'magpie' && !switchUsable(p) && match(p))],
+      ['Magpie 独立入口', ordered.filter((p) => p.kind === 'magpie' && match(p))],
+    ];
+    const shown = groups.filter((g) => g[1].length);
+    list.innerHTML = shown.length ? shown
+      .map((g) => '<div class="prov-cat-head">' + g[0] + '</div>' + g[1].map(providerRow).join('')).join('')
+      : '<div class="prov-models-note" style="padding:16px 14px">未找到提供方</div>';
+    root.querySelectorAll('[data-custom-provider]').forEach((row) => {
+      row.style.display = (!q || row.textContent.toLowerCase().indexOf(q) !== -1) ? '' : 'none';
+    });
   }
   function isFavorite(provider, model) {
     if (!providerPreferences || !model.channel_id) return false;
@@ -95,18 +111,22 @@
   }
   function providerModelRows(provider) {
     const query = providerModelQuery.trim().toLowerCase();
-    const models = (provider.models || []).filter((model) => !query || (model.name + ' ' + model.id + ' ' + model.provider).toLowerCase().indexOf(query) !== -1);
+    const models = (provider.models || []).filter((model) => !query || (model.name + ' ' + model.id + ' ' + model.provider).toLowerCase().indexOf(query) !== -1)
+      .slice().sort((a, b) => (isFavorite(provider, b) ? 1 : 0) - (isFavorite(provider, a) ? 1 : 0));
     if (!models.length) return '<div class="prov-models-note" style="padding-bottom:16px">' + ((provider.models || []).length ? '没有匹配的模型' : '该提供方尚未报告任何模型') + '</div>';
     return models.map((model) => {
-      const levels = (model.thinking_levels || []).map((level) => '<span class="prov-tag">' + esc(level) + '</span>').join('');
       const brand = window.YanbanModelBadge ? window.YanbanModelBadge.iconHtml(model) : (model.brand_icon && window.LOBE_ICONS[model.brand_icon] ? icon(model.brand_icon) : '');
       const star = isFavorite(provider, model);
+      const isDefault = isDefaultModel(model);
+      const defaultCtl = !model.channel_id ? ''
+        : isDefault ? '<span class="prov-tag prov-tag-default">默认</span>'
+        : '<button class="prov-default-btn" data-provider-default="' + esc(model.id) + '">设为默认</button>';
       return '<div class="prov-model-row">' +
         '<button class="prov-star' + (star ? ' on' : '') + '" data-provider-star="' + esc(model.id) + '" title="' + (model.channel_id ? (star ? '取消星标' : '星标') : '该 CLI 尚未接入模型选择器') + '" aria-label="' + (star ? '取消星标 ' : '星标 ') + esc(model.name) + '"' + (model.channel_id ? '' : ' disabled') + '>' +
         '<svg width="15" height="15" viewBox="0 0 24 24" fill="' + (star ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9Z"/></svg></button>' +
         '<span class="prov-ico">' + brand + '</span>' +
         '<div class="prov-model-main"><div class="prov-model-name">' + esc(model.name) + '</div><div class="prov-model-slug">' + esc(model.id) + '</div></div>' +
-        levels + (model.supports_fast ? '<span class="prov-tag">Fast</span>' : '') + '</div>';
+        defaultCtl + '</div>';
     }).join('');
   }
   function failureDetail(provider) {
@@ -139,6 +159,48 @@
     }
     return '';
   }
+  function isDefaultModel(model) {
+    return Boolean(providerPreferences && model.channel_id &&
+      providerPreferences.default_channel === model.channel_id &&
+      providerPreferences.default_model === model.id);
+  }
+  function defaultModelOptions() {
+    const options = [];
+    providers.forEach((provider) => {
+      if (!provider.enabled || provider.status !== 'available') return;
+      (provider.models || []).forEach((model) => {
+        if (model.channel_id) options.push({ channel: model.channel_id, id: model.id, label: model.name + ' · ' + provider.label });
+      });
+    });
+    return options;
+  }
+  function defaultModelRowHtml() {
+    const options = defaultModelOptions();
+    if (!options.length) {
+      return '<div class="prov-default-row"><div><div class="ft">默认模型</div><div class="fd">先在左侧接通一个 CLI，或添加厂商预设 / 自定义连接</div></div>' +
+        '<span class="prov-status-val">暂无可用模型</span></div>';
+    }
+    const current = providerPreferences
+      ? options.find((o) => o.channel === providerPreferences.default_channel && o.id === providerPreferences.default_model)
+      : null;
+    const opts = options.map((o) => '<option value="' + esc(o.channel) + '|' + esc(o.id) + '"' +
+      (current && o.channel === current.channel && o.id === current.id ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('');
+    return '<div class="prov-default-row"><div><div class="ft">默认模型</div><div class="fd">新对话默认使用这个模型</div></div>' +
+      '<select class="prov-input prov-default-select" data-default-model aria-label="默认模型">' +
+      (current ? '' : '<option value="" selected>自动选择</option>') + opts + '</select></div>';
+  }
+  async function setDefaultModel(root, channel, modelId) {
+    if (!channel || !modelId) return;
+    try {
+      const prefs = providerPreferences || await invoke('preferences');
+      providerPreferences = await invoke('save_preferences', {
+        value: Object.assign({}, prefs, { default_channel: channel, default_model: modelId })
+      });
+      renderProviders(root);
+      if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
+      toast('已设为默认模型');
+    } catch (error) { toast(error); renderProviders(root); }
+  }
   function renderProviderEditor(root) {
     const editor = root.querySelector('[data-prov-editor]');
     if (!editor) return;
@@ -152,27 +214,29 @@
       '</div><button class="prov-env-x" data-env-del="' + index + '" title="删除" aria-label="删除环境变量">' + ((window.ICONS && window.ICONS.x) || '×') + '</button></div>').join('');
     const modelCount = (provider.models || []).length;
     editor.innerHTML =
-      '<div class="prov-sec-head">' + providerLogo(provider) + '<h2>' + esc(provider.label) + '</h2></div>' +
-      '<div class="prov-field-row"><div><div class="ft">状态</div><div class="fd">' + esc(provider.detail || '') + (failureDetail(provider) ? ' · ' + failureDetail(provider) : '') + '</div></div>' +
-      '<div class="fc"><span class="prov-status-val"><span class="prov-dot ' + statusClass(provider) + '"></span>' + esc(statusTextCn(provider)) + '</span></div></div>' +
+      '<div class="prov-sec-head">' + providerLogo(provider) +
+      '<div class="prov-sec-title"><h2>' + esc(provider.label) + '</h2>' +
+      '<span class="prov-status-pill"><span class="prov-dot ' + statusClass(provider) + '"></span>' + esc(statusTextCn(provider)) +
+      (provider.version ? ' · ' + esc(versionLabel(provider.version)) : '') + '</span></div>' +
+      '<div class="prov-sec-switch"><span>启用</span>' + switchHtml(provider) + '</div></div>' +
+      (provider.detail || failureDetail(provider)
+        ? '<div class="prov-detail-note">' + esc(provider.detail || '') + (failureDetail(provider) ? ' · ' + failureDetail(provider) : '') + '</div>' : '') +
       providerActionHtml(provider) +
+      defaultModelRowHtml() +
+      '<div class="prov-sub-head">模型 <span class="prov-model-count">' + modelCount + ' 个</span></div>' +
+      '<div class="prov-models-tools"><input class="prov-input" data-provider-model-search value="' + esc(providerModelQuery) + '" placeholder="搜索模型" aria-label="搜索模型"></div>' +
+      '<div class="prov-model-list">' + providerModelRows(provider) + '</div>' +
+      '<details class="prov-advanced"><summary>高级设置</summary>' +
       '<div class="prov-field-row"><div><div class="ft">显示名称</div><div class="fd">在列表与会话中显示的名称</div></div>' +
       '<div class="fc"><input class="prov-input" data-provider-label value="' + esc(provider.label) + '" aria-label="显示名称"></div></div>' +
-      '<div class="prov-sub-head">安装</div>' +
       '<div class="prov-field-row"><div><div class="ft">可执行文件路径</div><div class="fd">' + esc(provider.path_source || '留空则从 PATH 与已知安装目录查找') + '</div></div>' +
       '<div class="fc"><input class="prov-input mono" data-provider-executable value="' + esc(provider.executable || '') + '" placeholder="自动发现" aria-label="可执行文件路径"></div></div>' +
       '<div class="prov-field-row"><div><div class="ft">版本</div><div class="fd">' + esc(provider.models_source || '真实探测结果') + '</div></div>' +
       '<div class="fc"><span class="prov-status-val">' + esc(provider.version ? versionLabel(provider.version) : '—') + ' · ' + esc(provider.executable_kind || '') + '</span></div></div>' +
-      '<div class="prov-sub-head">运行</div>' +
-      '<div class="prov-field-row"><div><div class="ft">启用</div><div class="fd">关闭后该提供方不参与模型选择</div></div>' +
-      '<div class="fc">' + switchHtml(provider) + '</div></div>' +
       '<div class="prov-sub-head">环境变量</div>' +
-      (envRows || '<div class="prov-field-row"><div><div class="ft">环境变量</div><div class="fd">启动提供方进程时注入的环境变量；密钥类自动进入本机凭据库</div></div><div class="fc"><span class="prov-status-val">未设置</span></div></div>') +
+      (envRows || '<div class="prov-field-row"><div><div class="ft">环境变量</div><div class="fd">启动提供方进程时注入；密钥类自动进入本机凭据库</div></div><div class="fc"><span class="prov-status-val">未设置</span></div></div>') +
       '<div class="prov-field-row"><button class="prov-add-env" data-env-add>' + ((window.ICONS && window.ICONS.plus) || '+') + '<span>添加环境变量</span></button></div>' +
-      '<div class="prov-sub-head">模型</div>' +
-      '<div class="prov-models-note">' + esc(provider.models_source ? '来源：' + provider.models_source : '该提供方报告的真实模型目录') + '</div>' +
-      '<div class="prov-models-tools"><input class="prov-input" data-provider-model-search value="' + esc(providerModelQuery) + '" placeholder="搜索模型" aria-label="搜索模型"><span class="prov-model-count">' + modelCount + ' 个模型</span></div>' +
-      providerModelRows(provider);
+      '</details>';
   }
   function renderProviders(root) {
     renderProviderList(root);
@@ -313,6 +377,13 @@
         renderProviders(root);
         return;
       }
+      const defaultBtn = event.target.closest('[data-provider-default]');
+      if (defaultBtn) {
+        const provider = providers.find((item) => item.instance_id === selectedProviderId);
+        const model = provider && (provider.models || []).find((item) => item.id === defaultBtn.dataset.providerDefault);
+        if (model && model.channel_id) await setDefaultModel(root, model.channel_id, model.id);
+        return;
+      }
       const star = event.target.closest('[data-provider-star]');
       if (star) {
         const provider = providers.find((item) => item.instance_id === selectedProviderId);
@@ -350,6 +421,11 @@
       }
     };
     root.addEventListener('change', async (event) => {
+      if (event.target.matches('[data-default-model]')) {
+        const parts = String(event.target.value || '').split('|');
+        if (parts.length >= 2) await setDefaultModel(root, parts[0], parts.slice(1).join('|'));
+        return;
+      }
       const provider = providers.find((item) => item.instance_id === selectedProviderId);
       if (!provider) return;
       if (event.target.matches('[data-provider-label]')) {
@@ -382,6 +458,11 @@
       }
     });
     root.addEventListener('input', (event) => {
+      if (event.target.matches('[data-prov-search]')) {
+        providerQuery = event.target.value;
+        renderProviderList(root);
+        return;
+      }
       if (!event.target.matches('[data-provider-model-search]')) return;
       providerModelQuery = event.target.value;
       const editor = root.querySelector('[data-prov-editor]');
@@ -539,18 +620,29 @@
     if (!st) return;
     window.provModalState = st;
     const steps = $('#provSteps');
-    if (steps) steps.innerHTML = ['提供方', '标识', '配置'].map((name, index) => '<div class="prov-step' + (index === st.step ? ' cur' : index < st.step ? ' done' : '') + '"><span class="prov-step-num">' + (index < st.step ? '✓' : index + 1) + '</span><span>' + name + '</span></div>').join('');
+    if (steps) steps.innerHTML = ['选择连接方式', '完成连接'].map((name, index) => { const cur = st.step === 0 ? 0 : 1; return '<div class="prov-step' + (index === cur ? ' cur' : index < cur ? ' done' : '') + '"><span class="prov-step-num">' + (index < cur ? '✓' : index + 1) + '</span><span>' + name + '</span></div>'; }).join('');
     const body = $('#provStepBody');
     if (!body) return;
     let html = '';
     if (st.step === 0) {
-      html = '<div class="prov-opt-grid">' + modalDefinitions().map((definition) => {
+      const optHtml = (definition) => {
         const selected = definition.kind === st.defKey;
+        const existing = providers.find((p) => p.kind === definition.kind);
         return '<button class="prov-opt' + (selected ? ' sel' : '') + '" data-prov-opt="' + esc(definition.kind) + '">' + providerLogoFrom(definition) +
           '<span class="onm">' + esc(definition.name) + '</span>' +
-          (definition.early_access ? '<span class="prov-tag">Early Access</span>' : '') +
+          (existing ? '<span class="prov-tag">' + esc(statusTextCn(existing)) + '</span>' : '') +
+          (definition.early_access ? '<span class="prov-tag">抢先体验</span>' : '') +
           '<span class="prov-opt-check"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span></button>';
-      }).join('') + '</div>';
+      };
+      const defs = modalDefinitions();
+      const detected = (d) => { const p = providers.find((item) => item.kind === d.kind); return p && switchUsable(p); };
+      const catHtml = (title, items) => items.length ? '<div class="prov-opt-cat">' + title + '</div><div class="prov-opt-grid">' + items.map(optHtml).join('') + '</div>' : '';
+      html = catHtml('本机已检测 CLI', defs.filter((d) => d.kind !== 'magpie' && detected(d))) +
+        catHtml('支持未安装 CLI', defs.filter((d) => d.kind !== 'magpie' && !detected(d))) +
+        '<div class="prov-opt-cat">厂商预设（只填 API 密钥）/ 自定义连接</div><div class="prov-opt-grid">' +
+        '<button class="prov-opt" data-prov-open-custom="select"><span class="prov-logo" style="background:#52687F">厂</span><span class="onm">厂商预设</span></button>' +
+        '<button class="prov-opt" data-prov-open-custom="custom"><span class="prov-logo" style="background:#52687F">+</span><span class="onm">自定义连接</span></button></div>' +
+        catHtml('Magpie 独立入口', defs.filter((d) => d.kind === 'magpie'));
       const anyFolded = (providerDefs || []).some((definition) => definition.folded);
       if (anyFolded && !st.showMore) html += '<button class="prov-show-more" data-prov-more>显示更多</button>';
     } else if (st.step === 1) {
@@ -567,9 +659,10 @@
       if (definition && definition.kind === 'magpie') {
         html = magpieConfigHtml(st);
       } else if (definition && definition.cli) {
-        html = '<div class="prov-form-row"><div><div class="ft">可执行文件路径</div><div class="fd">' + esc(definition.name) + ' CLI 的可执行文件路径，留空则从 PATH 与已知安装目录查找</div></div>' +
-          '<input class="prov-input mono" id="provBinary" value="' + esc(st.binaryPath) + '" placeholder="' + esc(definition.binary) + '" aria-label="可执行文件路径"></div>' +
-          '<div class="prov-form-row"><div><div class="ft">环境变量</div><div class="fd">添加后可在编辑器的环境变量中继续配置</div></div><span class="prov-status-val">未设置</span></div>';
+        html = '<div class="prov-noconfig">' + esc(definition.name) + ' 将自动查找本机安装位置，添加后自动检测登录状态。<br>未安装时可在模型页点「安装」，未登录时点「登录」。</div>' +
+          '<details class="prov-advanced"><summary>高级设置</summary>' +
+          '<div class="prov-form-row"><div><div class="ft">可执行文件路径</div><div class="fd">留空则从 PATH 与已知安装目录查找</div></div>' +
+          '<input class="prov-input mono" id="provBinary" value="' + esc(st.binaryPath) + '" placeholder="' + esc(definition.binary) + '" aria-label="可执行文件路径"></div></details>';
       } else {
         html = '<div class="prov-noconfig">' + esc(definition ? definition.name : '') + ' 无需额外配置。<br>添加后将通过注册表发现可用的模型。</div>';
       }
@@ -578,7 +671,7 @@
     const back = $('#provBack');
     if (back) { back.style.display = st.step === 0 ? 'none' : ''; back.textContent = '上一步'; }
     const next = $('#provNext');
-    if (next) next.textContent = st.step === 2 ? '添加实例' : '下一步';
+    if (next) next.textContent = st.step === 2 ? '添加' : '下一步';
     body.querySelectorAll('[data-prov-opt]').forEach((element) => {
       element.onclick = () => {
         st.defKey = element.dataset.provOpt;
@@ -591,6 +684,14 @@
     });
     const more = body.querySelector('[data-prov-more]');
     if (more) more.onclick = () => { st.showMore = true; renderProvModal(); };
+    body.querySelectorAll('[data-prov-open-custom]').forEach((element) => {
+      element.onclick = () => {
+        if (typeof window.openCustomProviderForm === 'function') {
+          window.closeProvModal();
+          window.openCustomProviderForm({ mode: element.dataset.provOpenCustom });
+        } else toast('桌面核心未连接，厂商预设/自定义连接暂不可用');
+      };
+    });
     const color = body.querySelector('#provColor');
     const hex = body.querySelector('#provColorHex');
     if (color && hex) {
@@ -646,7 +747,7 @@
     backButton.replaceWith(clone);
     clone.onclick = () => {
       collectProvModal();
-      if (provModalState && provModalState.step > 0) { provModalState.step--; renderProvModal(); }
+      if (provModalState && provModalState.step > 0) { provModalState.step = 0; renderProvModal(); }
     };
   }
   const nextButton = $('#provNext');
@@ -657,7 +758,7 @@
       const st = provModalState;
       if (!st) return;
       collectProvModal();
-      if (st.step < 2) { st.step++; renderProvModal(); return; }
+      if (st.step < 2) { st.step = 2; renderProvModal(); return; }
       const definition = modalSelectedDefinition();
       if (!definition) return;
       if (definition.kind === 'magpie' && (!st.magpie.result || st.magpie.test !== 'ok')) {

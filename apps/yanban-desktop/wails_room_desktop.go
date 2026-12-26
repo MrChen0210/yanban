@@ -114,9 +114,10 @@ func openRoomPairDesktop(w roomRelayPort, room *roomMessages, path string) (*roo
 }
 
 type publicRoomPair struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	State string `json:"state"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Paused bool   `json:"paused"`
 }
 
 func (c *roomPairController) snapshot() []publicRoomPair {
@@ -130,7 +131,7 @@ func (c *roomPairController) snapshot() []publicRoomPair {
 		if state != "bound" && !c.now().Before(x.expires) {
 			state = "expired"
 		}
-		entries = append(entries, publicRoomPair{id, x.name, state})
+		entries = append(entries, publicRoomPair{id, x.name, state, c.gate.state().Paused[id]})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	return entries
@@ -219,6 +220,22 @@ func (c *roomPairController) desktopPair(next http.Handler) http.Handler {
 		switch req.Action {
 		case "list":
 			out["members"] = c.snapshot()
+		case "overview":
+			// 主界面助理页一次拿全：成员、协作任务、共享记忆、小房间消息。
+			out["members"] = c.snapshot()
+			out["stopped"] = c.gate.state().Stopped
+			if v, e2 := c.collabStatus(c.room.room.owner); e2 == nil {
+				if snap, ok := v.(map[string]any); ok {
+					for k, value := range snap {
+						// collabStatus 的 members 是名字数组，不能盖掉
+						// snapshot 的成员对象数组（带 id/state）。
+						if k == "members" {
+							continue
+						}
+						out[k] = value
+					}
+				}
+			}
 		case "invite":
 			var id, token string
 			id, token, e = c.invite(r.Context(), req.Name)
@@ -230,6 +247,19 @@ func (c *roomPairController) desktopPair(next http.Handler) http.Handler {
 			e = c.decide(r.Context(), req.ID, req.Action == "allow")
 		case "remove":
 			e = c.remove(r.Context(), req.ID)
+		case "stop", "resume":
+			stopped := req.Action == "stop"
+			var state roomGateState
+			state, e = c.gate.set(&stopped, "", nil)
+			out["stopped"] = state.Stopped
+		case "pause", "unpause":
+			if _, ok := c.routes[req.ID]; !ok {
+				e = errors.New("unknown pairing route")
+				break
+			}
+			paused := req.Action == "pause"
+			_, e = c.gate.set(nil, req.ID, &paused)
+			out["members"] = c.snapshot()
 		default:
 			http.Error(w, "unknown operation", 400)
 			return

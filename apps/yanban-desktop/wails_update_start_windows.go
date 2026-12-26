@@ -16,8 +16,6 @@ import (
 	"time"
 )
 
-var yanbanEmbeddedVersion = "0.0.0-preview"
-
 type updateChildReady struct {
 	Attempt string `json:"attempt"`
 	Version string `json:"version"`
@@ -28,10 +26,10 @@ var updateReadyOnce sync.Once
 
 func reportUpdateReady() {
 	id := os.Getenv("YANBAN_UPDATE_ATTEMPT")
-	if !roomHex(id, 16) || !updateVersion.MatchString(yanbanEmbeddedVersion) {
+	if !roomHex(id, 16) || !updateVersion.MatchString(currentVersion()) {
 		return
 	}
-	updateReadyOnce.Do(func() { _ = json.NewEncoder(os.Stdout).Encode(updateChildReady{id, yanbanEmbeddedVersion, true}) })
+	updateReadyOnce.Do(func() { _ = json.NewEncoder(os.Stdout).Encode(updateChildReady{id, currentVersion(), true}) })
 }
 
 type updateProcessObserver func(*os.Process, <-chan struct{})

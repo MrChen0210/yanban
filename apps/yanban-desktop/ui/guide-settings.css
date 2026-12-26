@@ -1,0 +1,287 @@
+/* 引导页 + 设置壳精修（1.3.19 后，主人定重新设计）
+   基底仍是旧样式：纯白主区、侧栏淡蓝 #EEF3FA、近黑主按钮、绿开关、白卡片。
+   只精修层级/间距/状态，不换品牌色；黛蓝 #274B73 只作选中与焦点。
+   设置内页：模型/助理/浏览器/设备/关于（升级）由并行批次负责，
+   本文件对这几页只作用于整体壳（遮罩/顶栏/左导航/主区底），不碰其内容区。 */
+:root{
+  --gs-ink:#171717; --gs-sub:#6B7280; --gs-faint:#9AA1AD;
+  --gs-line:#E7EAEF; --gs-line-strong:#D8DDE6;
+  --gs-blue:#274B73; --gs-blue-ink:#1D3550; --gs-blue-tint:#EAF0F8; --gs-blue-soft:#F4F7FC;
+  --gs-bg:#F8F9FA; --gs-card:#FFFFFF; --gs-divider:#EFF1F4;
+  --gs-green:#0E9F6E; --gs-green-tint:#EAF7F1;
+  --gs-shadow:0 24px 64px rgba(15,23,42,.20),0 4px 16px rgba(15,23,42,.08);
+  --gs-ring:0 0 0 3px rgba(39,75,115,.16);
+}
+html[data-theme="dark"]{
+  --gs-ink:#F5F4F0; --gs-sub:#B8B5AD; --gs-faint:#8E8C84;
+  --gs-line:#3E3E3A; --gs-line-strong:#55534C;
+  --gs-blue:#A9C8EC; --gs-blue-ink:#D6E6F7; --gs-blue-tint:rgba(74,144,217,.16); --gs-blue-soft:rgba(74,144,217,.08);
+  --gs-bg:#262624; --gs-card:#30302E; --gs-divider:#3A3A37;
+  --gs-green:#3ECF8E; --gs-green-tint:rgba(14,159,110,.14);
+  --gs-shadow:0 24px 64px rgba(0,0,0,.5),0 4px 16px rgba(0,0,0,.32);
+  --gs-ring:0 0 0 3px rgba(169,200,236,.22);
+}
+
+/* ---------- 共用：细滚动条 ---------- */
+.sm-side,.sm-main,.setup-overlay,.login-overlay{scrollbar-width:thin;scrollbar-color:var(--gs-line-strong) transparent}
+.sm-side::-webkit-scrollbar,.sm-main::-webkit-scrollbar{width:8px}
+.sm-side::-webkit-scrollbar-thumb,.sm-main::-webkit-scrollbar-thumb{background:var(--gs-line-strong);border-radius:99px;border:2px solid transparent;background-clip:content-box}
+.sm-side::-webkit-scrollbar-track,.sm-main::-webkit-scrollbar-track{background:transparent}
+
+/* ================= 设置壳 ================= */
+.settings-overlay{background:rgba(15,23,42,.40);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);padding:28px}
+.settings-modal{width:min(1060px,calc(100vw - 56px));height:min(800px,calc(100dvh - 56px));
+  background:var(--gs-card);border:1px solid var(--gs-line);border-radius:20px;box-shadow:var(--gs-shadow)}
+.sm-head{height:58px;flex-basis:58px;padding:0 14px 0 22px;border-bottom:1px solid var(--gs-line);background:var(--gs-card)}
+.sm-head-title{display:flex;align-items:baseline;gap:10px;min-width:0}
+.sm-head h2{font-size:15.5px;font-weight:650;letter-spacing:.01em;color:var(--gs-ink)}
+.sm-head-sub{font-size:12.5px;color:var(--gs-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sm-head .icon-btn{width:34px;height:34px;border-radius:9px;color:var(--gs-sub)}
+.sm-head .icon-btn:hover{background:var(--gs-bg);color:var(--gs-ink)}
+.sm-head .icon-btn:focus-visible{outline:none;box-shadow:var(--gs-ring)}
+
+/* 左导航：恢复旧淡蓝，选中为黛蓝浅底 */
+.sm-side{width:232px;flex-basis:232px;padding:18px 14px 20px;border-right:1px solid var(--gs-line);
+  background:linear-gradient(180deg,#F2F6FC 0%,#EDF3FA 100%)}
+html[data-theme="dark"] .sm-side{background:var(--side)}
+.sm-search{height:36px;background:var(--gs-card);border:1px solid var(--gs-line);border-radius:10px;
+  padding:0 11px;gap:8px;margin-bottom:14px;transition:border-color .15s,box-shadow .15s}
+.sm-search:focus-within{border-color:var(--gs-blue);box-shadow:var(--gs-ring)}
+.sm-search input{font-size:13.5px}
+.sm-group-label{font-size:11.5px;font-weight:600;letter-spacing:.08em;color:var(--gs-faint);padding:18px 10px 7px}
+.sm-group-label:first-child{padding-top:2px}
+.sm-item{height:37px;gap:10px;padding:0 11px;border-radius:10px;font-size:14px;color:#334155;transition:background .13s,color .13s}
+html[data-theme="dark"] .sm-item{color:var(--ink)}
+.sm-item svg{color:#7C8DA6}
+.sm-item:hover{background:rgba(255,255,255,.72);color:var(--gs-blue-ink)}
+html[data-theme="dark"] .sm-item:hover{background:var(--hover);color:var(--ink)}
+.sm-item.active{background:#FFFFFF;color:var(--gs-blue-ink);font-weight:600;
+  box-shadow:0 1px 3px rgba(39,75,115,.10),inset 0 0 0 1px var(--gs-line)}
+html[data-theme="dark"] .sm-item.active{background:var(--sel);color:var(--ink);box-shadow:none}
+.sm-item.active svg{color:var(--gs-blue)}
+.sm-item:focus-visible{outline:none;box-shadow:var(--gs-ring)}
+.sm-beta{font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--gs-blue);
+  border-color:var(--gs-line-strong);background:var(--gs-blue-soft);padding:2px 7px}
+.sm-sep{background:var(--gs-line);margin:14px 10px}
+.sm-empty{color:var(--gs-sub)}
+
+/* 主区与页头（页头由 guide-settings.js 注入，仅未改页） */
+.sm-main{padding:26px 30px 34px;background:var(--gs-bg)}
+.gs-page-head{margin:2px 2px 20px}
+.gs-page-head h3{font-size:20px;font-weight:650;line-height:1.3;color:var(--gs-ink)}
+.gs-page-head p{margin-top:5px;font-size:13px;line-height:1.6;color:var(--gs-sub)}
+
+/* 未改页内容精修：通用/个人主页/外观/个性化/记忆/智能体/对话流/数据/帮助 */
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-cap{
+  font-size:12.5px;font-weight:600;letter-spacing:.05em;color:var(--gs-sub);margin:0 2px 9px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-card{
+  background:var(--gs-card);border:1px solid var(--gs-line);border-radius:16px;padding:2px 22px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-row{padding:16px 0;gap:28px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-row+.wb-row{border-top:1px solid var(--gs-divider)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-label{font-size:14.5px;font-weight:600}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-desc{font-size:12.5px;margin-top:3px;color:var(--gs-sub)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .sm-section{margin-bottom:26px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .sm-section>h3{font-size:15px;font-weight:650;margin-bottom:10px}
+
+/* 控件：下拉/输入/开关/滑杆/分段，尺寸收一档、焦点统一黛蓝环 */
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-select-btn{
+  height:37px;min-width:168px;padding:0 13px;border:1px solid var(--gs-line-strong);border-radius:10px;
+  background:var(--gs-card);font-size:14px;transition:border-color .15s,box-shadow .15s,background .15s}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-select-btn:hover{border-color:#B9C4D4;background:var(--gs-blue-soft)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-select.open .wb-select-btn{border-color:var(--gs-blue);box-shadow:var(--gs-ring)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-menu{
+  border:1px solid var(--gs-line);border-radius:12px;box-shadow:0 16px 40px rgba(15,23,42,.14);padding:5px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-opt{height:35px;border-radius:8px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-opt:hover{background:var(--gs-blue-soft)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-opt .wb-check{color:var(--gs-blue)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-switch{width:42px;height:24px;flex-basis:42px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-switch::after{width:20px;height:20px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-switch.on{background:var(--gs-green)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-switch.on::after{transform:translateX(18px)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-switch:focus-visible{box-shadow:var(--gs-ring)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .sm-input,
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-pers-input{
+  height:37px;background:var(--gs-card);border:1px solid var(--gs-line-strong);border-radius:10px;font-size:14px;
+  transition:border-color .15s,box-shadow .15s}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .sm-input:focus,
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-pers-input:focus{
+  border-color:var(--gs-blue);box-shadow:var(--gs-ring)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-textarea{
+  border:1px solid var(--gs-line-strong);border-radius:12px;background:var(--gs-card);font-size:14px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-textarea:focus{
+  border-color:var(--gs-blue);box-shadow:var(--gs-ring)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-fill{background:var(--gs-blue)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-thumb{
+  width:16px;height:16px;border-radius:50%;border:1px solid var(--gs-line-strong);box-shadow:0 1px 4px rgba(15,23,42,.18)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .theme-seg{
+  background:#ECEEF1;border-radius:11px;padding:3px}
+html[data-theme="dark"] .sm-main .theme-seg{background:var(--seg)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .theme-seg button{height:33px;border-radius:8px}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .sm-row{
+  min-height:52px;padding:10px 0;border-bottom:1px solid var(--gs-divider)}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .sm-label{font-size:14.5px;font-weight:550}
+.sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .sm-desc{font-size:12.5px;color:var(--gs-sub)}
+/* 记忆页原字号偏大，收回与其它页一致 */
+.sm-main[data-page="memory"] .mem-page .wb-card{padding:2px 22px;border-radius:16px}
+.sm-main[data-page="memory"] .mem-page .wb-row{padding:16px 0}
+.sm-main[data-page="memory"] .mem-page .wb-label{font-size:14.5px}
+.sm-main[data-page="memory"] .mem-page .wb-desc{font-size:12.5px}
+.sm-main[data-page="memory"] .mem-page .wb-switch{width:42px;height:24px;flex-basis:42px}
+.sm-main[data-page="memory"] .mem-page .wb-switch::after{width:20px;height:20px}
+.sm-main[data-page="memory"] .mem-page .wb-switch.on::after{transform:translateX(18px)}
+
+/* ================= 引导：共用骨架 ================= */
+.login-overlay,.setup-overlay{background:rgba(15,23,42,.42);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);padding:28px 20px}
+.login-wrap,.setup-wrap{animation:gs-in .26s cubic-bezier(.2,.8,.3,1)}
+@keyframes gs-in{from{opacity:0;transform:translateY(10px) scale(.992)}to{opacity:1;transform:none}}
+.login-modal,.setup-modal{border:1px solid var(--gs-line);border-radius:20px;box-shadow:var(--gs-shadow)}
+.login-close,.setup-close{top:14px;right:14px;width:34px;height:34px;border-radius:9px;color:var(--gs-faint)}
+.login-close:hover,.setup-close:hover{background:var(--gs-bg);color:var(--gs-ink)}
+.login-close:focus-visible,.setup-close:focus-visible{outline:none;box-shadow:var(--gs-ring)}
+
+/* 三段进度：登录 → 连接助理 → 设置模型（guide-settings.js 注入） */
+.gs-progress{display:flex;align-items:center;gap:14px}
+.gs-brand{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.gs-brand img{width:26px;height:26px;border-radius:7px;display:block}
+.gs-brand span{font-size:14px;font-weight:650;color:var(--gs-ink)}
+.gs-steps{display:flex;align-items:center;gap:6px;margin-left:auto}
+.gs-step{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--gs-faint);white-space:nowrap}
+.gs-step i{width:20px;height:20px;flex:0 0 20px;border-radius:50%;background:#ECEEF1;color:var(--gs-sub);
+  display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:650;font-style:normal}
+html[data-theme="dark"] .gs-step i{background:var(--hover)}
+.gs-step.cur{color:var(--gs-ink);font-weight:600}
+.gs-step.cur i{background:var(--gs-blue);color:#fff}
+html[data-theme="dark"] .gs-step.cur i{color:#16283C}
+.gs-step.done{color:var(--gs-sub)}
+.gs-step.done i{background:var(--gs-green-tint);color:var(--gs-green)}
+.gs-step-line{width:22px;height:1px;background:var(--gs-line-strong);flex:0 0 auto}
+.setup-modal>.gs-progress{margin:-4px 34px 22px 0;padding-bottom:18px;border-bottom:1px solid var(--gs-line)}
+.login-modal{flex-wrap:wrap}
+.login-modal>.gs-progress{flex:1 1 100%;padding:20px 56px 0 28px}
+
+/* ================= 引导 1：登录 ================= */
+.login-wrap{width:min(840px,100%)}
+.login-modal{min-height:0}
+.login-left{padding:40px 48px 40px}
+.login-heading{font-size:23px;font-weight:650;margin-bottom:28px}
+.login-field{height:49px;border-radius:12px;background:var(--gs-bg);border:1px solid var(--gs-line);
+  padding:0 16px;margin-bottom:14px;transition:border-color .15s,box-shadow .15s,background .15s}
+.login-field:focus-within{border-color:var(--gs-blue);background:var(--gs-card);box-shadow:var(--gs-ring)}
+.login-field input{font-size:15px}
+.login-code-btn{font-size:14px;color:var(--gs-blue);font-weight:550}
+.login-code-btn:hover{color:var(--gs-blue-ink)}
+.login-submit{height:47px;border-radius:11px;font-size:15.5px;font-weight:600;letter-spacing:.12em;text-indent:.12em;margin-top:26px}
+.login-error{margin-top:8px}
+.login-agree{margin-top:14px;font-size:12.5px}
+.login-agree.on .login-radio{background:var(--gs-blue);border-color:var(--gs-blue)}
+.login-switch{margin-top:16px}
+.login-switch button{color:var(--gs-blue);font-weight:550}
+.login-divider{margin:44px 0 40px;background:var(--gs-line)}
+.login-right{padding:40px 40px 40px}
+.login-right h2{font-size:20px;font-weight:650;margin-bottom:26px}
+.login-qr{width:196px;height:196px;border:1px solid var(--gs-line);border-radius:16px;padding:12px}
+.login-qr-main{margin-top:18px;font-size:15px;font-weight:600}
+.login-qr-sub{font-size:13px}
+.login-qr-note{color:var(--gs-faint)}
+
+/* ================= 引导 2/3：助理与模型 ================= */
+.setup-wrap{width:min(700px,100%)}
+.setup-modal{padding:28px 34px 22px}
+.setup-modal h2{font-size:22px;font-weight:650}
+.setup-sub{margin-top:7px;font-size:13.5px;line-height:1.65;color:var(--gs-sub);max-width:560px}
+/* 模型步内小步骤改胶囊轨，与顶部三段进度区分层级 */
+.setup-steps{gap:4px;background:#F1F3F6;border-radius:999px;padding:4px;margin:20px 0 18px}
+html[data-theme="dark"] .setup-steps{background:var(--input)}
+.setup-step{flex:1;justify-content:center;height:32px;border-radius:999px;font-size:13px;color:var(--gs-sub)}
+.setup-step-line{display:none}
+.setup-step-num{width:20px;height:20px;flex-basis:20px;font-size:11.5px;background:transparent;color:inherit}
+.setup-step.cur{background:var(--gs-card);color:var(--gs-ink);box-shadow:0 1px 4px rgba(15,23,42,.10)}
+.setup-step.cur .setup-step-num{background:var(--gs-blue);color:#fff}
+html[data-theme="dark"] .setup-step.cur .setup-step-num{color:#16283C}
+.setup-step.done{color:var(--gs-sub)}
+.setup-step.done .setup-step-num{background:var(--gs-green-tint);color:var(--gs-green)}
+.setup-body{min-height:320px}
+.setup-list{gap:9px}
+.setup-row{border:1px solid var(--gs-line);border-radius:14px;padding:12px 15px;transition:border-color .15s,box-shadow .15s}
+.setup-row:hover{border-color:var(--gs-line-strong);box-shadow:0 2px 10px rgba(15,23,42,.05)}
+.setup-row.done{border-color:#CBE9DA;background:var(--gs-green-tint)}
+html[data-theme="dark"] .setup-row.done{border-color:rgba(62,207,142,.35);background:var(--gs-green-tint)}
+.setup-ico{width:40px;height:40px;flex-basis:40px;border-radius:11px;background:var(--gs-blue-soft)}
+.setup-name{font-size:15px;font-weight:600}
+.setup-status{font-size:12.5px;color:var(--gs-sub)}
+.setup-done-badge{color:var(--gs-green);font-size:14px}
+.setup-spin{border-color:var(--gs-line);border-top-color:var(--gs-blue)}
+.setup-auth-wait{color:var(--gs-blue)}
+.setup-browser{border-color:var(--gs-line);border-radius:14px;box-shadow:0 10px 28px rgba(15,23,42,.08)}
+.setup-foot{margin-top:20px;padding-top:16px;border-top:1px solid var(--gs-line)}
+.setup-skip{color:var(--gs-sub);font-weight:550}
+.setup-skip:hover{background:var(--gs-bg);color:var(--gs-ink)}
+.setup-finish{height:42px;padding:0 24px;border-radius:10px;font-size:14.5px}
+
+/* 助理引导：说明只留一处，连接面板收成一张浅底卡 */
+.asst-guide-list{margin-top:18px}
+.asst-guide-list:empty{display:none}
+#asstGuideModeHint{display:none}
+.asst-guide-code{margin-top:16px;border:1px solid var(--gs-line);border-radius:16px;padding:18px;background:var(--gs-blue-soft)}
+.asst-guide-pick-row{justify-content:flex-start}
+#asstGuideAssistantRow{flex:1 1 100%;font-size:12.5px;font-weight:600;color:var(--gs-sub);gap:7px}
+#asstGuideAssistant{height:39px;border-radius:10px;border:1px solid var(--gs-line-strong);background:var(--gs-card);font-size:14px;padding:0 12px}
+#asstGuideAssistant:focus-visible{border-color:var(--gs-blue);box-shadow:var(--gs-ring)}
+.asst-guide-code-head{margin-top:16px;align-items:center}
+.asst-guide-paths{margin:14px 0 0;max-width:none}
+.asst-guide-paths .pair-path{background:var(--gs-card);border:1px solid var(--gs-line);border-radius:12px;padding:14px 16px}
+.asst-guide-paths .pair-path.is-active{border-color:var(--gs-line-strong);box-shadow:none}
+.asst-guide-paths .pair-path strong{font-size:14px;font-weight:600;margin-bottom:5px}
+.asst-guide-paths .pair-instruction-note{font-size:12.5px;line-height:1.65;color:var(--gs-sub);margin:0 0 12px}
+.asst-guide-code .asst-code{margin-top:14px;background:var(--gs-card);border:1px solid var(--gs-line);border-radius:12px}
+.asst-approval{border:1px solid #CBE9DA;background:var(--gs-green-tint);border-radius:12px;color:var(--gs-ink)}
+html[data-theme="dark"] .asst-approval{border-color:rgba(62,207,142,.35)}
+.setup-btn.connecting{background:var(--gs-blue-tint);color:var(--gs-blue)}
+.asst-custom-form{margin-top:16px;padding:18px;border:1px solid var(--gs-line);border-radius:16px;background:var(--gs-blue-soft)}
+.asst-field input,.asst-field select{height:38px;border:1px solid var(--gs-line-strong);border-radius:10px;background:var(--gs-card);color:var(--gs-ink)}
+.asst-field input:focus,.asst-field select:focus{outline:none;border-color:var(--gs-blue);box-shadow:var(--gs-ring)}
+
+/* ---------- 窄窗 ---------- */
+@media (max-width:1100px){
+  .settings-modal{width:calc(100vw - 40px)}
+  .sm-side{width:204px;flex-basis:204px}
+  .sm-main{padding:22px 22px 30px}
+}
+@media (max-width:760px){
+  .settings-overlay{padding:0}
+  .settings-modal{width:100%;height:100dvh;border-radius:0;border:none}
+  .sm-head-sub{display:none}
+  .sm-side{width:138px;flex-basis:138px;padding:14px 10px}
+  .sm-main{padding:18px 16px 26px}
+  .gs-page-head h3{font-size:18px}
+  .sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-row{flex-wrap:wrap;gap:10px 16px}
+  .sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-row>div:first-child{flex:1 1 150px}
+  .sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-ctrl{flex:0 1 auto;justify-content:flex-end}
+  .sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-select-btn{min-width:150px}
+  .sm-main:not([data-page="providers"]):not([data-page="assistant"]):not([data-page="browser"]):not([data-page="devices"]):not([data-page="about"]) .wb-row .wb-slider-wrap{flex:1 1 100%}
+  .login-overlay,.setup-overlay{padding:16px 12px}
+  .login-modal>.gs-progress{padding:18px 48px 0 20px}
+  .gs-brand span{display:none}
+  .gs-step span{display:none}
+  .gs-step.cur span{display:inline}
+  .login-left{padding:30px 22px 6px}
+  .login-right{padding:24px 22px 32px}
+  .login-divider{margin:22px 22px 0}
+  .setup-modal{padding:22px 20px 18px}
+  .setup-modal>.gs-progress{margin-right:30px}
+  .setup-body{min-height:300px}
+  .asst-guide-code{padding:14px}
+  .asst-guide-code-head{flex-wrap:wrap}
+}
+@media (prefers-reduced-motion:reduce){
+  .login-wrap,.setup-wrap{animation:none}
+  .sm-item,.setup-row,.login-field,.sm-search{transition:none}
+}
+/* 个人主页：资料行收进一张白卡，与下方「绑定的账号」一致 */
+.sm-main[data-page="account"] .sm-row{background:var(--gs-card);
+  border-left:1px solid var(--gs-line);border-right:1px solid var(--gs-line)}
+.sm-main[data-page="account"] .sm-section>p+.sm-row{border-top:1px solid var(--gs-line);border-radius:16px 16px 0 0}
+.sm-main[data-page="account"] .sm-row:last-child{border-bottom:1px solid var(--gs-line);border-radius:0 0 16px 16px}
+
+.sm-main[data-page="account"] .sm-row>div:first-child{padding-left:22px}
+.sm-main[data-page="account"] .sm-row .sm-ctrl{padding-right:22px}

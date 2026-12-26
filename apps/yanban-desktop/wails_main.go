@@ -19,6 +19,30 @@ var frontend embed.FS
 var appIcon []byte
 
 func main() {
+	// 助理账号隔离窗口：独立进程 + 独立 WebView2 目录，只打开官方站点，
+	// 登录态与主窗口、其他账号互不相通。
+	if accountURL := os.Getenv("YANBAN_ACCOUNT_URL"); accountURL != "" {
+		profile := os.Getenv("YANBAN_ACCOUNT_PROFILE")
+		name := os.Getenv("YANBAN_ACCOUNT_NAME")
+		if name == "" {
+			name = "助理账号"
+		}
+		if profile != "" {
+			_ = os.MkdirAll(profile, 0700)
+		}
+		app := application.New(application.Options{
+			Name: "Yanban", Icon: appIcon,
+			Windows: application.WindowsOptions{WebviewUserDataPath: profile},
+		})
+		win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Title: name + " · 研伴隔离窗口", URL: accountURL, Width: 1100, Height: 780,
+		})
+		applyWindowIcon(win)
+		if err := app.Run(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	ui, err := fs.Sub(frontend, "ui")
 	if err != nil {
 		log.Fatal(err)
@@ -42,6 +66,9 @@ func main() {
 	pairing, err := openRoomPairDesktop(newRoomRelay(), room, filepath.Join(dir, "room-bindings.dpapi"))
 	if err == nil {
 		pairing.tasks = &roomTaskAPI{ledger: &roomLedger{path: filepath.Join(dir, "room-tasks.json")}, room: room}
+		pairing.windows = &assistantWindows{chat: chat, path: filepath.Join(dir, "assistant-windows.json")}
+		pairing.memory = &sharedMemory{path: filepath.Join(dir, "shared-memory.json")}
+		pairing.gate = &roomGate{path: filepath.Join(dir, "assistant-gate.json")}
 		go pairing.run(ctx)
 	} else {
 		log.Print("Room pairing storage unavailable")
@@ -54,7 +81,11 @@ func main() {
 	usage := &usageStore{path: filepath.Join(dir, "usage-events.json")}
 	knowledge := &knowledgeStore{path: filepath.Join(dir, "knowledge.json")}
 	control := newControlService(nil)
-	voice := newVoiceService(filepath.Join(dir, "voice-dafeiyu"), nil)
+	updater := newOnlineUpdater(dir)
+voice := newVoiceService(filepath.Join(dir, "voice-dafeiyu"), nil)
+	accounts := &assistantAccounts{dir: dir}
+	localMCPServer := &localMCP{dir: dir, room: room, pairing: pairing}
+	localMCPServer.resumeOnBoot()
 	app := application.New(application.Options{Name: "Yanban", Icon: appIcon, Assets: application.AssetOptions{Handler: application.BundledAssetFileServer(ui), Middleware: func(next http.Handler) http.Handler {
 		next = updateReadyRoute(next, func() bool {
 			if _, e := projectStore.read(); e != nil {
@@ -69,13 +100,13 @@ func main() {
 			return true
 		}, reportUpdateReady)
 		skills := &skillInstallStore{root: filepath.Join(dir, "installed-skills")}
-		next = redactMiddleware(control.middleware(voice.middleware(knowledge.middleware(usage.middleware(connectors.middleware(experts.middleware(artifacts.middleware(schedule.middleware(desktopQR.taskListMiddleware(desktopQR.middleware(next)))))))))))
+		next = updater.middleware(redactMiddleware(control.middleware(voice.middleware(knowledge.middleware(usage.middleware(connectors.middleware(experts.middleware(artifacts.middleware(schedule.middleware(desktopQR.taskListMiddleware(desktopQR.middleware(next))))))))))))
 		next = skillTask(skillDownload(skillsCatalog(next), skills), skills)
 		next = chatDocx(providerIcons(cliDiscovery(next, nil), nil))
 		if pairing != nil {
 			next = pairing.desktopPair(pairing.tasks.desktop(next))
 		}
-		return room.desktop(magpiePreview(store.middleware(projectStore.middleware(provider.middleware(chat.middleware(next))))))
+		return localMCPServer.desktop(accounts.middleware(room.desktop(magpiePreview(store.middleware(projectStore.middleware(provider.middleware(chat.middleware(next))))))))
 	}}})
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "研伴", URL: "/index.html?runtime=wails", Width: 1000, Height: 700})
 	applyWindowIcon(win)

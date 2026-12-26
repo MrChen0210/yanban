@@ -207,7 +207,8 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 			if q.Action == "stream" {
 				s.streamChat(w, r, q, all[idx])
 			} else {
-				s.send(w, r, q, all[idx])
+				s.mu.Unlock()
+				s.send(w, r, q)
 			}
 			return
 		}
@@ -227,20 +228,9 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 			}
 			emitChat(w, all[idx])
 		case "create":
-			if len(all) >= 80 {
-				http.Error(w, "conversation limit reached", 409)
-				return
-			}
-
-			raw := make([]byte, 16)
-			if _, err := rand.Read(raw); err != nil {
-				http.Error(w, "could not assign id", 500)
-				return
-			}
-			id := hex.EncodeToString(raw)
-			c := conversation{ID: id, Title: "New conversation", Messages: []chatMessage{}}
-			if e = s.write(append([]conversation{c}, all...)); e != nil {
-				http.Error(w, "could not save conversation", 500)
+			c, e := s.createLocked(all)
+			if e != nil {
+				http.Error(w, e.Error(), 409)
 				return
 			}
 			emitChat(w, c)
@@ -263,23 +253,103 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 		}
 	})
 }
-func (s *chatStore) send(w http.ResponseWriter, r *http.Request, q chatRequest, c conversation) {
+var (
+	errChatInvalid = errors.New("invalid message or model")
+	errChatBusy    = errors.New("conversation busy or full")
+	errChatRedact  = errors.New("redaction failed; message not sent")
+	errChatModel   = errors.New("model produced no usable reply")
+	errChatStorage = errors.New("conversation storage unavailable")
+	errChatMissing = errors.New("conversation not found")
+)
+
+// createLocked assumes s.mu is held and all is the current snapshot.
+func (s *chatStore) createLocked(all []conversation) (conversation, error) {
+	if len(all) >= 80 {
+		return conversation{}, errors.New("conversation limit reached")
+	}
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return conversation{}, errors.New("could not assign id")
+	}
+	c := conversation{ID: hex.EncodeToString(raw), Title: "New conversation", Messages: []chatMessage{}}
+	if e := s.write(append([]conversation{c}, all...)); e != nil {
+		return conversation{}, errors.New("could not save conversation")
+	}
+	return c, nil
+}
+
+func (s *chatStore) createConversation() (conversation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, e := s.read()
+	if e != nil {
+		return conversation{}, errChatStorage
+	}
+	return s.createLocked(all)
+}
+
+func (s *chatStore) deleteConversation(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy[id] {
+		return
+	}
+	all, e := s.read()
+	if e != nil {
+		return
+	}
+	idx := findConversation(all, id)
+	if idx < 0 || len(all[idx].Messages) > 0 {
+		return
+	}
+	_ = s.write(append(all[:idx], all[idx+1:]...))
+}
+
+func (s *chatStore) snapshot() ([]conversation, map[string]bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, e := s.read()
+	busy := make(map[string]bool, len(s.busy))
+	for id, v := range s.busy {
+		busy[id] = v
+	}
+	return all, busy, e
+}
+
+func (s *chatStore) isBusy(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.busy[id]
+}
+
+// performSend is the single send path shared by the desktop UI and the
+// paired-assistant window tools: same busy guard, same forced redaction,
+// same persistence. It manages its own locking.
+func (s *chatStore) performSend(ctx context.Context, q chatRequest) (conversation, error) {
 	q.Text = strings.TrimSpace(q.Text)
 	model := s.selectModel(q.Model)
 	if model == nil || q.Text == "" || len(q.Text) > 16384 {
-		s.mu.Unlock()
-		http.Error(w, "invalid message or model", 400)
-		return
+		return conversation{}, errChatInvalid
 	}
+	s.mu.Lock()
+	all, e := s.read()
+	if e != nil {
+		s.mu.Unlock()
+		return conversation{}, errChatStorage
+	}
+	idx := findConversation(all, q.ID)
+	if idx < 0 {
+		s.mu.Unlock()
+		return conversation{}, errChatMissing
+	}
+	c := all[idx]
 	if s.busy[c.ID] || len(c.Messages) >= 80 {
 		s.mu.Unlock()
-		http.Error(w, "conversation busy or full", 409)
-		return
+		return conversation{}, errChatBusy
 	}
 	if e := appendChatAttachments(&c, q); e != nil {
 		s.mu.Unlock()
-		http.Error(w, "invalid or unsupported attachment", 400)
-		return
+		return conversation{}, errors.New("invalid or unsupported attachment")
 	}
 	s.busy[c.ID] = true
 	s.mu.Unlock()
@@ -291,25 +361,22 @@ func (s *chatStore) send(w http.ResponseWriter, r *http.Request, q chatRequest, 
 		s.mu.Lock()
 		delete(s.busy, c.ID)
 		s.mu.Unlock()
-		http.Error(w, "redaction failed; message not sent", 400)
-		return
+		return conversation{}, errChatRedact
 	}
-	reply, e := model.reply(r.Context(), modelMessages)
+	reply, e := model.reply(ctx, modelMessages)
 	if e == nil {
 		reply = Restore(reply, mapping)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer delete(s.busy, c.ID)
-	if e != nil || len(reply) > 16384 || strings.TrimSpace(reply) == "" || r.Context().Err() != nil {
-		http.Error(w, "model produced no usable reply", 502)
-		return
+	if e != nil || len(reply) > 16384 || strings.TrimSpace(reply) == "" || ctx.Err() != nil {
+		return conversation{}, errChatModel
 	}
-	all, e := s.read()
-	idx := findConversation(all, c.ID)
+	all, e = s.read()
+	idx = findConversation(all, c.ID)
 	if e != nil || idx < 0 {
-		http.Error(w, "conversation storage unavailable", 500)
-		return
+		return conversation{}, errChatStorage
 	}
 	c.Messages = append(msgs, chatMessage{"assistant", reply})
 	if len(msgs) == 1 {
@@ -321,7 +388,28 @@ func (s *chatStore) send(w http.ResponseWriter, r *http.Request, q chatRequest, 
 	}
 	all[idx] = c
 	if e = s.write(all); e != nil {
-		http.Error(w, "could not save reply", 500)
+		return conversation{}, errChatStorage
+	}
+	return c, nil
+}
+
+func (s *chatStore) send(w http.ResponseWriter, r *http.Request, q chatRequest) {
+	c, e := s.performSend(r.Context(), q)
+	if e != nil {
+		code := 502
+		switch {
+		case errors.Is(e, errChatInvalid), errors.Is(e, errChatRedact):
+			code = 400
+		case errors.Is(e, errChatBusy):
+			code = 409
+		case errors.Is(e, errChatMissing):
+			code = 404
+		case errors.Is(e, errChatStorage):
+			code = 500
+		case strings.Contains(e.Error(), "attachment"):
+			code = 400
+		}
+		http.Error(w, e.Error(), code)
 		return
 	}
 	emitChat(w, c)

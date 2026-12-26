@@ -31,7 +31,8 @@ type roomMessages struct {
 	mu    sync.Mutex
 	owner string
 	// Only the verified pairing registry may supply assistant IDs and labels.
-	member func(string) (string, bool)
+	member    func(string) (string, bool)
+	memberIDs func() []string
 }
 
 func (r *roomMessages) identity(actor roomActor) (string, bool) {
@@ -103,7 +104,7 @@ func (r *roomMessages) save(all []roomStoredMessage) error {
 func (r *roomMessages) send(actor roomActor, operation, to, body string) (roomMessage, error) {
 	name, ok := r.identity(actor)
 	body = strings.TrimSpace(body)
-	if !ok || !roomID.MatchString(operation) || body == "" || len(body) > 10000 || !utf8.ValidString(body) {
+	if !ok || !roomID.MatchString(operation) || body == "" || len(body) > 100000 || !utf8.ValidString(body) {
 		return roomMessage{}, errors.New("invalid message or sender")
 	}
 	if to != "" && to != r.owner {
@@ -187,9 +188,10 @@ func (r *roomMessages) desktop(next http.Handler) http.Handler {
 			Action    string
 			Operation string
 			Text      string
+			To        string
 			After     uint64
 		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, q.Body, 16384))
+		dec := json.NewDecoder(http.MaxBytesReader(w, q.Body, 262144))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
 			http.Error(w, "invalid message request", 400)
@@ -205,7 +207,23 @@ func (r *roomMessages) desktop(next http.Handler) http.Handler {
 			}
 			emitChat(w, x)
 		case "send":
-			x, e := r.send(actor, in.Operation, "", in.Text)
+			to := ""
+			if name := strings.TrimSpace(in.To); name != "" {
+				// 主界面 @点名传助理名；只认已绑定成员，找不到就如实报错，
+				// 不悄悄改成群发。
+				if r.memberIDs != nil {
+					for _, id := range r.memberIDs() {
+						if label, ok := r.member(id); ok && strings.EqualFold(label, name) {
+							to = id
+						}
+					}
+				}
+				if to == "" {
+					http.Error(w, "unknown room recipient", 409)
+					return
+				}
+			}
+			x, e := r.send(actor, in.Operation, to, in.Text)
 			if e != nil {
 				http.Error(w, "could not save message", 409)
 				return

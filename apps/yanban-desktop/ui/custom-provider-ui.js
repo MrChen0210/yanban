@@ -186,7 +186,7 @@
     const shown = filteredModels();
     const selectedCount = models.filter((model) => model.checked).length;
     const count = $('#cpModelCount');
-    if (count) count.textContent = '已选 ' + selectedCount + ' / 共 ' + models.length;
+    if (count) count.textContent = '显示 ' + models.length + ' 个模型（已启用优先）· 已选 ' + selectedCount;
     if (!models.length) {
       list.innerHTML = '<div class="cp-model-empty">还没有模型：点击「获取模型」自动拉取真实目录，或在上面手动输入模型 ID 加入并勾选。</div>';
       return;
@@ -195,7 +195,9 @@
       list.innerHTML = '<div class="cp-model-empty">' + (state.onlySelected ? '尚无已选模型，取消「只看已选」可勾选其他模型。' : '没有匹配的模型。') + '</div>';
       return;
     }
-    list.innerHTML = shown.map((model) => {
+    // 已启用（已勾选）优先，与 Alma 模型列表一致
+    const orderedShown = shown.slice().sort((a, b) => (b.checked ? 1 : 0) - (a.checked ? 1 : 0));
+    list.innerHTML = orderedShown.map((model) => {
       const name = model.name || model.id;
       return '<div class="cp-model-row' + (model.checked ? ' sel' : '') + '" data-cp-model-row="' + esc(model.id) + '" role="listitem">' +
         '<label class="cp-model-check"><input type="checkbox" data-cp-model-check="' + esc(model.id) + '"' + (model.checked ? ' checked' : '') + ' aria-label="选择 ' + esc(name) + '"></label>' +
@@ -226,29 +228,29 @@
     overlay.id = 'cpOverlay';
     overlay.innerHTML =
       '<div class="cp-modal" role="dialog" aria-modal="true" aria-labelledby="cpTitle">' +
-      '<header class="cp-head"><div><h2 id="cpTitle">自定义供应商</h2><p class="cp-sub">五协议适配、模型拉取与逐个探活、高级计费与余额查询</p></div><button class="cp-close" id="cpClose" aria-label="关闭">×</button></header>' +
+      '<header class="cp-head"><div><h2 id="cpTitle">自定义供应商</h2><p class="cp-sub">填好地址和 API 密钥，获取模型并勾选，保存即可使用</p></div><button class="cp-close" id="cpClose" aria-label="关闭">×</button></header>' +
       '<div class="cp-body">' +
-      '<div class="cp-preset" id="cpPresetRow" hidden><label>自选提供方<select id="cpPreset"><option value="">选择已有提供方预设…</option></select></label><p class="cp-hint" id="cpPresetNote">选择后自动填入官方 Base URL，仍走同一全字段表单。</p></div>' +
-      '<div class="cp-grid">' +
-      '<label class="cp-field"><span>名称</span><input id="cpName" maxlength="80" placeholder="例如：我的中转 / Magpie 本机"></label>' +
-      '<label class="cp-field"><span>标识（可选，留空自动生成）</span><input id="cpId" maxlength="64" placeholder="my-endpoint"></label>' +
+      '<div class="cp-preset" id="cpPresetRow" hidden><label>厂商预设（只填 API 密钥）<select id="cpPreset"><option value="">选择厂商预设…</option></select></label><p class="cp-hint" id="cpPresetNote">选择后自动填入官方 Base URL，只需填 API 密钥，再点「获取模型」勾选要启用的模型。密钥只存本机凭据库，不会上传。</p></div>' +
+      '<label class="cp-field" id="cpNameField"><span>名称</span><input id="cpName" maxlength="80" placeholder="例如：我的中转 / DeepSeek"></label>' +
+      '<label class="cp-field" id="cpBaseField"><span>Base URL</span><input id="cpBase" placeholder="https://api.example.com/v1" spellcheck="false"></label>' +
+      '<label class="cp-field"><span>API 密钥</span><div class="cp-inline"><input id="cpKey" type="password" autocomplete="off" placeholder="sk-…（保存后只存本机凭据库）"><button type="button" class="cp-eye" id="cpKeyEye" aria-label="显示密钥">显示</button></div></label>' +
+      '<div class="cp-field cp-model-field"><span>模型（勾选要启用的）</span>' +
+      '<div class="cp-inline cp-model-actions"><input id="cpModelSearch" class="cp-model-search" placeholder="搜索模型" spellcheck="false" aria-label="搜索模型"><button type="button" class="cp-btn btn btn-secondary" id="cpFetchModels">获取模型</button><button type="button" class="cp-btn btn btn-secondary" id="cpSelectAll">全选</button><button type="button" class="cp-btn btn btn-secondary" id="cpInvertSelected">反选</button><span class="cp-model-count" id="cpModelCount">已选 0 / 共 0</span><span class="cp-status" id="cpModelStatus" role="status"></span></div>' +
+      '<div class="cp-inline cp-model-manual"><input id="cpModelManual" placeholder="手动输入模型 ID（回车或点「加入并勾选」）" spellcheck="false" aria-label="手动输入模型 ID"><button type="button" class="cp-btn btn btn-secondary" id="cpAddModel">加入并勾选</button></div>' +
+      '<div class="cp-model-list" id="cpModelList" role="list"></div>' +
       '</div>' +
-      '<div class="cp-field"><span>协议分段</span><div class="cp-seg cp-protocols" role="group" aria-label="协议">' + PROTOCOLS.map((item) => '<button type="button" data-cp-protocol="' + item[0] + '">' + esc(item[1]) + '</button>').join('') + '</div></div>' +
-      '<label class="cp-field"><span>Base URL</span><div class="cp-inline"><input id="cpBase" placeholder="https://api.example.com/v1" spellcheck="false"><button type="button" class="cp-btn btn btn-secondary" id="cpDetect">检测协议</button></div><span class="cp-status" id="cpDetectStatus" role="status"></span></label>' +
+      '<details class="cp-advanced" id="cpAdvanced"><summary>高级设置（一般不用改）</summary>' +
+      '<label class="cp-field"><span>标识（可选，留空自动生成）</span><input id="cpId" maxlength="64" placeholder="my-endpoint"></label>' +
+      '<div class="cp-field"><span>协议（不确定时点检测协议自动识别）</span><div class="cp-seg cp-protocols" role="group" aria-label="协议">' + PROTOCOLS.map((item) => '<button type="button" data-cp-protocol="' + item[0] + '">' + esc(item[1]) + '</button>').join('') + '</div></div>' +
+      '<div class="cp-inline"><button type="button" class="cp-btn btn btn-secondary" id="cpDetect">检测协议</button><span class="cp-status" id="cpDetectStatus" role="status"></span></div>' +
       '<div class="cp-detect-list" id="cpDetectList"></div>' +
       '<div class="cp-grid">' +
       '<label class="cp-field"><span>试用模型</span><input id="cpTrial" placeholder="用于检测协议的模型 ID"></label>' +
       '<label class="cp-field"><span>密钥名称（可选）</span><input id="cpKeyName" maxlength="80" placeholder="例如：主账号密钥"></label>' +
       '</div>' +
-      '<label class="cp-field"><span>API 密钥</span><div class="cp-inline"><input id="cpKey" type="password" autocomplete="off" placeholder="sk-…（保存后只存本机凭据库）"><button type="button" class="cp-eye" id="cpKeyEye" aria-label="显示密钥">显示</button></div></label>' +
       '<div class="cp-field"><span>图标</span><div class="cp-icon-row"><span class="cp-icon-preview" id="cpIconPreview"></span><select id="cpIconBuiltin" aria-label="内置图标">' + BUILTIN_ICONS.map((key) => '<option value="' + key + '">' + key + '</option>').join('') + '</select><button type="button" class="cp-btn btn btn-secondary" id="cpIconFile">选择图片</button><button type="button" class="cp-btn btn btn-secondary" id="cpIconFetch">获取图标</button><input id="cpIconFileInput" type="file" accept="image/*" hidden></div>' +
       '<div class="cp-inline cp-icon-url-row"><input id="cpIconUrl" placeholder="图标 URL 或官网地址（可选，留空按 Base URL 自动查找）" spellcheck="false" aria-label="图标 URL 或官网地址"><span class="cp-hint" id="cpIconHint">逐级查找主页图标 / favicon / 面板 logo；失败自动用首字母字砖</span></div></div>' +
-      '<div class="cp-field cp-model-field"><span>模型（勾选要保存的模型，保存只存已选）</span>' +
-      '<div class="cp-inline cp-model-actions"><input id="cpModelSearch" class="cp-model-search" placeholder="搜索模型" spellcheck="false" aria-label="搜索模型"><label class="cp-check"><input type="checkbox" id="cpOnlySelected"> 只看已选</label><button type="button" class="cp-btn btn btn-secondary" id="cpFetchModels">获取模型</button><button type="button" class="cp-btn btn btn-secondary" id="cpTestModels">逐个检测已选模型</button><button type="button" class="cp-btn btn btn-secondary" id="cpSelectAll">全选</button><button type="button" class="cp-btn btn btn-secondary" id="cpClearSelected">清空</button><span class="cp-model-count" id="cpModelCount">已选 0 / 共 0</span><span class="cp-status" id="cpModelStatus" role="status"></span></div>' +
-      '<div class="cp-inline cp-model-manual"><input id="cpModelManual" placeholder="手动输入模型 ID（回车或点「加入并勾选」）" spellcheck="false" aria-label="手动输入模型 ID"><button type="button" class="cp-btn btn btn-secondary" id="cpAddModel">加入并勾选</button><span class="cp-hint">手动 ID 作为补充入口保留</span></div>' +
-      '<div class="cp-model-list" id="cpModelList" role="list"></div>' +
-      '</div>' +
-      '<details class="cp-advanced" id="cpAdvanced"><summary>高级配置（路由错误、流式、上下文窗口、最大输出、价格倍率、计费方式、时段倍率、余额查询、更多端点）</summary>' +
+      '<div class="cp-field"><span>模型工具</span><div class="cp-inline"><label class="cp-check"><input type="checkbox" id="cpOnlySelected"> 只看已选</label><button type="button" class="cp-btn btn btn-secondary" id="cpTestModels">逐个检测已选模型</button><button type="button" class="cp-btn btn btn-secondary" id="cpClearSelected">清空勾选</button></div></div>' +
       '<div class="cp-grid">' +
       '<label class="cp-field"><span>路由错误处理</span><select id="cpRouteErrors"><option value="retry">自动重试一次</option><option value="fail">直接报错</option></select></label>' +
       '<label class="cp-field"><span>流式输出</span><select id="cpStreaming"><option value="true">开启流式</option><option value="false">关闭流式</option></select></label>' +
@@ -366,6 +368,12 @@
       (state.models || []).forEach((model) => { model.checked = true; });
       renderModelList();
       setStatus('cpModelStatus', '已全选 ' + (state.models || []).length + ' 个模型', true);
+    };
+    $('#cpInvertSelected').onclick = () => {
+      if (!state) return;
+      (state.models || []).forEach((model) => { model.checked = !model.checked; });
+      renderModelList();
+      setStatus('cpModelStatus', '已反选，当前已勾选 ' + (state.models || []).filter((model) => model.checked).length + ' 个模型', true);
     };
     $('#cpClearSelected').onclick = () => {
       if (!state) return;
@@ -556,7 +564,7 @@
     setProtocol(view.protocol || 'openai_chat');
     setBilling(view.billing_mode || 'auto');
     setIcon(view.icon || 'cloud');
-    $('#cpAdvanced').open = true;
+    $('#cpAdvanced').open = false;
   }
   async function loadPresets() {
     if (!presetsLoaded) presetsLoaded = invoke('provider_presets').catch(() => []);
@@ -586,10 +594,16 @@
       modelSearch: '',
       onlySelected: false,
     };
-    $('#cpTitle').textContent = options.mode === 'select' ? '自选提供方' : '自定义供应商';
+    $('#cpTitle').textContent = options.mode === 'select' ? '厂商预设（只填 API 密钥）' : '自定义连接';
+    const presetOnly = options.mode === 'select' && !options.providerId;
+    $('#cpNameField').hidden = presetOnly;
+    $('#cpBaseField').hidden = presetOnly;
+    $('#cpSave').textContent = presetOnly ? '保存' : '保存自定义供应商';
+    const sub = overlay.querySelector('.cp-sub');
+    if (sub) sub.textContent = presetOnly ? '选厂商，填 API 密钥，获取模型并勾选，保存即可使用' : '填好地址和 API 密钥，获取模型并勾选，保存即可使用';
     $('#cpPresetRow').hidden = options.mode !== 'select';
     $('#cpPreset').value = '';
-    $('#cpPresetNote').textContent = '选择后自动填入官方 Base URL，仍走同一全字段表单。';
+    $('#cpPresetNote').textContent = '选择后自动填入官方 Base URL，只需填 API 密钥，再点「获取模型」勾选要启用的模型。密钥只存本机凭据库，不会上传。';
     $('#cpDetectList').innerHTML = '';
     setStatus('cpDetectStatus', '');
     setStatus('cpModelStatus', '');

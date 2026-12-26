@@ -30,6 +30,5 @@
     if (!page) return;
     const media = matchMedia("(prefers-color-scheme: dark)"); window.__yanbanWails.invoke("preferences_get").then(prefs => { const apply = () => { const html = document.documentElement; const theme = prefs.appearance === "system" ? (media.matches ? "dark" : "light") : prefs.appearance; html.dataset.theme = theme; html.style.colorScheme = theme; html.dataset.fontStep = String(prefs.font_scale); html.style.setProperty("--wails-preview-scale", [0.87,0.94,1,1.07,1.16,1.29][prefs.font_scale - 1]); }; apply(); if (prefs.appearance === "system") media.addEventListener("change", apply); }).catch(error => window.toast?.(String(error)));
     Promise.all([window.__yanbanWails.invoke("preferences_get"),window.__yanbanWails.invoke("project_list")]).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(page.isConnected) fetch("/migration/app-ready",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).catch(()=>{});}))).catch(()=>{});
-    const bv=document.getElementById('brandVersion'); if(bv)bv.textContent='1.3.19';
   }, {once:true});
 })();

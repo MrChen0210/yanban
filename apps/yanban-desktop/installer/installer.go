@@ -561,8 +561,25 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 	}
 	var obsolete []string // 旧清单里有、新包里没有的程序文件，升级后删除
 	for _, f := range prevManifest.Files {
+		// 主程序与卸载程序永不按"过时文件"删除：更新服务以
+		// Uninstall.exe 身份运行时 SelfExe 为空，新包清单里没有它，
+		// 旧逻辑会把正在运行的更新服务自身改名进备份并删掉，
+		// 导致卸载程序与更新任务一起失效（自删 bug）。
+		if strings.EqualFold(f.Path, UninstallerExe) || strings.EqualFold(f.Path, MainExe) {
+			continue
+		}
 		if !newRels[strings.ToLower(f.Path)] && !isPreservedRel(f.Path) {
 			obsolete = append(obsolete, f.Path)
+		}
+	}
+	// 本次没带卸载程序（更新服务路径）但目录里已有：保留原文件，
+	// 并把它的真实哈希/大小补进新清单，卸载与更新任务继续有效。
+	manifestFiles := staged
+	if !newRels[strings.ToLower(UninstallerExe)] {
+		if sum, size, err := sha256File(filepath.Join(o.Target, UninstallerExe)); err == nil {
+			manifestFiles = append(append([]ManifestFile{}, staged...),
+				ManifestFile{Path: UninstallerExe, SHA256: sum, Size: size})
+			newRels[strings.ToLower(UninstallerExe)] = true
 		}
 	}
 	backedUp := []string{}
@@ -681,7 +698,7 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 		Scope: scopeToLegacy(o.Scope), Desktop: desktop, Start: start,
 		Product: ProductName, Version: o.Version,
 		InstalledAt: in.Now().UTC().Format(time.RFC3339),
-		Files:       staged, Shortcuts: shortcuts, DataDirs: o.dataDirs(),
+		Files:       manifestFiles, Shortcuts: shortcuts, DataDirs: o.dataDirs(),
 	}
 	if o.RegisterUpdateTask && o.Scope == ScopeAllUsers {
 		manifest.UpdateTask = o.taskName()

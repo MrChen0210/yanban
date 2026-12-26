@@ -30,12 +30,12 @@
  const icon=id=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(ICONS[id]||'')+'</svg>';
  if(!routes.some(([id])=>id===root.dataset.ybPage)||document.getElementById('yb-nav'))return;
  const nav=document.createElement('nav');nav.id='yb-nav';nav.setAttribute('aria-label','\u7814\u4f34\u4e3b\u5bfc\u822a');
- const brand=document.createElement('div');brand.className='yb-brand';brand.innerHTML='<img class="yb-brand-icon" src="./yanban-icon.png" alt=""><span class="yb-brand-text"><span class="yb-brand-name">\u7814\u4f34</span><span class="yb-brand-version">1.3.19</span></span>';nav.append(brand);
+ const brand=document.createElement('div');brand.className='yb-brand';brand.innerHTML='<img class="yb-brand-icon" src="./yanban-icon.png" alt=""><span class="yb-brand-text"><span class="yb-brand-name">\u7814\u4f34</span><span class="yb-brand-version" data-yanban-version="">…</span></span>';nav.append(brand);
  for(const [id,title,href] of routes){
   const a=document.createElement('a');a.href=href;a.className='yb-destination';a.innerHTML=icon(id)+'<span>'+title+'</span>';a.dataset.destination=id;
   if(id===root.dataset.ybPage)a.setAttribute('aria-current','page');nav.append(a);
  }
- const footer=document.createElement('small');footer.className='yb-footer';footer.textContent='研伴 1.3.19';nav.append(footer);
+ const footer=document.createElement('small');footer.className='yb-footer';footer.textContent='研伴 …';footer.dataset.yanbanVersion='footer';nav.append(footer);
  if(root.dataset.ybPage!=='projects'){
   const main=document.createElement('main');main.className='yb-content';
   for(const node of Array.from(document.body.childNodes)){
@@ -44,6 +44,7 @@
   document.body.prepend(main);
  }
  document.body.prepend(nav);
+ fetch('/migration/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'}),cache:'no-store'}).then(r=>r.ok?r.json():null).then(s=>{if(!s||!s.current_version)return;document.querySelectorAll('[data-yanban-version]').forEach(el=>{el.textContent=el.dataset.yanbanVersion==='footer'?'研伴 '+s.current_version:s.current_version;});}).catch(()=>{});
  if(root.dataset.ybPage!=='projects'&&root.dataset.ybPage!=='cloud'){
   const preference=matchMedia('(prefers-color-scheme: dark)');
   fetch('/migration/preferences',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(cfg=>{
