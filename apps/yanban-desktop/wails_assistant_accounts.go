@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -50,8 +49,6 @@ var accountPlatforms = map[string]struct{ Label, WebURL string }{
 type assistantAccounts struct {
 	dir string // state dir; accounts.json + account-keys/<id>.dpapi + account-profiles/<id>/
 	mu  sync.Mutex
-	// launch starts the isolated account window; replaced in tests.
-	launch func(account assistantAccount, profileDir string) error
 	// modelFor builds the direct-chat model; replaced in tests.
 	modelFor func(endpoint, key, model string) (chatModel, error)
 }
@@ -261,24 +258,10 @@ func (a *assistantAccounts) middleware(next http.Handler) http.Handler {
 			}
 			emitChat(w, map[string]bool{"ok": true})
 		case "open":
-			account, _, _, e := a.find(req.ID)
-			if e != nil {
-				fail("账号不存在", 404)
-				return
-			}
-			if account.WebURL == "" {
-				fail("该账号没有网页地址，只能 API 直聊", 409)
-				return
-			}
-			launch := a.launch
-			if launch == nil {
-				launch = launchAccountWindow
-			}
-			if e := launch(account, a.profileDir(account.ID)); e != nil {
-				fail("隔离窗口启动失败："+e.Error(), 500)
-				return
-			}
-			emitChat(w, map[string]any{"ok": true, "note": "已打开隔离窗口，请在官方页面登录后直接对话；登录态只存该账号自己的目录"})
+			// 主人定（2026-12-26）：不在研伴中显示助理原本窗口。
+			// 导入的助理只经 API 直聊与协作群聊对话。
+			fail("已去掉助理原窗口嵌入；请用 API 直聊或协作群聊与该助理对话", 410)
+			return
 		case "chat":
 			account, _, _, e := a.find(req.ID)
 			if e != nil {
@@ -291,7 +274,7 @@ func (a *assistantAccounts) middleware(next http.Handler) http.Handler {
 				return
 			}
 			if account.Endpoint == "" || !account.HasKey {
-				fail("该账号未配置 API 直聊；请用「网页登录/对话」在官方页面登录后对话", 409)
+				fail("该账号未配置 API 直聊；请填官方 API 接口与 Key，或经上方远程 MCP 连接后在协作群聊对话", 409)
 				return
 			}
 			key, e := a.readKey(account.ID)
@@ -332,24 +315,4 @@ func (a *assistantAccounts) middleware(next http.Handler) http.Handler {
 			fail("unknown action", 400)
 		}
 	})
-}
-
-// launchAccountWindow starts a separate process of this same executable
-// in account-window mode: its own WebView2 profile directory, showing
-// the provider's official site. Logins stay inside that directory.
-func launchAccountWindow(account assistantAccount, profileDir string) error {
-	exe, e := os.Executable()
-	if e != nil {
-		return e
-	}
-	if e := os.MkdirAll(profileDir, 0700); e != nil {
-		return e
-	}
-	cmd := exec.Command(exe)
-	cmd.Env = append(os.Environ(),
-		"YANBAN_ACCOUNT_URL="+account.WebURL,
-		"YANBAN_ACCOUNT_PROFILE="+profileDir,
-		"YANBAN_ACCOUNT_NAME="+account.Name,
-	)
-	return cmd.Start()
 }

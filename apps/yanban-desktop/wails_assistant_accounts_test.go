@@ -27,11 +27,6 @@ func TestAssistantAccountsIsolationAndDirectChat(t *testing.T) {
 		}
 		return fake, nil
 	}
-	var launched []string
-	accounts.launch = func(account assistantAccount, profileDir string) error {
-		launched = append(launched, account.ID+"|"+profileDir+"|"+account.WebURL)
-		return nil
-	}
 	call := func(body string, want int) map[string]any {
 		t.Helper()
 		req := httptest.NewRequest("POST", "/migration/assistant-accounts", strings.NewReader(body))
@@ -52,10 +47,8 @@ func TestAssistantAccountsIsolationAndDirectChat(t *testing.T) {
 		t.Fatal(created)
 	}
 	call(`{"action":"add","platform":"muse","name":"我的 Muse"}`, 409)
-	call(`{"action":"open","id":"`+id+`"}`, 200)
-	if len(launched) != 1 || !strings.Contains(launched[0], filepath.Join("account-profiles", id)) {
-		t.Fatal(launched)
-	}
+	// 原窗口嵌入已去掉：open 明确拒绝，不启动任何窗口。
+	call(`{"action":"open","id":"`+id+`"}`, 410)
 	// No API config: direct chat must say so, not fake a reply.
 	call(`{"action":"chat","id":"`+id+`","text":"你好"}`, 409)
 

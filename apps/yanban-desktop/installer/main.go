@@ -130,6 +130,8 @@ type installFlags struct {
 	taskName                        string
 	noSelf                          bool
 	keepRunning                     bool
+	restart                         bool
+	resultFile                      string
 	logFile                         string
 	jsonOut                         bool
 	extra                           multiFlag
@@ -161,6 +163,8 @@ func parseInstallFlags(args []string) (installFlags, error) {
 	fs.StringVar(&f.taskName, "update-task-name", "", "更新任务名覆盖（测试）")
 	fs.BoolVar(&f.noSelf, "no-self", false, "不把自身装为 Uninstall.exe")
 	fs.BoolVar(&f.keepRunning, "keep-running", false, "不自动关闭运行中的研伴（测试）")
+	fs.BoolVar(&f.restart, "restart", false, "装完自动重启研伴（差分更新用）")
+	fs.StringVar(&f.resultFile, "result-file", "", "更新结果 JSON 路径（差分更新用）")
 	fs.StringVar(&f.logFile, "log-file", "", "安装日志路径（空则 %TEMP%\\yanban-install.log）")
 	fs.BoolVar(&f.jsonOut, "json", false, "JSON 输出")
 	fs.Var(&f.extra, "extra-file", "额外程序文件 src=相对路径，可重复")
@@ -278,12 +282,29 @@ func cmdInstall(args []string) (code int) {
 	}()
 	inst := NewInstaller()
 	inst.Logf = logger.logf
+	prev := ClassifyTarget(o.Target).ExistingVersion
 	res, err := inst.Install(o)
 	if err != nil {
 		logger.fail(err)
+		if f.resultFile != "" {
+			writeSilentResult(f.resultFile, UpdateResult{Status: "failed", Version: o.Version, Previous: prev,
+				Reason: "更新没装上，旧版本已保留：" + err.Error(), At: timeNowRFC3339()})
+		}
+		if f.restart && prev != "" {
+			_ = platformLaunchApp(filepath.Join(o.Target, MainExe))
+		}
 		fmt.Fprintln(os.Stderr, "安装未完成："+err.Error())
 		fmt.Fprintln(os.Stderr, "日志："+logger.path)
 		return exitFor(err)
+	}
+	if f.resultFile != "" {
+		writeSilentResult(f.resultFile, UpdateResult{Status: "ok", Version: o.Version, Previous: prev,
+			Reason: fmt.Sprintf("已从 %s 更新到 %s，项目和设置已保留", prev, o.Version), At: timeNowRFC3339()})
+	}
+	if f.restart {
+		if err := platformLaunchApp(filepath.Join(o.Target, MainExe)); err != nil {
+			logger.logf("警告：自动重启失败：%v", err)
+		}
 	}
 	logger.clearSummary()
 	emit(f.jsonOut, res, func() {

@@ -1,4 +1,4 @@
-﻿; 研伴图形安装向导（NSIS）
+; 研伴图形安装向导（NSIS）
 ; 选型：NSIS 为当前最流行 Windows 安装器（WinGet 目录统计 25.3% 第一，
 ; electron-builder/Tauri/cc-haha 均用 NSIS 多用户选择页）。
 ; 向导只负责界面，安装逻辑复用已验收的 Go 安装核心（覆盖升级判定、
@@ -17,7 +17,7 @@
 
 Unicode True
 !ifndef VERSION
-  !define VERSION "1.3.18"
+  !define VERSION "1.3.21"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "yanban-desktop.exe"
@@ -38,8 +38,19 @@ Unicode True
 Name "研伴 ${VERSION}"
 OutFile "${OUTFILE}"
 BrandingText "研伴"
-SetCompressor /SOLID lzma
-SetCompressorDictSize 64
+; 文件版本信息/发布者（安全中心/SmartScreen 减少匿名程序嫌疑）
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "CompanyName" "研伴 Yanban"
+VIAddVersionKey "FileDescription" "研伴 Yanban 安装程序"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "InternalName" "yanban-setup"
+VIAddVersionKey "LegalCopyright" "Copyright 2026 Chen Yang"
+VIAddVersionKey "OriginalFilename" "yanban-${VERSION}-setup.exe"
+VIAddVersionKey "ProductName" "研伴 Yanban"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+; 非 solid LZMA：solid 在构建机 makensis 崩溃（Bus error），非 solid 体积接近
+SetCompressor lzma
+SetCompressorDictSize 16
 
 ; 多用户：所有用户默认在上（cc-haha 同款选择页），仅为我不弹管理员确认
 !define MULTIUSER_EXECUTIONLEVEL Highest
@@ -49,6 +60,7 @@ SetCompressorDictSize 64
 !include "MultiUser.nsh"
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 
 ; 取消确认弹窗
 !define MUI_ABORTWARNING
@@ -64,6 +76,11 @@ Var ScopeArg
 Var ExitCode
 Var Reason
 Var LogPath
+Var SilentUpdate
+Var SilentTarget
+Var SilentScope
+Var SilentRestart
+Var SilentResult
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MULTIUSER_PAGE_INSTALLMODE
@@ -76,8 +93,38 @@ Var LogPath
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
 Function .onInit
-  !insertmacro MULTIUSER_INIT
   StrCpy $LogPath "$TEMP\yanban-install.log"
+  ; 在线升级静默模式：应用下载校验后以 --silent-update 启动本 setup，
+  ; 不出向导、无黑框，转发安装核心覆盖原目录并自动重启。
+  ${GetParameters} $0
+  ${GetOptions} $0 "--silent-update" $1
+  IfErrors gui_init
+  StrCpy $SilentUpdate "1"
+  ${GetOptions} $0 "--target" $SilentTarget
+  ${GetOptions} $0 "--scope" $SilentScope
+  ${GetOptions} $0 "--result-file" $SilentResult
+  ${GetOptions} $0 "--restart" $1
+  IfErrors +2
+  StrCpy $SilentRestart "1"
+  SetSilent silent
+  Return
+  gui_init:
+  !insertmacro MULTIUSER_INIT
+FunctionEnd
+
+; 静默更新结果文件（与应用 update-result.json 同构）
+Function WriteSilentResult
+  ${If} $SilentResult == ""
+    Return
+  ${EndIf}
+  FileOpen $0 $SilentResult w
+  ${If} $ExitCode == 0
+    FileWrite $0 '{"status":"ok","version":"${VERSION}","reason":"已更新到 ${VERSION}，项目和设置已保留"}'
+  ${Else}
+    Call ReadReason
+    FileWrite $0 '{"status":"failed","version":"${VERSION}","reason":"更新没装上，旧版本已保留"}'
+  ${EndIf}
+  FileClose $0
 FunctionEnd
 
 ; 读取核心写的人话失败摘要（若有）到 $Reason
@@ -93,6 +140,28 @@ Function ReadReason
 FunctionEnd
 
 Section "研伴" SecMain
+  ; 主程序+核心只释放一次，静默/GUI 共用（同源重复 File 会让 makensis 崩）
+  SetOutPath "$PLUGINSDIR"
+  ClearErrors
+  File /oname=yanban-desktop.exe "${PAYLOAD}"
+  File /oname=yanban-installer.exe "${CORE}"
+  ${If} $SilentUpdate == "1"
+    Delete "$TEMP\yanban-install-error.txt"
+    SetDetailsPrint none
+    ${If} $SilentScope == "all-users"
+      ExecWait '"$PLUGINSDIR\yanban-installer.exe" install --payload "$PLUGINSDIR\yanban-desktop.exe" --version ${VERSION} --scope $SilentScope --target "$SilentTarget" --register-update-task --log-file "$LogPath"' $ExitCode
+    ${Else}
+      ExecWait '"$PLUGINSDIR\yanban-installer.exe" install --payload "$PLUGINSDIR\yanban-desktop.exe" --version ${VERSION} --scope current-user --target "$SilentTarget" --log-file "$LogPath"' $ExitCode
+    ${EndIf}
+    IfErrors 0 +2
+    StrCpy $ExitCode 1
+    Call WriteSilentResult
+    ${If} $SilentRestart == "1"
+      Exec '"$SilentTarget\yanban-desktop.exe"'
+    ${EndIf}
+    SetErrorLevel $ExitCode
+    Return
+  ${EndIf}
   ${If} $MultiUser.InstallMode == "AllUsers"
     StrCpy $ScopeArg "all-users"
   ${Else}
@@ -105,10 +174,6 @@ Section "研伴" SecMain
   DetailPrint "安装日志：$LogPath"
 
   DoInstall:
-  SetOutPath "$PLUGINSDIR"
-  ClearErrors
-  File /oname=yanban-desktop.exe "${PAYLOAD}"
-  File /oname=yanban-installer.exe "${CORE}"
   IfErrors extract_failed
   IfFileExists "$PLUGINSDIR\yanban-installer.exe" core_ready
   Goto extract_failed

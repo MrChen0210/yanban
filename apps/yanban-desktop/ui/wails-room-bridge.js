@@ -288,10 +288,9 @@
   document.documentElement.dataset.yanbanRoomBridge = 'ready';
 })();
 
-// 助理账号隔离导入 + 本地 MCP 卡片：注入助理设置页（急停卡下方）。
-// 网页账号只走官方登录页的隔离窗口（独立进程+独立目录，只登自己号，
-// 不导入 Cookie/成品号，凭据只存本机不云同步）；API 直聊走官方兼容
-// 接口，Key 本机加密保存。Muse 主路线仍是远程 MCP 连接器。
+// 助理导入对话 + 本地 MCP 卡片：注入助理设置页（急停卡下方）。
+// 主人定：不显示助理原本窗口。API 直聊走官方兼容接口，Key 本机加密
+// 保存不云同步；协作群聊四模式在协作窗口。Muse 主路线是远程 MCP。
 (() => {
   'use strict';
   if (window.__TAURI__ || new URLSearchParams(location.search).get('runtime') !== 'wails') return;
@@ -317,14 +316,13 @@
         for (const p of data.platforms) sel.add(new Option(p.label, p.id));
       }
       if (!data.accounts.length) {
-        list.innerHTML = '<div class="asst-note">还没有导入账号。选平台、起个名字即可导入；网页登录在隔离窗口里完成，只登自己的号。</div>';
+        list.innerHTML = '<div class="asst-note">还没有导入助理。选平台、起个名字，填官方 API 即可在研伴里直接对话；也可在协作群聊里一起派活。</div>';
         return;
       }
       list.innerHTML = data.accounts.map((a) =>
         '<div class="asst-status"><b>' + esc(a.name) + '</b> · ' + esc(a.platform) +
         (a.has_key ? ' · API 直聊已配置（' + esc(a.model) + '）' : ' · 未配置 API 直聊') +
-        '<br><button class="wb-btn-outline btn btn-secondary" data-acct-open="' + esc(a.id) + '">隔离窗口登录/对话</button> ' +
-        '<button class="wb-btn-outline btn btn-secondary" data-acct-chat="' + esc(a.id) + '" data-acct-name="' + esc(a.name) + '">API 直聊</button> ' +
+        '<br>' + '<button class="wb-btn-outline btn btn-secondary" data-acct-chat="' + esc(a.id) + '" data-acct-name="' + esc(a.name) + '">API 直聊</button> ' +
         '<button class="wb-btn-outline btn btn-secondary" data-acct-remove="' + esc(a.id) + '">删除账号</button></div>'
       ).join('');
     } catch (e) {
@@ -353,8 +351,8 @@
     card.className = 'wb-card';
     card.id = 'asstAccountsCard';
     card.innerHTML =
-      '<div class="wb-row"><div><div class="wb-label">助理账号导入（隔离）</div>' +
-      '<div class="wb-desc">把 Muse / Dot / 小豆等自己的账号导入研伴：每个账号独立隔离窗口、独立登录态，互不串号；只在官方页面登录，不导入 Cookie、不使用成品号，凭据只存本机、不云同步。Muse 主路线仍是上方远程 MCP 连接器；这里是研伴内直接对话的补充。</div></div></div>' +
+      '<div class="wb-row"><div><div class="wb-label">助理导入对话</div>' +
+      '<div class="wb-desc">把 Muse / Dot / 小豆等助理导入研伴直接对话，不显示各助理原本窗口：API 直聊走官方兼容接口，Key 只存本机加密文件、不云同步；Muse 主路线是上方远程 MCP 连接器，导入后在协作群聊四模式里一起干活。</div></div></div>' +
       '<div id="acctList"></div>' +
       '<div class="asst-tools"><label>平台<select id="acctPlatform"></select></label>' +
       '<label>账号名称<input id="acctName" maxlength="48" placeholder="例如：我的 Muse"></label></div>' +
@@ -389,14 +387,11 @@
             key: card.querySelector('#acctKey').value,
           });
           card.querySelector('#acctKey').value = '';
-          note.textContent = '已导入「' + name + '」，点「隔离窗口登录/对话」在官方页面登录。';
+          note.textContent = '已导入「' + name + '」，点「API 直聊」直接对话，或去协作群聊派活。';
           await renderAccounts(card);
-        } else if (event.target.dataset.acctOpen) {
-          const out = await accounts({ action: 'open', id: event.target.dataset.acctOpen });
-          note.textContent = out.note || '已打开隔离窗口';
         } else if (event.target.dataset.acctRemove) {
           await accounts({ action: 'remove', id: event.target.dataset.acctRemove });
-          note.textContent = '已删除账号及其本机登录态与 Key';
+          note.textContent = '已删除助理及其本机 Key';
           await renderAccounts(card);
         } else if (event.target.dataset.acctChat) {
           const box = card.querySelector('#acctChatBox');

@@ -243,3 +243,21 @@ func TestWhatsNewOnlyOnceAfterUpgrade(t *testing.T) {
 		t.Fatal("同版本关闭后不得再弹")
 	}
 }
+
+func TestDeltaManifestValidation(t *testing.T) {
+	m := testManifest("1.3.21", "https://github.com/MrChen0210/yanban/releases/download/v1.3.21/yanban-1.3.21-setup.exe", 8000000, strings.Repeat("a", 64))
+	m.Windows.Delta = &onlineDelta{
+		FromVersion: "1.3.20", BaseSHA256: strings.Repeat("b", 64),
+		Name: "yanban-1.3.20-to-1.3.21.delta",
+		URL:  "https://github.com/MrChen0210/yanban/releases/download/v1.3.21/yanban-1.3.20-to-1.3.21.delta",
+		Size: 900000, SHA256: strings.Repeat("c", 64),
+		TargetSize: 23000000, TargetSHA256: strings.Repeat("d", 64),
+	}
+	if err := validateOnlineManifest(m, false); err != nil {
+		t.Fatal(err)
+	}
+	m.Windows.Delta.URL = "https://evil.example.com/yanban-1.3.20-to-1.3.21.delta"
+	if err := validateOnlineManifest(m, false); err == nil {
+		t.Fatal("evil delta url accepted")
+	}
+}

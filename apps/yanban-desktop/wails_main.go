@@ -19,30 +19,6 @@ var frontend embed.FS
 var appIcon []byte
 
 func main() {
-	// 助理账号隔离窗口：独立进程 + 独立 WebView2 目录，只打开官方站点，
-	// 登录态与主窗口、其他账号互不相通。
-	if accountURL := os.Getenv("YANBAN_ACCOUNT_URL"); accountURL != "" {
-		profile := os.Getenv("YANBAN_ACCOUNT_PROFILE")
-		name := os.Getenv("YANBAN_ACCOUNT_NAME")
-		if name == "" {
-			name = "助理账号"
-		}
-		if profile != "" {
-			_ = os.MkdirAll(profile, 0700)
-		}
-		app := application.New(application.Options{
-			Name: "Yanban", Icon: appIcon,
-			Windows: application.WindowsOptions{WebviewUserDataPath: profile},
-		})
-		win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Title: name + " · 研伴隔离窗口", URL: accountURL, Width: 1100, Height: 780,
-		})
-		applyWindowIcon(win)
-		if err := app.Run(); err != nil {
-			log.Fatal(err)
-		}
-		return
-	}
 	ui, err := fs.Sub(frontend, "ui")
 	if err != nil {
 		log.Fatal(err)

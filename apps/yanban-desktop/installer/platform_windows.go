@@ -357,15 +357,31 @@ func platformNotify(title, text string) {
 	platformMessageBox(title, text, mbOK|mbIconInfo|mbSetForeground)
 }
 
-// platformQueueSelfRemoval 运行中的 Uninstall.exe 退出后自删（同旧版做法）。
+// platformQueueSelfRemoval 运行中的 Uninstall.exe 自身删除排队。
+// 1.3.21 改：不再 spawn 隐藏 PowerShell 轮询删文件（安全中心启发式典型
+// 触发面：未签名程序+隐藏脚本+自删）。改用系统标准 MoveFileEx
+// MOVEFILE_DELAY_UNTIL_REBOOT，下次重启时由系统删除；目录同法排队
+// （重启时若目录已空则一并删）。无子进程、无隐藏窗口、无脚本。
+var moveFileExW = kernel32.NewProc("MoveFileExW")
+
 func platformQueueSelfRemoval(path string) error {
-	dir := filepath.Dir(path)
-	script := fmt.Sprintf(
-		"$end=[DateTime]::UtcNow.AddSeconds(90);$f=%s;while([DateTime]::UtcNow -lt $end){try{[IO.File]::Delete($f);break}catch{Start-Sleep -Milliseconds 250}};try{[IO.Directory]::Delete(%s,$false)}catch{}",
-		psQuote(path), psQuote(dir))
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW：全程无黑框
-	return cmd.Start()
+	const movefileDelayUntilReboot = 0x4
+	queue := func(target string) error {
+		p, err := syscall.UTF16PtrFromString(target)
+		if err != nil {
+			return err
+		}
+		r, _, e := moveFileExW.Call(uintptr(unsafe.Pointer(p)), 0, movefileDelayUntilReboot)
+		if r == 0 {
+			return e
+		}
+		return nil
+	}
+	if err := queue(path); err != nil {
+		return err
+	}
+	_ = queue(filepath.Dir(path)) // 目录非空则重启时保留，不强删
+	return nil
 }
 
 // ---- 关闭目标目录里运行中的研伴（覆盖升级/卸载前）----
