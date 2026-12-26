@@ -21,7 +21,6 @@
     { id: 'xiaodou', name: '小豆' },
     { id: 'custom', name: '自定义助理（MCP）' },
   ];
-  const PERM_KEYS = ['view', 'dispatch', 'model', 'tools', 'library', 'schedule'];
   const TOOLS = ['pair', 'status', 'list_windows', 'new_window', 'send_instruction',
     'read_result', 'wait_complete', 'collab_message_send', 'collab_message_list',
     'collab_status', 'list_actions', 'action'];
@@ -105,8 +104,6 @@
       }
     }
     const first = assistants.find((a) => a.connected);
-    const permissions = {};
-    for (const key of PERM_KEYS) permissions[key] = { enabled: true };
     const gateBtn = document.getElementById('asstGateBtn');
     if (gateBtn) gateBtn.textContent = view.stopped ? '恢复全部助理' : '急停全部助理';
     const gateNote = document.getElementById('asstGateNote');
@@ -116,7 +113,6 @@
       assistants,
       active_id: first ? first.id : null,
       any_connected: !!first,
-      permissions,
       collaboration: {
         active: view.bound.length ? view.bound.map((m) => m.name).join('、') + '（同时生效）' : '无',
         members: view.bound.map((m) => m.name),
@@ -142,7 +138,7 @@
     const instruction = [
       '助理名称：' + name,
       '远程 MCP URL（专属连接地址，请勿外传）：' + out.url,
-      '把 URL 加到连接器的远程 MCP 服务器，认证方式选 No authentication（无需认证）；',
+      '先由我把 URL 添加为连接器，不要只把提示词粘进聊天让助理自己联网调用（云端出站会被拦截 403）；Dot/ChatGPT 在网页版 chatgpt.com/plugins 点 + 选 Add custom MCP server，粘贴 URL，认证选 No authentication（无需认证），创建后启用，手机 App 不能添加；',
       '再调用 pair，assistant 填「' + name + '」，confirm 设为 true；',
       '等我在研伴界面点「允许连接」后，再次调用 pair 完成配对。',
     ].join('\n');
@@ -258,16 +254,6 @@
     async assistant_activate() {
       throw new Error('当前版本已连接的助理同时生效，不需要切换；如需收回某位助理的权限，请撤销它的连接');
     },
-    async assistant_permissions_set() {
-      // 开关还没有后端执法，拨动后把视觉状态拨回去，不装假生效。
-      setTimeout(() => {
-        document.querySelectorAll('[data-asst-perm]').forEach((sw) => {
-          sw.classList.add('on');
-          sw.setAttribute('aria-checked', 'true');
-        });
-      }, 0);
-      throw new Error('接口权限开关尚未实现：已连接助理可调用全部 12 个工具；如需收回权限，请撤销连接');
-    },
     async profile_avatar_data() { return ''; },
     async attachment_add() {
       throw new Error('协作附件尚未迁移到 Go 版，请把内容粘贴到消息里发送');
@@ -290,6 +276,14 @@
     },
     async cli_install(args) { return cliAction('install', args); },
     async cli_login(args) { return cliAction('login', args); },
+    async cli_login_status(args) {
+      const reply = await fetch('/migration/cli/login/status?id=' + encodeURIComponent((args && args.id) || ''), { cache: 'no-store' });
+      const data = await reply.json().catch(() => ({}));
+      if (!reply.ok) throw new Error(data.message || '登录状态读取失败');
+      return data;
+    },
+    async cli_login_input(args) { return cliAction('login/input', { kind: args && args.id, text: args && args.text }); },
+    async cli_login_cancel(args) { return cliAction('login/cancel', { kind: args && args.id }); },
     async magpie_detect() {
       return { found: false, message: '本机 Magpie 检测尚未迁移到 Go 版' };
     },
@@ -298,7 +292,7 @@
   async function cliAction(action, args) {
     const reply = await fetch('/migration/cli/' + action, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: (args && args.kind) || '' }),
+      body: JSON.stringify({ id: (args && args.kind) || '', text: (args && args.text) || '' }),
     });
     const data = await reply.json().catch(() => ({}));
     if (!reply.ok) throw new Error(data.message || '操作失败，请重试');
@@ -334,13 +328,11 @@
   document.documentElement.dataset.yanbanRoomBridge = 'ready';
 })();
 
-// 助理导入对话 + 本地 MCP 卡片：注入助理设置页（急停卡下方）。
-// 主人定：不显示助理原本窗口。API 直聊走官方兼容接口，Key 本机加密
-// 保存不云同步；协作群聊四模式在协作窗口。Muse 主路线是远程 MCP。
+// 本地 MCP 卡片：注入助理设置页（急停卡下方）。
+// 主人定（2026-12-26）：助理导入对话已删；接口权限开关已删。
 (() => {
   'use strict';
   if (window.__TAURI__ || new URLSearchParams(location.search).get('runtime') !== 'wails') return;
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   async function post(path, body) {
     const reply = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), cache: 'no-store' });
     const text = await reply.text();
@@ -349,40 +341,14 @@
     if (!reply.ok) throw new Error((data && data.error) || text || ('HTTP ' + reply.status));
     return data;
   }
-  const accounts = (body) => post('/migration/assistant-accounts', body);
   const localMCP = (body) => post('/migration/local-mcp', body);
-  let chatHistory = [];
-
-  async function renderAccounts(card) {
-    const list = card.querySelector('#acctList');
-    try {
-      const data = await accounts({ action: 'list' });
-      const sel = card.querySelector('#acctPlatform');
-      if (sel && !sel.options.length) {
-        for (const p of data.platforms) sel.add(new Option(p.label, p.id));
-      }
-      if (!data.accounts.length) {
-        list.innerHTML = '<div class="asst-note">还没有导入助理。选平台、起个名字，填官方 API 即可在研伴里直接对话；也可在协作群聊里一起派活。</div>';
-        return;
-      }
-      list.innerHTML = data.accounts.map((a) =>
-        '<div class="asst-status"><b>' + esc(a.name) + '</b> · ' + esc(a.platform) +
-        (a.has_key ? ' · API 直聊已配置（' + esc(a.model) + '）' : ' · 未配置 API 直聊') +
-        '<br>' + '<button class="wb-btn-outline btn btn-secondary" data-acct-chat="' + esc(a.id) + '" data-acct-name="' + esc(a.name) + '">API 直聊</button> ' +
-        '<button class="wb-btn-outline btn btn-secondary" data-acct-remove="' + esc(a.id) + '">删除账号</button></div>'
-      ).join('');
-    } catch (e) {
-      list.innerHTML = '<div class="asst-note">账号列表读取失败：' + esc(e.message) + '</div>';
-    }
-  }
 
   async function renderLocalMCP(card) {
     const note = card.querySelector('#localMcpNote');
     try {
       const s = await localMCP({ action: 'status' });
-      card.querySelector('#localMcpTier').value = s.tier;
       note.textContent = s.enabled
-        ? '已开启：http://127.0.0.1:' + s.port + '/mcp · ' + (s.tier === 'dispatch' ? '派活档' : '只读档') + '。token 只在开启/重置时显示一次。'
+        ? '已开启：http://127.0.0.1:' + s.port + '/mcp。token 只在开启/重置时显示一次。'
         : '未开启。本机 Agent（Claude Code / Codex 等）可经它调用研伴小房间与共享记忆；只听 127.0.0.1，不含任何平台凭据。';
       card.querySelector('#localMcpToggle').textContent = s.enabled ? '关闭本地 MCP' : '开启本地 MCP';
     } catch (e) {
@@ -392,91 +358,37 @@
 
   function inject() {
     const gate = document.getElementById('asstGateCard');
-    if (!gate || document.getElementById('asstAccountsCard')) return;
+    if (!gate || document.getElementById('localMcpCard')) return;
     const card = document.createElement('div');
     card.className = 'wb-card';
-    card.id = 'asstAccountsCard';
+    card.id = 'localMcpCard';
     card.innerHTML =
-      '<div class="wb-row"><div><div class="wb-label">助理导入对话</div>' +
-      '<div class="wb-desc">把 Muse / Dot / 小豆等助理导入研伴直接对话，不显示各助理原本窗口：API 直聊走官方兼容接口，Key 只存本机加密文件、不云同步；Muse 主路线是上方远程 MCP 连接器，导入后在协作群聊四模式里一起干活。</div></div></div>' +
-      '<div id="acctList"></div>' +
-      '<div class="asst-tools"><label>平台<select id="acctPlatform"></select></label>' +
-      '<label>账号名称<input id="acctName" maxlength="48" placeholder="例如：我的 Muse"></label></div>' +
-      '<div class="asst-tools"><label>API 接口地址（可选）<input id="acctEndpoint" placeholder="https://…/v1/chat/completions"></label>' +
-      '<label>模型名<input id="acctModel" placeholder="模型 ID"></label>' +
-      '<label>API Key<input id="acctKey" type="password" autocomplete="off" placeholder="只存本机加密文件"></label></div>' +
-      '<button class="asst-btn-primary btn btn-primary" id="acctAdd">导入账号</button> ' +
-      '<span class="asst-note" id="acctNote"></span>' +
-      '<div id="acctChatBox" hidden><div class="wb-label" id="acctChatTitle"></div>' +
-      '<div id="acctChatLog" style="white-space:pre-wrap;max-height:240px;overflow:auto"></div>' +
-      '<textarea id="acctChatInput" rows="2" style="width:100%" placeholder="直接和该账号对话（发送前强制脱敏）"></textarea>' +
-      '<button class="asst-btn-primary btn btn-primary" id="acctChatSend">发送</button></div>' +
       '<div class="wb-row"><div><div class="wb-label">本地 MCP（本机 Agent 接入）</div>' +
-      '<div class="wb-desc">默认关闭。开启后本机 Agent 可调用研伴状态、小房间与共享记忆；只读档不能派活/写入，派活档才可以。急停同样管它。</div></div>' +
-      '<label>权限档位<select id="localMcpTier"><option value="read">只读</option><option value="dispatch">派活</option></select></label> ' +
+      '<div class="wb-desc">默认关闭。开启后本机 Agent 可调用研伴状态、小房间、共享记忆与浏览器 Space，急停同样管它。</div></div>' +
       '<button class="wb-btn-outline btn btn-secondary" id="localMcpToggle">开启本地 MCP</button></div>' +
       '<div class="asst-note" id="localMcpNote"></div>' +
       '<input id="localMcpConfig" hidden readonly style="width:100%" aria-label="本地 MCP 配置">';
     gate.after(card);
-    renderAccounts(card);
     renderLocalMCP(card);
 
     card.addEventListener('click', async (event) => {
-      const note = card.querySelector('#acctNote');
+      if (event.target.id !== 'localMcpToggle') return;
+      const note = card.querySelector('#localMcpNote');
       try {
-        if (event.target.id === 'acctAdd') {
-          const name = card.querySelector('#acctName').value.trim();
-          await accounts({
-            action: 'add', platform: card.querySelector('#acctPlatform').value, name,
-            endpoint: card.querySelector('#acctEndpoint').value.trim(),
-            model: card.querySelector('#acctModel').value.trim(),
-            key: card.querySelector('#acctKey').value,
-          });
-          card.querySelector('#acctKey').value = '';
-          note.textContent = '已导入「' + name + '」，点「API 直聊」直接对话，或去协作群聊派活。';
-          await renderAccounts(card);
-        } else if (event.target.dataset.acctRemove) {
-          await accounts({ action: 'remove', id: event.target.dataset.acctRemove });
-          note.textContent = '已删除助理及其本机 Key';
-          await renderAccounts(card);
-        } else if (event.target.dataset.acctChat) {
-          const box = card.querySelector('#acctChatBox');
-          box.hidden = false;
-          box.dataset.accountId = event.target.dataset.acctChat;
-          card.querySelector('#acctChatTitle').textContent = '与「' + event.target.dataset.acctName + '」直接对话';
-          chatHistory = [];
-          card.querySelector('#acctChatLog').textContent = '';
-          card.querySelector('#acctChatInput').focus();
-        } else if (event.target.id === 'acctChatSend') {
-          const box = card.querySelector('#acctChatBox');
-          const input = card.querySelector('#acctChatInput');
-          const text = input.value.trim();
-          if (!text) return;
-          const log = card.querySelector('#acctChatLog');
-          log.textContent += '\n你：' + text + '\n助理：…';
-          input.value = '';
-          const out = await accounts({ action: 'chat', id: box.dataset.accountId, text, history: chatHistory });
-          chatHistory.push({ role: 'user', content: text }, { role: 'assistant', content: out.reply });
-          log.textContent = log.textContent.replace(/助理：…$/, '助理：' + out.reply);
-        } else if (event.target.id === 'localMcpToggle') {
-          const s = await localMCP({ action: 'status' });
-          if (s.enabled) {
-            await localMCP({ action: 'disable' });
-          } else {
-            const out = await localMCP({ action: 'enable', tier: card.querySelector('#localMcpTier').value });
-            const cfg = card.querySelector('#localMcpConfig');
-            cfg.hidden = false;
-            cfg.value = JSON.stringify({ mcpServers: { yanban: { type: 'http', url: out.url, headers: { Authorization: 'Bearer ' + out.token } } } });
-            cfg.select();
-          }
-          await renderLocalMCP(card);
+        const s = await localMCP({ action: 'status' });
+        if (s.enabled) {
+          await localMCP({ action: 'disable' });
+        } else {
+          const out = await localMCP({ action: 'enable' });
+          const cfg = card.querySelector('#localMcpConfig');
+          cfg.hidden = false;
+          cfg.value = JSON.stringify({ mcpServers: { yanban: { type: 'http', url: out.url, headers: { Authorization: 'Bearer ' + out.token } } } });
+          cfg.select();
         }
+        await renderLocalMCP(card);
       } catch (e) {
         note.textContent = String(e && e.message || e);
       }
-    });
-    card.querySelector('#localMcpTier').addEventListener('change', async (event) => {
-      try { await localMCP({ action: 'tier', tier: event.target.value }); await renderLocalMCP(card); } catch (e) { /* note shows on next render */ }
     });
   }
   new MutationObserver(inject).observe(document.documentElement, { childList: true, subtree: true });

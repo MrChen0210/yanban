@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -190,6 +191,12 @@ func TestVoiceReadyChainsUseRunnerAndVerifyOutput(t *testing.T) {
 	for _, spec := range voiceSingingFiles {
 		writeSizedFile(t, filepath.Join(root, filepath.FromSlash(spec.Rel)), spec.MinBytes+1)
 	}
+	// 运行时标记（真机是 venv 里的 python.exe，假 runner 不执行它）。
+	pyRel := filepath.Join("venv", "bin", "python")
+	if runtime.GOOS == "windows" {
+		pyRel = filepath.Join("venv", "Scripts", "python.exe")
+	}
+	writeSizedFile(t, filepath.Join(root, pyRel), 4096)
 	runner := &fakeVoiceRunner{}
 	s := newVoiceService(root, runner)
 	st := s.Status()

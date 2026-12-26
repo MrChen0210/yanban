@@ -19,6 +19,9 @@ var frontend embed.FS
 var appIcon []byte
 
 func main() {
+	if !acquireSingleInstance() {
+		return // 已有研伴在运行，唤起旧窗口即可
+	}
 	ui, err := fs.Sub(frontend, "ui")
 	if err != nil {
 		log.Fatal(err)
@@ -31,6 +34,7 @@ func main() {
 		}
 		dir = filepath.Join(dir, "cn.yanban.app")
 	}
+	cliStateDir = dir
 	store := &preferences{path: filepath.Join(dir, "preferences.json")}
 	onboarding := &onboardingStore{path: filepath.Join(dir, "onboarding.json")}
 	projectStore := &projects{path: filepath.Join(dir, "projects.json")}
@@ -63,7 +67,6 @@ func main() {
 	updater := newOnlineUpdater(dir)
 	trayCtl := newTrayController(store)
 	voice := newVoiceService(filepath.Join(dir, "voice-dafeiyu"), nil)
-	accounts := &assistantAccounts{prefs: store, dir: dir}
 	browserSvc := newBrowserService(dir)
 	localMCPServer := &localMCP{dir: dir, room: room, pairing: pairing, browser: browserSvc}
 	localMCPServer.resumeOnBoot()
@@ -89,7 +92,7 @@ func main() {
 		if pairing != nil {
 			next = pairing.desktopPair(pairing.tasks.desktop(next))
 		}
-		return browserSvc.middleware(localMCPServer.desktop(accounts.middleware(onboarding.middleware(room.desktop(magpiePreview(store.middleware(projectStore.middleware(provider.middleware(chat.middleware(next))))))))))
+		return browserSvc.middleware(localMCPServer.desktop(onboarding.middleware(room.desktop(magpiePreview(store.middleware(projectStore.middleware(provider.middleware(chat.middleware(next)))))))))
 	}}})
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "研伴", URL: "/index.html?runtime=wails", Width: 1000, Height: 700})
 	applyWindowIcon(win)

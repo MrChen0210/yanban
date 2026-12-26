@@ -74,13 +74,6 @@
     if (input && logged && document.activeElement !== input) input.value = view.nickname || '';
   }
 
-  function qrStatus(text, kind) {
-    const node = $('#loginQrStatus');
-    if (!node) return;
-    node.textContent = text;
-    node.className = 'login-qr-status' + (kind ? ' ' + kind : '');
-  }
-
   function stopQrPolling() {
     qrGeneration += 1;
     if (qrTimer) { clearTimeout(qrTimer); qrTimer = null; }
@@ -91,82 +84,33 @@
     return !!(overlay && overlay.classList.contains('open'));
   }
 
-  async function startQr() {
-    const generation = ++qrGeneration;
-    qrStatus('正在向云端申请登录二维码…');
-    let view;
-    try {
-      view = await auth('start');
-    } catch (error) {
-      if (generation === qrGeneration && loginOverlayOpen()) {
-        qrStatus(String(error.message || error) + '。点二维码重试，或先关闭跳过。', 'error');
-      }
-      return;
-    }
-    if (generation !== qrGeneration || !loginOverlayOpen()) return;
-    renderQr(view, generation);
-  }
-
-  function renderQr(view, generation) {
-    const box = $('#loginQr');
-    if (view.state === 'pending' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(view.image || '')) {
-      if (box) box.innerHTML = '<img src="' + view.image + '" alt="微信扫码登录二维码">';
-      qrStatus('打开微信扫一扫，进入「研伴AI助手」小程序确认登录');
-      qrTimer = setTimeout(() => pollQr(generation), 1400);
-    } else if (view.state === 'confirmed') {
-      onLoggedIn(view);
-    } else if (view.state === 'unconfigured') {
-      qrStatus('微信登录还没开通：登录服务未配置。可先关闭跳过。', 'error');
-    } else {
-      qrStatus('二维码已过期，点二维码刷新后重扫', 'error');
-      if (box) box.innerHTML = '';
-    }
-  }
-
-  async function pollQr(generation) {
-    if (generation !== qrGeneration || !loginOverlayOpen()) return;
-    let view;
-    try {
-      view = await auth('poll');
-    } catch (error) {
-      if (generation === qrGeneration && loginOverlayOpen()) {
-        qrStatus('暂时连不上登录服务，正在重试…', 'error');
-        qrTimer = setTimeout(() => pollQr(generation), 2500);
-      }
-      return;
-    }
-    if (generation !== qrGeneration || !loginOverlayOpen()) return;
-    renderQr(view, generation);
-  }
-
   /* 登录成功：标记引导、同步侧栏；资料不全就地设头像昵称，
      齐全（或跳过）后进入连接助理段。 */
   function onLoggedIn(view) {
     stopQrPolling();
     renderSidebar(view);
     post('mark', 'login').catch(() => {});
-    const box = $('#loginQr');
-    if (box && view.avatar) box.innerHTML = '<img src="' + view.avatar + '" alt="头像">';
     if (view.needs_profile) {
       showProfileSetup(view);
       return;
     }
-    qrStatus('已登录：' + (view.nickname || view.account || '') +
-      (view.persisted ? '' : '（本机没能保存登录，重启后需重新登录）'), 'ok');
+    if (typeof window.toast === 'function') {
+      window.toast('已连接' + (view.nickname || view.account ? ' · ' + (view.nickname || view.account) : '') +
+        (view.persisted ? '' : '（本机没能保存登录，重启后需重新登录）'));
+    }
     setTimeout(() => {
       if (loginOverlayOpen() && typeof window.closeLoginAndGuide === 'function') window.closeLoginAndGuide();
     }, 900);
   }
 
   function showProfileSetup(view) {
-    const right = $('.login-right');
+    const right = $('.login-left');
     if (!right) return;
-    qrStatus('登录成功。设一下头像和昵称，桌面与小程序共用同一份资料。', 'ok');
     let form = $('#loginProfileForm');
     if (!form) {
       form = document.createElement('div');
       form.id = 'loginProfileForm';
-      form.style.cssText = 'margin-top:14px;display:grid;gap:10px;justify-items:center;width:100%';
+      form.style.cssText = 'margin-top:14px;display:grid;gap:10px;justify-items:center;width:min(360px,100%)';
       form.innerHTML =
         '<label style="display:flex;align-items:center;gap:10px;cursor:pointer">' +
         '<span id="loginProfileAvatar" style="width:52px;height:52px;border-radius:50%;background:var(--input);display:inline-flex;align-items:center;justify-content:center;overflow:hidden;color:var(--sub)">头像</span>' +
@@ -250,6 +194,21 @@
   async function showLogin() {
     const overlay = $('#loginOverlay');
     if (!overlay) return;
+    // 已微信/账号登录：显示已连接，不重复弹登录框、不出扫码。
+    try {
+      const view = await authState();
+      if (view.state === 'confirmed' && !view.needs_profile) {
+        if (typeof window.toast === 'function') {
+          window.toast('已连接' + (view.nickname || view.account ? ' · ' + (view.nickname || view.account) : '') + '，无需重新登录');
+        }
+        return;
+      }
+      if (view.state === 'confirmed' && view.needs_profile) {
+        overlay.classList.add('open');
+        showProfileSetup(view);
+        return;
+      }
+    } catch (e) { /* 状态读不到就照常开账号密码登录框 */ }
     const settings = $('#settingsOverlay');
     if (settings && settings.classList.contains('open')) {
       if (typeof window.closeSettingsModal === 'function') window.closeSettingsModal();
@@ -263,20 +222,11 @@
     overlay.classList.add('open');
     const account = $('#loginAccount');
     if (account) account.focus();
-    // 已登录就别再出二维码：直接确认/补资料；未登录申请新码轮询。
-    try {
-      const view = await authState();
-      if (!loginOverlayOpen()) return;
-      if (view.state === 'confirmed') { onLoggedIn(view); return; }
-    } catch (e) { /* 状态读不到就走申请二维码，失败会在状态区如实显示 */ }
-    if (loginOverlayOpen()) void startQr();
+    // 小程序扫码入口已隐藏：只走账号密码登录，不申请二维码。
   }
 
   // 点二维码手动刷新（过期/失败后）；关弹窗停轮询，不白烧云端额度。
   document.addEventListener('click', (event) => {
-    if (event.target.closest && event.target.closest('#loginQr') && loginOverlayOpen()) {
-      if (!sessionView || sessionView.state !== 'confirmed') void startQr();
-    }
     if (event.target.closest && event.target.closest('#loginClose')) stopQrPolling();
     // 设置·账号页：头像/登录/退出走同一登录后端。
     const target = event.target.closest ? event.target : null;

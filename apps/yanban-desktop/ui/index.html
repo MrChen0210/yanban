@@ -660,19 +660,17 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
  .plus-sub.align-bottom.plus-sub-conn{width:min(300px,calc(100vw - 32px))}
  .plus-sub::before{left:0;top:-6px;bottom:auto;width:100%;height:6px}
 }
-/* ---------- control row: t3code 模型 / 权限控件（Claude 白色系映射，数值照源码） ---------- */
+/* ---------- control row: t3code 模型控件（Claude 白色系映射，数值照源码） ---------- */
 .control-row{width:100%;margin-top:8px;display:flex;align-items:center;gap:2px;position:relative}
 .control-row .spacer{flex:1}
 .ctrl{height:28px;padding:0 8px;border:1px solid transparent;border-radius:8px;display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;color:var(--icon);background:transparent;transition:none;white-space:nowrap}
 .ctrl:hover,.ctrl.open{background:var(--hover);color:var(--ink)}
 .ctrl:active{transform:none}
 .ctrl:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--ink)}
-.ctrl.perm{padding-left:6px}
 .ctrl .prov-ico{width:16px;height:16px;flex:0 0 16px;display:inline-flex;align-items:center;justify-content:center}
 .ctrl .mlabel{display:inline-flex;align-items:baseline;gap:4px;min-width:0}
 .ctrl .mname{max-width:224px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ctrl .meffort{color:var(--sub);font-weight:400}
-.ctrl .perm-ico{width:16px;height:16px;flex:0 0 16px;display:inline-flex;align-items:center;justify-content:center}
 /* lobehub 原图标 */
 .lobe-ico{display:inline-flex;flex:none;align-items:center;justify-content:center}
 .lobe-ico svg{width:100%;height:100%;display:block}
@@ -684,8 +682,8 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
 .cp-model-ico .ybm-tile{width:22px;height:22px;border-radius:6px;font-size:12px}
 .prov-logo .lobe-ico{width:100%;height:100%}
 .prov-logo.prov-logo-ico{background:transparent;color:var(--ink)}
-/* 玻璃面弹窗（模型 / 权限共用） */
-.mpop,.ppop{position:absolute;right:0;bottom:calc(100% + 4px);background:var(--pop);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:8px;box-shadow:0 16px 40px -18px rgba(0,0,0,.55);z-index:55;color:var(--ink)}
+/* 玻璃面弹窗（模型） */
+.mpop{position:absolute;right:0;bottom:calc(100% + 4px);background:var(--pop);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:8px;box-shadow:0 16px 40px -18px rgba(0,0,0,.55);z-index:55;color:var(--ink)}
 /* 模型弹窗：464 = 左轨 44 + 模型列 252 + 思考列 168（模型列 = 思考列 1.5 倍），上部 346 + 页脚 44 */
 .mpop{width:min(464px,calc(100vw - 24px));height:min(390px,calc(100dvh - 32px));display:none;flex-direction:column;transform-origin:82% 100%;transition:width .15s cubic-bezier(.4,0,.2,1)}
 /* 选中模型没有思考等级时整列不显示，弹窗收窄为左轨 44 + 模型列 252 */
@@ -745,25 +743,6 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
 .speed-seg button svg{flex:0 0 auto}
 .speed-seg button.sel{background:var(--seg-sel);color:var(--ink);font-weight:500}
 .speed-seg button:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--ink)}
-.mfoot-perm{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--sub);padding:4px 6px;border-radius:6px;transition:none;white-space:nowrap}
-.mfoot-perm:hover{background:var(--hover);color:var(--ink)}
-.mfoot-perm:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--ink)}
-.mfoot-perm .fp-ico{width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center}
-.mfoot-perm .fp-chev{width:12px;height:12px;display:inline-flex;align-items:center;justify-content:center}
-/* 权限弹窗：296px，无动画瞬间出现消失 */
-.ppop{width:min(296px,calc(100vw - 24px));padding:4px;display:none;z-index:56;right:auto;left:0}
-.ppop.open{display:block}
-.ppop-inner{display:flex;flex-direction:column;gap:6px;padding:8px 6px}
-.ppop-title{font-size:12px;font-weight:500;color:var(--sub)}
-.pseg{display:flex;background:var(--seg);border-radius:8px;padding:2px}
-.pseg button{flex:1;height:24px;display:inline-flex;align-items:center;justify-content:center;color:var(--sub);border-radius:0;transition:none}
-.pseg button:first-child{border-radius:6px 0 0 6px}
-.pseg button:last-child{border-radius:0 6px 6px 0}
-.pseg button:hover{color:var(--ink)}
-.pseg button.sel{background:var(--seg-sel);color:var(--ink)}
-.pseg button:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--ink)}
-.ppreview .pp-name{font-size:14px;font-weight:500;color:var(--ink)}
-.ppreview .pp-desc{font-size:12px;color:var(--sub);line-height:1.35;min-height:32px;margin-top:2px}
 @media (max-width:560px){
  .ecol{flex-basis:128px}
  .ctrl .mname{max-width:120px}
@@ -794,7 +773,7 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
 .search-item:hover{background:var(--input)}
 .search-empty{padding:18px;text-align:center;color:var(--sub);font-size:14px}
 /* toast / placeholder */
-.toast{position:fixed;left:50%;bottom:calc(28px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));transform:translateX(-50%) translateY(16px);background:var(--tooltip);color:var(--on-tooltip);font-size:14px;padding:10px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:.25s;z-index:140;max-width:calc(100vw - 32px);text-align:center}
+.toast{width:max-content;max-width:min(520px,calc(100vw - 32px));box-sizing:border-box;white-space:pre-line;overflow-wrap:anywhere;line-height:1.55;position:fixed;left:50%;bottom:calc(28px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));transform:translateX(-50%) translateY(16px);background:var(--tooltip);color:var(--on-tooltip);font-size:14px;padding:10px 18px;border-radius:10px;opacity:0;pointer-events:none;transition:.25s;z-index:140;max-width:calc(100vw - 32px);text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .placeholder{display:none;width:min(660px,calc(100% - 32px));margin:0 auto;padding-top:120px;text-align:center}
 .placeholder.on{display:block}
@@ -1047,10 +1026,7 @@ dialog.agent-search-info-foot button{height:34px;padding:0 16px;border-radius:9p
 .asst-status{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--sub);margin-top:3px}
 .asst-dot{width:8px;height:8px;flex:0 0 auto;border-radius:50%;background:var(--switch-off)}
 .asst-dot.on{background:#14C38E}
-.asst-perms.disabled{opacity:.45}
-.asst-perms.disabled .wb-switch{pointer-events:none}
 .asst-note{display:none;font-size:13px;color:var(--sub);padding:0 0 16px}
-.asst-perms.disabled .asst-note{display:block}
 .asst-page-status{font-size:13px;color:var(--sub);min-height:18px;padding:0 2px 4px}
 .asst-custom-form{margin:2px 0 14px;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--input);display:grid;gap:10px}
 .asst-custom-form[hidden]{display:none!important}
@@ -1896,7 +1872,7 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
   </div>
   <div class="side-foot">
    <div class="settings-menu" id="settingsMenu" role="menu">
-    <button class="set-item" data-toast="设置（占位）">
+    <button class="set-item">
      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
      <span>设置</span><span class="hint">Ctrl+Shift+,</span>
     </button>
@@ -2432,20 +2408,6 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
     </div>
     <div class="login-switch"><span id="loginSwitchTxt">还没有账号？</span><button type="button" id="loginSwitchBtn" class="btn btn-ghost btn-sm">立即注册</button></div>
    </div>
-   <div class="login-divider" aria-hidden="true"></div>
-   <div class="login-right">
-    <h2>微信扫码安全登录</h2>
-    <div class="login-qr" aria-label="微信扫码登录二维码">
-     <span id="loginQr"></span>
-     <span class="login-qr-badge" aria-hidden="true">
-      <svg viewBox="0 0 100 100"><g fill="#07C160"><ellipse cx="44" cy="40" rx="31" ry="25"/><path d="M26 58 21 74l17-9z"/><ellipse cx="67" cy="58" rx="23" ry="18" stroke="#fff" stroke-width="4"/><path d="M81 70l6 13-16-8z"/></g><circle cx="33" cy="38" r="3.6" fill="#fff"/><circle cx="55" cy="38" r="3.6" fill="#fff"/><circle cx="59" cy="56" r="3" fill="#fff"/><circle cx="75" cy="56" r="3" fill="#fff"/></svg>
-     </span>
-    </div>
-    <div class="login-qr-main">微信扫码</div>
-    <div class="login-qr-sub">打开微信扫一扫，进入「研伴AI助手」小程序确认</div>
-    <div class="login-qr-status" id="loginQrStatus">正在向云端申请登录二维码…</div>
-    <div class="login-qr-note">扫码即代表同意协议，未注册将自动创建账号</div>
-   </div>
   </div>
  </div>
 </div>
@@ -2481,7 +2443,7 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
     <div class="pair-paths asst-guide-paths">
      <div class="pair-path" id="asstGuideCloudPath">
       <strong>云端远程 MCP</strong>
-      <div class="pair-instruction-note">复制远程 MCP URL，粘到 ChatGPT 连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair，只带助理名称，最后在研伴界面点「允许连接」。</div>
+      <div class="pair-instruction-note">Dot/ChatGPT：网页版打开 chatgpt.com/plugins，点 + 选 Add custom MCP server，粘贴远程 MCP URL，认证选 No authentication（无需认证），创建后启用；不要只把提示词粘进聊天让 Dot 自己联网（会被云端拦截 403），手机 App 也不能添加。添加后让助理调用 pair，只带助理名称，最后在研伴界面点「允许连接」。</div>
       
       <button class="wb-btn-outline btn btn-secondary" id="asstGuideCopyRemote">复制远程 MCP URL</button>
      </div>
@@ -2536,7 +2498,7 @@ var toastTimer=null;
 function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove('show')},2200)}
 
 /* ---------- state ---------- */
-var state={model:'',provider:'',effort:'',speed:'Standard',view:'home',perm:'完全访问',favs:{}};
+var state={model:'',provider:'',effort:'',speed:'Standard',view:'home',favs:{}};
 var recents=[];
 var archivedTasks=[];
 function archiveDateText(d){
@@ -2626,7 +2588,7 @@ function showView(v){
  $('#dock').classList.toggle('on',v==='chat');
 }
 function onNav(n){
- if(n.id==='new'){currentChatTitle=null;setActiveNav('new');showView('home');$('#chat').innerHTML='';if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');focusComposer();return}
+ if(n.id==='new'){currentChatTitle=null;window.__yanbanConvId=null;setActiveNav('new');showView('home');$('#chat').innerHTML='';if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');focusComposer();return}
  if(n.id==='projects'){openProjects();return}
  if(n.id==='artifacts'){openArtifacts();return}
  if(n.id==='plugins'){openPlugins();return}
@@ -2634,7 +2596,7 @@ function onNav(n){
  if(n.id==='library'){setActiveNav('library');showView('placeholder');$('#placeholder').classList.remove('on');if(window.YanbanKnowledgeGo)window.YanbanKnowledgeGo.show();$('#scroll').scrollTop=0;if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');return}
  setActiveNav(n.id);
  $('#phTitle').textContent=n.label;
- $('#phText').textContent='「'+n.label+'」页面占位 — 基线复刻阶段先保留入口，后续按您的要求再往里加内容。';
+ $('#phText').textContent='「'+n.label+'」即将推出，当前版本还不能使用。';
  showView('placeholder');
  if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');
 }
@@ -2742,7 +2704,7 @@ $('#projBody').addEventListener('click',function(e){
  var card=e.target.closest('[data-proj-card]');
  if(card){
   var cp=findProject(+card.dataset.projCard);
-  if(cp)toast('打开项目：'+cp.name+'（占位）');
+  if(cp){window.activeProjectId=cp.id;currentChatTitle=null;window.__yanbanConvId=null;setActiveNav('new');showView('home');$('#chat').innerHTML='';toast('已进入项目「'+cp.name+'」，在下方输入框发消息开始');focusComposer()}
  }
 });
 document.addEventListener('click',function(){
@@ -3045,10 +3007,10 @@ function renderSkills(q){
 /* ----- 连接器 ----- */
 /* status: on=已连接已启用 off=已连接未启用 connect=未连接（与输入框 + 菜单共用同一状态） */
 var CONNECTORS=[
- {name:'GitHub',icon:'github',desc:'仓库、议题与拉取请求',status:'off',caps:['搜索与读取仓库代码和文件','查看与创建议题、拉取请求','跟踪提交与持续集成状态']},
- {name:'腾讯文档',icon:'txdoc',desc:'在线文档、表格与幻灯片',status:'off',caps:['搜索与读取腾讯文档内容','创建和编辑文档、表格','整理文档目录与分享设置']},
+ {name:'GitHub',icon:'github',desc:'仓库、议题与拉取请求',status:'connect',caps:['搜索与读取仓库代码和文件','查看与创建议题、拉取请求','跟踪提交与持续集成状态']},
+ {name:'腾讯文档',icon:'txdoc',desc:'在线文档、表格与幻灯片',status:'connect',caps:['搜索与读取腾讯文档内容','创建和编辑文档、表格','整理文档目录与分享设置']},
  {name:'QQ邮箱',icon:'qqmail',desc:'邮件收发与搜索整理',status:'connect',caps:['搜索与阅读邮件','起草和发送邮件','按发件人与主题整理收件箱']},
- {name:'腾讯云 CloudBase',icon:'cloudbase',desc:'云函数、数据库与云存储',status:'on',caps:['调用云函数与云托管服务','读写云数据库与云存储','查看环境与部署状态']}
+ {name:'腾讯云 CloudBase',icon:'cloudbase',desc:'云函数、数据库与云存储',status:'connect',caps:['调用云函数与云托管服务','读写云数据库与云存储','查看环境与部署状态']}
 ];
 function findConnector(name){return CONNECTORS.filter(function(c){return c.name===name})[0]}
 function syncConnectorEverywhere(name){
@@ -3183,16 +3145,7 @@ $('#plugOverlay').addEventListener('click',function(e){
  var doConnect=e.target.closest('[data-conn-do-connect]');
  if(doConnect&&!plugModalState.connecting){
   var cname=doConnect.dataset.connDoConnect;
-  plugModalState.connecting=true;
-  doConnect.disabled=true;
-  doConnect.innerHTML='<span class="plug-spinner" aria-hidden="true"></span>连接中…';
-  setTimeout(function(){
-   var c=findConnector(cname);
-   if(c){c.status='on';syncConnectorEverywhere(cname)}
-   closePlugModal();
-   if(state.view==='plugins')renderPlugins();
-   toast('已连接「'+cname+'」');
-  },900);
+  toast('「'+cname+'」即将推出，当前还不能连接');
   return;
  }
  var disconnect=e.target.closest('[data-conn-disconnect]');
@@ -3344,7 +3297,7 @@ function wirePlugAdd(btn,menu){
   var b=e.target.closest('[data-add]');if(!b)return;
   e.stopPropagation();
   closePlugAddMenus();
-  toast(b.dataset.add+'（占位）');
+  toast('「'+b.dataset.add+'」即将推出，当前还不能使用');
  });
 }
 wirePlugAdd($('#plugAdd'),$('#plugAddMenu'));
@@ -3510,7 +3463,7 @@ function renderRecents(){
  var list=$('#recentList');list.innerHTML='';
  var shown=recents.filter(function(t){return !recentQuery||t.toLowerCase().indexOf(recentQuery)!==-1});
  if(!shown.length){
-  var empty=document.createElement('div');empty.className='recent-empty';empty.textContent='没有匹配的对话';
+  var empty=document.createElement('div');empty.className='recent-empty';empty.textContent=recentQuery?'没有匹配的对话':'暂无最近对话';
   list.appendChild(empty);
  }
  shown.forEach(function(title){
@@ -3712,6 +3665,24 @@ $('#confirmOverlay').addEventListener('click',function(e){if(e.target===this)clo
 document.addEventListener('keydown',function(e){
  if(e.key==='Escape'&&$('#confirmOverlay').classList.contains('open'))closeConfirm();
 });
+/* 真对话后端（Go 版 /migration/chat）：流式 NDJSON，模型只走已配置的
+   compatible 通道；没接通模型时如实引导去设置添加，绝不用离线模拟回复。 */
+function isWailsRuntime(){return new URLSearchParams(location.search).get('runtime')==='wails'}
+function chatApi(action,data){
+ return fetch('/migration/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(Object.assign({},data||{},{action:action})),cache:'no-store'})
+  .then(function(r){
+   if(!r.ok)throw new Error('对话服务未响应（HTTP '+r.status+'）');
+   return r.json();
+  });
+}
+function loadRecentConversations(){
+ if(!isWailsRuntime())return;
+ chatApi('list').then(function(all){
+  recents=(all||[]).map(function(c){return c.title}).filter(function(t){return t&&t!=='New conversation'});
+  renderRecents();
+ }).catch(function(){/* 读不到就保持空列表，不编造对话 */});
+}
 function openRecent(title){
  currentChatTitle=title;
  /* 恢复该对话最后一次用的模型与思考等级，触发器随之切换；其他对话不受影响 */
@@ -3731,8 +3702,25 @@ function openRecent(title){
  if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');
  showView('chat');
  var chat=$('#chat');chat.innerHTML='';
- addUser(title);addAssistant('这是「'+title+'」的示例对话视图。基线复刻阶段不接后端，您可以在下方继续输入发送，看看对话排版和输入框位置是否与原版一致。');
- scrollBottom();
+ if(!isWailsRuntime()){addAssistant('桌面核心未连接，暂时读不到这条对话。');scrollBottom();return}
+ addAssistant('正在读取对话…');
+ chatApi('list').then(function(all){
+  var conv=(all||[]).filter(function(c){return c.title===title})[0];
+  if(!conv)throw new Error('没有找到这条对话，可能已被删除');
+  window.__yanbanConvId=conv.id;
+  return chatApi('get',{id:conv.id});
+ }).then(function(conv){
+  chat.innerHTML='';
+  (conv.messages||[]).forEach(function(m){
+   if(m.role==='user')addUser(m.content);else addAssistant(m.content);
+  });
+  if(!(conv.messages||[]).length)addAssistant('这条对话还没有消息，在下方输入框继续发送。');
+  scrollBottom();
+ }).catch(function(err){
+  chat.innerHTML='';
+  addAssistant('读取对话失败：'+String(err&&err.message||err));
+  scrollBottom();
+ });
 }
 
 /* ---------- composer (home + dock share builder) ---------- */
@@ -3758,10 +3746,10 @@ var PLUS_GROUPS=[
   {name:'翻译润色',desc:'中英互译与文风润色'},
   {name:'图片生成',desc:'按描述生成配图素材'}]},
   {id:'connector',label:'连接器',icon:'link',alignBottom:true,subs:[
-   {name:'GitHub',icon:'github',status:'off'},
-   {name:'腾讯文档',icon:'txdoc',status:'off'},
+   {name:'GitHub',icon:'github',status:'connect'},
+   {name:'腾讯文档',icon:'txdoc',status:'connect'},
    {name:'QQ邮箱',icon:'qqmail',status:'connect'},
-   {name:'腾讯云 CloudBase',icon:'cloudbase',status:'on'}]}
+   {name:'腾讯云 CloudBase',icon:'cloudbase',status:'connect'}]}
 ];
 
 /* 连接器品牌图标（22px 彩色圆角方形） */
@@ -3906,20 +3894,15 @@ function buildComposer(wrap,onSend){
    s.onclick=function(e){
     e.stopPropagation();
     if(g.id==='connector'&&(e.target.closest('.conn-switch')||e.target.closest('.conn-connect'))){
-     var wasConnect=entry.status==='connect';
-     entry.status=entry.status==='on'?'off':'on';
-     var _pc=(typeof findConnector==='function')?findConnector(name):null;
-     if(_pc)_pc.status=entry.status;
-     refreshConnRows();
-     if(state.view==='plugins'&&typeof renderPlugins==='function')renderPlugins();
-     if(wasConnect)toast('已连接「'+name+'」');
+     closePlusMenus();
+     toast('「'+name+'」即将推出，可在左侧「插件 · 连接器」里查看状态');
      return;
     }
     if(g.id==='file'){
      closePlusMenus();
      if(name==='从电脑上传'){fileInput.click();return}
      if(name==='添加文件夹'){folderInput.click();return}
-     toast('从资料库选择（占位）');return;
+     toast('从资料库选择即将推出，可先用「从电脑上传」添加文件');return;
     }
     toggleSelect(name,g.icon);
     ta.focus();
@@ -4134,58 +4117,10 @@ function focusComposer(){setTimeout(function(){(state.view==='chat'?dockTa:homeT
    模型没有的等级不出现、模型有的不缺；efforts 为空表示该模型没有思考等级，整列不显示。
    同一模型经不同通道传来的档位可以不同（如 DeepSeek V4.1 Flash 本体四档、CodeArts 版六档）。 */
 var T3_PROVIDERS=[
- {key:'codex',enabled:true,status:'Available',name:'Codex',glyph:'</>',color:'#111827',models:[
-  {name:'GPT-5.5',efforts:['none','low','medium','high','xhigh']},
-  {name:'GPT-5.5 Codex',efforts:['low','medium','high','xhigh']},
-  {name:'GPT-5.4',efforts:['none','low','medium','high','xhigh']},
-  {name:'GPT-5.4 Mini',efforts:['none','low','medium','high']},
-  {name:'GPT-5.3 Codex',efforts:['low','medium','high','xhigh']},
-  {name:'o4-mini',efforts:['low','medium','high']}]},
- {key:'claude',enabled:true,status:'Available',name:'Claude',glyph:'✳',color:'#D97757',models:[
-  {name:'Fable 5.5',efforts:['low','medium','high','xhigh','max']},
-  {name:'Opus 5.5',efforts:['low','medium','high','xhigh','max']},
-  {name:'Sonnet 5.5',efforts:['low','medium','high','xhigh','max']},
-  {name:'Haiku 4.5',efforts:[]},
-  {name:'Opus 4.5',efforts:['low','medium','high','max']},
-  {name:'Sonnet 4.5',efforts:['low','medium','high']}]},
- {key:'grok',enabled:false,status:'Disabled',name:'Grok Build',glyph:'𝕏',color:'#111827',models:[
-  {name:'Grok 4.5',efforts:['low','medium','high']},
-  {name:'Grok 4.5 Fast',efforts:[]},
-  {name:'Grok Code Fast 1',efforts:['low','medium','high']},
-  {name:'Grok 4',efforts:[]},
-  {name:'Grok 3 Mini',efforts:['low','high']}]},
- {key:'opencode',enabled:true,status:'Available',name:'OpenCode',glyph:'⌘',color:'#2E6BE6',models:[
-  {name:'OpenCode Zen',efforts:[]},
-  {name:'GPT-5.4',efforts:['none','low','medium','high','xhigh']},
-  {name:'Claude Sonnet 4.5',efforts:['low','medium','high']},
-  {name:'Gemini 3 Pro',efforts:['low','high']},
-  {name:'GLM-4.7',efforts:['none','high']},
-  {name:'Kimi K2',efforts:[]}]},
- {key:'antigravity',enabled:false,status:'Not found',name:'Antigravity',glyph:'A',color:'#4285F4',models:[
-  {name:'Gemini 3 Pro',efforts:['low','high']},
-  {name:'Gemini 3 Flash',efforts:['minimal','low','medium','high']},
-  {name:'Claude Sonnet 4.5',efforts:['low','medium','high']},
-  {name:'GPT-OSS 120B',efforts:['low','medium','high']},
-  {name:'Gemini 2.5 Pro',efforts:['low','medium','high']}]},
- {key:'muse',enabled:true,status:'Available',name:'Muse Code',glyph:'M',color:'#5B8DD9',models:[
-  {name:'Muse Spark',efforts:['low','medium','high','xhigh','max']},
-  {name:'Muse Spark Fast',efforts:['low','medium']},
-  {name:'Muse Code 1.0',efforts:['low','medium','high']},
-  {name:'Muse Mini',efforts:[]},
-  {name:'Muse Spark Lite',efforts:['low','medium']}]},
- {key:'pi',enabled:true,status:'Needs attention',name:'Pi',glyph:'π',color:'#7C3AED',models:[
-  {name:'Pi Default',efforts:[]},
-  {name:'GPT-5.4',efforts:['none','low','medium','high','xhigh']},
-  {name:'Claude Opus 4.5',efforts:['low','medium','high','max']},
-  {name:'Gemini 3 Flash',efforts:['minimal','low','medium','high']},
-  {name:'Llama 4 Maverick',efforts:[]}]},
- {key:'magpie',enabled:false,status:'Disabled',name:'Magpie',glyph:'M',color:'#111827',models:[
-  {name:'DeepSeek V4.1 Flash',efforts:['none','low','high','max']},
-  {name:'GPT-5.5',efforts:['none','low','medium','high','xhigh']},
-  {name:'Gemini 3 Pro',efforts:['low','high']},
-  {name:'Claude Sonnet 4.5',efforts:['low','medium','high']},
-  {name:'豆包 Seed',efforts:['none','low','medium','high']},
-  {name:'Kimi K2',efforts:[]}]}
+ {key:'codex',enabled:false,status:'Not found',name:'Codex',glyph:'</>',color:'#111827',models:[]},
+ {key:'claude',enabled:false,status:'Not found',name:'Claude',glyph:'✳',color:'#D97757',models:[]},
+ {key:'antigravity',enabled:false,status:'Not found',name:'Antigravity',glyph:'A',color:'#4285F4',models:[]},
+ {key:'magpie',enabled:false,status:'Not found',name:'Magpie',glyph:'M',color:'#111827',models:[]}
 ];
 /* 等级主序（仅用于名称对照与回落时算远近；列里显示什么完全由模型自己的 efforts 决定） */
 var EFFORT_LEVELS=[
@@ -4222,12 +4157,7 @@ function normalizeEffort(){
  state.effort=best.zh;
  return levels;
 }
-var PERM_MODES=[
- {name:'监督',icon:'lock',desc:'执行命令和修改文件前询问。'},
- {name:'自动接受编辑',icon:'pencilLine',desc:'自动批准编辑，其他操作前询问。'},
- {name:'自动',icon:'shieldCheck',desc:'支持此模式的提供方会自动批准常规操作，其他提供方仍会询问。'},
- {name:'完全访问',icon:'shieldOff',desc:'允许执行命令和编辑，无需确认。'}
-];
+/* 权限开关已删（主人定 2026-12-26）：界面不再显示权限状态。 */
 function t3Icon(paths,size,sw){
  return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(sw||1.8)+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';
 }
@@ -4250,9 +4180,9 @@ function modelSupportsFast(providerKey,model){
  return false;
 }
 /* lobehub 原图标（lobehub.com/zh/icons） */
-var LOBE_ICONS={"codex": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z\" fill=\"#fff\"></path><path d=\"M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z\" fill=\"url(#lobe-icons-codex-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-codex-_R_0_\" x1=\"12\" x2=\"12\" y1=\"3\" y2=\"21\"><stop stop-color=\"#B1A7FF\"></stop><stop offset=\".5\" stop-color=\"#7A9DFF\"></stop><stop offset=\"1\" stop-color=\"#3941FF\"></stop></linearGradient></defs></svg>", "claude": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z\" fill=\"#D97757\" fill-rule=\"nonzero\"></path></svg>", "grok": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815\"></path></svg>", "opencode": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M16 6H8v12h8V6zm4 16H4V2h16v20z\"></path></svg>", "antigravity": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><mask height=\"23\" id=\"lobe-icons-antigravity-0-_R_0_\" maskUnits=\"userSpaceOnUse\" width=\"24\" x=\"0\" y=\"1\"><path d=\"M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z\" fill=\"#fff\"></path></mask><g mask=\"url(#lobe-icons-antigravity-0-_R_0_)\"><g filter=\"url(#lobe-icons-antigravity-1-_R_0_)\"><path d=\"M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z\" fill=\"#FFE432\"></path></g><g filter=\"url(#lobe-icons-antigravity-2-_R_0_)\"><path d=\"M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z\" fill=\"#FC413D\"></path></g><g filter=\"url(#lobe-icons-antigravity-3-_R_0_)\"><path d=\"M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-4-_R_0_)\"><path d=\"M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-5-_R_0_)\"><path d=\"M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-6-_R_0_)\"><path d=\"M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z\" fill=\"#3186FF\"></path></g><g filter=\"url(#lobe-icons-antigravity-7-_R_0_)\"><path d=\"M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z\" fill=\"#FBBC04\"></path></g><g filter=\"url(#lobe-icons-antigravity-8-_R_0_)\"><path d=\"M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z\" fill=\"#3186FF\"></path></g><g filter=\"url(#lobe-icons-antigravity-9-_R_0_)\"><path d=\"M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z\" fill=\"#749BFF\"></path></g><g filter=\"url(#lobe-icons-antigravity-10-_R_0_)\"><path d=\"M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z\" fill=\"#FC413D\"></path></g><g filter=\"url(#lobe-icons-antigravity-11-_R_0_)\"><path d=\"M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z\" fill=\"#FFEE48\"></path></g></g><defs><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"17.587\" id=\"lobe-icons-antigravity-1-_R_0_\" width=\"19.838\" x=\"-3.288\" y=\"-11.917\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"1.117\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"38.565\" id=\"lobe-icons-antigravity-2-_R_0_\" width=\"38.9\" x=\"4.251\" y=\"-13.493\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"5.4\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.517\" id=\"lobe-icons-antigravity-3-_R_0_\" width=\"40.955\" x=\"-21.889\" y=\"-10.592\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.517\" id=\"lobe-icons-antigravity-4-_R_0_\" width=\"40.955\" x=\"-21.889\" y=\"-10.592\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.595\" id=\"lobe-icons-antigravity-5-_R_0_\" width=\"36.632\" x=\"-19.099\" y=\"-10.278\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"34.087\" id=\"lobe-icons-antigravity-6-_R_0_\" width=\"33.533\" x=\".981\" y=\"8.758\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.363\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"35.276\" id=\"lobe-icons-antigravity-7-_R_0_\" width=\"35.978\" x=\"-6.143\" y=\"-21.659\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.954\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"46.523\" id=\"lobe-icons-antigravity-8-_R_0_\" width=\"45.114\" x=\"-11.96\" y=\"-.46\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.531\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"24.054\" id=\"lobe-icons-antigravity-9-_R_0_\" width=\"25.094\" x=\"10.485\" y=\".58\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.159\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"30.007\" id=\"lobe-icons-antigravity-10-_R_0_\" width=\"33.508\" x=\"5.833\" y=\"-12.467\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"2.669\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"26.151\" id=\"lobe-icons-antigravity-11-_R_0_\" width=\"22.194\" x=\"-8.355\" y=\"-8.876\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.303\"></feGaussianBlur></filter></defs></svg>", "muse": "<svg fill=\"none\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M5.91 3.869C6.777 3.869 7.396 4.546 7.396 5.607 7.396 6.669 7.225 7.626 6.941 9.659 6.738 11.084 6.389 13.258 6.243 14.162 6.523 13.628 7.178 12.378 7.294 12.144 8.666 9.375 10.096 6.901 10.508 6.246 11.054 5.372 11.535 5.021 12.278 5.021 12.664 5.022 13.124 5.217 13.352 5.477 13.66 5.829 13.725 6.398 13.714 7.019 13.698 7.97 13.574 9.486 13.405 11.177 13.33 11.929 13.185 13.466 13.087 14.496 13.965 12.925 15.591 10.035 16.246 9.025 16.817 8.146 17.392 7.579 18.164 7.579 18.83 7.579 19.651 8.05 19.603 9.302 19.531 11.149 19.264 15.174 19.143 16.979 19.96 15.79 21.033 14.029 21.436 13.367 21.842 12.698 22.26 12.157 22.894 12.139 23.544 12.12 23.979 12.562 23.999 13.244 24.019 13.927 23.612 14.694 23.072 15.565 22.486 16.511 21.831 17.523 21.033 18.468 20.236 19.413 19.502 20.131 18.384 20.131 17.382 20.131 16.677 19.465 16.628 18.246 16.602 17.607 16.723 16.234 16.814 15.16 16.92 13.917 17.048 12.717 17.137 11.923 16.256 13.535 14.402 16.912 13.568 18.23 12.752 19.52 12.355 19.974 11.493 19.975 10.631 19.975 10.253 19.354 10.241 18.42 10.227 17.407 10.988 11.324 11.246 9.297 10.828 10.191 9.801 12.385 9.157 13.69 8.534 14.953 7.489 17.135 6.73 18.393 6.184 19.298 5.57 19.975 4.66 19.975 3.75 19.975 3.236 19.363 3.236 18.379 3.236 17.395 3.521 15.756 3.827 13.723 3.98 12.739 4.155 11.667 4.352 10.53 4.496 9.708 4.746 8.26 4.9 7.371 4.2 8.461 2.941 10.423 2.558 11.014 2.131 11.671 1.749 12.15 1.115 12.15 0.416 12.15 0 11.605 0 10.971 0 10.337 0.322 9.848 0.846 8.988 1.518 7.883 2.726 6.377 3.388 5.586 4.168 4.654 4.947 3.869 5.91 3.869Z\" fill=\"url(#lobe-icons-muse-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-muse-_R_0_\" x1=\"31.979\" x2=\"5.981\" y1=\"26.171\" y2=\"-3.014\"><stop offset=\".255\" stop-color=\"#0082FB\"></stop><stop offset=\".697\" stop-color=\"#0064E0\"></stop><stop offset=\"1\" stop-color=\"#0040DC\"></stop></linearGradient></defs></svg>", "pi": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path clip-rule=\"evenodd\" d=\"M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z\"></path><path d=\"M17.5 12H23v11h-5.5V12z\"></path></svg>", "openai": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z\"></path></svg>", "gemini": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"#3186FF\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-0-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-1-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-2-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-0-_R_0_\" x1=\"7\" x2=\"11\" y1=\"15.5\" y2=\"12\"><stop stop-color=\"#08B962\"></stop><stop offset=\"1\" stop-color=\"#08B962\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-1-_R_0_\" x1=\"8\" x2=\"11.5\" y1=\"5.5\" y2=\"11\"><stop stop-color=\"#F94543\"></stop><stop offset=\"1\" stop-color=\"#F94543\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-2-_R_0_\" x1=\"3.5\" x2=\"17.5\" y1=\"13.5\" y2=\"12\"><stop stop-color=\"#FABC12\"></stop><stop offset=\".46\" stop-color=\"#FABC12\" stop-opacity=\"0\"></stop></linearGradient></defs></svg>", "deepseek": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z\" fill=\"#4D6BFE\"></path></svg>", "kimi": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z\"></path><path d=\"M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z\"></path></svg>", "qwen": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z\"></path></svg>", "kiro": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M18.8 0H5.2A5.2 5.2 0 000 5.2v13.6A5.2 5.2 0 005.2 24h13.6a5.2 5.2 0 005.2-5.2V5.2A5.2 5.2 0 0018.8 0z\" fill=\"#9046FF\"></path><path d=\"M7.97 16.376c-1.644 3.642 1.86 4.556 4.443 2.424.76 2.39 3.608.607 4.631-1.247 2.251-4.084 1.342-8.249 1.108-9.108-1.6-5.859-9.6-5.869-10.976.03-.323 1.033-.328 2.206-.507 3.423-.09.617-.16 1.009-.393 1.655-.139.373-.323.7-.62 1.257-.458.865-.264 2.53 2.101 1.665l.224-.1h-.01l-.001.001z\" fill=\"#fff\"></path><path d=\"M12.722 10.985c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.218-.97a.61.61 0 01.537-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005zm2.703 0c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.219-.97a.61.61 0 01.536-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005z\" fill=\"#000\"></path></svg>", "doubao": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M5.31 15.756c.172-3.75 1.883-5.999 2.549-6.739-3.26 2.058-5.425 5.658-6.358 8.308v1.12C1.501 21.513 4.226 24 7.59 24a6.59 6.59 0 002.2-.375c.353-.12.7-.248 1.039-.378.913-.899 1.65-1.91 2.243-2.992-4.877 2.431-7.974.072-7.763-4.5l.002.001z\" fill=\"#1E37FC\"></path><path d=\"M22.57 10.283c-1.212-.901-4.109-2.404-7.397-2.8.295 3.792.093 8.766-2.1 12.773a12.782 12.782 0 01-2.244 2.992c3.764-1.448 6.746-3.457 8.596-5.219 2.82-2.683 3.353-5.178 3.361-6.66a2.737 2.737 0 00-.216-1.084v-.002z\" fill=\"#37E1BE\"></path><path d=\"M14.303 1.867C12.955.7 11.248 0 9.39 0 7.532 0 5.883.677 4.545 1.807 2.791 3.29 1.627 5.557 1.5 8.125v9.201c.932-2.65 3.097-6.25 6.357-8.307.5-.318 1.025-.595 1.569-.829 1.883-.801 3.878-.932 5.746-.706-.222-2.83-.718-5.002-.87-5.617h.001z\" fill=\"#A569FF\"></path><path d=\"M17.305 4.961a199.47 199.47 0 01-1.08-1.094c-.202-.213-.398-.419-.586-.622l-1.333-1.378c.151.615.648 2.786.869 5.617 3.288.395 6.185 1.898 7.396 2.8-1.306-1.275-3.475-3.487-5.266-5.323z\" fill=\"#1E37FC\"></path></svg>", "codearts": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M10.341 17.042s.062-.061 0-.061C7.516 10.902 3.646 6.22 3.646 6.22S1.557 8.168 1.68 10.174c.061 1.52 1.228 2.37 1.228 2.37 1.843 1.763 6.266 4.012 7.31 4.499h.123zm-.737 1.52c0-.061-.123-.061-.123-.061l-7.371.243c.798 1.398 2.15 2.492 3.563 2.188.983-.243 3.194-1.763 3.87-2.25.123-.12.061-.12.061-.12zm.123-.67c.062-.06 0-.12 0-.12C6.471 15.581.206 12.3.206 12.3c-.553 1.763.184 3.161.184 3.161.798 1.702 2.334 2.189 2.334 2.189.676.303 1.413.303 1.413.303h5.529c.061 0 .061-.06.061-.06zm.492-14.831c-.308 0-1.168.243-1.168.243-1.965.486-2.395 2.249-2.395 2.249-.369 1.094 0 2.31 0 2.31.675 2.857 3.87 7.598 4.545 8.57l.062.062c.061 0 .061-.061.061-.061C12.43 5.796 10.22 3.06 10.22 3.06zm2.457 13.373c.061 0 .123-.061.123-.061.737-1.033 3.87-5.714 4.545-8.57 0 0 .369-1.399 0-2.31 0 0-.491-1.764-2.457-2.25 0 0-.553-.121-1.167-.243 0 0-2.211 2.796-1.106 13.312 0 .122.062.122.062.122zm1.72 2.067s-.062 0-.062.06v.122c.738.486 2.826 2.006 3.87 2.249 0 0 1.905.669 3.563-2.188l-7.371-.243zm9.398-6.261s-6.265 3.343-9.521 5.531c0 0-.062.06-.062.122 0 0 0 .06.062.06h5.651s.553 0 1.29-.303c0 0 1.536-.487 2.396-2.25 0-.06.737-1.458.184-3.16zM13.66 17.042s.061.06.122 0c1.045-.547 5.468-2.736 7.31-4.499 0 0 1.168-.911 1.23-2.37.122-2.067-1.967-3.951-1.967-3.951s-3.87 4.559-6.695 10.698c0 0-.062.06 0 .122z\" fill=\"#C7000B\"></path></svg>", "magpie": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 44 44\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"44\" height=\"44\" rx=\"10\" fill=\"#FFFFFF\"/><path fill-rule=\"evenodd\" d=\"M1.49 5.61C1.36 5.78 1.21 6.46 1.2 6.87C1.2 6.91 1.2 7.02 1.2 7.11C1.19 7.44 1.29 8.03 1.4 8.33C1.43 8.42 1.5 8.6 1.53 8.73C1.6 8.93 1.67 9.07 1.86 9.39C2.17 9.93 2.29 10.11 2.34 10.18C2.39 10.23 2.5 10.39 2.6 10.53C2.84 10.88 3.01 11.11 3.18 11.3C3.25 11.37 3.46 11.62 3.64 11.83C3.81 12.06 4.07 12.37 4.22 12.53C4.71 13.1 5.22 13.68 5.41 13.89C5.96 14.48 6.51 15.09 6.67 15.29C6.76 15.41 6.91 15.59 7 15.67C7.28 15.98 7.71 16.51 7.9 16.79C7.95 16.85 7.99 16.91 8.01 16.91C8.05 16.93 8.26 17.24 8.23 17.27C8.21 17.28 8.17 17.25 8.02 17.08C7.94 16.99 7.89 16.93 7.59 16.66C7.52 16.6 7.41 16.48 7.35 16.39C7.22 16.24 6.77 15.75 6.29 15.25C6.17 15.12 6.02 14.96 5.96 14.9C5.9 14.84 5.77 14.7 5.67 14.6C5.56 14.5 5.39 14.31 5.28 14.19C5.16 14.08 4.91 13.8 4.71 13.59C4.52 13.38 4.26 13.1 4.16 12.98C4.05 12.86 3.88 12.68 3.78 12.57C3.54 12.34 3.03 11.8 2.75 11.51C1.89 10.56 0.87 9.65 0.71 9.68C0.63 9.7 0.57 9.82 0.56 10C0.56 10.09 0.56 10.24 0.55 10.34C0.56 10.44 0.55 10.6 0.55 10.68C0.56 10.76 0.56 10.92 0.57 11.03C0.56 11.15 0.6 11.4 0.63 11.61C0.87 12.97 1.41 13.79 2.78 14.92C3.01 15.11 3.28 15.34 3.39 15.42C3.48 15.51 3.64 15.63 3.73 15.69C4.19 16.02 6.45 17.89 6.98 18.39C7.41 18.78 7.48 18.86 7.54 18.95C7.56 19 7.65 19.08 7.72 19.12C7.79 19.16 7.88 19.23 7.92 19.29C7.95 19.33 8.03 19.45 8.11 19.53C8.18 19.62 8.26 19.7 8.26 19.72C8.29 19.74 8.27 19.74 8.21 19.73C8.17 19.71 8.1 19.65 8.06 19.58C8 19.53 7.9 19.44 7.82 19.38C7.74 19.34 7.64 19.26 7.62 19.21C7.59 19.16 7.48 19.05 7.37 18.97C7.26 18.88 6.97 18.63 6.72 18.42C6.03 17.81 4.51 16.65 3.56 16C3.34 15.86 3.03 15.64 2.87 15.52C2.61 15.34 1.55 14.67 0.98 14.33C0.7 14.15 0.6 14.15 0.56 14.29C0.5 14.56 0.76 15.94 0.9 16.13C0.92 16.16 0.97 16.24 1 16.3C1.23 16.86 1.91 17.68 2.65 18.29C2.88 18.47 4.01 19.22 4.64 19.61C6.2 20.55 6.57 20.81 7.37 21.49C8.2 22.19 8.71 22.76 9.3 23.64C9.62 24.09 9.84 24.48 10.29 25.31C10.45 25.61 10.54 25.74 10.59 25.75C10.65 25.76 10.78 25.66 11.01 25.45C11.51 24.99 11.94 24.63 12.3 24.34C12.82 23.95 12.98 23.83 13.06 23.81C13.17 23.78 13.16 23.83 13.01 23.97C12.07 24.82 10.97 26 10.26 26.93C10.09 27.15 9.84 27.49 9.69 27.67C9.55 27.86 9.42 28.03 9.42 28.04C9.42 28.07 9.29 28.27 9.13 28.5C8.61 29.22 7.76 30.72 7.76 30.91C7.76 31.03 7.86 31.01 8.31 30.78C8.97 30.45 9.54 30.24 10.46 29.99C11.63 29.67 12.5 29.63 11.52 29.93C10.52 30.25 9.79 30.67 9.23 31.22C8.84 31.62 8.85 31.65 9.36 31.7C10.15 31.75 10.84 31.92 11.6 32.22C12.79 32.68 13.49 33.13 15.56 34.82C16.45 35.54 17.32 36.19 17.73 36.43C17.89 36.52 18.1 36.65 18.21 36.73C19.13 37.34 21.14 38.12 22.31 38.33C22.46 38.35 22.64 38.38 22.73 38.41C22.81 38.42 22.95 38.43 23.05 38.43C23.12 38.43 23.26 38.45 23.33 38.47C23.51 38.53 25.9 38.53 26.08 38.47C26.14 38.45 26.27 38.43 26.36 38.43C26.45 38.43 26.6 38.42 26.68 38.41C26.77 38.38 26.95 38.35 27.1 38.33C28.26 38.13 30.25 37.37 31.32 36.7C31.48 36.6 31.71 36.46 31.82 36.39C32.11 36.21 33.13 35.44 33.4 35.2C34.17 34.51 35.47 33.05 35.77 32.55C35.81 32.49 35.98 32.23 36.15 31.99C36.3 31.75 36.52 31.43 36.6 31.28C36.69 31.12 36.81 30.91 36.88 30.79C37.09 30.45 37.49 29.63 37.64 29.23C37.72 29.03 37.83 28.78 37.88 28.69C37.98 28.5 38.41 27.18 38.51 26.78C38.88 25.28 39.02 23.77 38.91 22.43C38.88 22.17 38.86 21.89 38.85 21.82C38.84 21.75 38.82 21.57 38.79 21.44C38.64 20.5 38.49 19.93 38.13 19.01C37.93 18.55 37.41 17.48 37.25 17.23C36.99 16.83 36.76 15.87 36.76 15.26C36.76 13.74 37.71 12.75 39.63 12.25C40.13 12.11 41.36 11.88 42.07 11.77C43.42 11.58 43.5 11.56 43.31 11.31C42.9 10.79 40.9 10.01 39.22 9.7C37.92 9.47 38.02 9.51 37.57 9.09C37.01 8.56 36.34 8.05 36.02 7.88C35.94 7.85 35.78 7.76 35.66 7.68C35.09 7.34 34.21 7.06 33.07 6.88C32.64 6.81 31.62 6.88 31 7.01C29.58 7.31 28.33 8.07 27.25 9.25C26.73 9.84 26.1 10.85 25.69 11.74C25.53 12.08 24.84 13.43 24.71 13.66C24.58 13.9 24.46 14.09 24.06 14.7C23.45 15.67 22.11 16.92 20.66 17.89C20.52 17.99 20.23 18.2 19.99 18.37C19.76 18.55 19.39 18.81 19.18 18.97C18.96 19.12 18.66 19.33 18.49 19.44C17.97 19.83 17.17 20.35 17.01 20.45C16.92 20.5 16.75 20.6 16.64 20.68C16.36 20.86 16.11 20.95 15.97 20.93C15.54 20.85 14.87 20.52 14.26 20.18C13.72 19.89 12.65 18.99 12.37 18.61C12.33 18.54 12.19 18.38 12.07 18.24C11.87 18 11.23 17.08 10.95 16.62C10.89 16.53 10.81 16.38 10.76 16.31C10.72 16.24 10.64 16.09 10.59 15.98C10.52 15.88 10.44 15.7 10.39 15.6C10.34 15.51 10.21 15.25 10.11 15.03C10.01 14.82 9.85 14.45 9.75 14.22C9.64 14 9.52 13.74 9.48 13.65C9.41 13.44 9.34 13.31 9.19 12.99C9.12 12.86 9.01 12.62 8.94 12.49C8.87 12.35 8.77 12.14 8.72 12.05C8.67 11.95 8.58 11.79 8.53 11.67C8.34 11.28 8.16 10.98 7.55 10.07C6.37 8.32 4.23 6.45 2.71 5.83C1.99 5.53 1.6 5.47 1.49 5.61ZM34.38 9.65C34.68 9.93 34.44 10.37 34.03 10.31C33.67 10.27 33.58 9.69 33.92 9.55C34.04 9.49 34.27 9.53 34.38 9.65ZM33.08 10.51C33.08 10.76 33.15 10.89 33.44 11.19C33.53 11.29 33.6 11.37 33.58 11.37C33.5 11.37 33.25 11.19 33.17 11.07C33.03 10.87 32.92 10.39 33 10.31C33.06 10.26 33.08 10.3 33.08 10.51ZM39.87 11.05C39.94 11.13 39.53 11.23 39.33 11.19C39.22 11.16 39.13 11.17 39.07 11.2C38.96 11.24 38.24 11.31 38.28 11.26C38.33 11.22 38.75 11.13 38.97 11.12C39.11 11.12 39.28 11.08 39.37 11.05C39.49 11 39.81 11 39.87 11.05ZM28.46 16.76C29.2 16.91 29.64 17.22 29.89 17.75C30.1 18.21 30 18.83 29.61 19.41C29.24 19.94 28.2 20.89 27.57 21.28C26.84 21.72 25.29 22.39 24.22 22.71C23.95 22.79 23.58 22.92 23.41 22.97C22.8 23.18 20.74 23.74 19.62 24.03C18.99 24.19 18.34 24.35 18.16 24.4C17.84 24.48 16.12 24.91 15.33 25.09C14.65 25.25 14.68 25.15 15.78 23.65C16.47 22.73 18.51 20.61 19.36 19.94C20.78 18.82 21.36 18.48 23.16 17.68C23.8 17.39 25.57 16.85 25.87 16.85C25.98 16.85 26.29 16.8 26.55 16.74C26.8 16.68 28.18 16.71 28.46 16.76ZM30.39 20.3C30.43 20.42 30.52 20.59 30.57 20.69C31.69 23.04 33.4 24.66 35.51 25.37C36.09 25.58 36.62 25.7 37.12 25.76C37.73 25.81 37.83 25.88 37.75 26.18C37.73 26.27 37.72 26.4 37.72 26.48C37.72 26.55 37.67 26.82 37.63 27.08C37.33 28.51 36.84 29.86 36.16 31.02C36.06 31.19 35.92 31.44 35.84 31.57C35.65 31.93 35.15 32.61 34.63 33.24C32.64 35.63 29.63 37.34 26.6 37.8C26.44 37.82 26.22 37.86 26.11 37.87C25.84 37.93 23.63 37.93 23.37 37.87C23.26 37.86 23.03 37.82 22.89 37.8C21.07 37.52 19.22 36.75 18.01 35.76C17.65 35.46 16.96 34.75 16.75 34.47C16.28 33.78 16.1 33.03 16.29 32.46C16.49 31.83 16.8 31.57 17.92 31.06C19.13 30.5 19.38 30.38 20.14 30.01C21.43 29.38 23.23 28.37 23.87 27.93C23.95 27.87 24.2 27.71 24.43 27.57C26.3 26.35 27.97 24.65 28.91 22.99C29.38 22.15 29.62 21.63 29.92 20.71C30.16 19.98 30.2 19.93 30.39 20.3Z\"/></svg>", "xingchi": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 512 512\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"s2a-bg\" x1=\"72\" y1=\"44\" x2=\"442\" y2=\"478\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#142B56\"/><stop offset=\".52\" stop-color=\"#0A1A39\"/><stop offset=\"1\" stop-color=\"#061127\"/></linearGradient><radialGradient id=\"s2a-ambient\" cx=\"0\" cy=\"0\" r=\"1\" gradientUnits=\"userSpaceOnUse\" gradientTransform=\"translate(168 92) rotate(51) scale(342 382)\"><stop stop-color=\"#3E68B0\" stop-opacity=\".28\"/><stop offset=\"1\" stop-color=\"#3E68B0\" stop-opacity=\"0\"/></radialGradient><linearGradient id=\"s2a-brand\" x1=\"4\" y1=\"4\" x2=\"20\" y2=\"20\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#79F4BD\"/><stop offset=\".48\" stop-color=\"#39D9E7\"/><stop offset=\"1\" stop-color=\"#3875F6\"/></linearGradient><filter id=\"s2a-shadow\" x=\"-25%\" y=\"-25%\" width=\"150%\" height=\"165%\" color-interpolation-filters=\"sRGB\"><feDropShadow dx=\"0\" dy=\".55\" stdDeviation=\".65\" flood-color=\"#020817\" flood-opacity=\".34\"/></filter></defs><rect x=\"16\" y=\"16\" width=\"480\" height=\"480\" rx=\"120\" fill=\"url(#s2a-bg)\"/><rect x=\"16\" y=\"16\" width=\"480\" height=\"480\" rx=\"120\" fill=\"url(#s2a-ambient)\"/><rect x=\"16.75\" y=\"16.75\" width=\"478.5\" height=\"478.5\" rx=\"119.25\" fill=\"none\" stroke=\"#A5BFFF\" stroke-opacity=\".16\" stroke-width=\"1.5\"/><g transform=\"translate(52 52) scale(17)\" fill=\"none\" stroke=\"url(#s2a-brand)\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.7\" filter=\"url(#s2a-shadow)\"><path d=\"m19.25 7.65-2.55-3.2a1.33 1.33 0 0 0-1.03-.5H8.58c-.34 0-.67.13-.91.37L4.15 7.65c-.93.88-.6 1.52.65 2.3l9.55 5.97\"/><path d=\"m4.75 16.35 2.55 3.2c.25.31.63.5 1.03.5h7.09c.34 0 .67-.13.91-.37l3.52-3.33c.93-.88.6-1.52-.65-2.3L9.65 8.08\"/></g></svg>"};
+var LOBE_ICONS={"codex": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z\" fill=\"#fff\"></path><path d=\"M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z\" fill=\"url(#lobe-icons-codex-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-codex-_R_0_\" x1=\"12\" x2=\"12\" y1=\"3\" y2=\"21\"><stop stop-color=\"#B1A7FF\"></stop><stop offset=\".5\" stop-color=\"#7A9DFF\"></stop><stop offset=\"1\" stop-color=\"#3941FF\"></stop></linearGradient></defs></svg>", "claude": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z\" fill=\"#D97757\" fill-rule=\"nonzero\"></path></svg>", "grok": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815\"></path></svg>", "antigravity": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><mask height=\"23\" id=\"lobe-icons-antigravity-0-_R_0_\" maskUnits=\"userSpaceOnUse\" width=\"24\" x=\"0\" y=\"1\"><path d=\"M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z\" fill=\"#fff\"></path></mask><g mask=\"url(#lobe-icons-antigravity-0-_R_0_)\"><g filter=\"url(#lobe-icons-antigravity-1-_R_0_)\"><path d=\"M-1.018-3.992c-.408 3.591 2.686 6.89 6.91 7.37 4.225.48 7.98-2.043 8.387-5.633.408-3.59-2.686-6.89-6.91-7.37-4.225-.479-7.98 2.043-8.387 5.633z\" fill=\"#FFE432\"></path></g><g filter=\"url(#lobe-icons-antigravity-2-_R_0_)\"><path d=\"M15.269 7.747c1.058 4.557 5.691 7.374 10.348 6.293 4.657-1.082 7.575-5.653 6.516-10.21-1.058-4.556-5.691-7.374-10.348-6.292-4.657 1.082-7.575 5.653-6.516 10.21z\" fill=\"#FC413D\"></path></g><g filter=\"url(#lobe-icons-antigravity-3-_R_0_)\"><path d=\"M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-4-_R_0_)\"><path d=\"M-12.443 10.804c1.338 4.703 7.36 7.11 13.453 5.378 6.092-1.733 9.947-6.95 8.61-11.652C8.282-.173 2.26-2.58-3.833-.848-9.925.884-13.78 6.1-12.443 10.804z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-5-_R_0_)\"><path d=\"M-7.608 14.703c3.352 3.424 9.126 3.208 12.896-.483 3.77-3.69 4.108-9.459.756-12.883C2.69-2.087-3.083-1.871-6.853 1.82c-3.77 3.69-4.108 9.458-.755 12.883z\" fill=\"#00B95C\"></path></g><g filter=\"url(#lobe-icons-antigravity-6-_R_0_)\"><path d=\"M9.932 27.617c1.04 4.482 5.384 7.303 9.7 6.3 4.316-1.002 6.971-5.448 5.93-9.93-1.04-4.483-5.384-7.304-9.7-6.301-4.316 1.002-6.971 5.448-5.93 9.93z\" fill=\"#3186FF\"></path></g><g filter=\"url(#lobe-icons-antigravity-7-_R_0_)\"><path d=\"M2.572-8.185C.392-3.329 2.778 2.472 7.9 4.771c5.122 2.3 11.042.227 13.222-4.63 2.18-4.855-.205-10.656-5.327-12.955-5.122-2.3-11.042-.227-13.222 4.63z\" fill=\"#FBBC04\"></path></g><g filter=\"url(#lobe-icons-antigravity-8-_R_0_)\"><path d=\"M-3.267 38.686c-5.277-2.072 3.742-19.117 5.984-24.83 2.243-5.712 8.34-8.664 13.616-6.592 5.278 2.071 11.533 13.482 9.29 19.195-2.242 5.713-23.613 14.298-28.89 12.227z\" fill=\"#3186FF\"></path></g><g filter=\"url(#lobe-icons-antigravity-9-_R_0_)\"><path d=\"M28.71 17.471c-1.413 1.649-5.1.808-8.236-1.878-3.135-2.687-4.531-6.201-3.118-7.85 1.412-1.649 5.1-.808 8.235 1.878s4.532 6.2 3.119 7.85z\" fill=\"#749BFF\"></path></g><g filter=\"url(#lobe-icons-antigravity-10-_R_0_)\"><path d=\"M18.163 9.077c5.81 3.93 12.502 4.19 14.946.577 2.443-3.612-.287-9.727-6.098-13.658-5.81-3.931-12.502-4.19-14.946-.577-2.443 3.612.287 9.727 6.098 13.658z\" fill=\"#FC413D\"></path></g><g filter=\"url(#lobe-icons-antigravity-11-_R_0_)\"><path d=\"M-.915 2.684c-1.44 3.473-.97 6.967 1.05 7.804 2.02.837 4.824-1.3 6.264-4.772 1.44-3.473.97-6.967-1.05-7.804-2.02-.837-4.824 1.3-6.264 4.772z\" fill=\"#FFEE48\"></path></g></g><defs><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"17.587\" id=\"lobe-icons-antigravity-1-_R_0_\" width=\"19.838\" x=\"-3.288\" y=\"-11.917\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"1.117\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"38.565\" id=\"lobe-icons-antigravity-2-_R_0_\" width=\"38.9\" x=\"4.251\" y=\"-13.493\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"5.4\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.517\" id=\"lobe-icons-antigravity-3-_R_0_\" width=\"40.955\" x=\"-21.889\" y=\"-10.592\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.517\" id=\"lobe-icons-antigravity-4-_R_0_\" width=\"40.955\" x=\"-21.889\" y=\"-10.592\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"36.595\" id=\"lobe-icons-antigravity-5-_R_0_\" width=\"36.632\" x=\"-19.099\" y=\"-10.278\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.591\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"34.087\" id=\"lobe-icons-antigravity-6-_R_0_\" width=\"33.533\" x=\".981\" y=\"8.758\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"4.363\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"35.276\" id=\"lobe-icons-antigravity-7-_R_0_\" width=\"35.978\" x=\"-6.143\" y=\"-21.659\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.954\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"46.523\" id=\"lobe-icons-antigravity-8-_R_0_\" width=\"45.114\" x=\"-11.96\" y=\"-.46\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.531\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"24.054\" id=\"lobe-icons-antigravity-9-_R_0_\" width=\"25.094\" x=\"10.485\" y=\".58\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.159\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"30.007\" id=\"lobe-icons-antigravity-10-_R_0_\" width=\"33.508\" x=\"5.833\" y=\"-12.467\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"2.669\"></feGaussianBlur></filter><filter color-interpolation-filters=\"sRGB\" filterUnits=\"userSpaceOnUse\" height=\"26.151\" id=\"lobe-icons-antigravity-11-_R_0_\" width=\"22.194\" x=\"-8.355\" y=\"-8.876\"><feFlood flood-opacity=\"0\" result=\"BackgroundImageFix\"></feFlood><feBlend in=\"SourceGraphic\" in2=\"BackgroundImageFix\" result=\"shape\"></feBlend><feGaussianBlur result=\"effect1_foregroundBlur_977_115\" stdDeviation=\"3.303\"></feGaussianBlur></filter></defs></svg>", "muse": "<svg fill=\"none\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M5.91 3.869C6.777 3.869 7.396 4.546 7.396 5.607 7.396 6.669 7.225 7.626 6.941 9.659 6.738 11.084 6.389 13.258 6.243 14.162 6.523 13.628 7.178 12.378 7.294 12.144 8.666 9.375 10.096 6.901 10.508 6.246 11.054 5.372 11.535 5.021 12.278 5.021 12.664 5.022 13.124 5.217 13.352 5.477 13.66 5.829 13.725 6.398 13.714 7.019 13.698 7.97 13.574 9.486 13.405 11.177 13.33 11.929 13.185 13.466 13.087 14.496 13.965 12.925 15.591 10.035 16.246 9.025 16.817 8.146 17.392 7.579 18.164 7.579 18.83 7.579 19.651 8.05 19.603 9.302 19.531 11.149 19.264 15.174 19.143 16.979 19.96 15.79 21.033 14.029 21.436 13.367 21.842 12.698 22.26 12.157 22.894 12.139 23.544 12.12 23.979 12.562 23.999 13.244 24.019 13.927 23.612 14.694 23.072 15.565 22.486 16.511 21.831 17.523 21.033 18.468 20.236 19.413 19.502 20.131 18.384 20.131 17.382 20.131 16.677 19.465 16.628 18.246 16.602 17.607 16.723 16.234 16.814 15.16 16.92 13.917 17.048 12.717 17.137 11.923 16.256 13.535 14.402 16.912 13.568 18.23 12.752 19.52 12.355 19.974 11.493 19.975 10.631 19.975 10.253 19.354 10.241 18.42 10.227 17.407 10.988 11.324 11.246 9.297 10.828 10.191 9.801 12.385 9.157 13.69 8.534 14.953 7.489 17.135 6.73 18.393 6.184 19.298 5.57 19.975 4.66 19.975 3.75 19.975 3.236 19.363 3.236 18.379 3.236 17.395 3.521 15.756 3.827 13.723 3.98 12.739 4.155 11.667 4.352 10.53 4.496 9.708 4.746 8.26 4.9 7.371 4.2 8.461 2.941 10.423 2.558 11.014 2.131 11.671 1.749 12.15 1.115 12.15 0.416 12.15 0 11.605 0 10.971 0 10.337 0.322 9.848 0.846 8.988 1.518 7.883 2.726 6.377 3.388 5.586 4.168 4.654 4.947 3.869 5.91 3.869Z\" fill=\"url(#lobe-icons-muse-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-muse-_R_0_\" x1=\"31.979\" x2=\"5.981\" y1=\"26.171\" y2=\"-3.014\"><stop offset=\".255\" stop-color=\"#0082FB\"></stop><stop offset=\".697\" stop-color=\"#0064E0\"></stop><stop offset=\"1\" stop-color=\"#0040DC\"></stop></linearGradient></defs></svg>", "openai": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z\"></path></svg>", "gemini": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"#3186FF\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-0-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-1-_R_0_)\"></path><path d=\"M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z\" fill=\"url(#lobe-icons-gemini-2-_R_0_)\"></path><defs><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-0-_R_0_\" x1=\"7\" x2=\"11\" y1=\"15.5\" y2=\"12\"><stop stop-color=\"#08B962\"></stop><stop offset=\"1\" stop-color=\"#08B962\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-1-_R_0_\" x1=\"8\" x2=\"11.5\" y1=\"5.5\" y2=\"11\"><stop stop-color=\"#F94543\"></stop><stop offset=\"1\" stop-color=\"#F94543\" stop-opacity=\"0\"></stop></linearGradient><linearGradient gradientUnits=\"userSpaceOnUse\" id=\"lobe-icons-gemini-2-_R_0_\" x1=\"3.5\" x2=\"17.5\" y1=\"13.5\" y2=\"12\"><stop stop-color=\"#FABC12\"></stop><stop offset=\".46\" stop-color=\"#FABC12\" stop-opacity=\"0\"></stop></linearGradient></defs></svg>", "deepseek": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z\" fill=\"#4D6BFE\"></path></svg>", "kimi": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M21.846 0a1.923 1.923 0 110 3.846H20.15a.226.226 0 01-.227-.226V1.923C19.923.861 20.784 0 21.846 0z\"></path><path d=\"M11.065 11.199l7.257-7.2c.137-.136.06-.41-.116-.41H14.3a.164.164 0 00-.117.051l-7.82 7.756c-.122.12-.302.013-.302-.179V3.82c0-.127-.083-.23-.185-.23H3.186c-.103 0-.186.103-.186.23V19.77c0 .128.083.23.186.23h2.69c.103 0 .186-.102.186-.23v-3.25c0-.069.025-.135.069-.178l2.424-2.406a.158.158 0 01.205-.023l6.484 4.772a7.677 7.677 0 003.453 1.283c.108.012.2-.095.2-.23v-3.06c0-.117-.07-.212-.164-.227a5.028 5.028 0 01-2.027-.807l-5.613-4.064c-.117-.078-.132-.279-.028-.381z\"></path></svg>", "qwen": "<svg fill=\"currentColor\" fill-rule=\"evenodd\" height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z\"></path></svg>", "kiro": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M18.8 0H5.2A5.2 5.2 0 000 5.2v13.6A5.2 5.2 0 005.2 24h13.6a5.2 5.2 0 005.2-5.2V5.2A5.2 5.2 0 0018.8 0z\" fill=\"#9046FF\"></path><path d=\"M7.97 16.376c-1.644 3.642 1.86 4.556 4.443 2.424.76 2.39 3.608.607 4.631-1.247 2.251-4.084 1.342-8.249 1.108-9.108-1.6-5.859-9.6-5.869-10.976.03-.323 1.033-.328 2.206-.507 3.423-.09.617-.16 1.009-.393 1.655-.139.373-.323.7-.62 1.257-.458.865-.264 2.53 2.101 1.665l.224-.1h-.01l-.001.001z\" fill=\"#fff\"></path><path d=\"M12.722 10.985c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.218-.97a.61.61 0 01.537-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005zm2.703 0c-.656 0-.755-.785-.755-1.252 0-.423.074-.756.219-.97a.61.61 0 01.536-.283c.229 0 .428.095.567.289.159.218.243.55.243.964 0 .785-.303 1.252-.805 1.252h-.005z\" fill=\"#000\"></path></svg>", "doubao": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M5.31 15.756c.172-3.75 1.883-5.999 2.549-6.739-3.26 2.058-5.425 5.658-6.358 8.308v1.12C1.501 21.513 4.226 24 7.59 24a6.59 6.59 0 002.2-.375c.353-.12.7-.248 1.039-.378.913-.899 1.65-1.91 2.243-2.992-4.877 2.431-7.974.072-7.763-4.5l.002.001z\" fill=\"#1E37FC\"></path><path d=\"M22.57 10.283c-1.212-.901-4.109-2.404-7.397-2.8.295 3.792.093 8.766-2.1 12.773a12.782 12.782 0 01-2.244 2.992c3.764-1.448 6.746-3.457 8.596-5.219 2.82-2.683 3.353-5.178 3.361-6.66a2.737 2.737 0 00-.216-1.084v-.002z\" fill=\"#37E1BE\"></path><path d=\"M14.303 1.867C12.955.7 11.248 0 9.39 0 7.532 0 5.883.677 4.545 1.807 2.791 3.29 1.627 5.557 1.5 8.125v9.201c.932-2.65 3.097-6.25 6.357-8.307.5-.318 1.025-.595 1.569-.829 1.883-.801 3.878-.932 5.746-.706-.222-2.83-.718-5.002-.87-5.617h.001z\" fill=\"#A569FF\"></path><path d=\"M17.305 4.961a199.47 199.47 0 01-1.08-1.094c-.202-.213-.398-.419-.586-.622l-1.333-1.378c.151.615.648 2.786.869 5.617 3.288.395 6.185 1.898 7.396 2.8-1.306-1.275-3.475-3.487-5.266-5.323z\" fill=\"#1E37FC\"></path></svg>", "codearts": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 24 24\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M10.341 17.042s.062-.061 0-.061C7.516 10.902 3.646 6.22 3.646 6.22S1.557 8.168 1.68 10.174c.061 1.52 1.228 2.37 1.228 2.37 1.843 1.763 6.266 4.012 7.31 4.499h.123zm-.737 1.52c0-.061-.123-.061-.123-.061l-7.371.243c.798 1.398 2.15 2.492 3.563 2.188.983-.243 3.194-1.763 3.87-2.25.123-.12.061-.12.061-.12zm.123-.67c.062-.06 0-.12 0-.12C6.471 15.581.206 12.3.206 12.3c-.553 1.763.184 3.161.184 3.161.798 1.702 2.334 2.189 2.334 2.189.676.303 1.413.303 1.413.303h5.529c.061 0 .061-.06.061-.06zm.492-14.831c-.308 0-1.168.243-1.168.243-1.965.486-2.395 2.249-2.395 2.249-.369 1.094 0 2.31 0 2.31.675 2.857 3.87 7.598 4.545 8.57l.062.062c.061 0 .061-.061.061-.061C12.43 5.796 10.22 3.06 10.22 3.06zm2.457 13.373c.061 0 .123-.061.123-.061.737-1.033 3.87-5.714 4.545-8.57 0 0 .369-1.399 0-2.31 0 0-.491-1.764-2.457-2.25 0 0-.553-.121-1.167-.243 0 0-2.211 2.796-1.106 13.312 0 .122.062.122.062.122zm1.72 2.067s-.062 0-.062.06v.122c.738.486 2.826 2.006 3.87 2.249 0 0 1.905.669 3.563-2.188l-7.371-.243zm9.398-6.261s-6.265 3.343-9.521 5.531c0 0-.062.06-.062.122 0 0 0 .06.062.06h5.651s.553 0 1.29-.303c0 0 1.536-.487 2.396-2.25 0-.06.737-1.458.184-3.16zM13.66 17.042s.061.06.122 0c1.045-.547 5.468-2.736 7.31-4.499 0 0 1.168-.911 1.23-2.37.122-2.067-1.967-3.951-1.967-3.951s-3.87 4.559-6.695 10.698c0 0-.062.06 0 .122z\" fill=\"#C7000B\"></path></svg>", "magpie": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 44 44\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"44\" height=\"44\" rx=\"10\" fill=\"#FFFFFF\"/><path fill-rule=\"evenodd\" d=\"M1.49 5.61C1.36 5.78 1.21 6.46 1.2 6.87C1.2 6.91 1.2 7.02 1.2 7.11C1.19 7.44 1.29 8.03 1.4 8.33C1.43 8.42 1.5 8.6 1.53 8.73C1.6 8.93 1.67 9.07 1.86 9.39C2.17 9.93 2.29 10.11 2.34 10.18C2.39 10.23 2.5 10.39 2.6 10.53C2.84 10.88 3.01 11.11 3.18 11.3C3.25 11.37 3.46 11.62 3.64 11.83C3.81 12.06 4.07 12.37 4.22 12.53C4.71 13.1 5.22 13.68 5.41 13.89C5.96 14.48 6.51 15.09 6.67 15.29C6.76 15.41 6.91 15.59 7 15.67C7.28 15.98 7.71 16.51 7.9 16.79C7.95 16.85 7.99 16.91 8.01 16.91C8.05 16.93 8.26 17.24 8.23 17.27C8.21 17.28 8.17 17.25 8.02 17.08C7.94 16.99 7.89 16.93 7.59 16.66C7.52 16.6 7.41 16.48 7.35 16.39C7.22 16.24 6.77 15.75 6.29 15.25C6.17 15.12 6.02 14.96 5.96 14.9C5.9 14.84 5.77 14.7 5.67 14.6C5.56 14.5 5.39 14.31 5.28 14.19C5.16 14.08 4.91 13.8 4.71 13.59C4.52 13.38 4.26 13.1 4.16 12.98C4.05 12.86 3.88 12.68 3.78 12.57C3.54 12.34 3.03 11.8 2.75 11.51C1.89 10.56 0.87 9.65 0.71 9.68C0.63 9.7 0.57 9.82 0.56 10C0.56 10.09 0.56 10.24 0.55 10.34C0.56 10.44 0.55 10.6 0.55 10.68C0.56 10.76 0.56 10.92 0.57 11.03C0.56 11.15 0.6 11.4 0.63 11.61C0.87 12.97 1.41 13.79 2.78 14.92C3.01 15.11 3.28 15.34 3.39 15.42C3.48 15.51 3.64 15.63 3.73 15.69C4.19 16.02 6.45 17.89 6.98 18.39C7.41 18.78 7.48 18.86 7.54 18.95C7.56 19 7.65 19.08 7.72 19.12C7.79 19.16 7.88 19.23 7.92 19.29C7.95 19.33 8.03 19.45 8.11 19.53C8.18 19.62 8.26 19.7 8.26 19.72C8.29 19.74 8.27 19.74 8.21 19.73C8.17 19.71 8.1 19.65 8.06 19.58C8 19.53 7.9 19.44 7.82 19.38C7.74 19.34 7.64 19.26 7.62 19.21C7.59 19.16 7.48 19.05 7.37 18.97C7.26 18.88 6.97 18.63 6.72 18.42C6.03 17.81 4.51 16.65 3.56 16C3.34 15.86 3.03 15.64 2.87 15.52C2.61 15.34 1.55 14.67 0.98 14.33C0.7 14.15 0.6 14.15 0.56 14.29C0.5 14.56 0.76 15.94 0.9 16.13C0.92 16.16 0.97 16.24 1 16.3C1.23 16.86 1.91 17.68 2.65 18.29C2.88 18.47 4.01 19.22 4.64 19.61C6.2 20.55 6.57 20.81 7.37 21.49C8.2 22.19 8.71 22.76 9.3 23.64C9.62 24.09 9.84 24.48 10.29 25.31C10.45 25.61 10.54 25.74 10.59 25.75C10.65 25.76 10.78 25.66 11.01 25.45C11.51 24.99 11.94 24.63 12.3 24.34C12.82 23.95 12.98 23.83 13.06 23.81C13.17 23.78 13.16 23.83 13.01 23.97C12.07 24.82 10.97 26 10.26 26.93C10.09 27.15 9.84 27.49 9.69 27.67C9.55 27.86 9.42 28.03 9.42 28.04C9.42 28.07 9.29 28.27 9.13 28.5C8.61 29.22 7.76 30.72 7.76 30.91C7.76 31.03 7.86 31.01 8.31 30.78C8.97 30.45 9.54 30.24 10.46 29.99C11.63 29.67 12.5 29.63 11.52 29.93C10.52 30.25 9.79 30.67 9.23 31.22C8.84 31.62 8.85 31.65 9.36 31.7C10.15 31.75 10.84 31.92 11.6 32.22C12.79 32.68 13.49 33.13 15.56 34.82C16.45 35.54 17.32 36.19 17.73 36.43C17.89 36.52 18.1 36.65 18.21 36.73C19.13 37.34 21.14 38.12 22.31 38.33C22.46 38.35 22.64 38.38 22.73 38.41C22.81 38.42 22.95 38.43 23.05 38.43C23.12 38.43 23.26 38.45 23.33 38.47C23.51 38.53 25.9 38.53 26.08 38.47C26.14 38.45 26.27 38.43 26.36 38.43C26.45 38.43 26.6 38.42 26.68 38.41C26.77 38.38 26.95 38.35 27.1 38.33C28.26 38.13 30.25 37.37 31.32 36.7C31.48 36.6 31.71 36.46 31.82 36.39C32.11 36.21 33.13 35.44 33.4 35.2C34.17 34.51 35.47 33.05 35.77 32.55C35.81 32.49 35.98 32.23 36.15 31.99C36.3 31.75 36.52 31.43 36.6 31.28C36.69 31.12 36.81 30.91 36.88 30.79C37.09 30.45 37.49 29.63 37.64 29.23C37.72 29.03 37.83 28.78 37.88 28.69C37.98 28.5 38.41 27.18 38.51 26.78C38.88 25.28 39.02 23.77 38.91 22.43C38.88 22.17 38.86 21.89 38.85 21.82C38.84 21.75 38.82 21.57 38.79 21.44C38.64 20.5 38.49 19.93 38.13 19.01C37.93 18.55 37.41 17.48 37.25 17.23C36.99 16.83 36.76 15.87 36.76 15.26C36.76 13.74 37.71 12.75 39.63 12.25C40.13 12.11 41.36 11.88 42.07 11.77C43.42 11.58 43.5 11.56 43.31 11.31C42.9 10.79 40.9 10.01 39.22 9.7C37.92 9.47 38.02 9.51 37.57 9.09C37.01 8.56 36.34 8.05 36.02 7.88C35.94 7.85 35.78 7.76 35.66 7.68C35.09 7.34 34.21 7.06 33.07 6.88C32.64 6.81 31.62 6.88 31 7.01C29.58 7.31 28.33 8.07 27.25 9.25C26.73 9.84 26.1 10.85 25.69 11.74C25.53 12.08 24.84 13.43 24.71 13.66C24.58 13.9 24.46 14.09 24.06 14.7C23.45 15.67 22.11 16.92 20.66 17.89C20.52 17.99 20.23 18.2 19.99 18.37C19.76 18.55 19.39 18.81 19.18 18.97C18.96 19.12 18.66 19.33 18.49 19.44C17.97 19.83 17.17 20.35 17.01 20.45C16.92 20.5 16.75 20.6 16.64 20.68C16.36 20.86 16.11 20.95 15.97 20.93C15.54 20.85 14.87 20.52 14.26 20.18C13.72 19.89 12.65 18.99 12.37 18.61C12.33 18.54 12.19 18.38 12.07 18.24C11.87 18 11.23 17.08 10.95 16.62C10.89 16.53 10.81 16.38 10.76 16.31C10.72 16.24 10.64 16.09 10.59 15.98C10.52 15.88 10.44 15.7 10.39 15.6C10.34 15.51 10.21 15.25 10.11 15.03C10.01 14.82 9.85 14.45 9.75 14.22C9.64 14 9.52 13.74 9.48 13.65C9.41 13.44 9.34 13.31 9.19 12.99C9.12 12.86 9.01 12.62 8.94 12.49C8.87 12.35 8.77 12.14 8.72 12.05C8.67 11.95 8.58 11.79 8.53 11.67C8.34 11.28 8.16 10.98 7.55 10.07C6.37 8.32 4.23 6.45 2.71 5.83C1.99 5.53 1.6 5.47 1.49 5.61ZM34.38 9.65C34.68 9.93 34.44 10.37 34.03 10.31C33.67 10.27 33.58 9.69 33.92 9.55C34.04 9.49 34.27 9.53 34.38 9.65ZM33.08 10.51C33.08 10.76 33.15 10.89 33.44 11.19C33.53 11.29 33.6 11.37 33.58 11.37C33.5 11.37 33.25 11.19 33.17 11.07C33.03 10.87 32.92 10.39 33 10.31C33.06 10.26 33.08 10.3 33.08 10.51ZM39.87 11.05C39.94 11.13 39.53 11.23 39.33 11.19C39.22 11.16 39.13 11.17 39.07 11.2C38.96 11.24 38.24 11.31 38.28 11.26C38.33 11.22 38.75 11.13 38.97 11.12C39.11 11.12 39.28 11.08 39.37 11.05C39.49 11 39.81 11 39.87 11.05ZM28.46 16.76C29.2 16.91 29.64 17.22 29.89 17.75C30.1 18.21 30 18.83 29.61 19.41C29.24 19.94 28.2 20.89 27.57 21.28C26.84 21.72 25.29 22.39 24.22 22.71C23.95 22.79 23.58 22.92 23.41 22.97C22.8 23.18 20.74 23.74 19.62 24.03C18.99 24.19 18.34 24.35 18.16 24.4C17.84 24.48 16.12 24.91 15.33 25.09C14.65 25.25 14.68 25.15 15.78 23.65C16.47 22.73 18.51 20.61 19.36 19.94C20.78 18.82 21.36 18.48 23.16 17.68C23.8 17.39 25.57 16.85 25.87 16.85C25.98 16.85 26.29 16.8 26.55 16.74C26.8 16.68 28.18 16.71 28.46 16.76ZM30.39 20.3C30.43 20.42 30.52 20.59 30.57 20.69C31.69 23.04 33.4 24.66 35.51 25.37C36.09 25.58 36.62 25.7 37.12 25.76C37.73 25.81 37.83 25.88 37.75 26.18C37.73 26.27 37.72 26.4 37.72 26.48C37.72 26.55 37.67 26.82 37.63 27.08C37.33 28.51 36.84 29.86 36.16 31.02C36.06 31.19 35.92 31.44 35.84 31.57C35.65 31.93 35.15 32.61 34.63 33.24C32.64 35.63 29.63 37.34 26.6 37.8C26.44 37.82 26.22 37.86 26.11 37.87C25.84 37.93 23.63 37.93 23.37 37.87C23.26 37.86 23.03 37.82 22.89 37.8C21.07 37.52 19.22 36.75 18.01 35.76C17.65 35.46 16.96 34.75 16.75 34.47C16.28 33.78 16.1 33.03 16.29 32.46C16.49 31.83 16.8 31.57 17.92 31.06C19.13 30.5 19.38 30.38 20.14 30.01C21.43 29.38 23.23 28.37 23.87 27.93C23.95 27.87 24.2 27.71 24.43 27.57C26.3 26.35 27.97 24.65 28.91 22.99C29.38 22.15 29.62 21.63 29.92 20.71C30.16 19.98 30.2 19.93 30.39 20.3Z\"/></svg>", "xingchi": "<svg height=\"1em\" style=\"flex:none;line-height:1\" viewBox=\"0 0 512 512\" width=\"1em\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"s2a-bg\" x1=\"72\" y1=\"44\" x2=\"442\" y2=\"478\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#142B56\"/><stop offset=\".52\" stop-color=\"#0A1A39\"/><stop offset=\"1\" stop-color=\"#061127\"/></linearGradient><radialGradient id=\"s2a-ambient\" cx=\"0\" cy=\"0\" r=\"1\" gradientUnits=\"userSpaceOnUse\" gradientTransform=\"translate(168 92) rotate(51) scale(342 382)\"><stop stop-color=\"#3E68B0\" stop-opacity=\".28\"/><stop offset=\"1\" stop-color=\"#3E68B0\" stop-opacity=\"0\"/></radialGradient><linearGradient id=\"s2a-brand\" x1=\"4\" y1=\"4\" x2=\"20\" y2=\"20\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"#79F4BD\"/><stop offset=\".48\" stop-color=\"#39D9E7\"/><stop offset=\"1\" stop-color=\"#3875F6\"/></linearGradient><filter id=\"s2a-shadow\" x=\"-25%\" y=\"-25%\" width=\"150%\" height=\"165%\" color-interpolation-filters=\"sRGB\"><feDropShadow dx=\"0\" dy=\".55\" stdDeviation=\".65\" flood-color=\"#020817\" flood-opacity=\".34\"/></filter></defs><rect x=\"16\" y=\"16\" width=\"480\" height=\"480\" rx=\"120\" fill=\"url(#s2a-bg)\"/><rect x=\"16\" y=\"16\" width=\"480\" height=\"480\" rx=\"120\" fill=\"url(#s2a-ambient)\"/><rect x=\"16.75\" y=\"16.75\" width=\"478.5\" height=\"478.5\" rx=\"119.25\" fill=\"none\" stroke=\"#A5BFFF\" stroke-opacity=\".16\" stroke-width=\"1.5\"/><g transform=\"translate(52 52) scale(17)\" fill=\"none\" stroke=\"url(#s2a-brand)\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.7\" filter=\"url(#s2a-shadow)\"><path d=\"m19.25 7.65-2.55-3.2a1.33 1.33 0 0 0-1.03-.5H8.58c-.34 0-.67.13-.91.37L4.15 7.65c-.93.88-.6 1.52.65 2.3l9.55 5.97\"/><path d=\"m4.75 16.35 2.55 3.2c.25.31.63.5 1.03.5h7.09c.34 0 .67-.13.91-.37l3.52-3.33c.93-.88.6-1.52-.65-2.3L9.65 8.08\"/></g></svg>"};
 var LOBE_SEQ=0;
-var LOBE_COLOR={grok:'#111827',opencode:'#111827',pi:'#111827',openai:'#111827',kimi:'#111827',qwen:'#615CED',magpie:'#16283F',ollama:'#111827',lmstudio:'#111827'};
+var LOBE_COLOR={grok:'#111827',openai:'#111827',kimi:'#111827',qwen:'#615CED',magpie:'#16283F',ollama:'#111827',lmstudio:'#111827'};
 function lobeIcon(key){
  var svg=LOBE_ICONS[key];if(!svg)return '';
  LOBE_SEQ++;
@@ -4280,15 +4210,14 @@ function modelIconHtml(p,model){
  return lobeIcon(mapped||modelBrandKey(p,model));
 }
 renderRecents(); /* 品牌图标数据就绪后刷新最近使用右侧图标 */
-function permMode(name){return PERM_MODES.filter(function(m){return m.name===name})[0]||PERM_MODES[3]}
+loadRecentConversations(); /* Go 版从后端读真对话列表 */
 var controlRows=[];
 
 function buildControls(el){
  el.innerHTML='<div class="spacer"></div>'+
   '<button class="ctrl model" aria-haspopup="dialog" aria-expanded="false">'+
    '<span class="prov-ico"></span><span class="mlabel"><span class="mname"></span><span class="meffort"></span></span></button>'+
-  '<button class="ctrl perm" aria-haspopup="dialog" aria-expanded="false">'+
-   '<span class="perm-ico"></span><span class="pval"></span></button>';
+  ''; /* 权限按钮已删 */
 
  var mpop=document.createElement('div');
  mpop.className='mpop';mpop.setAttribute('role','dialog');mpop.setAttribute('aria-label','选择模型');
@@ -4308,36 +4237,23 @@ function buildControls(el){
   '<div class="mfoot">'+
    '<span class="speed-seg" role="group" aria-label="速度">'+
     '<button data-speed="Standard">Standard</button><button data-speed="Fast"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>Fast</button></span>'+
-   '<button class="mfoot-perm"><span class="fp-ico"></span><span class="fp-name"></span>'+
-    '<span class="fp-chev">'+T3_ICONS.chevUp(12)+'</span></button>'+
   '</div>';
  el.appendChild(mpop);
 
- var ppop=document.createElement('div');
- ppop.className='ppop';ppop.setAttribute('role','dialog');ppop.setAttribute('aria-label','权限');
- ppop.innerHTML='<div class="ppop-inner"><div class="ppop-title">权限</div>'+
-  '<div class="pseg" role="radiogroup" aria-label="权限模式"></div>'+
-  '<div class="ppreview"><div class="pp-name"></div><div class="pp-desc"></div></div></div>';
- el.appendChild(ppop);
-
- var row={el:el,mpop:mpop,ppop:ppop,
-  modelBtn:el.querySelector('.ctrl.model'),permBtn:el.querySelector('.ctrl.perm'),
+ var row={el:el,mpop:mpop,
+  modelBtn:el.querySelector('.ctrl.model'),
   provIco:el.querySelector('.prov-ico'),mname:el.querySelector('.mname'),meffort:el.querySelector('.meffort'),
-  permIco:el.querySelector('.perm-ico'),pval:el.querySelector('.pval'),
   rail:mpop.querySelector('.mrail'),railInd:mpop.querySelector('.rail-ind'),
   searchInput:mpop.querySelector('.msearch input'),mlist:mpop.querySelector('.mlist'),
   emodel:mpop.querySelector('.emodel'),elist:mpop.querySelector('.elist'),
-  speedSeg:mpop.querySelector('.speed-seg'),footPerm:mpop.querySelector('.mfoot-perm'),
-  pseg:ppop.querySelector('.pseg'),ppName:ppop.querySelector('.pp-name'),ppDesc:ppop.querySelector('.pp-desc'),
+  speedSeg:mpop.querySelector('.speed-seg'),
   browse:browseKeyOf(state.provider),query:'',hl:0,visible:[],closeTimer:null};
  controlRows.push(row);
 
- buildRail(row);buildPermSeg(row);
+ buildRail(row);
 
  row.modelBtn.onclick=function(e){e.stopPropagation();toggleModelPop(row)};
- row.permBtn.onclick=function(e){e.stopPropagation();togglePermPop(row)};
  mpop.addEventListener('click',function(e){e.stopPropagation()});
- ppop.addEventListener('click',function(e){e.stopPropagation()});
 
  row.searchInput.addEventListener('input',function(){
   row.query=row.searchInput.value.trim().toLowerCase();
@@ -4346,9 +4262,7 @@ function buildControls(el){
  row.speedSeg.querySelectorAll('button').forEach(function(b){
   b.onclick=function(){state.speed=b.dataset.speed;syncControls();if(typeof window.speedChanged==='function')window.speedChanged()};
  });
- row.footPerm.onclick=function(){openPermPop(row)};
  mpop.addEventListener('keydown',function(e){modelPopKeys(row,e)});
- ppop.addEventListener('keydown',function(e){permPopKeys(row,e)});
  syncControls();
  return row;
 }
@@ -4493,8 +4407,17 @@ function renderModelList(row){
  }
  if(!row.visible.length){
   var empty=document.createElement('div');empty.className='mempty';
-  empty.textContent=row.browse==='fav'&&!row.query?'暂无收藏模型，点模型右侧星标收藏':(offProv?'暂无可用模型':'没有匹配的模型');
-  row.mlist.appendChild(empty);return;
+  var anyAvailable=T3_PROVIDERS.some(function(p){return p.enabled&&p.status==='Available'&&p.models.length});
+  empty.textContent=!anyAvailable&&!row.query?'还没有接通模型':(row.browse==='fav'&&!row.query?'暂无收藏模型，点模型右侧星标收藏':(offProv?'暂无可用模型':'没有匹配的模型'));
+  row.mlist.appendChild(empty);
+  if(!anyAvailable){
+   var go=document.createElement('button');
+   go.className='prov-btn btn btn-primary';go.textContent='去设置 · 模型添加';
+   go.style.cssText='display:block;margin:4px auto 14px';
+   go.onclick=function(){closeMenus();if(typeof openSettingsModal==='function')openSettingsModal('providers')};
+   row.mlist.appendChild(go);
+  }
+  return;
  }
  row.visible.forEach(function(it,i){
   var p=it.provider,m=it.model;
@@ -4561,56 +4484,16 @@ function renderEffort(row){
  });
 }
 
-/* ----- 权限分段 ----- */
-function buildPermSeg(row){
- PERM_MODES.forEach(function(m){
-  var b=document.createElement('button');
-  b.dataset.perm=m.name;b.setAttribute('role','radio');
-  b.setAttribute('aria-label',m.name);b.title=m.name;
-  b.innerHTML=T3_ICONS[m.icon](14);
-  b.addEventListener('mouseenter',function(){previewPerm(row,m)});
-  b.addEventListener('focus',function(){previewPerm(row,m)});
-  b.onclick=function(){selectPerm(row,m)};
-  row.pseg.appendChild(b);
- });
- row.pseg.addEventListener('mouseleave',function(){previewPerm(row,permMode(state.perm))});
-}
-function previewPerm(row,m){
- row.ppName.textContent=m.name;
- row.ppDesc.textContent=m.desc;
-}
-function renderPermSeg(row){
- row.pseg.querySelectorAll('button').forEach(function(b){
-  var on=b.dataset.perm===state.perm;
-  b.classList.toggle('sel',on);
-  b.setAttribute('aria-checked',on?'true':'false');
-  b.tabIndex=on?0:-1;
- });
- previewPerm(row,permMode(state.perm));
-}
-function selectPerm(row,m){
- state.perm=m.name;syncControls();
- if(typeof window.permissionModeChanged==='function')window.permissionModeChanged(m.name);
- closePermPop(row);row.permBtn.focus();
-}
-
 /* ----- 同步触发器与弹窗内容 ----- */
 function syncControls(){
  normalizeEffort(); /* 选中等级不在该模型档位内时先回落到最接近的可用档 */
  var p=provByKeyT3(state.provider)||T3_PROVIDERS[1];
- var pm=permMode(state.perm);
  controlRows.forEach(function(r){
   r.provIco.innerHTML=modelIconHtml(p,state.model);
   r.mname.textContent=state.model;
   r.meffort.textContent=state.effort;
   r.meffort.hidden=!state.effort;
   r.modelBtn.setAttribute('aria-label','模型：'+state.model+(state.effort?'，思考强度 '+state.effort:''));
-  r.permIco.innerHTML=T3_ICONS[pm.icon](16);
-  r.pval.textContent=state.perm;
-  r.permBtn.setAttribute('aria-label','权限：'+state.perm);
-  r.footPerm.querySelector('.fp-ico').innerHTML=T3_ICONS[pm.icon](14);
-  r.footPerm.querySelector('.fp-name').textContent=state.perm;
-  r.footPerm.setAttribute('aria-label','权限：'+state.perm);
   var fastOk=modelSupportsFast(state.provider,state.model);
   if(!fastOk&&state.speed==='Fast')state.speed='Standard';
   r.speedSeg.hidden=!fastOk;
@@ -4619,15 +4502,14 @@ function syncControls(){
    var on=b.dataset.speed===state.speed;
    b.classList.toggle('sel',on);b.setAttribute('aria-pressed',on?'true':'false');
   });
-  renderRail(r);renderModelList(r);renderEffort(r);renderPermSeg(r);
+  renderRail(r);renderModelList(r);renderEffort(r);
  });
 }
 
-/* ----- 开关（模型 150ms 动画 / 权限瞬间） ----- */
+/* ----- 开关（模型 150ms 动画） ----- */
 function openModelPop(row){
  closePlusMenus();
- controlRows.forEach(function(r){if(r!==row){closeModelPop(r,true);closePermPop(r)}});
- closePermPop(row);
+ controlRows.forEach(function(r){if(r!==row)closeModelPop(r,true)});
  clearTimeout(row.closeTimer);
  row.mpop.classList.remove('closing');
  row.browse=browseKeyOf(state.provider);row.query='';row.searchInput.value='';
@@ -4663,33 +4545,9 @@ function toggleModelPop(row){
  if(row.mpop.classList.contains('open')){closeModelPop(row);row.modelBtn.focus()}
  else openModelPop(row);
 }
-function openPermPop(row){
- closePlusMenus();
- controlRows.forEach(function(r){if(r!==row){closeModelPop(r,true);closePermPop(r)}});
- closeModelPop(row);
- renderPermSeg(row);
- /* 左对齐权限 chip 左边缘，窄屏时钳制不溢出视口 */
- var rowRect=row.el.getBoundingClientRect();
- var maxLeft=window.innerWidth-16-Math.min(296,window.innerWidth-24)-rowRect.left;
- row.ppop.style.left=Math.max(0,Math.min(row.permBtn.offsetLeft,maxLeft))+'px';
- row.ppop.classList.add('open');
- row.permBtn.classList.add('open');
- row.permBtn.setAttribute('aria-expanded','true');
- var cur=row.pseg.querySelector('button.sel');
- if(cur)cur.focus();
-}
-function closePermPop(row){
- row.ppop.classList.remove('open');
- row.permBtn.classList.remove('open');
- row.permBtn.setAttribute('aria-expanded','false');
-}
-function togglePermPop(row){
- if(row.ppop.classList.contains('open')){closePermPop(row);row.permBtn.focus()}
- else openPermPop(row);
-}
 function closeMenus(){
  closePlusMenus();
- controlRows.forEach(function(r){closeModelPop(r);closePermPop(r)});
+ controlRows.forEach(function(r){closeModelPop(r)});
 }
 document.addEventListener('click',closeMenus);
 document.addEventListener('keydown',function(e){
@@ -4744,23 +4602,6 @@ function modelPopKeys(row,e){
   }
  }
 }
-function permPopKeys(row,e){
- if(e.key==='Escape'){
-  e.preventDefault();e.stopPropagation();
-  closePermPop(row);row.permBtn.focus();return;
- }
- var btns=Array.prototype.slice.call(row.pseg.querySelectorAll('button'));
- var i=btns.indexOf(document.activeElement);
- if(i<0)return;
- if(e.key==='ArrowRight'||e.key==='ArrowDown'||e.key==='ArrowLeft'||e.key==='ArrowUp'){
-  e.preventDefault();
-  var d=(e.key==='ArrowRight'||e.key==='ArrowDown')?1:-1;
-  btns[(i+d+btns.length)%btns.length].focus();
- }else if(e.key==='Enter'||e.key===' '){
-  e.preventDefault();
-  btns[i].click();
- }
-}
 buildControls($('#homeControls'));
 buildControls($('#dockControls'));
 
@@ -4776,27 +4617,84 @@ function addAssistant(text){
  $('#chat').appendChild(d);return d;
 }
 function scrollBottom(){var s=$('#scroll');requestAnimationFrame(function(){s.scrollTop=s.scrollHeight})}
-function sendMessage(text){
- var inExisting=state.view==='chat'&&currentChatTitle&&recents.indexOf(currentChatTitle)!==-1;
+async function sendMessage(text){
+ var prompt=String(text||'').trim();
+ if(!prompt)return false;
+ if(!isWailsRuntime()){toast('桌面核心未连接，消息没有发出去');return false}
+ var models;
+ try{models=await chatApi('models')}catch(err){toast('连不上桌面核心，消息没有发出去');return false}
+ if(!models||models.indexOf('compatible')===-1){
+  toast('还没有接通模型：请在「设置 · 模型」里添加厂商预设或自定义连接，填好密钥后再发送');
+  if(typeof openSettingsModal==='function')openSettingsModal('providers');
+  return false;
+ }
+ var inExisting=state.view==='chat'&&currentChatTitle&&window.__yanbanConvId;
+ if(!inExisting)window.__yanbanConvId=null; /* 新对话不复用旧会话，避免串话 */
  if(state.view!=='chat'){showView('chat');setActiveNav('');$('#chat').innerHTML=''}
- addUser(text);scrollBottom();
- /* 已在某对话窗口里发送：仍是该对话，发送这一刻才把图标更新为当前选中模型；
-    首页新发送才以消息文本建新对话条目。 */
- var title=inExisting?currentChatTitle:text.slice(0,40);
+ addUser(prompt);scrollBottom();
+ var title=inExisting?currentChatTitle:prompt.slice(0,40);
  currentChatTitle=title;
  if(recents.indexOf(title)===-1){
   var insertAt=0;while(insertAt<recents.length&&pinnedChats[recents[insertAt]])insertAt++;
   recents.splice(insertAt,0,title);renderRecents();
  }
- var modelAtSend=state.model,effortAtSend=state.effort;
+ saveChatModel();
  var run=startRecentRun(title);
  var reply=addAssistant('正在思考…');
- setTimeout(function(){
-  reply.querySelector('.body').textContent='收到。这是基线复刻页面的示例回复（当前模型 '+modelAtSend+(effortAtSend?'，思考强度 '+effortAtSend:'')+'），不接后端。您先看布局、字号和交互手感对不对，后续再按您的要求改造。';
-  scrollBottom();
+ var body=reply.querySelector('.body');
+ try{
+  if(!window.__yanbanConvId){
+   var conv=await chatApi('create');
+   window.__yanbanConvId=conv.id;
+  }
+  var response=await fetch('/migration/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({action:'stream',id:window.__yanbanConvId,model:'compatible',text:prompt}),cache:'no-store'});
+  if(!response.ok||!response.body)throw new Error('无法打开回复流（HTTP '+response.status+'）');
+  var reader=response.body.getReader(),decoder=new TextDecoder(),buf='',acc='',final=null;
+  var consume=function(line){
+   if(!line.trim())return;
+   var ev=JSON.parse(line);
+   if(ev.type==='delta'){acc+=ev.delta||'';body.textContent=acc;scrollBottom()}
+   if(ev.type==='end')final=ev;
+  };
+  for(;;){
+   var part=await reader.read();
+   buf+=part.done?decoder.decode():decoder.decode(part.value,{stream:true});
+   var lines=buf.split('\n');buf=lines.pop();
+   lines.forEach(consume);
+   if(part.done){consume(buf);break}
+  }
+  if(!final)throw new Error('没有收到回复结束确认');
+  if(final.state==='complete'){
+   if(!acc&&final.conversation){
+    var msgs=final.conversation.messages||[];
+    var last=msgs.filter(function(m){return m.role==='assistant'}).pop();
+    if(last)body.textContent=last.content;
+   }
+   if(final.conversation&&final.conversation.title){
+    var realTitle=final.conversation.title;
+    if(realTitle!==title){
+     var at=recents.indexOf(title);
+     if(at!==-1)recents[at]=realTitle;
+     currentChatTitle=realTitle;renderRecents();
+    }
+   }
+  }else if(final.state==='stopped'){
+   body.textContent=(acc?acc+'\n':'')+'（已停止）';
+  }else{
+   body.textContent=(acc?acc+'\n':'')+'回复中断，没有自动重试。草稿已保留，可修改后重发。';
+   finishRecentRun(run);
+   return false;
+  }
+ }catch(err){
+  body.textContent='发送失败：'+String(err&&err.message||err)+'。草稿已保留，可重试。';
   finishRecentRun(run);
- },2400);
+  return false;
+ }
+ scrollBottom();
+ finishRecentRun(run);
  focusComposer();
+ return true;
 }
 
 /* ---------- search ---------- */
@@ -4823,32 +4721,12 @@ $('.main').addEventListener('click',function(e){if(window.innerWidth<=760&&!e.ta
 
 /* ---------- 智能体提供方（设置内，t3code 规格） ---------- */
 var PROVIDER_DEFS=[
- {key:'codex',name:'Codex',version:'v0.42.0',status:'Available',enabled:true,color:'#111827',glyph:'</>',binary:'codex',accountId:'chatgpt:297***51@qq.com',models:[
-  {name:'GPT-5.2 Codex',slug:'gpt-5.2-codex',tags:['推理','工具'],star:true},
-  {name:'GPT-5.2',slug:'gpt-5.2',tags:['推理'],star:false},
-  {name:'GPT-5.2 Mini',slug:'gpt-5.2-mini',tags:['快速'],star:false}]},
- {key:'claude',name:'Claude',version:'v2.1.0',status:'Available',enabled:true,color:'#D97757',glyph:'✳',binary:'claude',models:[
-  {name:'Opus 5.5',slug:'claude-opus-5-5',tags:['推理','工具'],star:true},
-  {name:'Sonnet 5.5',slug:'claude-sonnet-5-5',tags:['均衡'],star:true},
-  {name:'Haiku 4.5',slug:'claude-haiku-4-5',tags:['快速'],star:false}]},
- {key:'grok',name:'Grok Build',version:'v0.9.3',status:'Disabled',enabled:false,color:'#000000',glyph:'𝕏',binary:'grok',models:[
-  {name:'Grok 4.1',slug:'grok-4.1',tags:['推理'],star:false},
-  {name:'Grok Code Fast',slug:'grok-code-fast',tags:['快速','代码'],star:false}]},
- {key:'opencode',name:'OpenCode',version:'v1.0.18',status:'Available',enabled:true,color:'#2E6BE6',glyph:'⌘',binary:'opencode',models:[
-  {name:'OpenCode Zen',slug:'opencode/zen',tags:['代码'],star:false},
-  {name:'GLM 4.7',slug:'zhipu/glm-4.7',tags:['推理'],star:false}]},
+ {key:'codex',name:'Codex',version:'—',status:'Not found',enabled:false,color:'#111827',glyph:'</>',binary:'codex',models:[]},
+ {key:'claude',name:'Claude',version:'—',status:'Not found',enabled:false,color:'#D97757',glyph:'✳',binary:'claude',models:[]},
  {key:'antigravity',name:'Antigravity',version:'—',status:'Not found',enabled:false,color:'#4285F4',glyph:'A',binary:'antigravity',models:[]},
- {key:'muse',name:'Muse Code',version:'v0.8.2',status:'Available',enabled:true,color:'#5B8DD9',glyph:'M',binary:'muse',models:[
-  {name:'Muse Spark 1.3',slug:'muse-spark-1.3',tags:['推理','工具'],star:true},
-  {name:'Muse Spark Mini',slug:'muse-spark-mini',tags:['快速'],star:false}]},
- {key:'pi',name:'Pi',version:'v0.31.0',status:'Needs attention',enabled:true,color:'#7C3AED',glyph:'π',binary:'pi',models:[
-  {name:'Pi Agent Default',slug:'pi/default',tags:['代码'],star:false}]},
- {key:'magpie',name:'Magpie',version:'v1.4.0',status:'Disabled',enabled:false,color:'#16283F',glyph:'M',binary:'magpie',models:[]}
+ {key:'magpie',name:'Magpie',version:'—',status:'Not found',enabled:false,color:'#16283F',glyph:'M',binary:'magpie',models:[]}
 ];
-var EXTRA_PROVIDER_DEFS=[
- {key:'fx',name:'fx',version:'v0.5.0',status:'Available',enabled:true,color:'#0E7C6B',glyph:'fx',binary:'fx',models:[{name:'fx Default',slug:'fx/default',tags:['代码'],star:false}]},
- {key:'kiro',name:'Kiro',version:'v0.7.1',status:'Available',enabled:true,color:'#7C3AED',glyph:'K',binary:'kiro',models:[{name:'Kiro Auto',slug:'kiro/auto',tags:['均衡'],star:false}]}
-];
+var EXTRA_PROVIDER_DEFS=[];
 var providers=PROVIDER_DEFS.map(function(d){
  return {key:d.key,name:d.name,displayName:d.name,version:d.version,status:d.status,conn:d.status==='Disabled'?'Available':d.status,enabled:d.enabled,
   color:d.color,glyph:d.glyph,binaryPath:d.binary,accountId:d.accountId||'',env:[],models:d.models.map(function(m){return {name:m.name,slug:m.slug,tags:m.tags.slice(),star:m.star}})};
@@ -5068,14 +4946,7 @@ function initProvUI(root){
 }
 /* 添加提供方三步弹窗 */
 /* Magpie 传来的每个模型自带实际思考等级，导入后原样进模型弹窗（CodeArts 版 DeepSeek 为六档） */
-var MAGPIE_MODELS=[
- {name:'DeepSeek V4.1 Flash',source:'CodeArts',icon:'deepseek',efforts:['none','low','medium','high','xhigh','max'],slug:'magpie/deepseek-v4.1-flash'},
- {name:'GPT-5.5',source:'ChatGPT',icon:'openai',efforts:['none','low','medium','high','xhigh'],slug:'magpie/gpt-5.5',accountId:'chatgpt:297***51@qq.com',accountLabel:'297***51@qq.com'},
- {name:'GPT-5.4',source:'ChatGPT',icon:'openai',efforts:['none','low','medium','high','xhigh'],slug:'magpie/gpt-5.4',accountId:'chatgpt:other-account',accountLabel:'另一账号'},
- {name:'Gemini 3 Pro',source:'Antigravity',icon:'gemini',efforts:['low','high'],slug:'magpie/gemini-3-pro'},
- {name:'Claude Sonnet 4.5',source:'Antigravity',icon:'claude',efforts:['low','medium','high'],slug:'magpie/claude-sonnet-4.5'},
- {name:'豆包 Seed',source:'豆包工作',icon:'doubao',efforts:['none','low','medium','high'],slug:'magpie/doubao-seed'}
-];
+var MAGPIE_MODELS=[]; /* 真模型经 Magpie 网关 /v1/models 读取，不写假预览 */
 function effortCountLabel(efforts){return efforts&&efforts.length?efforts.length+' 档思考':'无思考等级'}
 /* 导入去重：本地已装 Codex CLI 且配置成功（已接通 Available）、Magpie 中该模型账号与本地 Codex 同一账号时，默认取消勾选不导入；没装/没接通或不同账号均正常导入 */
 function localCodexProvider(){
@@ -5085,7 +4956,7 @@ function magpieModelDup(m){
  var lc=localCodexProvider();
  return !!(lc&&m.accountId&&m.accountId===lc.accountId);
 }
-function magpieStateInit(){return {mode:'local',detect:'ok',test:'idle',remoteUrl:'',apiKey:'',enabled:MAGPIE_MODELS.map(function(m){return !magpieModelDup(m)})}}
+function magpieStateInit(){return {mode:'local',detect:'unknown',test:'idle',remoteUrl:'',apiKey:'',enabled:MAGPIE_MODELS.map(function(m){return !magpieModelDup(m)})}}
 var provModalState={step:0,defKey:'codex',showMore:false,label:'',instanceId:'',color:'#1F1F1F',binaryPath:'',root:null,magpie:magpieStateInit()};
 var PROV_STEP_NAMES=['选择连接方式','完成连接'];
 function provAllDefs(){return PROVIDER_DEFS.concat(EXTRA_PROVIDER_DEFS)}
@@ -5108,7 +4979,7 @@ function magpieConfigHtml(st){
  if(mg.mode==='local'){
   var checking=mg.detect==='checking';
   html+='<div class="mag-detect"><span class="mag-dot'+(checking?' checking':'')+'"></span>'+
-   '<span class="mag-detect-t">'+(checking?'正在检测本机 Magpie…':'已检测到 Magpie 运行中 · <span class="mono">127.0.0.1:8317</span>')+'</span>'+
+   '<span class="mag-detect-t">'+(checking?'正在检测本机 Magpie…':'点重新检测真读本机 Magpie 网关模型')+'</span>'+
    '<button class="prov-btn btn btn-secondary" data-mag-redetect'+(checking?' disabled':'')+'>重新检测</button></div>';
  }else{
   html+='<div class="mag-remote">'+
@@ -5119,11 +4990,11 @@ function magpieConfigHtml(st){
  }
  var testBtn;
  if(mg.test==='testing')testBtn='<button class="prov-btn mag-test btn btn-secondary" data-mag-test disabled><span class="mag-spin"></span>正在测试连接…</button>';
- else if(mg.test==='ok')testBtn='<button class="prov-btn mag-test ok btn btn-secondary" data-mag-test><span class="mag-check"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span>连接成功，导入 12 个模型</button>';
+ else if(mg.test==='ok')testBtn='<button class="prov-btn mag-test ok btn btn-secondary" data-mag-test><span class="mag-check"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="m4.5 12.5 5 5 10-11"/></svg></span>连接成功</button>';
  else testBtn='<button class="prov-btn mag-test btn btn-secondary" data-mag-test>测试连接</button>';
  html+='<div class="mag-test-row">'+testBtn+
   (mg.test==='ok'?'<span class="mag-test-hint">模型已就绪，添加实例后即可在模型选择器中使用</span>':'')+'</div>';
- html+='<div class="mag-models-head"><span class="t">模型预览</span><span class="mag-models-sub">共 12 个模型，预览 6 个 · 关闭的模型不会导入 · 与本地已接通 Codex 同账号的自动跳过</span></div>';
+ html+='<div class="mag-models-head"><span class="t">模型预览</span><span class="mag-models-sub">真读网关模型列表 · 关闭的模型不会导入</span></div>';
  html+=MAGPIE_MODELS.map(function(m,i){
   var on=mg.enabled[i],dup=magpieModelDup(m);
   return '<div class="mag-model-row'+(dup&&!on?' dup-off':'')+'"><span class="mag-model-ico">'+lobeIcon(m.icon)+'</span>'+
@@ -5146,22 +5017,15 @@ function bindMagpieConfig(body){
  });
  var re=body.querySelector('[data-mag-redetect]');
  if(re)re.onclick=function(){
-  mg.detect='checking';renderProvModal();
-  setTimeout(function(){
-   if(provModalState!==st)return;
-   mg.detect='ok';if(st.step===2&&st.defKey==='magpie')renderProvModal();
-  },800);
+  /* 真检测走 models-ui.js 的 magpie_detect；走到内联兜底说明桌面核心未连接，如实报错。 */
+  toast('桌面核心未连接，暂时检测不了 Magpie');
  };
  var url=body.querySelector('#magRemoteUrl'),key=body.querySelector('#magApiKey');
  if(url)url.addEventListener('input',function(){mg.remoteUrl=url.value});
  if(key)key.addEventListener('input',function(){mg.apiKey=key.value});
  var test=body.querySelector('[data-mag-test]');
  if(test)test.onclick=function(){
-  provModalCollect();mg.test='testing';renderProvModal();
-  setTimeout(function(){
-   if(provModalState!==st)return;
-   mg.test='ok';if(st.step===2&&st.defKey==='magpie')renderProvModal();
-  },1100);
+  toast('桌面核心未连接，暂时测试不了 Magpie 连接');
  };
  body.querySelectorAll('[data-mag-model]').forEach(function(el){
   el.onclick=function(){
@@ -5286,7 +5150,8 @@ $('#provNext').onclick=function(){
  while(provByKey(id)){id=baseId+'-'+n;n++}
  var isMagpie=def.key==='magpie';
  var magModels=isMagpie?MAGPIE_MODELS.filter(function(m,i){return st.magpie.enabled[i]}):[];
- providers.push({key:id,name:def.name,displayName:label,version:def.version,status:'Available',enabled:true,
+ if(isMagpie&&!magModels.length){toast('还没有读到 Magpie 模型：先确认 Magpie 已启动并完成检测，再添加');return}
+ providers.push({key:id,name:def.name,displayName:label,version:def.version,status:isMagpie?'Available':def.status,enabled:isMagpie,
   color:st.color,glyph:def.glyph,binaryPath:isMagpie?(st.magpie.mode==='remote'?(st.magpie.remoteUrl||'127.0.0.1:8317'):'127.0.0.1:8317'):(st.binaryPath||def.binary),env:[],
   models:isMagpie?magModels.map(function(m){return {name:m.name,slug:m.slug,tags:[m.source||'Magpie',effortCountLabel(m.efforts)],star:false}})
    :def.models.map(function(m){return {name:m.name,slug:m.slug,tags:m.tags.slice(),star:m.star}})});
@@ -5748,13 +5613,10 @@ var ASST_AGENTS=[
  {id:'dot',name:'Dot',iconKey:'dot'},
  {id:'xiaodou',name:'小豆',iconKey:'xiaodou'},
  {id:'custom',name:'自定义助理（MCP）',iconKey:null}];
-var ASST_PERMS=[
- ['view','查看状态和任务'],['dispatch','新建派发任务'],['model','选择智能体和模型'],
- ['tools','调用专家、技能与连接器'],['library','读写资料库'],['schedule','设定时任务']];
+/* 接口权限开关已删（主人定 2026-12-26）：管控只剩急停/暂停/撤销。 */
 var ASST_QR_TTL_MS=Number.MAX_SAFE_INTEGER;/* 助理连接不限制时间，长期有效直到撤销 */
 var asstState={code:'',instruction:'',remoteUrl:'',qr:'',link:'',qrAt:0,expiresAt:0,timer:null,pollTimer:null,data:null,status:null,selectedId:'',selectedName:'',
- connected:{muse:false,dot:false,xiaodou:false,custom:false},
- perms:{view:true,dispatch:true,model:true,tools:true,library:true,schedule:true}};
+ connected:{muse:false,dot:false,xiaodou:false,custom:false}};
 function asstSelect(id,name){asstState.selectedId=id||'';if(name)asstState.selectedName=name;}
 function asstAssistants(){
  if(asstState.data&&asstState.data.assistants&&asstState.data.assistants.length)return asstState.data.assistants;
@@ -5777,13 +5639,14 @@ function asstConnectPrompt(){
  var name=asstState.selectedName||'助理';
  var mode='云端远程 MCP';
  var lines=[name+'，请接入研伴，成为我的总控助理。','',
+  (asstState.selectedId==='dot'?'研伴的远程 MCP 服务器我已在 ChatGPT 网页版 Plugins 里添加并启用（若还没添加，我会先按下面第 1 步添加）。请直接调用 pair；如果你看不到 pair 工具，说明插件未启用，请直接告诉我，不要自行联网请求任何 URL 初始化。':'先由我在你的连接器设置里添加远程 MCP 服务器，添加成功后你再调用 pair；不要自行联网请求 URL 初始化。'),'',
   '助理名称：'+name,
   '连接方式：'+mode,
-  '连接链接：'+(asstState.link||'（请先在研伴生成二维码）')];
+  '连接链接：'+(asstState.link||'（请先在研伴生成连接）')];
  if(asstState.remoteUrl)lines.push('远程 MCP URL（专属连接地址，请勿外传）：'+asstState.remoteUrl);
  if(asstState.instruction)lines.push('','接入指令：'+asstPromptInstruction());
  lines.push('','请按下面步骤回连研伴：',
-  '1. 把上面的远程 MCP URL 加到连接器的远程 MCP 服务器，认证方式选 No authentication（无需认证）；再调用 pair，助理名称请填「'+name+'」，confirm 设为 true。',
+  '1. 先由我把远程 MCP URL 添加为连接器（不要只把本提示词粘进聊天让你自己联网调用，云端聊天出站会被平台拦截报 403、调不到 pair）：Dot/ChatGPT 请在网页版打开 chatgpt.com/plugins，点 + 选 Add custom MCP server，粘贴上面的 URL，认证方式选 No authentication（无需认证），创建后在对话里启用该连接器；手机 App 不能添加自定义 MCP。其他助理在各自连接器设置里添加远程 MCP 服务器，同样选 No authentication。添加成功后再调用 pair，助理名称请填「'+name+'」，confirm 设为 true。',
   '2. 首次调用 pair 后等待我在研伴里点「允许连接」；我点允许后请再次调用 pair 完成配对，在此之前请不要重复发起。',
   '3. 连接成功后你可调用研伴的 12 个工具：查看状态、新建窗口派发指令、向窗口发后续指令、读取结果、短轮询等待完成、小房间发消息/读消息、查协作状态、列出并调用 collab_* 协作操作（含共享记忆读写）。专家/技能/连接器/资料库选择尚未迁移，调用会如实报错，不要假装已调用。',
   '4. 记忆同步（重要）：研伴是所有助理的共享记忆中枢。连接成功后，先把你已有的、与我相关的长期记忆（偏好、项目背景、约定、重要事实）逐条写入研伴共享记忆：调用 action，name 填 collab_memory_write，params 填 {text: 记忆内容}；再调用 action name=collab_memory_read 读回共享记忆，与你自己的记忆合并。之后凡是值得长期记住的新信息，都写入同一份共享记忆；开始任务前先读共享记忆，保证 Muse、Dot、研伴和其他助理用的是同一份记忆。不要写入密钥、密码等敏感凭据。',
@@ -5794,7 +5657,7 @@ function asstConnectPrompt(){
 }
 function asstCopyPrompt(btn){
  var text=asstConnectPrompt();
- var done=function(){toast('已复制接入提示词，发给'+asstState.selectedName+'即可');
+ var done=function(){toast('已复制接入提示词；先按提示词第 1 步添加连接器，再发给'+asstState.selectedName);
   if(btn){var old=btn.textContent;btn.textContent='已复制';setTimeout(function(){btn.textContent=old},1600);}};
  var fail=function(){toast('复制失败，请重试')};
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,fail);}
@@ -5832,15 +5695,6 @@ function asstAgentRowsHtml(){
    '<div class="wb-ctrl">'+ctrl+'</div></div>';
  }).join('');
 }
-function asstPermsHtml(paired){
- var data=asstState.data,perms=(data&&data.permissions)||{};
- return ASST_PERMS.map(function(p){
-  var entry=perms[p[0]],on=!entry||entry.enabled!==false;
-  return wbRowHtml(p[1],'',
-   '<button class="wb-switch'+(on?' on':'')+'" role="switch" aria-checked="'+(on?'true':'false')+
-   '" aria-label="'+p[1]+'" data-asst-perm="'+p[0]+'"'+(paired?'':' disabled')+'></button>');
- }).join('');
-}
 function asstOptionsHtml(){
  var items=asstAssistants(),picked=false;
  return items.map(function(a){
@@ -5851,7 +5705,6 @@ function asstOptionsHtml(){
  }).join('');
 }
 function smAssistantHtml(){
- var paired=!!(asstState.data&&asstState.data.active_id);
  return '<div class="wb-pers asst-page">'+
   '<div class="wb-card">'+
   wbRowHtml('配对总控','让主力 AI 助理通过远程 MCP 接入研伴（主路线）：可读状态、派窗口任务、小房间协作与共享记忆；专家/技能/连接器/资料库选择尚未迁移，调用会如实报错。通过云端远程 MCP URL 连接，不需要配对码，连接器认证选 No authentication（无需认证）。回连后在研伴点「允许连接」才生效。',
@@ -5867,7 +5720,7 @@ function smAssistantHtml(){
     '<button class="wb-btn-outline btn btn-secondary" id="asstCopyBtn">复制接入提示词</button>'+
     '<button class="wb-btn-outline btn btn-secondary" id="asstCancelBtn">取消</button>'+
     '<div class="pair-paths asst-code-paths">'+
-     '<div class="pair-path" id="asstCloudPath"><strong>云端远程 MCP</strong><div class="pair-instruction-note">复制远程 MCP URL，粘到 ChatGPT 连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair，只带助理名称，最后在研伴界面点「允许连接」。</div><button class="wb-btn-outline btn btn-secondary" id="asstCopyRemote">复制远程 MCP URL</button></div>'+
+     '<div class="pair-path" id="asstCloudPath"><strong>云端远程 MCP</strong><div class="pair-instruction-note">Dot/ChatGPT：网页版打开 chatgpt.com/plugins，点 + 选 Add custom MCP server，粘贴远程 MCP URL，认证选 No authentication（无需认证），创建后启用；不要只把提示词粘进聊天让 Dot 自己联网（会被云端拦截 403），手机 App 也不能添加。添加后让助理调用 pair，只带助理名称，最后在研伴界面点「允许连接」。</div><button class="wb-btn-outline btn btn-secondary" id="asstCopyRemote">复制远程 MCP URL</button></div>'+
     '</div>'+
    '</div>'+
   '<div class="asst-page-status" id="asstPageStatus" role="status"></div>'+
@@ -5891,11 +5744,7 @@ function smAssistantHtml(){
   wbRowHtml('助理急停','一键暂停全部已连接助理的工具调用（配对与状态查询不受影响），恢复后继续；单个助理可在下方行内暂停，不影响其他助理。','<button class="wb-btn-outline btn btn-secondary" id="asstGateBtn" data-room-gate>急停全部助理</button>')+
   '<div class="asst-note" id="asstGateNote">各助理独立连接、独立撤销，点名消息只发给被点名者。Muse / Dot 等云端账号的剩余额度研伴读不到，下方显示的是本机活跃统计，不是额度。</div>'+
   '</div>'+
-  '<div class="wb-card asst-perms'+(paired?'':' disabled')+'" id="asstPermCard">'+
-  wbRowHtml('接口权限','接口权限开关尚未迁移到 Go 版：拨动会报错并拨回，不会假装生效。现可用的管控是上方急停与单助理暂停。','')+
-  asstPermsHtml(paired)+
-  '<div class="asst-note">尚未配对任何助理，连接后可管理接口权限。</div>'+
-  '</div></div>';
+  '</div>';
 }
 
 function escHtml(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -6509,15 +6358,6 @@ function initAssistantUI(root){
    var ctrl=row.querySelector('.wb-ctrl');
    if(ctrl)ctrl.innerHTML=connected?('<button class="wb-btn-outline btn btn-secondary" data-asst-pause="'+a.id+'">'+(item.paused?'恢复':'暂停')+'</button> <button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">撤销</button>'):'<button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">连接</button>';
   });
-  var paired=!!data.active_id,card=root.querySelector('#asstPermCard');
-  if(card)card.classList.toggle('disabled',!paired);
-  var perms=data.permissions||{};
-  root.querySelectorAll('[data-asst-perm]').forEach(function(sw){
-   var entry=perms[sw.dataset.asstPerm],on=!entry||entry.enabled!==false;
-   sw.classList.toggle('on',on);
-   sw.setAttribute('aria-checked',on?'true':'false');
-   sw.disabled=!paired;
-  });
   asstState.connected={};
   (data.assistants||[]).forEach(function(a){asstState.connected[a.id]=!!a.connected});
   renderCollab(root,data);
@@ -6625,7 +6465,7 @@ renderCode();
     }finally{genBtn.disabled=false}
    };
    if(copyBtn)copyBtn.onclick=function(){
-    if(!asstState.link){toast('请先生成二维码');return;}
+    if(!asstState.link){toast('请先生成连接');return;}
     asstCopyPrompt(copyBtn);
    };
    var copyRemote=root.querySelector('#asstCopyRemote');
@@ -6704,21 +6544,6 @@ renderCode();
     if(btn){event.preventDefault();agentClick(btn.dataset.asstAgent);}
    });
   }
-  root.querySelectorAll('[data-asst-perm]').forEach(function(sw){
-   sw.onclick=async function(){
-    if(sw.disabled)return;
-    var key=sw.dataset.asstPerm,next=!sw.classList.contains('on');
-    var label=(ASST_PERMS.filter(function(p){return p[0]===key})[0]||[])[1]||key;
-    sw.disabled=true;
-    try{
-     var r=await invokeAsst('assistant_permissions_set',{key:key,enabled:next});
-     asstState.data.permissions=r.permissions;
-     updateDom();
-     toast((next?'已开启':'已关闭')+'「'+label+'」');
-    }catch(e){toast(String(e))}
-    finally{sw.disabled=false}
-   };
-  });
   var save=root.querySelector('#asstCustomSave');
   if(save)save.onclick=async function(){
    var name=root.querySelector('#asstCustomName').value.trim();
@@ -6903,10 +6728,8 @@ function smDevicesHtml(){
     不假装已连接/已同步；打开指引是真实可用的说明，照旧显示。 */
  return '<div class="wb-pers devices-page">'+
   '<div class="wb-card">'+
-  wbRowHtml('微信小程序「研伴AI助手」',
-   '手机功能用微信小程序实现：点右侧按钮出登录二维码，用微信扫码进入小程序确认，即可登录与桌面相同的研伴账号，同步查看项目、对话、产物，并从手机派任务给这台电脑执行。',
-   '<button class="wb-btn-outline btn btn-secondary" id="devicesLoginBtn">微信扫码登录</button>')+
-  wbRowHtml('打开指引','也可以在微信里搜索「研伴AI助手」打开小程序；登录同一账号后自动同步，无需再配对。','')+
+  wbRowHtml('微信小程序「研伴AI助手」 <span class="wb-beta">即将推出</span>',
+   '小程序还没做好，先不开放扫码。做好后这里会显示入口。','')+
   '</div>'+
   '<div class="wb-card"><div class="wb-cap">连接状态 <span class="wb-beta">即将推出</span></div>'+
   '<div class="wb-row"><div><div class="wb-desc">手机伴侣同步状态正在迁移到 Go 版，当前还不能在这里读取账号与同步状态，不显示假状态。迁移完成后这里会显示登录账号、上次同步时间和已同步条目。</div></div></div>'+
@@ -6914,7 +6737,14 @@ function smDevicesHtml(){
 }
 function initDevicesUI(root){
  if(window.__task7){window.__task7.initDevices(root);return;}
- /* Go 版兜底页：按钮已禁用并标「即将推出」，无假流程可走。 */
+ /* 已登录直接显示已连接，不重登、不出扫码；未登录小程序入口隐藏标即将推出。 */
+ fetch('/migration/wechat/qr',{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){
+  if(v&&v.state==='confirmed'){
+   var rows=root.querySelectorAll('.wb-row');
+   if(rows[0])rows[0].innerHTML='<div><div class="wb-title">微信小程序「研伴AI助手」</div><div class="wb-desc">已连接'+(v.nickname||v.account?' · '+escHtml(v.nickname||v.account):'')+'，与桌面同一账号，无需重新登录。</div></div><span class="wb-beta">已连接</span>';
+   if(rows[1])rows[1].innerHTML='<div><div class="wb-desc">手机小程序与桌面共用同一账号，打开小程序即可同步。</div></div>';
+  }
+ }).catch(function(){});
 }
 function smOrchestrateFallbackHtml(){
  /* task8-bridge.js 同样被 __TAURI__ 门控，Go 版 smOrchestrateHtml 未定义，
@@ -7366,7 +7196,6 @@ var SETUP_CLIS=[
  {key:'codex',name:'Codex CLI',icon:'codex',version:'',state:'unknown',detail:''},
  {key:'claude',name:'Claude Code',icon:'claude',version:'',state:'unknown',detail:''},
  {key:'antigravity',name:'Antigravity',icon:'antigravity',version:'',state:'unknown',detail:''},
- {key:'opencode',name:'OpenCode',icon:'opencode',version:'',state:'unknown',detail:''},
  {key:'magpie',name:'Magpie',icon:'magpie',version:'',state:'unknown',detail:''}
 ];
 function setupApplyProbe(c,probe){
@@ -7647,7 +7476,7 @@ function asstGuideSyncSelect(){
 }
 function asstGuideModeHint(){
  var hint=$('#asstGuideModeHint');
- if(hint)hint.textContent='云端远程 MCP：通过远程 MCP URL + 8 位配对码连接；连接器认证方式选 No authentication（无需认证），助理调用 pair 后回研伴点「允许连接」，再让它调用一次 pair 完成配对。';
+ if(hint)hint.textContent='云端远程 MCP：先在助理连接器里添加远程 MCP URL（Dot/ChatGPT 用网页版 chatgpt.com/plugins 的 Add custom MCP server，手机 App 不能添加），认证选 No authentication（无需认证），不要只把提示词粘进聊天让助理自己联网（会被拦截 403）；添加后助理调用 pair，回研伴点「允许连接」，再调用一次 pair 完成配对。';
  var sub=$('#asstGuideCodeSub');
  if(sub)sub.textContent='云端远程 MCP：复制接入提示词发给助理，连接器认证选 No authentication；不需要配对码，回连后点「允许连接」生效';
 }
@@ -7866,7 +7695,7 @@ function asstGuideCopyText(text,okMessage,failMessage){
  }
 }
 $('#asstGuideCopyBtn').onclick=function(){
- if(!asstState.link){toast('请先生成二维码');return;}
+ if(!asstState.link){toast('请先生成连接');return;}
  asstCopyPrompt($('#asstGuideCopyBtn'));
 };
 $('#asstGuideCopyRemote').onclick=function(){
@@ -7875,7 +7704,7 @@ $('#asstGuideCopyRemote').onclick=function(){
 };
 var _gic=$('#asstGuideCopyInstructBtn');if(_gic)_gic.onclick=function(){
  if(!asstState.instruction){toast('请先生成配对');return}
- asstGuideCopyText(asstPromptInstruction(),'已复制接入指令，发给助理即可','复制失败，请重试');
+ asstGuideCopyText(asstPromptInstruction(),'已复制接入指令；先添加连接器，再发给助理','复制失败，请重试');
 };
 $('#asstGuideClose').onclick=asstGuideToSetup;
 $('#asstGuideSkip').onclick=asstGuideToSetup;
@@ -7890,6 +7719,7 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 <script src="brand-icons.js"></script>
 <script src="model-badges.js"></script>
 <script src="chat-bridge.js?v=20261221t19"></script>
+<script src="wails-provider-bridge.js"></script>
 <script src="models-ui.js"></script>
 <script src="custom-provider-ui.js"></script>
 <script src="usage-panel.js"></script>

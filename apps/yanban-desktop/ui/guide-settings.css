@@ -285,3 +285,6 @@ html[data-theme="dark"] .asst-approval{border-color:rgba(62,207,142,.35)}
 
 .sm-main[data-page="account"] .sm-row>div:first-child{padding-left:22px}
 .sm-main[data-page="account"] .sm-row .sm-ctrl{padding-right:22px}
+
+/* 小程序扫码入口已删：登录框单栏收窄，不留半边空白 */
+.login-wrap{width:min(520px,100%)}

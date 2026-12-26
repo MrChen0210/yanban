@@ -3,8 +3,8 @@
 (() => {
   'use strict';
   const tauri = window.__TAURI__;
-  if (!tauri || !tauri.core || !tauri.core.invoke) return;
-  const invoke = tauri.core.invoke;
+  const invoke = (tauri && tauri.core && tauri.core.invoke) || window.__yanbanInvoke;
+  if (!invoke) return;
   const $ = (selector) => document.querySelector(selector);
   const esc = window.escHtml || ((text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
   const toast = (message) => { if (typeof window.toast === 'function') window.toast(String(message)); };
@@ -138,7 +138,7 @@
     if (failure.kind === 'not_installed') return '未安装';
     return esc(failure.kind || '');
   }
-  const CLI_INSTALLABLE = { codex: '@openai/codex', claude: '@anthropic-ai/claude-code', opencode: 'opencode-ai' };
+  const CLI_INSTALLABLE = { codex: '@openai/codex', claude: '@anthropic-ai/claude-code' };
   function providerActionHtml(provider) {
     const kind = provider.kind || '';
     if (provider.status === 'not_found' || provider.status === 'unavailable' || provider.status === 'unsupported') {
@@ -147,14 +147,14 @@
           '<div class="fc"><button class="prov-btn primary btn btn-primary" data-cli-install="' + esc(kind) + '">安装 ' + esc(provider.label) + '</button></div></div>';
       }
       if (kind === 'antigravity') {
-        return '<div class="prov-field-row"><div><div class="ft">尚未安装</div><div class="fd">Antigravity 暂不支持自动安装，请手动安装后点「重新检测」；未接通前不会出现在模型选择里</div></div>' +
-          '<div class="fc"><button class="prov-btn btn btn-secondary" data-cli-redetect>重新检测</button></div></div>';
+        return '<div class="prov-field-row"><div><div class="ft">尚未安装</div><div class="fd">点安装将通过 Google 官方脚本自动安装（后台运行，不弹黑窗），装好后自动重新检测；未接通前不会出现在模型选择里</div></div>' +
+          '<div class="fc"><button class="prov-btn primary btn btn-primary" data-cli-install="' + esc(kind) + '">安装 ' + esc(provider.label) + '</button></div></div>';
       }
       return '<div class="prov-field-row"><div><div class="ft">尚未接通</div><div class="fd">完成上方配置或安装后点「重新检测」；未接通前不会出现在模型选择里</div></div>' +
         '<div class="fc"><button class="prov-btn btn btn-secondary" data-cli-redetect>重新检测</button></div></div>';
     }
     if (provider.status === 'not_logged_in' || provider.status === 'installed_unchecked' || provider.status === 'command_failed' || provider.status === 'timeout') {
-      return '<div class="prov-field-row"><div><div class="ft">需要登录</div><div class="fd">已安装但未确认登录。点登录会在终端打开 ' + esc(provider.label) + ' 自己的登录流程，完成后自动回检；未接通前不会出现在模型选择里</div></div>' +
+      return '<div class="prov-field-row"><div><div class="ft">需要登录</div><div class="fd">已安装但未确认登录。点登录只打开浏览器（研伴独立授权，不挤本机原登录，不弹黑窗），完成后自动回检；未接通前不会出现在模型选择里</div></div>' +
         '<div class="fc"><button class="prov-btn primary btn btn-primary" data-cli-login="' + esc(kind) + '">登录 ' + esc(provider.label) + '</button><button class="prov-btn btn btn-secondary" data-cli-redetect>重新检测</button></div></div>';
     }
     return '';
@@ -275,6 +275,25 @@
       toast('环境变量已保存');
     } catch (error) { toast(error); }
   }
+  function askLoginCode(st) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
+      overlay.innerHTML = '<div style="background:var(--card,#fff);color:var(--ink,#111);border-radius:16px;padding:24px;width:min(420px,100%);box-shadow:0 24px 64px rgba(0,0,0,.28)">' +
+        '<h2 style="font-size:17px;margin:0 0 8px">填回验证码</h2>' +
+        '<p style="font-size:13.5px;line-height:1.6;color:var(--sub,#555);margin:0 0 14px">' + esc(st.message || '把浏览器页面显示的验证码填回来。') + '</p>' +
+        (st.url ? '<p style="font-size:12.5px;word-break:break-all;margin:0 0 14px"><a href="' + esc(st.url) + '" target="_blank" rel="noreferrer">浏览器没打开？点这里打开登录页</a></p>' : '') +
+        '<input type="text" autocomplete="one-time-code" placeholder="验证码" style="width:100%;height:40px;border:1px solid var(--border,#ddd);border-radius:8px;padding:0 12px;font:inherit;box-sizing:border-box">' +
+        '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px"><button data-cancel class="prov-btn btn btn-secondary">取消登录</button><button data-ok class="prov-btn primary btn btn-primary">提交</button></div></div>';
+      document.body.appendChild(overlay);
+      const input = overlay.querySelector('input');
+      input.focus();
+      const done = (v) => { overlay.remove(); resolve(v); };
+      overlay.querySelector('[data-ok]').onclick = () => done(input.value.trim());
+      overlay.querySelector('[data-cancel]').onclick = () => done(null);
+      input.onkeydown = (e) => { if (e.key === 'Enter') done(input.value.trim()); if (e.key === 'Escape') done(null); };
+    });
+  }
   function initProvUI(root) {
     loadProviderDefs().then(() => { renderProviderList(root); }).catch((error) => toast(error));
     renderProviders(root);
@@ -327,19 +346,29 @@
         const kind = loginBtn.dataset.cliLogin;
         loginBtn.disabled = true;
         try {
-          toast(await invoke('cli_login', { kind }));
-          for (let i = 0; i < 24; i += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 5000));
-            const probes = await invoke('cli_probe_all').catch(() => []);
-            const probe = (probes || []).find((item) => item.kind === kind);
-            if (probe && (probe.login === 'logged_in' || probe.status === 'available')) {
-              toast('登录成功，已接通');
+          const session = await invoke('cli_login', { kind });
+          toast((session && session.message) || '已打开浏览器登录');
+          const sid = session && session.id;
+          let promptedFor = '';
+          for (let i = 0; i < 300 && sid; i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            const st = await invoke('cli_login_status', { id: sid }).catch(() => null);
+            if (!st) continue;
+            if (st.needs_input && promptedFor !== (st.output || '')) {
+              promptedFor = st.output || '';
+              const code = await askLoginCode(st);
+              if (code === null) { await invoke('cli_login_cancel', { id: sid }).catch(() => {}); toast('已取消登录，本机原登录未受影响'); break; }
+              if (code) await invoke('cli_login_input', { id: sid, text: code });
+              continue;
+            }
+            if (st.state === 'succeeded') {
+              toast(st.message || '登录成功，已接通');
               await loadProviders(true); renderProviders(root);
               if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
               return;
             }
+            if (st.state === 'failed' || st.state === 'cancelled') { toast(st.message || '登录未完成'); break; }
           }
-          toast('还没检测到登录完成，登录后点「重新检测」即可');
           await loadProviders(true); renderProviders(root);
         } catch (error) { toast(error); }
         finally { loginBtn.disabled = false; }

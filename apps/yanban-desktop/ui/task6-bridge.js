@@ -346,11 +346,11 @@
       '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定</div></div>' +
       '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-toast="手机号绑定即将推出">更换</button></div></div>' +
       '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">' +
-      (session ? '已登录' + (nickname ? '：' + escHtml(nickname) : '') : '未登录') + '</div></div>' +
+      (session ? '已连接' + (nickname ? ' · ' + escHtml(nickname) : '') + '，无需重新登录' : '未登录') + '</div></div>' +
       '<div class="wb-ctrl">' +
       (session
         ? '<button class="wb-btn-outline btn btn-secondary" id="accountLogoutBtn">退出登录</button>'
-        : '<button class="wb-btn-outline btn btn-secondary" id="accountLoginBtn">微信扫码登录</button>') +
+        : '<button class="wb-btn-outline btn btn-secondary" id="accountLoginBtn">账号登录</button>') +
       '</div></div>' +
       '</div></div>';
   };

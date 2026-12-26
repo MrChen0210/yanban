@@ -31,9 +31,8 @@ type cliSpec struct {
 
 var cliSpecs = []cliSpec{
 	{id: "codex", name: "Codex CLI", cmd: "codex", npmPackage: "@openai/codex", loginArgs: []string{"login"}},
-	{id: "claude", name: "Claude Code", cmd: "claude", npmPackage: "@anthropic-ai/claude-code", loginArgs: nil},
-	{id: "opencode", name: "OpenCode", cmd: "opencode", npmPackage: "opencode-ai", loginArgs: []string{"auth", "login"}},
-	{id: "antigravity", name: "Antigravity CLI", cmd: "agy", loginArgs: nil},
+	{id: "claude", name: "Claude Code", cmd: "claude", npmPackage: "@anthropic-ai/claude-code", loginArgs: []string{"auth", "login"}},
+	{id: "antigravity", name: "Antigravity CLI", cmd: "agy", loginArgs: []string{"login"}},
 }
 
 func cliSpecByID(id string) (cliSpec, bool) {
@@ -150,31 +149,10 @@ func cliInstall(ctx context.Context, spec cliSpec) (string, error) {
 	}
 	// Antigravity：Google 官方安装脚本。
 	if runtime.GOOS == "windows" {
-		return runInstallCommand(ctx, "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+		return runInstallCommand(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
 			"-Command", "irm https://antigravity.google/cli/install.ps1 | iex")
 	}
 	return runInstallCommand(ctx, "bash", "-c", "curl -fsSL https://antigravity.google/cli/install.sh | bash")
-}
-
-// cliLogin 在可见终端打开该 CLI 自己的登录流程（账号环节由用户本人完成）。
-func cliLogin(spec cliSpec) error {
-	path, err := cliLookPath(spec.cmd)
-	if err != nil {
-		return fmt.Errorf("%s 尚未安装，请先点安装", spec.name)
-	}
-	args := append([]string{path}, spec.loginArgs...)
-	if runtime.GOOS == "windows" {
-		quoted := make([]string, len(args))
-		for i, a := range args {
-			quoted[i] = "'" + strings.ReplaceAll(a, "'", "''") + "'"
-		}
-		script := "& " + strings.Join(quoted, " ") +
-			"; Write-Host ''; Write-Host '登录完成后回到研伴点「重新检测」。'; Read-Host '按回车关闭窗口'"
-		cmd := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script)
-		return cmd.Start() // 可见窗口：登录要用户本人操作，不隐藏
-	}
-	cmd := exec.Command(args[0], args[1:]...)
-	return cmd.Start()
 }
 
 func cliDiscovery(next http.Handler, look func(string) (string, error)) http.Handler {
@@ -192,16 +170,46 @@ func cliDiscovery(next http.Handler, look func(string) (string, error)) http.Han
 				return
 			}
 			_ = json.NewEncoder(w).Encode(cliProbe(look))
-		case "/migration/cli/install", "/migration/cli/login":
+		case "/migration/cli/login/status":
+			if r.Method != "GET" {
+				http.Error(w, "GET required", 405)
+				return
+			}
+			sess := cliLoginSessionByID(r.URL.Query().Get("id"))
+			if sess == nil {
+				w.WriteHeader(404)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": "登录会话不存在，请重新点登录"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(sess.snapshot())
+		case "/migration/cli/install", "/migration/cli/login", "/migration/cli/login/input", "/migration/cli/login/cancel":
 			if r.Method != "POST" {
 				http.Error(w, "POST required", 405)
 				return
 			}
 			var body struct {
-				ID string `json:"id"`
+				ID   string `json:"id"`
+				Text string `json:"text"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				http.Error(w, "请求格式不对", 400)
+				return
+			}
+			if r.URL.Path == "/migration/cli/login/input" || r.URL.Path == "/migration/cli/login/cancel" {
+				sess := cliLoginSessionByID(body.ID)
+				if sess == nil {
+					w.WriteHeader(404)
+					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": "登录会话不存在，请重新点登录"})
+					return
+				}
+				if r.URL.Path == "/migration/cli/login/cancel" {
+					sess.cancelLogin()
+				} else if err := sess.sendInput(body.Text); err != nil {
+					w.WriteHeader(400)
+					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": err.Error()})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(sess.snapshot())
 				return
 			}
 			spec, ok := cliSpecByID(body.ID)
@@ -210,13 +218,13 @@ func cliDiscovery(next http.Handler, look func(string) (string, error)) http.Han
 				return
 			}
 			if r.URL.Path == "/migration/cli/login" {
-				if err := cliLogin(spec); err != nil {
+				sess, err := startCLILogin(spec)
+				if err != nil {
 					w.WriteHeader(500)
 					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": err.Error()})
 					return
 				}
-				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true,
-					"message": "已打开 " + spec.name + " 登录窗口，请在窗口里完成登录，完成后点「重新检测」"})
+				_ = json.NewEncoder(w).Encode(sess.snapshot())
 				return
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)

@@ -13,6 +13,10 @@ func magpiePreview(next http.Handler) http.Handler {
 }
 func magpiePreviewWith(next http.Handler, open func(string, string) (*magpieQuotaClient, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/migration/magpie-models" {
+			magpieModelsHandler(w, r)
+			return
+		}
 		if r.URL.Path != "/migration/magpie-quota" {
 			next.ServeHTTP(w, r)
 			return

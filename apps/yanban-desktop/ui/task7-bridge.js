@@ -650,33 +650,14 @@ function qrMatrix(text){
   function devicesHtml() {
     return '<div class="wb-pers devices-page">' +
       '<div class="wb-card">' +
-      wbRowHtml('微信小程序「研伴AI助手」',
-        '手机功能用微信小程序实现：微信扫码打开小程序，登录与桌面相同的研伴账号，即可同步查看项目、对话、产物，并从手机派任务给这台电脑执行。',
-        '<button class="wb-btn-outline btn btn-secondary" id="devMiniQrBtn">显示小程序码</button>') +
-      '<div id="devMiniQr" class="asst-note" hidden></div>' +
-      wbRowHtml('打开指引', '也可以在微信里搜索「研伴AI助手」打开小程序；登录同一账号后自动同步，无需再配对。', '') +
+      wbRowHtml('微信小程序「研伴AI助手」 <span class="wb-beta">即将推出</span>',
+        '小程序还没做好，先不开放扫码。做好后这里会显示入口。', '') +
       '</div>' +
       '<div class="wb-card"><div class="wb-cap">连接状态</div><div id="devSyncStatus"><div class="asst-note">正在读取手机伴侣同步状态…</div></div></div>' +
       '</div>';
   }
 
   function initDevices(root) {
-    var btn = root.querySelector('#devMiniQrBtn');
-    if (btn) btn.onclick = async function () {
-      var box = root.querySelector('#devMiniQr');
-      btn.disabled = true;
-      try {
-        var r = await invoke('auth_login_wechat_start');
-        var img = r && (r.qr_image || r.qrImage || r.image);
-        box.hidden = false;
-        box.innerHTML = img
-          ? '<img src="' + img + '" alt="研伴AI助手小程序码" style="width:180px;height:180px"><div>微信扫码打开「研伴AI助手」，登录同一账号即可同步。</div>'
-          : '小程序码生成失败，请在微信里搜索「研伴AI助手」打开。';
-      } catch (e) {
-        box.hidden = false;
-        box.textContent = '小程序码生成失败（' + String(e) + '），请在微信里搜索「研伴AI助手」打开。';
-      } finally { btn.disabled = false; }
-    };
     (async function () {
       var box = root.querySelector('#devSyncStatus');
       if (!box) return;
@@ -688,7 +669,7 @@ function qrMatrix(text){
         var when = st && st.last_sync_ms ? new Date(st.last_sync_ms).toLocaleString() : '尚未同步';
         var account = sess && (sess.nickname || sess.account || sess.email) ? String(sess.nickname || sess.account || sess.email) : '';
         box.innerHTML =
-          '<div class="asst-status">账号状态：' + (logged ? ('已登录' + (account ? '（' + account + '）' : '')) : '未登录（登录后手机小程序才能同步）') + '</div>' +
+          '<div class="asst-status">账号状态：' + (logged ? ('已连接' + (account ? '（' + account + '）' : '')) : '未登录（登录后手机小程序才能同步）') + '</div>' +
           '<div class="asst-status">手机伴侣同步：' + (st && st.syncing ? '同步中…' : ('上次同步 ' + when)) + ' · 已同步条目 ' + ((st && st.synced_items) || 0) + '</div>' +
           (st && st.last_task_note ? '<div class="asst-note">最近手机任务：' + st.last_task_note + '</div>' : '') +
           (st && st.last_error ? '<div class="asst-note">同步提示：' + st.last_error + '</div>' : '') +

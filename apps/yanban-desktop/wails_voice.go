@@ -59,11 +59,16 @@ var voiceSpeakingFiles = []voiceFileSpec{
 	{"checkpoints/hf_cache/campplus_cn_common.bin", 1_000_000, "CAMPPlus 说话人嵌入"},
 	{"checkpoints/hf_cache/bigvgan/bigvgan_generator.pt", 10_000_000, "BigVGAN 声码器"},
 	{"speak.py", 100, "说话推理脚本"},
+	{"index-tts/indextts/infer_v2.py", 100, "IndexTTS-2 推理源码（官方仓库）"},
 }
 
 var voiceSingingFiles = []voiceFileSpec{
 	{"singing/my_dafeiyu_v8_pure_balanced_50e_2050s.pth", 10_000_000, "RVC v2 唱歌权重 52.6MB"},
 	{"singing/my_dafeiyu_v8_pure_balanced.index", 10_000_000, "RVC FAISS 索引 66.3MB"},
+	{"rvc-aux/contentvec/pytorch_model.bin", 100_000_000, "ContentVec 特征提取 378MB"},
+	{"rvc-aux/contentvec/config.json", 100, "ContentVec 配置"},
+	{"rvc-aux/predictors/rmvpe.pt", 100_000_000, "RMVPE 音高提取 181MB"},
+	{"sing.py", 100, "唱歌推理脚本"},
 }
 
 // 情绪母带缺失不阻断说话（README：可不开启 Emotion Audio），单独标注。
@@ -174,12 +179,17 @@ type voiceRunner interface {
 }
 
 type voiceService struct {
-	mu      sync.Mutex
-	root    string // 模型根目录（用户自行下载放置，不随包分发）
-	runner  voiceRunner
-	bundle  bool // 随包分发开关，默认关且被许可门挡住
-	license voiceLicenseState
-	call    *voiceCallState // 语音输入/通话（系统语音，见 wails_voice_call.go）
+	mu         sync.Mutex
+	root       string // 模型根目录（用户自行下载放置，不随包分发）
+	runner     voiceRunner
+	bundle     bool // 随包分发开关，默认关且被许可门挡住
+	license    voiceLicenseState
+	call       *voiceCallState // 语音输入/通话（系统语音，见 wails_voice_call.go）
+	packMu     sync.Mutex
+	pack       voicePackState
+	packCancel context.CancelFunc
+	jobMu      sync.Mutex
+	job        *voiceJob
 }
 
 func newVoiceService(root string, runner voiceRunner) *voiceService {
@@ -272,7 +282,10 @@ func (s *voiceService) Speak(ctx context.Context, text, outPath string) error {
 	}
 	st := s.Status()
 	if !st.Speaking.Ready {
-		return fmt.Errorf("%w (speaking): missing %s", errVoiceNotReady, strings.Join(st.Speaking.Missing, "; "))
+		return fmt.Errorf("%w (speaking): missing %s（在语音设置里点下载说话可选包）", errVoiceNotReady, strings.Join(st.Speaking.Missing, "; "))
+	}
+	if ok, note := s.runtimeReady(); !ok {
+		return fmt.Errorf("%w (runtime): %s", errVoiceNotReady, note)
 	}
 	if err := s.runner.Speak(ctx, s.root, text, outPath); err != nil {
 		return err
@@ -297,7 +310,10 @@ func (s *voiceService) Sing(ctx context.Context, inputWAV, outPath string, pitch
 	}
 	st := s.Status()
 	if !st.Singing.Ready {
-		return fmt.Errorf("%w (singing): missing %s", errVoiceNotReady, strings.Join(st.Singing.Missing, "; "))
+		return fmt.Errorf("%w (singing): missing %s（在语音设置里点下载唱歌可选包）", errVoiceNotReady, strings.Join(st.Singing.Missing, "; "))
+	}
+	if ok, note := s.runtimeReady(); !ok {
+		return fmt.Errorf("%w (runtime): %s", errVoiceNotReady, note)
 	}
 	if err := s.runner.Sing(ctx, s.root, inputWAV, outPath, pitchShift); err != nil {
 		return err
@@ -360,6 +376,7 @@ func (r *pythonVoiceRunner) run(ctx context.Context, root, script string, args .
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, py, append([]string{scriptPath}, args...)...)
+	hideConsole(cmd)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -394,6 +411,8 @@ type voiceRequest struct {
 	PitchShift int      `json:"pitch_shift,omitempty"`
 	Enabled    *bool    `json:"enabled,omitempty"`
 	Mode       string   `json:"mode,omitempty"`
+	Pack       string   `json:"pack,omitempty"`
+	InputB64   string   `json:"input_base64,omitempty"`
 	Rate       *float64 `json:"rate,omitempty"`
 	VoiceID    *string  `json:"voice_id,omitempty"`
 }
@@ -416,7 +435,8 @@ func (s *voiceService) middleware(next http.Handler) http.Handler {
 			return
 		}
 		var q voiceRequest
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024))
+		// 唱歌输入音频走 base64（上限约 64MB 音频），其余请求都很小。
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 96*1024*1024))
 		d.DisallowUnknownFields()
 		if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
 			http.Error(w, "invalid request", http.StatusBadRequest)
@@ -501,9 +521,40 @@ func (s *voiceService) middleware(next http.Handler) http.Handler {
 				return
 			}
 			emit(map[string]any{"ok": true})
-		case "model-download", "model-cancel", "model-delete":
-			// 大肥鱼/VoxCPM2 未打包（许可+体积），明标即将推出，不假装下载。
-			emit(map[string]any{"ok": false, "error": "克隆音色模型即将推出：当前通话使用 Windows 系统语音（离线），无需下载"})
+		case "model-status":
+			emit(map[string]any{"ok": true, "model": s.packStatus()})
+		case "model-download":
+			st, err := s.startPackDownload(q.Pack)
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error(), "model": st})
+				return
+			}
+			emit(map[string]any{"ok": true, "model": st})
+		case "model-cancel":
+			emit(map[string]any{"ok": true, "model": s.cancelPackDownload()})
+		case "model-delete":
+			st, err := s.deletePack(q.Pack)
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error(), "model": st})
+				return
+			}
+			emit(map[string]any{"ok": true, "model": st})
+		case "dafeiyu-speak":
+			job, err := s.startVoiceJob("speak", q.Text, "", 0)
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(map[string]any{"ok": true, "job": job})
+		case "dafeiyu-sing":
+			job, err := s.startVoiceJob("sing", "", q.InputB64, q.PitchShift)
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(map[string]any{"ok": true, "job": job})
+		case "job-status":
+			emit(map[string]any{"ok": true, "job": s.voiceJobStatus()})
 		default:
 			http.Error(w, "unknown action", http.StatusBadRequest)
 		}

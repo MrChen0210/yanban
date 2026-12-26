@@ -14,7 +14,6 @@
     ['doubao', /doubao|豆包|volcengine|火山|bytedance/],
     ['codearts', /codearts|huawei|华为/],
     ['workbuddy', /workbuddy/],
-    ['opencode', /opencode/],
     ['antigravity', /antigravity|\bagy\b/],
     ['muse', /muse/],
     ['minimax', /minimax/],

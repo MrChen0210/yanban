@@ -19,7 +19,7 @@ package main
 //     Snapshot/接管停止。Wails 无子 WebView 嵌入 API，故不做假嵌入。
 //
 // 入口：面板走 /migration/browser（主人操作）；AI/助理走本地 MCP
-// yanban_browser_* 工具（dispatch 档，接管期间被拒）。
+// yanban_browser_* 工具（本地 MCP 开启后可用，接管期间被拒）。
 
 import (
 	"bufio"

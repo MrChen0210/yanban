@@ -21,8 +21,8 @@ import (
 // the tightenings the research called for:
 //   - default off, owner explicitly enables it in the assistant page;
 //   - token stored only as sha256, shown once on enable/reset;
-//   - permission tiers: "read" (status/lists/memory read) or
-//     "dispatch" (also room send, memory write, async window tasks);
+//   - no permission tiers (owner decision 2026-12-26): once enabled,
+//     every tool is available; the on/off switch + token are the gate;
 //   - desensitized whitelist responses only — no credentials, no
 //     pairing URLs, no account keys ever leave through this surface;
 //   - Host header must be loopback, so a web page cannot borrow it.
@@ -39,23 +39,19 @@ type localMCP struct {
 type localMCPConfig struct {
 	Enabled  bool   `json:"enabled"`
 	Port     int    `json:"port"`
-	Tier     string `json:"tier"` // read | dispatch
 	TokenSHA string `json:"token_sha256"`
 }
 
 func (m *localMCP) configPath() string { return filepath.Join(m.dir, "local-mcp.json") }
 
 func (m *localMCP) loadConfig() localMCPConfig {
-	cfg := localMCPConfig{Port: 19733, Tier: "read"}
+	cfg := localMCPConfig{Port: 19733}
 	b, e := os.ReadFile(m.configPath())
 	if e == nil && len(b) <= 16<<10 {
 		_ = json.Unmarshal(b, &cfg)
 	}
 	if cfg.Port < 1024 || cfg.Port > 65535 {
 		cfg.Port = 19733
-	}
-	if cfg.Tier != "dispatch" {
-		cfg.Tier = "read"
 	}
 	return cfg
 }
@@ -108,7 +104,7 @@ func (m *localMCP) stopLocked() {
 	}
 }
 
-// desktop is the owner's control endpoint (enable/disable/tier/reset).
+// desktop is the owner's control endpoint (enable/disable/reset).
 func (m *localMCP) desktop(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/migration/local-mcp" {
@@ -122,8 +118,10 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 		}
 		var req struct {
 			Action string `json:"action"`
-			Tier   string `json:"tier"`
-			Port   int    `json:"port"`
+			// Tier is accepted and ignored: permission tiers were removed
+			// (full access once enabled); old clients may still send it.
+			Tier string `json:"tier"`
+			Port int    `json:"port"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
@@ -134,7 +132,7 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		cfg := m.loadConfig()
-		out := map[string]any{"enabled": cfg.Enabled, "port": cfg.Port, "tier": cfg.Tier, "running": m.server != nil}
+		out := map[string]any{"enabled": cfg.Enabled, "port": cfg.Port, "running": m.server != nil}
 		switch req.Action {
 		case "status":
 		case "enable", "reset":
@@ -144,9 +142,6 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 					return
 				}
 				cfg.Port = req.Port
-			}
-			if req.Tier == "read" || req.Tier == "dispatch" {
-				cfg.Tier = req.Tier
 			}
 			token := hex.EncodeToString(roomRandom(24))
 			sum := sha256.Sum256([]byte(token))
@@ -163,7 +158,7 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 				http.Error(w, e.Error(), 409)
 				return
 			}
-			out["enabled"], out["running"], out["port"], out["tier"] = true, true, cfg.Port, cfg.Tier
+			out["enabled"], out["running"], out["port"] = true, true, cfg.Port
 			out["token"] = token
 			out["url"] = "http://127.0.0.1:" + itoa(cfg.Port) + "/mcp"
 			out["note"] = "token 只显示这一次，拿到它就能调用本地 MCP，请勿外传"
@@ -176,16 +171,8 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 			}
 			out["enabled"], out["running"] = false, false
 		case "tier":
-			if req.Tier != "read" && req.Tier != "dispatch" {
-				http.Error(w, "权限档位只能是 read 或 dispatch", 400)
-				return
-			}
-			cfg.Tier = req.Tier
-			if e := m.saveConfig(cfg); e != nil {
-				http.Error(w, "配置保存失败", 500)
-				return
-			}
-			out["tier"] = cfg.Tier
+			// Permission tiers removed: full access once enabled.
+			// Kept as a no-op so old clients don't error; returns status.
 		default:
 			http.Error(w, "unknown action", 400)
 			return
@@ -199,25 +186,17 @@ var localMCPTools = []map[string]any{
 	{"name": "yanban_list_assistants", "description": "已连接助理名单与状态（脱敏，不含凭据）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
 	{"name": "yanban_room_list", "description": "读取助理小房间最近消息", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"since_id": map[string]any{"type": "integer"}}}},
 	{"name": "yanban_memory_read", "description": "读取共享记忆", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
-	{"name": "yanban_room_send", "description": "向小房间发消息（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}}, "required": []string{"text"}}},
-	{"name": "yanban_memory_write", "description": "写入共享记忆（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}, "required": []string{"text"}}},
-	{"name": "yanban_start_task", "description": "异步派发窗口任务，返回 task_id（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"prompt": map[string]any{"type": "string"}, "request_id": map[string]any{"type": "string"}}, "required": []string{"prompt", "request_id"}}},
+	{"name": "yanban_room_send", "description": "向小房间发消息", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}}, "required": []string{"text"}}},
+	{"name": "yanban_memory_write", "description": "写入共享记忆", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}, "required": []string{"text"}}},
+	{"name": "yanban_start_task", "description": "异步派发窗口任务，返回 task_id", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"prompt": map[string]any{"type": "string"}, "request_id": map[string]any{"type": "string"}}, "required": []string{"prompt", "request_id"}}},
 	{"name": "yanban_get_task", "description": "按 task_id 读窗口任务状态与结果", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]any{"type": "integer"}}, "required": []string{"task_id"}}},
 	{"name": "yanban_browser_list_spaces", "description": "列出内置浏览器 Space（独立窗口+标签集）与状态；默认共享研伴浏览器登录态，主人接管时 state=user-control", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
-	{"name": "yanban_browser_create_space", "description": "新建浏览器 Space 并打开网址（dispatch 档）。isolated=true 为隔离 cookie 罐、创建时播种共享登录 cookie、之后互不回流；默认共享登录态实时互通", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}, "isolated": map[string]any{"type": "boolean"}}}},
-	{"name": "yanban_browser_snapshot", "description": "页面 Snapshot：DOM 结构化文本，可交互元素带 @N 引用（不截图）。点击/输入前先 snapshot 拿 @N（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "max_length": map[string]any{"type": "integer"}}, "required": []string{"space_id"}}},
-	{"name": "yanban_browser_act", "description": "在 Space 里操作页面（dispatch 档）：kind=click/fill/type/press/scroll/back/forward/reload/wait_text，定位用 snapshot 的 ref(@N) 或 selector 或 role+name；fill 可 submit=true 回车提交", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "kind": map[string]any{"type": "string"}, "ref": map[string]any{"type": "integer"}, "selector": map[string]any{"type": "string"}, "role": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}, "key": map[string]any{"type": "string"}, "submit": map[string]any{"type": "boolean"}}, "required": []string{"space_id", "kind"}}},
-	{"name": "yanban_browser_navigate", "description": "Space 当前标签打开网址/搜索词（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}}, "required": []string{"space_id", "url"}}},
-	{"name": "yanban_browser_new_tab", "description": "Space 里新开标签打开网址（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}}, "required": []string{"space_id"}}},
-	{"name": "yanban_browser_stop_space", "description": "停止 Space：关其标签、销毁隔离上下文（dispatch 档）。主人接管只能由主人在面板操作", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}}, "required": []string{"space_id"}}},
-}
-
-var localMCPWriteTools = map[string]bool{
-	"yanban_room_send": true, "yanban_memory_write": true, "yanban_start_task": true,
-	// 浏览器：能看到登录后页面并点击输入，全部要 dispatch 档（list 除外）。
-	"yanban_browser_create_space": true, "yanban_browser_snapshot": true,
-	"yanban_browser_act": true, "yanban_browser_navigate": true,
-	"yanban_browser_new_tab": true, "yanban_browser_stop_space": true,
+	{"name": "yanban_browser_create_space", "description": "新建浏览器 Space 并打开网址。isolated=true 为隔离 cookie 罐、创建时播种共享登录 cookie、之后互不回流；默认共享登录态实时互通", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}, "isolated": map[string]any{"type": "boolean"}}}},
+	{"name": "yanban_browser_snapshot", "description": "页面 Snapshot：DOM 结构化文本，可交互元素带 @N 引用（不截图）。点击/输入前先 snapshot 拿 @N", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "max_length": map[string]any{"type": "integer"}}, "required": []string{"space_id"}}},
+	{"name": "yanban_browser_act", "description": "在 Space 里操作页面：kind=click/fill/type/press/scroll/back/forward/reload/wait_text，定位用 snapshot 的 ref(@N) 或 selector 或 role+name；fill 可 submit=true 回车提交", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "kind": map[string]any{"type": "string"}, "ref": map[string]any{"type": "integer"}, "selector": map[string]any{"type": "string"}, "role": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}, "key": map[string]any{"type": "string"}, "submit": map[string]any{"type": "boolean"}}, "required": []string{"space_id", "kind"}}},
+	{"name": "yanban_browser_navigate", "description": "Space 当前标签打开网址/搜索词", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}}, "required": []string{"space_id", "url"}}},
+	{"name": "yanban_browser_new_tab", "description": "Space 里新开标签打开网址", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}}, "required": []string{"space_id"}}},
+	{"name": "yanban_browser_stop_space", "description": "停止 Space：关其标签、销毁隔离上下文。主人接管只能由主人在面板操作", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}}, "required": []string{"space_id"}}},
 }
 
 func (m *localMCP) handle(w http.ResponseWriter, r *http.Request) {
@@ -282,10 +261,6 @@ func (m *localMCP) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		if json.Unmarshal(req.Params, &call) != nil {
 			reply(nil, "invalid tools/call params")
-			return
-		}
-		if localMCPWriteTools[call.Name] && cfg.Tier != "dispatch" {
-			reply(toolText("当前本地 MCP 是只读档（read），派活/写入需主人切到 dispatch 档", true), "")
 			return
 		}
 		value, e := m.callTool(call.Name, call.Arguments)

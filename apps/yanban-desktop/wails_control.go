@@ -550,6 +550,7 @@ func (d *windowsControlDriver) run(ctx context.Context, script string, env ...st
 	defer cancel()
 	cmd := exec.CommandContext(ctx, d.exe(), "-NoProfile", "-NonInteractive",
 		"-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShell(script))
+	hideConsole(cmd)
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -584,6 +585,7 @@ func (d *windowsControlDriver) Capture(ctx context.Context) ([]byte, int, int, e
 	defer cancel()
 	cmd := exec.CommandContext(ctx2, d.exe(), "-NoProfile", "-NonInteractive",
 		"-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShell(controlCaptureScript))
+	hideConsole(cmd)
 	cmd.Env = append(os.Environ(), "YANBAN_CTL_TMP="+path)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -713,6 +715,7 @@ while($true){
 }`
 	cmd := exec.Command(d.exe(), "-NoProfile", "-NonInteractive",
 		"-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShell(script))
+	hideConsole(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err

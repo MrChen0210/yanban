@@ -9,9 +9,11 @@ package main
 //
 // 引擎选择（2026-12-26 服务器实测）：System.Speech zh-CN 识别器 +
 // Microsoft Huihui Desktop 合成，TTS 生成 WAV、STT 转写 WAV 闭环已验。
-// 大肥鱼 IndexTTS-2 权重只在服务器 D:\yanban\voice-dafeiyu（约 9GB，
-// 许可不许随包分发，CPU RTF 约 220），不适合实时通话，音色列表里明标
-// 「即将推出」且不可选；VoxCPM2 同样未打包，明标即将推出，不假装可用。
+// 大肥鱼走点击下载可选包（不塞安装包，见 wails_voice_pack.go）：说话包
+// 约 8.9GB 权重 + 运行时，下载就绪后音色可选、通话 TTS 真走 IndexTTS-2
+// 克隆；CPU 生成一句话约十几分钟（RTF 约 220）、有 NVIDIA 显卡快得多，
+// 界面明说速度，不冒充实时。未下载时不可选并指引下载。VoxCPM2 仍未
+// 打包，明标即将推出，不假装可用。
 
 import (
 	"bufio"
@@ -210,24 +212,42 @@ func (s *voiceService) callStatus(ctx context.Context) voiceCallStatus {
 	if st.VoiceID == "" {
 		st.VoiceID = defaultVoice
 	}
-	// 大肥鱼 / VoxCPM2：未打包、不可选，明标即将推出，不冒充通话音色。
+	// 大肥鱼：可选包下载就绪才可选；未下载明说体积与下载入口。
 	chain := s.Status()
+	pack := s.packStatus()
+	dafeiyuNote := "可选包未下载：说话包约 8.9GB + 运行时（不随安装包分发），在下方点下载；CPU 生成一句话约十几分钟，有 NVIDIA 显卡快得多"
+	if pack.SpeakingReady {
+		dafeiyuNote = "已下载可用（离线克隆）；CPU 生成一句话约十几分钟，有 NVIDIA 显卡快得多"
+		// 已选大肥鱼时通话合成可用，哪怕系统音色枚举不到。
+		st.TTSAvailable = true
+		if st.VoiceID == "dafeiyu" {
+			st.TTSEngine = "dafeiyu_indextts2"
+			st.TTSEngineNote = "大肥鱼 IndexTTS-2 本地克隆（离线）"
+		}
+	}
 	st.Presets = append(st.Presets,
-		voicePreset{ID: "dafeiyu", Label: "大肥鱼（离线克隆音色）", Available: false,
-			Note: "即将推出：权重约 9GB 且许可不许随包分发，CPU 生成一句话约 15 分钟，不适合实时通话"},
+		voicePreset{ID: "dafeiyu", Label: "大肥鱼（离线克隆音色）", Available: pack.SpeakingReady,
+			Note: dafeiyuNote},
 		voicePreset{ID: "voxcpm2", Label: "生活静姐（VoxCPM2）", Available: false,
 			Note: "即将推出：模型尚未打包进 Go 版"},
 	)
 	st.Model = map[string]any{
-		"state": "coming_soon", "ready": false, "percent": 0,
-		"size_label": "大肥鱼约 9GB · VoxCPM2 未打包", "files": []any{},
-		"error": "",
+		"state": pack.State, "ready": pack.SpeakingReady || pack.SingingReady,
+		"percent": pack.Percent, "phase": pack.Phase, "file": pack.File,
+		"done_bytes": pack.DoneBytes, "total_bytes": pack.TotalBytes,
+		"speed_bps": pack.SpeedBps, "error": pack.Error, "pack": pack.Pack,
+		"speaking_ready": pack.SpeakingReady, "singing_ready": pack.SingingReady,
+		"runtime_ready": pack.RuntimeReady, "runtime_note": pack.RuntimeNote,
+		"speaking_bytes": pack.SpeakingBytes, "singing_bytes": pack.SingingBytes,
+		"license_note": pack.LicenseNote,
+		"size_label":   "说话包约 8.9GB · 唱歌包约 0.7GB（另加共用运行时）",
+		"files":        []any{},
 	}
 	st.Dafeiyu = map[string]any{
-		"speaking_ready": chain.Speaking.Ready,
-		"singing_ready":  chain.Singing.Ready,
+		"speaking_ready": pack.SpeakingReady,
+		"singing_ready":  pack.SingingReady,
 		"root":           chain.Root,
-		"note":           "权重不在安装包内（许可限制）；服务器副本已验说话生成，唱歌 sing.py 缺失未验",
+		"note":           dafeiyuNote,
 	}
 	return st
 }
@@ -250,8 +270,11 @@ func (s *voiceService) callSet(ctx context.Context, mode string, rate *float64, 
 		prefs.Rate = *rate
 	}
 	if voiceID != nil {
-		if *voiceID == "dafeiyu" || *voiceID == "voxcpm2" {
+		if *voiceID == "voxcpm2" {
 			return errors.New("该音色即将推出，当前通话请用系统音色")
+		}
+		if *voiceID == "dafeiyu" && !s.packStatus().SpeakingReady {
+			return errors.New("大肥鱼可选包还没下载就绪，先在下方点下载说话包")
 		}
 		st := s.callStatus(ctx)
 		ok := false
@@ -286,6 +309,28 @@ func (s *voiceService) callTTS(ctx context.Context, text string) (map[string]any
 	st := s.callStatus(ctx)
 	if !st.TTSAvailable {
 		return nil, errors.New("语音合成不可用：" + st.TTSEngineNote)
+	}
+	if st.VoiceID == "dafeiyu" {
+		// 真克隆生成：CPU 可能十几分钟，前端说话态等待、可点按打断丢弃。
+		// 单次生成上限 500 字，长回复截断朗读（全文在对话里）。
+		if r := []rune(text); len(r) > 480 {
+			text = string(r[:480])
+		}
+		outDir := filepath.Join(s.root, "output")
+		_ = os.MkdirAll(outDir, 0o755)
+		outPath := filepath.Join(outDir, fmt.Sprintf("call-tts-%d.wav", time.Now().UnixNano()))
+		if err := s.Speak(ctx, text, outPath); err != nil {
+			return nil, err
+		}
+		wav, err := os.ReadFile(outPath)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"ok": true, "mime": "audio/wav", "size": len(wav),
+			"base64": base64.StdEncoding.EncodeToString(wav),
+			"engine": "dafeiyu_indextts2", "voice": "dafeiyu",
+		}, nil
 	}
 	wav, voiceUsed, err := s.call.driver.synthesize(ctx, text, st.VoiceID, st.Rate)
 	if err != nil {
@@ -446,6 +491,7 @@ func (d *windowsVoiceCallDriver) run(ctx context.Context, script string, env ...
 	defer cancel()
 	cmd := exec.CommandContext(ctx, d.exe(), "-NoProfile", "-NonInteractive",
 		"-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShell(script))
+	hideConsole(cmd)
 	cmd.Env = append(os.Environ(), env...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
@@ -585,6 +631,7 @@ try {
 func (d *windowsVoiceCallDriver) startSTT(onEvent func(voiceSTTEvent)) (func(), error) {
 	cmd := exec.Command(d.exe(), "-NoProfile", "-NonInteractive",
 		"-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShell(voiceSTTScript))
+	hideConsole(cmd)
 	cmd.Env = append(os.Environ(), "YANBAN_STT_WAV=")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

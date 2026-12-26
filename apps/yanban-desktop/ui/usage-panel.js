@@ -3,8 +3,9 @@
 (() => {
   'use strict';
   const tauri = window.__TAURI__;
-  if (!tauri || !tauri.core || !tauri.core.invoke) return;
-  const invoke = tauri.core.invoke;
+  const wails = !tauri && new URLSearchParams(location.search).get('runtime') === 'wails';
+  if ((!tauri || !tauri.core || !tauri.core.invoke) && !wails) return;
+  const invoke = tauri && tauri.core ? tauri.core.invoke : null;
   const esc = window.escHtml || ((text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
   const fmt = (value) => value === null || value === undefined ? '暂无数据' : new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(value);
   const stamp = (value) => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '未知';
@@ -267,6 +268,49 @@
     }
   }
 
+
+  const WAILS_RANGES = [['today', '今天', 1], ['7d', '7 天', 7], ['30d', '30 天', 30], ['all', '全部', 0]];
+  async function refreshWails() {
+    const days = (WAILS_RANGES.find((item) => item[0] === range) || WAILS_RANGES[0])[2];
+    let summary = null; let error = '';
+    try {
+      const reply = await fetch('/migration/usage', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'summary', days }), cache: 'no-store',
+      });
+      if (!reply.ok) throw new Error('HTTP ' + reply.status);
+      summary = await reply.json();
+    } catch (e) { error = String(e && e.message || e); }
+    const rows = (items) => (items && items.length)
+      ? items.map((b) => '<div class="usage-acct"><span>' + esc(b.name || '未标注') + '</span><span>' +
+          fmt(b.requests) + ' 次 · ' + fmt(b.total_tokens) + ' Token</span></div>').join('')
+      : '<div class="usage-q-meta">暂无记录</div>';
+    panel.innerHTML =
+      '<div class="usage-head"><div><div class="usage-title">模型用量</div>' +
+      '<div class="usage-updated">本机调用记录 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + ' 读取</div></div>' +
+      '<button class="usage-refresh" id="usageRefresh" aria-label="刷新用量" title="刷新"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>' +
+      '<div class="usage-controls"><div class="usage-seg" role="group" aria-label="时间范围">' +
+      WAILS_RANGES.map(([key, label]) => '<button type="button" data-usage-range="' + key + '" class="' + (range === key ? 'on' : '') + '" aria-pressed="' + (range === key) + '">' + label + '</button>').join('') +
+      '</div></div>' +
+      (error
+        ? '<section class="usage-card"><div class="usage-q-meta">用量读取失败：' + esc(error) + '。点右上角刷新重试。</div></section>'
+        : '<section class="usage-card"><div class="usage-kpis">' +
+          '<div class="usage-kpi"><b>' + fmt(summary.total_tokens) + '</b><span>Token</span><small>输入 ' + fmt(summary.input_tokens) + ' · 输出 ' + fmt(summary.output_tokens) + '</small></div>' +
+          '<div class="usage-kpi"><b>' + fmt(summary.total_requests) + '</b><span>调用</span><small>成功 ' + fmt(summary.success_requests) + ' · 失败 ' + fmt(summary.failed_requests) + '</small></div>' +
+          '<div class="usage-kpi"><b>' + fmt(summary.avg_duration_ms) + ' ms</b><span>平均耗时</span></div>' +
+          '</div>' +
+          (summary.total_requests ? '' : '<div class="usage-q-meta" style="margin-top:10px">这段时间还没有调用记录。经研伴发起的模型调用会记在这里。</div>') +
+          '</section>' +
+          '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-name">按模型</span></div>' + rows(summary.by_model) + '</section>' +
+          '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-name">按通道</span></div>' + rows(summary.by_channel) + '</section>') +
+      '<div class="usage-foot">数据来自本机用量记录；额度/余额接口未接通时不编造百分比。</div>';
+    const refresh = panel.querySelector('#usageRefresh');
+    if (refresh) refresh.onclick = (event) => { event.stopPropagation(); refreshWails(); };
+    panel.querySelectorAll('[data-usage-range]').forEach((item) => {
+      item.onclick = (event) => { event.stopPropagation(); range = item.dataset.usageRange; refreshWails(); };
+    });
+  }
+
   function closePanel() {
     open = false;
     panel.classList.remove('open');
@@ -284,6 +328,7 @@
     panel.removeAttribute('aria-hidden');
     button.classList.add('open');
     button.setAttribute('aria-expanded', 'true');
+    if (wails) { await refreshWails(); timer = setInterval(() => { if (open) refreshWails(); }, 60_000); return; }
     try {
       data = await invoke('usage_snapshot');
       await loadHistory();

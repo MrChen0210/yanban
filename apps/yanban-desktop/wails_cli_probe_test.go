@@ -21,7 +21,7 @@ func TestCLIProbeDoesNotConfuseDetectionWithUsability(t *testing.T) {
 		return "", errors.New("not installed")
 	}
 	v := cliProbe(f)
-	if len(v) != 4 || !v[0].Detected || v[1].Detected || v[2].Detected || v[3].Detected {
+	if len(v) != 3 || !v[0].Detected || v[1].Detected || v[2].Detected {
 		t.Fatal(v)
 	}
 	h := cliDiscovery(http.NotFoundHandler(), f)

@@ -73,14 +73,15 @@ func TestVoiceCallStatusHonestPresets(t *testing.T) {
 	for _, p := range st.Presets {
 		byID[p.ID] = p
 	}
-	// 大肥鱼/VoxCPM2 未打包：必须不可选且明标即将推出，不许冒充通话音色。
-	for _, id := range []string{"dafeiyu", "voxcpm2"} {
-		p, ok := byID[id]
-		if !ok || p.Available || !strings.Contains(p.Note, "即将推出") {
-			t.Fatalf("preset %s must be coming-soon disabled: %+v", id, p)
-		}
+	// 大肥鱼未下载可选包：不可选且明说下载入口，不许冒充通话音色；
+	// VoxCPM2 未打包：明标即将推出。
+	if p := byID["dafeiyu"]; p.Available || !strings.Contains(p.Note, "可选包未下载") {
+		t.Fatalf("dafeiyu preset must be download-gated: %+v", p)
 	}
-	if st.Model["state"] != "coming_soon" || st.Model["ready"] != false {
+	if p := byID["voxcpm2"]; p.Available || !strings.Contains(p.Note, "即将推出") {
+		t.Fatalf("voxcpm2 preset must be coming-soon disabled: %+v", p)
+	}
+	if st.Model["ready"] != false || st.Model["speaking_ready"] != false {
 		t.Fatalf("model box must be honest: %+v", st.Model)
 	}
 }
@@ -129,8 +130,8 @@ func TestVoiceCallTTSAndSetPersist(t *testing.T) {
 	}
 	// 即将推出音色不可选；坏档位拒绝。
 	bad := "dafeiyu"
-	if err := s.callSet(context.Background(), "", nil, &bad); err == nil || !strings.Contains(err.Error(), "即将推出") {
-		t.Fatalf("dafeiyu preset must be refused: %v", err)
+	if err := s.callSet(context.Background(), "", nil, &bad); err == nil || !strings.Contains(err.Error(), "还没下载") {
+		t.Fatalf("dafeiyu preset must be refused before download: %v", err)
 	}
 	badRate := 2.0
 	if err := s.callSet(context.Background(), "bogus", &badRate, nil); err == nil {
@@ -202,9 +203,12 @@ func TestVoiceCallMiddlewareActions(t *testing.T) {
 	if body := post(`{"action":"tts","text":"你好"}`); !strings.Contains(body, `"mime":"audio/wav"`) {
 		t.Fatalf("tts: %s", body)
 	}
-	if body := post(`{"action":"model-download"}`); !strings.Contains(body, `"ok":false`) ||
-		!strings.Contains(body, "即将推出") {
-		t.Fatalf("model-download must refuse honestly: %s", body)
+	if body := post(`{"action":"model-status"}`); !strings.Contains(body, `"speaking_ready":false`) ||
+		!strings.Contains(body, "license_note") {
+		t.Fatalf("model-status must report pack truth: %s", body)
+	}
+	if body := post(`{"action":"model-download","pack":"bogus"}`); !strings.Contains(body, `"ok":false`) {
+		t.Fatalf("model-download bogus pack must refuse: %s", body)
 	}
 	if body := post(`{"action":"stt-start"}`); !strings.Contains(body, `"listening":true`) {
 		t.Fatalf("stt-start: %s", body)
@@ -243,7 +247,7 @@ func TestVoiceUIWiringNotPlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"stt-poll", "call-status", "/migration/chat", "即将推出"} {
+	for _, want := range []string{"stt-poll", "call-status", "/migration/chat", "model-download", "dafeiyu-sing", "下载唱歌包"} {
 		if !strings.Contains(string(bridge), want) {
 			t.Fatalf("voice-bridge missing %q", want)
 		}

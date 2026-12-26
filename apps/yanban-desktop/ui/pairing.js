@@ -12,7 +12,7 @@ window.mountPairing = (root) => {
     '<label id="pair-target">中继地址<input id="pair-address" placeholder="https://horizontal-louse-d8e6fdbf5c6bd9d-1317231487.ap-shanghai.app.tcloudbase.com/yanbanAuth" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="260"></label>'+
     '<p id="pair-hint"></p><div class="pair-ticket" id="pair-ticket" hidden><div class="pair-ticket-main"><strong>等待助理连接</strong><div id="pair-code" dir="ltr" hidden></div><div id="pair-expiry">把接入指令发给助理，助理连接后在这里点「允许」。</div>'+
     '<div class="pair-paths">'+
-    '<div class="pair-path" id="pair-cloud-path"><strong>云端远程 MCP</strong><div class="pair-instruction-note">复制远程 MCP URL，粘到助理连接器的「添加远程 MCP 服务器」，认证方式选 No authentication（无需认证）；再让助理调用 pair，只带助理名称，最后在研伴界面点「允许」。默认中继地址会推导为 …/yanbanMcp/mcp/&lt;token&gt; 的 HTTP 云函数入口。</div><button class="text-button btn btn-secondary btn-sm" id="pair-copy-remote">复制远程 MCP URL</button></div>'+
+    '<div class="pair-path" id="pair-cloud-path"><strong>云端远程 MCP</strong><div class="pair-instruction-note">先把远程 MCP URL 添加为连接器：Dot/ChatGPT 在网页版 chatgpt.com/plugins 点 + 选 Add custom MCP server 粘贴 URL，认证选 No authentication（无需认证）；不要只把提示词粘进聊天让助理自己联网（云端出站会被拦截 403），手机 App 不能添加。再让助理调用 pair，只带助理名称，最后在研伴界面点「允许」。默认中继地址会推导为 …/yanbanMcp/mcp/&lt;token&gt; 的 HTTP 云函数入口。</div><button class="text-button btn btn-secondary btn-sm" id="pair-copy-remote">复制远程 MCP URL</button></div>'+
     '</div>'+
     '<button class="text-button btn btn-secondary btn-sm" id="pair-copy-instruction">复制接入指令</button><div class="pair-instruction-note">接入指令含远程 MCP URL 与助理名称，复制后直接发给助理；研伴没有邀请码，也不需要配对码。</div>'+
     '</div></div>'+

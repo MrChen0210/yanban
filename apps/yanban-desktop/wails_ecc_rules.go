@@ -11,7 +11,7 @@ package main
 //     v1 已被上游标注 deprecated，不取）
 //   - 研究优先：skills/search-first（先查现成方案再动手）
 //
-// 生效方式：每次智能体模型请求（主对话 send/stream、助理 API 直聊、
+// 生效方式：每次智能体模型请求（主对话 send/stream、
 // 专家/专家团任务组装）在发送前由后端注入 system 规则，不依赖用户
 // 召唤技能、不依赖前端拼提示词。默认全部开启；设置 → 智能体里可逐条
 // 关闭（preferences.json 的 ecc_* 字段，缺字段 = 开启，兼容旧存档）。

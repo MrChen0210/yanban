@@ -37,7 +37,7 @@
   busy = true;
   btn.disabled = true;
   const old = btn.textContent;
-  btn.textContent = action === 'install' ? '正在自动安装，请稍候…' : '正在打开登录窗口…';
+  btn.textContent = action === 'install' ? '正在自动安装，请稍候…' : '正在打开浏览器登录…';
   notice.textContent = action === 'install'
    ? '正在自动安装（官方渠道），网络慢时可能要几分钟，请不要关闭研伴。'
    : '';
@@ -48,6 +48,7 @@
    });
    const data = await req.json().catch(() => ({}));
    notice.textContent = data.message || (req.ok ? '完成。' : '操作失败，请重试。');
+   if (action === 'login' && req.ok && data.id) await pollLogin(data.id);
    await refresh().catch(() => {});
   } catch {
    notice.textContent = '操作失败：无法连接本机服务，请重试。';
@@ -55,6 +56,48 @@
   } finally {
    busy = false;
    document.querySelectorAll('[data-cli-action]').forEach(b => { b.disabled = false; });
+  }
+ }
+
+ async function pollLogin(sid) {
+  let promptedFor = '';
+  for (let i = 0; i < 300; i++) {
+   await new Promise(r => setTimeout(r, 2000));
+   const req = await fetch('/migration/cli/login/status?id=' + encodeURIComponent(sid), { cache: 'no-store' }).catch(() => null);
+   if (!req || !req.ok) continue;
+   const st = await req.json().catch(() => null);
+   if (!st) continue;
+   notice.textContent = st.message || '';
+   if (st.url) {
+    const a = document.createElement('a');
+    a.href = st.url; a.target = '_blank'; a.rel = 'noreferrer';
+    a.textContent = ' 浏览器没打开？点这里打开登录页';
+    notice.appendChild(a);
+   }
+   if (st.needs_input && promptedFor !== (st.output || '')) {
+    promptedFor = st.output || '';
+    const input = document.createElement('input');
+    input.placeholder = '验证码'; input.autocomplete = 'one-time-code';
+    const submit = document.createElement('button');
+    submit.type = 'button'; submit.textContent = '提交验证码';
+    const cancel = document.createElement('button');
+    cancel.type = 'button'; cancel.textContent = '取消登录';
+    notice.append(document.createElement('br'), input, submit, cancel);
+    const code = await new Promise(resolve => {
+     submit.onclick = () => resolve(input.value.trim());
+     cancel.onclick = () => resolve(null);
+     input.onkeydown = e => { if (e.key === 'Enter') resolve(input.value.trim()); };
+     input.focus();
+    });
+    if (code === null) {
+     await fetch('/migration/cli/login/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: sid }) }).catch(() => {});
+     notice.textContent = '已取消登录，本机原登录未受影响。';
+     return;
+    }
+    if (code) await fetch('/migration/cli/login/input', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: sid, text: code }) }).catch(() => {});
+    continue;
+   }
+   if (st.state !== 'running') return;
   }
  }
  document.addEventListener('click', e => {

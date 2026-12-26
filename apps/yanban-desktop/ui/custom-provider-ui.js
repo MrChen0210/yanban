@@ -2,8 +2,8 @@
 (() => {
   'use strict';
   const tauri = window.__TAURI__;
-  if (!tauri || !tauri.core || !tauri.core.invoke) return;
-  const invoke = tauri.core.invoke;
+  const invoke = (tauri && tauri.core && tauri.core.invoke) || window.__yanbanInvoke;
+  if (!invoke) return;
   const $ = (selector) => document.querySelector(selector);
   const esc = window.escHtml || ((text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
   const toast = (message) => { if (typeof window.toast === 'function') window.toast(String(message)); };
@@ -26,7 +26,6 @@
     ['doubao', /doubao|豆包|volcengine|火山|bytedance/],
     ['codearts', /codearts|huawei|华为/],
     ['workbuddy', /workbuddy/],
-    ['opencode', /opencode/],
     ['antigravity', /antigravity|\bagy\b/],
     ['muse', /muse/],
     ['minimax', /minimax/],
@@ -230,7 +229,13 @@
       '<div class="cp-modal" role="dialog" aria-modal="true" aria-labelledby="cpTitle">' +
       '<header class="cp-head"><div><h2 id="cpTitle">自定义供应商</h2><p class="cp-sub">填好地址和 API 密钥，获取模型并勾选，保存即可使用</p></div><button class="cp-close" id="cpClose" aria-label="关闭">×</button></header>' +
       '<div class="cp-body">' +
-      '<div class="cp-preset" id="cpPresetRow" hidden><label>厂商预设（只填 API 密钥）<select id="cpPreset"><option value="">选择厂商预设…</option></select></label><p class="cp-hint" id="cpPresetNote">选择后自动填入官方 Base URL，只需填 API 密钥，再点「获取模型」勾选要启用的模型。密钥只存本机凭据库，不会上传。</p></div>' +
+      '<div class="cp-preset" id="cpPresetRow" hidden>' +
+      '<div class="cp-preset-head"><span class="cp-preset-title">选择厂商</span><span class="cp-preset-count" id="cpPresetCount"></span></div>' +
+      '<div class="cp-preset-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="cpPresetSearch" placeholder="搜索厂商名称或域名" spellcheck="false" aria-label="搜索厂商"></div>' +
+      '<div class="cp-preset-grid" id="cpPresetGrid" role="listbox" aria-label="厂商预设"></div>' +
+      '<select id="cpPreset" hidden aria-hidden="true" tabindex="-1"><option value="">选择厂商预设…</option></select>' +
+      '<p class="cp-hint" id="cpPresetNote">选择后自动填入官方 Base URL，只需填 API 密钥，再点「获取模型」勾选要启用的模型。密钥只存本机凭据库，不会上传。</p>' +
+      '</div>' +
       '<label class="cp-field" id="cpNameField"><span>名称</span><input id="cpName" maxlength="80" placeholder="例如：我的中转 / DeepSeek"></label>' +
       '<label class="cp-field" id="cpBaseField"><span>Base URL</span><input id="cpBase" placeholder="https://api.example.com/v1" spellcheck="false"></label>' +
       '<label class="cp-field"><span>API 密钥</span><div class="cp-inline"><input id="cpKey" type="password" autocomplete="off" placeholder="sk-…（保存后只存本机凭据库）"><button type="button" class="cp-eye" id="cpKeyEye" aria-label="显示密钥">显示</button></div></label>' +
@@ -475,13 +480,32 @@
     };
     overlay.querySelectorAll('[data-cp-context]').forEach((button) => { button.onclick = () => { $('#cpContextWindow').value = button.dataset.cpContext; }; });
     overlay.querySelectorAll('[data-cp-max]').forEach((button) => { button.onclick = () => { $('#cpMaxOutput').value = button.dataset.cpMax; }; });
+    $('#cpPresetSearch').oninput = () => renderPresetGrid();
+    $('#cpPresetGrid').addEventListener('click', (event) => {
+      const card = event.target.closest('[data-cp-preset-id]');
+      if (!card) return;
+      const select = $('#cpPreset');
+      select.value = card.dataset.cpPresetId;
+      select.dispatchEvent(new Event('change'));
+    });
     $('#cpPreset').onchange = () => {
       const preset = (state.presets || []).find((item) => item.id === $('#cpPreset').value);
+      syncPresetSelection();
       if (!preset) return;
       $('#cpName').value = preset.name;
       $('#cpBase').value = preset.endpoint;
       setProtocol('openai_chat');
-      $('#cpPresetNote').textContent = preset.note + ' · ' + preset.docs;
+      const brandKey = presetBrandKey(preset);
+      if (brandKey) setIcon(brandKey);
+      else if (preset.icon && BUILTIN_ICONS.indexOf(preset.icon) !== -1) setIcon(preset.icon);
+      const parts = [preset.note, preset.docs].filter(Boolean).map((text) => esc(text));
+      if (!parts.length) parts.push('已选「' + esc(preset.name) + '」，官方 Base URL 已填好，只需填 API 密钥，再点「获取模型」勾选要启用的模型。');
+      if (preset.key_url && /^https?:\/\//i.test(preset.key_url)) {
+        parts.push('<a class="cp-preset-key-link" href="' + esc(preset.key_url) + '" target="_blank" rel="noopener noreferrer">获取 API 密钥 ↗</a>');
+      }
+      $('#cpPresetNote').innerHTML = parts.join(' · ');
+      const keyInput = $('#cpKey');
+      if (keyInput) keyInput.focus();
     };
     $('#cpSave').onclick = async () => {
       if (!state) return;
@@ -566,17 +590,82 @@
     setIcon(view.icon || 'cloud');
     $('#cpAdvanced').open = false;
   }
+  function presetDomain(endpoint) {
+    const text = String(endpoint || '').trim();
+    try { return new URL(text).hostname || text; } catch (error) { return text.replace(/^https?:\/\//i, '').split('/')[0]; }
+  }
+  function presetBrandKey(preset) {
+    if (!preset) return '';
+    if (preset.icon && window.LOBE_ICONS && window.LOBE_ICONS[preset.icon]) return preset.icon;
+    return brandKeyForModel({ id: String(preset.id || '') + ' ' + presetDomain(preset.endpoint), name: preset.name, brand_icon: preset.icon || '' });
+  }
+  function presetIconHtml(preset) {
+    const icon = String((preset && preset.icon) || '');
+    if (icon.startsWith('data:image/') || /^https?:\/\//i.test(icon)) return '<img src="' + esc(icon) + '" alt="">';
+    const key = presetBrandKey(preset);
+    if (key && typeof window.lobeIcon === 'function') return window.lobeIcon(key);
+    const seed = (preset && (preset.name || preset.id)) || '?';
+    const letter = String(seed).trim().slice(0, 1).toUpperCase() || '?';
+    return '<span class="cp-preset-tile" style="background:' + hashColor(seed) + '">' + esc(letter) + '</span>';
+  }
+  function syncPresetSelection() {
+    const grid = $('#cpPresetGrid');
+    const select = $('#cpPreset');
+    if (!grid || !select) return;
+    grid.querySelectorAll('[data-cp-preset-id]').forEach((card) => {
+      const selected = card.dataset.cpPresetId === select.value;
+      card.classList.toggle('sel', selected);
+      card.setAttribute('aria-selected', String(selected));
+    });
+  }
+  function renderPresetGrid() {
+    const grid = $('#cpPresetGrid');
+    if (!grid || !state) return;
+    const presets = state.presets || [];
+    const query = String(($('#cpPresetSearch') || {}).value || '').trim().toLowerCase();
+    const shown = presets.filter((preset) => {
+      if (!query) return true;
+      return (String(preset.name || '') + ' ' + String(preset.id || '') + ' ' + presetDomain(preset.endpoint)).toLowerCase().indexOf(query) !== -1;
+    });
+    const count = $('#cpPresetCount');
+    if (count) count.textContent = presets.length ? (query ? shown.length + ' / ' + presets.length + ' 家' : '共 ' + presets.length + ' 家') : '';
+    if (!presets.length) {
+      grid.innerHTML = '<div class="cp-preset-empty">暂无可用厂商预设，可关闭后改用自定义连接填写地址。</div>';
+      return;
+    }
+    if (!shown.length) {
+      grid.innerHTML = '<div class="cp-preset-empty">没有匹配「' + esc(query) + '」的厂商，换个名称或域名试试。</div>';
+      return;
+    }
+    const selectedId = ($('#cpPreset') || {}).value || '';
+    grid.innerHTML = shown.map((preset) => {
+      const selected = preset.id === selectedId;
+      const domain = presetDomain(preset.endpoint);
+      return '<button type="button" class="cp-preset-card' + (selected ? ' sel' : '') + '" data-cp-preset-id="' + esc(preset.id) + '" role="option" aria-selected="' + String(selected) + '" title="' + esc(preset.name) + ' · ' + esc(preset.endpoint) + '">' +
+        '<span class="cp-preset-ico">' + presetIconHtml(preset) + '</span>' +
+        '<span class="cp-preset-main"><span class="cp-preset-name">' + esc(preset.name) + '</span><span class="cp-preset-domain">' + esc(domain) + '</span></span>' +
+        '<span class="cp-preset-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg></span>' +
+        '</button>';
+    }).join('');
+  }
   async function loadPresets() {
+    const grid = $('#cpPresetGrid');
+    if (grid && !(state.presets || []).length) grid.innerHTML = '<div class="cp-preset-empty">正在加载厂商…</div>';
     if (!presetsLoaded) presetsLoaded = invoke('provider_presets').catch(() => []);
-    state.presets = await presetsLoaded;
+    const loaded = await presetsLoaded;
+    state.presets = (Array.isArray(loaded) ? loaded : []).filter((preset) => preset && preset.id && preset.endpoint)
+      .map((preset) => Object.assign({}, preset, { name: String(preset.name || preset.id) }));
     const select = $('#cpPreset');
     while (select.options.length > 1) select.remove(1);
-    (state.presets || []).forEach((preset) => {
+    state.presets.forEach((preset) => {
       const option = document.createElement('option');
       option.value = preset.id;
       option.textContent = preset.name + ' · ' + preset.endpoint;
       select.appendChild(option);
     });
+    const search = $('#cpPresetSearch');
+    if (search) search.value = '';
+    renderPresetGrid();
   }
   async function open(options = {}) {
     ensureDom();

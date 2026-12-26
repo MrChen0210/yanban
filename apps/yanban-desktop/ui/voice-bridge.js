@@ -5,8 +5,10 @@
 // 主输入框麦克风只弹「语音功能（占位）」，通话按钮点了没反应，协作听写
 // 被 wails-room-bridge 写死不可用。本桥改走 Go 后端 /migration/voice
 // （Windows 系统语音 SAPI 离线识别/合成，见 wails_voice_call.go），
-// STT 事件用 stt-poll 轮询取。大肥鱼/VoxCPM2 音色未打包，设置里明标
-// 「即将推出」且不可选，不假装可用。
+// STT 事件用 stt-poll 轮询取。大肥鱼走点击下载可选包（不塞安装包）：
+// 说话包/唱歌包分开下、进度/取消/删除真接后端，下载就绪后音色可选、
+// 说话真走 IndexTTS-2 克隆、唱歌真走 RVC 音色转换（需已有演唱干声）。
+// VoxCPM2 仍未打包，明标即将推出，不假装可用。
 (() => {
   'use strict';
   if (new URLSearchParams(location.search).get('runtime') !== 'wails') return;
@@ -140,6 +142,7 @@
   }
 
   function fillSettings() {
+    ensurePackControls();
     const st = call.status;
     if (!st) return;
     $$('#vsMode button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.mode));
@@ -148,24 +151,156 @@
     if (select) {
       select.innerHTML = (st.presets || []).map((p) =>
         '<option value="' + esc(p.id) + '"' + (p.id === st.voice_id ? ' selected' : '') +
-        (p.available ? '' : ' disabled') + '>' + esc(p.label) + (p.available ? '' : '（即将推出）') + '</option>').join('');
+        (p.available ? '' : ' disabled') + '>' + esc(p.label) + (p.available ? '' : p.id === 'dafeiyu' ? '（未下载）' : '（即将推出）') + '</option>').join('');
     }
     const stt = $('#vsSttEngine');
     if (stt) stt.textContent = st.recognition_engine + (st.recognition_note ? ' · ' + st.recognition_note : '');
     const note = $('#vsEngineNote');
     if (note) note.textContent = st.tts_engine_note || '';
-    const modelState = $('#vsModelState');
-    if (modelState) modelState.textContent = '即将推出 · 当前用系统语音';
-    const meta = $('#vsModelMeta');
-    if (meta) meta.textContent = '大肥鱼克隆音色约 9GB、许可不许随包分发，CPU 生成一句话约 15 分钟；VoxCPM2 尚未打包。通话与听写走 Windows 系统语音（离线），无需下载。';
-    const bar = $('#vsModelBar'); if (bar) bar.style.width = '0%';
-    const dl = $('#vsModelDownload'); if (dl) { dl.disabled = true; dl.textContent = '即将推出'; }
-    const cancel = $('#vsModelCancel'); if (cancel) cancel.disabled = true;
-    const del = $('#vsModelDelete'); if (del) del.disabled = true;
+    renderPack(st.model || {});
     const top = $('#vtModelLabel');
     if (top) top.textContent = '研伴 · 系统语音' + (st.voice_id ? ' · ' + st.voice_id : '');
     const pill = $('#voiceModelPill');
     if (pill) pill.textContent = (window.state && window.state.model) || '当前模型';
+  }
+
+
+  /* ================= 大肥鱼可选包（点击下载，不塞安装包） ================= */
+  let packTimer = 0;
+  const fmtGB = (n) => (Number(n || 0) / 1073741824).toFixed(2) + ' GB';
+  function renderPack(model) {
+    const busy = model.state === 'downloading' || model.state === 'installing';
+    const modelState = $('#vsModelState');
+    if (modelState) {
+      modelState.textContent = busy
+        ? (model.phase || '下载中') + ' ' + Math.floor(model.percent || 0) + '%'
+        : model.speaking_ready && model.singing_ready ? '说话+唱歌已就绪'
+        : model.speaking_ready ? '说话已就绪'
+        : model.singing_ready ? '唱歌已就绪'
+        : model.state === 'error' ? '下载失败，可重试'
+        : '未下载 · 当前用系统语音';
+    }
+    const meta = $('#vsModelMeta');
+    if (meta) {
+      meta.textContent = busy
+        ? (model.phase || '') + (model.file ? ' · ' + model.file : '') +
+          ' · ' + fmtGB(model.done_bytes) + ' / ' + fmtGB(model.total_bytes) +
+          (model.speed_bps ? ' · ' + (model.speed_bps / 1048576).toFixed(1) + ' MB/s' : '')
+        : '说话包约 8.9GB、唱歌包约 0.7GB，另加共用运行时（Python+torch）；不随安装包分发，点击后从原仓库/官方源下载到本机。' +
+          '限学习与个人娱乐、禁止未授权商业牟利与冒充真人。CPU 说话一句话约十几分钟，有 NVIDIA 显卡快得多；唱歌需已有演唱干声 WAV。' +
+          (model.error ? ' 上次失败：' + model.error : '');
+    }
+    const bar = $('#vsModelBar'); if (bar) bar.style.width = Math.min(100, model.percent || 0) + '%';
+    const dl = $('#vsModelDownload');
+    if (dl) { dl.disabled = busy || !!model.speaking_ready; dl.textContent = model.speaking_ready ? '说话包已下载' : '下载说话包'; }
+    const dlSing = $('#vsModelDownloadSing');
+    if (dlSing) { dlSing.disabled = busy || !!model.singing_ready; dlSing.textContent = model.singing_ready ? '唱歌包已下载' : '下载唱歌包'; }
+    const cancel = $('#vsModelCancel'); if (cancel) cancel.disabled = !busy;
+    const del = $('#vsModelDelete'); if (del) del.disabled = busy || !(model.speaking_ready || model.singing_ready);
+    const speakBtn = $('#vsDafeiyuSpeak'); if (speakBtn) speakBtn.disabled = !model.speaking_ready;
+    const singBtn = $('#vsDafeiyuSing'); if (singBtn) singBtn.disabled = !model.singing_ready;
+    if (busy && !packTimer) {
+      packTimer = setInterval(async () => {
+        try {
+          const data = await voicePost({ action: 'model-status' });
+          renderPack(data.model || {});
+          if (!['downloading', 'installing'].includes((data.model || {}).state)) {
+            clearInterval(packTimer); packTimer = 0;
+            call.status = await callStatus().catch(() => call.status);
+            fillSettings();
+            toast(data.model.state === 'ready' ? '大肥鱼可选包已就绪，音色可选了' : '下载已结束：' + (data.model.phase || data.model.state));
+          }
+        } catch (e) { /* 单次轮询失败不中断 */ }
+      }, 1000);
+    }
+  }
+  async function packAction(action, pack) {
+    try {
+      const data = await voicePost({ action, pack });
+      renderPack(data.model || {});
+      if (action === 'model-download') toast('开始下载大肥鱼可选包，可关掉设置在后台下');
+      if (action === 'model-delete') { call.status = await callStatus().catch(() => call.status); fillSettings(); toast('可选包已删除'); }
+    } catch (e) { toast(String(e && e.message || e)); }
+  }
+  // 注入唱歌包下载 + 说话试生成 + 唱歌转换控件（不改 index.html 结构）。
+  function ensurePackControls() {
+    const box = $('.vs-model-box');
+    if (!box || $('#vsModelDownloadSing')) return;
+    const actions = $('.vs-model-actions', box);
+    if (actions) {
+      const dlSing = document.createElement('button');
+      dlSing.id = 'vsModelDownloadSing'; dlSing.textContent = '下载唱歌包';
+      actions.insertBefore(dlSing, actions.children[1] || null);
+    }
+    if (!$('#vsDafeiyuStyle')) {
+      const style = document.createElement('style');
+      style.id = 'vsDafeiyuStyle';
+      style.textContent = '.vs-dafeiyu-panel button{height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--border);font-size:12px;color:var(--ink);background:var(--card);white-space:nowrap}.vs-dafeiyu-panel button:disabled{color:var(--ph);cursor:default}';
+      document.head.appendChild(style);
+    }
+    const panel = document.createElement('div');
+    panel.className = 'vs-dafeiyu-panel';
+    panel.innerHTML =
+      '<div style="margin-top:10px;display:flex;gap:6px">' +
+      '<input id="vsDafeiyuText" type="text" placeholder="让大肥鱼说一句话…" style="flex:1;min-width:0;height:26px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--ink);padding:0 8px;font:inherit;font-size:12px">' +
+      '<button id="vsDafeiyuSpeak" disabled>生成说话</button></div>' +
+      '<div style="margin-top:8px;display:flex;gap:6px;align-items:center">' +
+      '<label style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer">' +
+      '<input id="vsDafeiyuSingFile" type="file" accept=".wav,audio/wav" style="display:none">' +
+      '<span id="vsDafeiyuSingName">选择演唱干声 WAV（唱歌转换）</span></label>' +
+      '<input id="vsDafeiyuPitch" type="number" min="-24" max="24" value="0" title="升降调（半音），男声翻唱常用 +12" style="width:52px;height:26px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--ink);padding:0 4px;font:inherit;font-size:12px">' +
+      '<button id="vsDafeiyuSing" disabled>转换唱歌</button></div>' +
+      '<div id="vsDafeiyuJob" style="margin-top:6px;font-size:12px;opacity:.75"></div>';
+    box.appendChild(panel);
+    let singFile = null;
+    panel.addEventListener('change', (event) => {
+      if (event.target.id === 'vsDafeiyuSingFile') {
+        singFile = event.target.files && event.target.files[0] || null;
+        const name = $('#vsDafeiyuSingName');
+        if (name) name.textContent = singFile ? singFile.name : '选择演唱干声 WAV（唱歌转换）';
+      }
+    });
+    panel.addEventListener('click', async (event) => {
+      const jobNote = $('#vsDafeiyuJob');
+      const runJob = async (body, label) => {
+        await voicePost(body);
+        if (jobNote) jobNote.textContent = label + '生成中…（CPU 说话可能十几分钟，可关掉设置等）';
+        for (;;) {
+          await sleep(2000);
+          const data = await voicePost({ action: 'job-status' });
+          const job = data.job || {};
+          if (job.state === 'running') {
+            if (jobNote) jobNote.textContent = label + '生成中…已等 ' + (job.elapsed_s || 0) + ' 秒';
+            continue;
+          }
+          if (job.state === 'error') throw new Error(job.error || '生成失败');
+          if (job.state === 'done') {
+            if (jobNote) jobNote.textContent = label + '生成完成，正在播放';
+            await playAudio({ mime: 'audio/wav', base64: job.base64, size: job.size });
+            return;
+          }
+          throw new Error('生成任务状态异常');
+        }
+      };
+      try {
+        if (event.target.closest('#vsDafeiyuSpeak')) {
+          const text = ($('#vsDafeiyuText') || {}).value || '';
+          if (!text.trim()) { toast('先输入要让大肥鱼说的话'); return; }
+          await runJob({ action: 'dafeiyu-speak', text: text.trim() }, '说话');
+        } else if (event.target.closest('#vsDafeiyuSing')) {
+          if (!singFile) { toast('先选择一段已有演唱干声 WAV，纯歌词不能唱'); return; }
+          const buf = await singFile.arrayBuffer();
+          let bin = '';
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+          const pitch = Number(($('#vsDafeiyuPitch') || {}).value || 0);
+          await runJob({ action: 'dafeiyu-sing', input_base64: btoa(bin), pitch_shift: pitch }, '唱歌转换');
+        }
+      } catch (e) {
+        if (jobNote) jobNote.textContent = '生成失败：' + String(e && e.message || e);
+        toast(String(e && e.message || e));
+      }
+    });
   }
 
   function playAudio(result) {
@@ -432,6 +567,14 @@
         } else if (rateBtn) {
           await voicePost({ action: 'set', rate: Number(rateBtn.dataset.v) });
           call.status = await callStatus(); fillSettings(); toast('语速已保存');
+        } else if (event.target.closest('#vsModelDownload')) {
+          await packAction('model-download', 'speaking');
+        } else if (event.target.closest('#vsModelDownloadSing')) {
+          await packAction('model-download', 'singing');
+        } else if (event.target.closest('#vsModelCancel')) {
+          await packAction('model-cancel', '');
+        } else if (event.target.closest('#vsModelDelete')) {
+          await packAction('model-delete', 'all');
         } else if (event.target.closest('#vsPreview')) {
           const result = await voicePost({ action: 'preview' });
           if (call.state !== 'speaking') await playAudio(result);

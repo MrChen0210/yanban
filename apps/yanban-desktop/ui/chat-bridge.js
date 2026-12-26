@@ -77,18 +77,7 @@
   const zhFor = (value) => ZH_LEVEL[value] || String(value || '');
   const enFor = (value) => EN_LEVEL[value] || String(value || '');
 
-  const PERMISSION_KEYS = {
-    '监督': 'supervised',
-    '自动接受编辑': 'accept_edits',
-    '自动': 'auto',
-    '完全访问': 'full_access'
-  };
-  const PERMISSION_LABELS = {
-    supervised: '监督',
-    accept_edits: '自动接受编辑',
-    auto: '自动',
-    full_access: '完全访问'
-  };
+  // 权限开关已删（主人定 2026-12-26）：界面不再显示权限状态。
   const PERMISSION_DANGER_LABELS = {
     delete: '删除',
     format: '格式化',
@@ -148,30 +137,10 @@
   ].join('\n');
   document.head.appendChild(extraStyle);
 
-  function permissionLabel(key) {
-    return PERMISSION_LABELS[key] || '完全访问';
-  }
-
-  function applyPermissionPreference(preferences) {
-    const key = preferences && preferences.permission_mode;
+  function applyPermissionPreference() {
     if (!window.state) return;
-    window.state.perm = permissionLabel(key);
     if (typeof window.syncControls === 'function') window.syncControls();
   }
-
-  window.permissionModeChanged = async function (label) {
-    const key = PERMISSION_KEYS[label];
-    if (!key) return;
-    try {
-      const view = await invoke('permission_mode_set', { mode: key });
-      if (window.state && view && view.label) {
-        window.state.perm = view.label;
-        if (typeof window.syncControls === 'function') window.syncControls();
-      }
-    } catch (error) {
-      toastError('权限模式保存失败：' + String(error));
-    }
-  };
 
   function ensurePermissionOverlay() {
     if (permissionOverlay) return permissionOverlay;
@@ -206,9 +175,7 @@
     overlay.querySelector('#permissionSummary').textContent = view.summary || '';
     const dangers = (view.dangers || []).map((key) => PERMISSION_DANGER_LABELS[key] || key);
     overlay.querySelector('#permissionMeta').textContent =
-      '权限模式：' + (view.mode_label || permissionLabel(view.mode)) +
-      (dangers.length ? ' · 风险：' + dangers.join('、') : '') +
-      ' · ' + Math.max(1, Math.round((view.timeout_ms || 0) / 1000)) + ' 秒内未选择将默认拒绝';
+      (dangers.length ? '风险：' + dangers.join('、') + ' · ' : '') + Math.max(1, Math.round((view.timeout_ms || 0) / 1000)) + ' 秒内未选择将默认拒绝';
     overlay.classList.add('open');
     const reject = overlay.querySelector('#permissionReject');
     reject.focus();
@@ -1158,7 +1125,7 @@
         channelId: selected.channel,
         model: selected.modelId,
         reasoningEffort: selected.effortId,
-        permissionMode: PERMISSION_KEYS[window.state.perm] || 'full_access',
+        permissionMode: 'full_access',
         attachments: browserAttachments.concat(window.__t20ImageAttachments ? window.__t20ImageAttachments() : []),
         expertId: (window.__yanbanSelection && window.__yanbanSelection.expertId) || 'general',
         skillIds: (window.__yanbanSelection && window.__yanbanSelection.skillIds) || [],
