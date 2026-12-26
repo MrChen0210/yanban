@@ -15,8 +15,8 @@ import (
 //go:embed payload.bin
 var embeddedPayload []byte
 
-// 正式版号，构建时可用 -ldflags -X main.setupVersion=1.3.15 注入。
-var setupVersion = "1.3.15"
+// 正式版号，构建时可用 -ldflags -X main.setupVersion=1.3.16 注入。
+var setupVersion = "1.3.16"
 
 func hasEmbeddedPayload() bool { return len(embeddedPayload) > 1<<20 }
 
