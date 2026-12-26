@@ -6,7 +6,7 @@ html[data-yb-page] {
  --yb-paper:#ffffff;--yb-rail:#eef3fa;--yb-panel:#ffffff;--yb-panel-soft:#f7f9fc;
  --yb-line:#e3e8f0;--yb-line-strong:#ccd6e4;--yb-text:#1a1d23;--yb-muted:#5d6675;
  --yb-accent:#2f5d8a;--yb-mark:#dce9f7;--yb-strong:#171717;--yb-strong-ink:#fafafa;
- --yb-focus:#4e7799;--yb-rail-size:208px;--yb-round:10px;--yb-round-s:8px;--yb-speed:155ms;
+ --yb-focus:#4e7799;--yb-rail-size:clamp(264px,17vw,304px);--yb-round:10px;--yb-round-s:8px;--yb-speed:155ms;
  --yb-shadow:0 1px 2px rgba(23,32,48,.05),0 4px 16px rgba(23,32,48,.05);
 }
 html[data-yb-page][data-theme="dark"] {
@@ -18,15 +18,19 @@ html[data-yb-page][data-theme="dark"] {
 /* ---- 侧栏 ---- */
 #yb-nav[aria-label] {
  position:fixed;inset:0 auto 0 0;width:var(--yb-rail-size);box-sizing:border-box;
- z-index:8;display:flex;flex-direction:column;gap:2px;padding:0 12px 16px;
+ z-index:8;display:flex;flex-direction:column;gap:2px;padding:0 8px 16px;
  border-right:1px solid var(--yb-line);background:var(--yb-rail);color:var(--yb-text);
  font:14px/1.35 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
  view-transition-name:yb-sidebar;
 }
-.yb-brand {display:flex;align-items:center;gap:10px;font-size:19px;font-weight:650;letter-spacing:.06em;padding:20px 10px 16px;margin:0 0 8px;border-bottom:1px solid var(--yb-line)}
+.yb-brand {display:flex;align-items:center;gap:12px;padding:20px 16px 14px;margin:0}
+.yb-brand-icon{width:44px;height:44px;flex:0 0 44px;border-radius:10px;display:block;object-fit:cover}
+.yb-brand-text{display:flex;flex-direction:column;line-height:1.15}
+.yb-brand-name{font-size:19px;font-weight:500;color:var(--yb-text)}
+.yb-brand-version{font-size:14px;color:var(--yb-muted);margin-top:2px}
 .yb-brand svg {flex:none}
-.yb-destination {display:flex;align-items:center;gap:10px;text-decoration:none;white-space:nowrap;color:var(--yb-muted);
- padding:9px 12px;border-radius:var(--yb-round-s);font-size:14px;transition:background var(--yb-speed),color var(--yb-speed)}
+.yb-destination {display:flex;align-items:center;gap:9px;text-decoration:none;white-space:nowrap;color:var(--yb-text);height:36px;
+ padding:0 8px;border-radius:8px;font-size:14.5px;transition:background var(--yb-speed),color var(--yb-speed)}
 .yb-destination svg {flex:none;opacity:.75}
 .yb-destination:hover {background:var(--yb-panel);color:var(--yb-text)}
 .yb-destination[aria-current="page"] {background:var(--yb-mark);color:var(--yb-accent);font-weight:600}

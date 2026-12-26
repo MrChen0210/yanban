@@ -30,12 +30,12 @@
  const icon=id=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(ICONS[id]||'')+'</svg>';
  if(!routes.some(([id])=>id===root.dataset.ybPage)||document.getElementById('yb-nav'))return;
  const nav=document.createElement('nav');nav.id='yb-nav';nav.setAttribute('aria-label','\u7814\u4f34\u4e3b\u5bfc\u822a');
- const brand=document.createElement('div');brand.className='yb-brand';brand.innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C10 3.6 7.2 3 4 3v15c3.2 0 6 .6 8 2 2-1.4 4.8-2 8-2V3c-3.2 0-6 .6-8 2z" fill="#2f5d8a"/><path d="M12 5v15" stroke="#eef3fa" stroke-width="1.6"/></svg><span>\u7814\u4f34</span>';nav.append(brand);
+ const brand=document.createElement('div');brand.className='yb-brand';brand.innerHTML='<img class="yb-brand-icon" src="./yanban-icon.png" alt=""><span class="yb-brand-text"><span class="yb-brand-name">\u7814\u4f34</span><span class="yb-brand-version">1.3.18</span></span>';nav.append(brand);
  for(const [id,title,href] of routes){
   const a=document.createElement('a');a.href=href;a.className='yb-destination';a.innerHTML=icon(id)+'<span>'+title+'</span>';a.dataset.destination=id;
   if(id===root.dataset.ybPage)a.setAttribute('aria-current','page');nav.append(a);
  }
- const footer=document.createElement('small');footer.className='yb-footer';footer.textContent='研伴 1.3.17';nav.append(footer);
+ const footer=document.createElement('small');footer.className='yb-footer';footer.textContent='研伴 1.3.18';nav.append(footer);
  if(root.dataset.ybPage!=='projects'){
   const main=document.createElement('main');main.className='yb-content';
   for(const node of Array.from(document.body.childNodes)){

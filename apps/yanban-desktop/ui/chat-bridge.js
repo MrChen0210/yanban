@@ -25,7 +25,7 @@
       list.innerHTML = '';
       const empty = document.createElement('div');
       empty.className = 'recent-empty';
-      empty.textContent = '未连接桌面核心，无法读取真实对话';
+      empty.textContent = '暂无最近对话';
       list.appendChild(empty);
     }
     return;

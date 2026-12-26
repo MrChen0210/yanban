@@ -3,10 +3,10 @@
 ; electron-builder/Tauri/cc-haha 均用 NSIS 多用户选择页）。
 ; 向导只负责界面，安装逻辑复用已验收的 Go 安装核心（覆盖升级判定、
 ; 陌生目录拦截、卸载保数据、受限更新服务），不重复实现。
-; 构建：makensis /DVERSION=1.3.17 /DPAYLOAD=<主程序exe> /DCORE=<Go安装核心exe>
+; 构建：makensis /DVERSION=1.3.18 /DPAYLOAD=<主程序exe> /DCORE=<Go安装核心exe>
 ;       /DICON=<研伴ico> /DWELCOME_BITMAP=<欢迎页品牌图bmp> yanban.nsi
 ;
-; 退出码语义（1.3.17 写清，源于 1.3.16 真机「代码 -1」无日志可查）：
+; 退出码语义（1.3.18 写清，源于 1.3.16 真机「代码 -1」无日志可查）：
 ;   核心正常退出只返回 0 成功 / 1 其他失败 / 2 陌生目录 / 3 需管理员 /
 ;   4 研伴运行中关不掉。核心从不返回 -1。
 ;   ExecWait 启动失败（核心文件被杀软隔离/临时目录不可写）：错误标志置位、
@@ -17,7 +17,7 @@
 
 Unicode True
 !ifndef VERSION
-  !define VERSION "1.3.17"
+  !define VERSION "1.3.18"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "yanban-desktop.exe"

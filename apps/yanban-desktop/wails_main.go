@@ -15,6 +15,9 @@ import (
 //go:embed ui
 var frontend embed.FS
 
+//go:embed ui/yanban-icon.png
+var appIcon []byte
+
 func main() {
 	ui, err := fs.Sub(frontend, "ui")
 	if err != nil {
@@ -52,7 +55,7 @@ func main() {
 	knowledge := &knowledgeStore{path: filepath.Join(dir, "knowledge.json")}
 	control := newControlService(nil)
 	voice := newVoiceService(filepath.Join(dir, "voice-dafeiyu"), nil)
-	app := application.New(application.Options{Name: "Yanban", Assets: application.AssetOptions{Handler: application.BundledAssetFileServer(ui), Middleware: func(next http.Handler) http.Handler {
+	app := application.New(application.Options{Name: "Yanban", Icon: appIcon, Assets: application.AssetOptions{Handler: application.BundledAssetFileServer(ui), Middleware: func(next http.Handler) http.Handler {
 		next = updateReadyRoute(next, func() bool {
 			if _, e := projectStore.read(); e != nil {
 				return false
@@ -74,7 +77,8 @@ func main() {
 		}
 		return room.desktop(magpiePreview(store.middleware(projectStore.middleware(provider.middleware(chat.middleware(next))))))
 	}}})
-	app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "研伴", URL: "/index.html?runtime=wails", Width: 850, Height: 630})
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "研伴", URL: "/index.html?runtime=wails", Width: 1000, Height: 700})
+	applyWindowIcon(win)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

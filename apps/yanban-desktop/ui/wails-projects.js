@@ -25,20 +25,17 @@
     }
   };
   document.documentElement.dataset.yanbanWails = 'projects'; document.documentElement.dataset.ybPage = 'projects';
-  const style = document.createElement("style"); style.textContent = 'html[data-yanban-wails="projects"] #sidebar, html[data-yanban-wails="projects"] .topbar, html[data-yanban-wails="projects"] #scroll > :not(#projectsPage) {display:none!important} html[data-yanban-wails="projects"] :is(#projectsPage,#projOverlay,#confirmOverlay) {zoom:var(--wails-preview-scale,1)}'; document.head.appendChild(style);
   document.addEventListener('DOMContentLoaded', () => {
     const page = document.getElementById('projectsPage');
     if (!page) return;
-    const note = document.createElement('p'); note.className = 'yb-preview-links';
-    note.textContent = 'Go + Wails \u5f00\u53d1\u9884\u89c8\uff1a\u4ec5\u9879\u76ee\u7ba1\u7406\u548c\u5916\u89c2\u8bbe\u7f6e\u3002 ';
-    const link = document.createElement('a');
-    link.href = './wails-cloud.html';
-    link.textContent = '\u5916\u89c2\u8bbe\u7f6e';
-    note.appendChild(link);
-    const chatLink = document.createElement("a"); chatLink.href = "./wails-chat.html"; chatLink.textContent = "\u4f1a\u8bdd\u9884\u89c8"; note.append(" | ", chatLink);
-    const roomLink = document.createElement("a"); roomLink.href = "./wails-room.html"; roomLink.textContent = "\u52a9\u7406\u534f\u4f5c"; note.append(" | ", roomLink);
-    page.prepend(note);
     const media = matchMedia("(prefers-color-scheme: dark)"); window.__yanbanWails.invoke("preferences_get").then(prefs => { const apply = () => { const html = document.documentElement; const theme = prefs.appearance === "system" ? (media.matches ? "dark" : "light") : prefs.appearance; html.dataset.theme = theme; html.style.colorScheme = theme; html.dataset.fontStep = String(prefs.font_scale); html.style.setProperty("--wails-preview-scale", [0.87,0.94,1,1.07,1.16,1.29][prefs.font_scale - 1]); }; apply(); if (prefs.appearance === "system") media.addEventListener("change", apply); }).catch(error => window.toast?.(String(error)));
-    window.openProjects?.(); Promise.all([window.__yanbanWails.invoke("preferences_get"),window.__yanbanWails.invoke("project_list")]).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(page.isConnected&&page.classList.contains("on")) fetch("/migration/app-ready",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).catch(()=>{});}))).catch(()=>{});
+    Promise.all([window.__yanbanWails.invoke("preferences_get"),window.__yanbanWails.invoke("project_list")]).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(page.isConnected) fetch("/migration/app-ready",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).catch(()=>{});}))).catch(()=>{});
+    const bv=document.getElementById('brandVersion'); if(bv)bv.textContent='1.3.18';
+    const nav=document.getElementById('nav');
+    if(nav&&!nav.querySelector('[data-wails-nav]')){
+      const items=[['chat','对话','./wails-chat.html'],['schedule','定时任务','./wails-schedule.html'],['usage','使用情况','./wails-usage.html'],['provider','模型设置','./wails-provider.html'],['magpie','Magpie','./wails-magpie.html'],['cloud','外观设置','./wails-cloud.html']];
+      const paths={chat:'<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>',schedule:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',usage:'<path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/>',provider:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/>',magpie:'<path d="M4 17c5 0 12-6 14-13-6 1-12 6-13 11M4 17l-1 4 4-2"/>',cloud:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'};
+      for(const [id,label,href] of items){const a=document.createElement('a');a.className='nav-item';a.dataset.wailsNav=id;a.href=href;a.style.textDecoration='none';a.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[id]+'</svg><span>'+label+'</span>';a.style.height='36px';a.style.boxSizing='border-box';nav.appendChild(a);}
+    }
   }, {once:true});
 })();
