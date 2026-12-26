@@ -1883,7 +1883,7 @@ mod tests {
         assert_eq!(notes.fixed, vec!["空白窗口"]);
         // 状态说明/已知限制/协议不是修复项，不得混进 fixed
         let notes = notes_from_text(
-            "## 修复\n- 卡死\n## 状态说明\n- 手机版尚未发布\n## 已知限制\n- 设备连接即将推出\n协议：MITNC-1.0\n",
+            "## 修复\n- 卡死\n## 状态说明\n- 手机版尚未发布\n## 已知限制\n- 设备连接即将推出\n协议：Apache-2.0\n",
         );
         assert_eq!(notes.fixed, vec!["卡死"]);
     }

@@ -31,4 +31,4 @@ Yanban is the control plane for your AI agents. Bring your own agents and models
 
 ## 协议
 
-本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)：除 Anthropic, PBC 及其关联方外，任何人均可按 MIT 条款使用、复制、修改、分发和销售；Anthropic 及其爬虫、训练与评估管线、产品和模型不获得任何权利。仓库内第三方组件保留各自原协议。
+本项目采用 [Apache License 2.0](LICENSE)。仓库内第三方组件保留各自原协议。
