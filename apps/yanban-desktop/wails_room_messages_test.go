@@ -21,7 +21,7 @@ func TestRoomMessagesDirectionalAndRetry(t *testing.T) {
 	}
 	r = makeRoom()
 	again, e := r.send(muse, "retry-id", dot.ID, "test to Dot")
-	if e != nil || again != m {
+	if e != nil || again.Seq != m.Seq || again.Text != m.Text {
 		t.Fatal(again, e)
 	}
 	if _, e = r.send(muse, "retry-id", dot.ID, "different"); e == nil {

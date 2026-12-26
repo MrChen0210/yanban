@@ -41,6 +41,7 @@ func (fixtureModel) reply(ctx context.Context, _ []chatMessage) (string, error) 
 
 type chatStore struct {
 	provider *providerSettings
+	prefs    *preferences // ECC 常驻规则开关来源；nil = 全部默认开启
 	path     string
 	models   map[string]chatModel
 	mu       sync.Mutex
@@ -253,6 +254,7 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 		}
 	})
 }
+
 var (
 	errChatInvalid = errors.New("invalid message or model")
 	errChatBusy    = errors.New("conversation busy or full")
@@ -363,7 +365,8 @@ func (s *chatStore) performSend(ctx context.Context, q chatRequest) (conversatio
 		s.mu.Unlock()
 		return conversation{}, errChatRedact
 	}
-	reply, e := model.reply(ctx, modelMessages)
+	// ECC 内置规则常驻注入（脱敏后、调用前；不落盘到会话历史）。
+	reply, e := model.reply(ctx, injectECCRules(s.prefs, modelMessages))
 	if e == nil {
 		reply = Restore(reply, mapping)
 	}

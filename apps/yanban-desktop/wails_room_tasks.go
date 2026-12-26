@@ -99,8 +99,9 @@ func (a roomTaskAPI) invoke(actor roomActor, tool string, raw json.RawMessage) (
 			{"name": "collab_task_handoff", "params": []string{"task_id", "operation_id", "revision", "note"}},
 			{"name": "collab_task_approve", "params": []string{"task_id", "operation_id", "revision", "note"}},
 			{"name": "collab_task_reject", "params": []string{"task_id", "operation_id", "revision", "note"}},
-			{"name": "collab_message_send", "params": []string{"text", "to", "operation_id"}},
-			{"name": "collab_message_list", "params": []string{"since_id", "limit"}},
+			{"name": "collab_message_send", "params": []string{"text", "to", "operation_id", "mentions", "mention_all", "reply_to", "mode", "process", "process_only"}},
+			{"name": "collab_message_ack", "params": []string{"seq"}},
+			{"name": "collab_message_list", "params": []string{"since_id", "limit", "ack_id"}},
 			{"name": "collab_memory_write", "params": []string{"text"}},
 			{"name": "collab_memory_read", "params": []string{}},
 		}
@@ -114,7 +115,7 @@ func (a roomTaskAPI) invoke(actor roomActor, tool string, raw json.RawMessage) (
 			return nil, true, e
 		}
 		switch args.Action {
-		case "collab_message_send", "collab_message_list":
+		case "collab_message_send", "collab_message_list", "collab_message_ack":
 			return nil, false, nil
 		case "collab_task_list", "collab_task_claim", "collab_task_handoff", "collab_task_approve", "collab_task_reject":
 			v, e := a.perform(actor, strings.TrimPrefix(args.Action, "collab_task_"), args.Params)

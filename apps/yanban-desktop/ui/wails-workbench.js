@@ -49,7 +49,9 @@
   const preference=matchMedia('(prefers-color-scheme: dark)');
   fetch('/migration/preferences',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(cfg=>{
    if(!cfg)return;
-   const draw=()=>{root.dataset.theme=cfg.appearance==='system'?(preference.matches?'dark':'light'):cfg.appearance;};
+   const draw=()=>{root.dataset.theme=cfg.appearance==='system'?(preference.matches?'dark':'light'):cfg.appearance;
+    const step=Math.max(1,Math.min(6,Number(cfg.font_scale)||3));const scale=[0.87,0.94,1,1.07,1.16,1.29][step-1];
+    root.dataset.fontStep=String(step);root.style.setProperty('--font-scale',String(scale));document.documentElement.style.zoom=String(scale);};
    draw();if(cfg.appearance==='system')preference.addEventListener('change',draw);
   }).catch(()=>{});
  }

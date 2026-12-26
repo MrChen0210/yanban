@@ -30,6 +30,7 @@ type localMCP struct {
 	dir     string
 	room    *roomMessages
 	pairing *roomPairController
+	browser *browserService
 	mu      sync.Mutex
 	server  *http.Server
 	port    int
@@ -202,10 +203,21 @@ var localMCPTools = []map[string]any{
 	{"name": "yanban_memory_write", "description": "写入共享记忆（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}, "required": []string{"text"}}},
 	{"name": "yanban_start_task", "description": "异步派发窗口任务，返回 task_id（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"prompt": map[string]any{"type": "string"}, "request_id": map[string]any{"type": "string"}}, "required": []string{"prompt", "request_id"}}},
 	{"name": "yanban_get_task", "description": "按 task_id 读窗口任务状态与结果", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"task_id": map[string]any{"type": "integer"}}, "required": []string{"task_id"}}},
+	{"name": "yanban_browser_list_spaces", "description": "列出内置浏览器 Space（独立窗口+标签集）与状态；默认共享研伴浏览器登录态，主人接管时 state=user-control", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}},
+	{"name": "yanban_browser_create_space", "description": "新建浏览器 Space 并打开网址（dispatch 档）。isolated=true 为隔离 cookie 罐、创建时播种共享登录 cookie、之后互不回流；默认共享登录态实时互通", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}, "isolated": map[string]any{"type": "boolean"}}}},
+	{"name": "yanban_browser_snapshot", "description": "页面 Snapshot：DOM 结构化文本，可交互元素带 @N 引用（不截图）。点击/输入前先 snapshot 拿 @N（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "max_length": map[string]any{"type": "integer"}}, "required": []string{"space_id"}}},
+	{"name": "yanban_browser_act", "description": "在 Space 里操作页面（dispatch 档）：kind=click/fill/type/press/scroll/back/forward/reload/wait_text，定位用 snapshot 的 ref(@N) 或 selector 或 role+name；fill 可 submit=true 回车提交", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "kind": map[string]any{"type": "string"}, "ref": map[string]any{"type": "integer"}, "selector": map[string]any{"type": "string"}, "role": map[string]any{"type": "string"}, "name": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}, "key": map[string]any{"type": "string"}, "submit": map[string]any{"type": "boolean"}}, "required": []string{"space_id", "kind"}}},
+	{"name": "yanban_browser_navigate", "description": "Space 当前标签打开网址/搜索词（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}}, "required": []string{"space_id", "url"}}},
+	{"name": "yanban_browser_new_tab", "description": "Space 里新开标签打开网址（dispatch 档）", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}}, "required": []string{"space_id"}}},
+	{"name": "yanban_browser_stop_space", "description": "停止 Space：关其标签、销毁隔离上下文（dispatch 档）。主人接管只能由主人在面板操作", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"space_id": map[string]any{"type": "string"}}, "required": []string{"space_id"}}},
 }
 
 var localMCPWriteTools = map[string]bool{
 	"yanban_room_send": true, "yanban_memory_write": true, "yanban_start_task": true,
+	// 浏览器：能看到登录后页面并点击输入，全部要 dispatch 档（list 除外）。
+	"yanban_browser_create_space": true, "yanban_browser_snapshot": true,
+	"yanban_browser_act": true, "yanban_browser_navigate": true,
+	"yanban_browser_new_tab": true, "yanban_browser_stop_space": true,
 }
 
 func (m *localMCP) handle(w http.ResponseWriter, r *http.Request) {
@@ -296,6 +308,13 @@ func toolText(text string, isErr bool) map[string]any {
 }
 
 func (m *localMCP) callTool(name string, raw json.RawMessage) (any, error) {
+	if m.browser != nil {
+		if v, handled, e := m.browser.callTool(name, raw); handled {
+			return v, e
+		}
+	} else if strings.HasPrefix(name, "yanban_browser_") {
+		return nil, errors.New("内置浏览器未启用")
+	}
 	if m.pairing == nil || m.room == nil {
 		return nil, errors.New("assistant pairing unavailable")
 	}

@@ -48,8 +48,10 @@ var voiceSpeakingFiles = []voiceFileSpec{
 	{"checkpoints/gpt.pth", 100_000_000, "IndexTTS-2 GPT 权重"},
 	{"checkpoints/s2mel.pth", 100_000_000, "IndexTTS-2 s2mel 权重"},
 	{"checkpoints/qwen0.6bemo4-merge/model.safetensors", 100_000_000, "情绪模型权重"},
-	{"checkpoints/feat1.pt", 1_000_000, ""},
-	{"checkpoints/feat2.pt", 1_000_000, ""},
+	// feat1/feat2 实测只有 57,170B / 374,866B（2026-12-26 服务器真生成
+	// 用的就是这两件），门槛写 1MB 会让权重齐了也永远报未就绪。
+	{"checkpoints/feat1.pt", 10_000, ""},
+	{"checkpoints/feat2.pt", 100_000, ""},
 	{"checkpoints/wav2vec2bert_stats.pt", 1_000, ""},
 	// 辅助模型（2026-12-26 服务器真生成实测必需，不在 5.9GB 主权重内）：
 	{"checkpoints/hf_cache/w2v-bert-2.0/model.safetensors", 100_000_000, "w2v-bert-2.0 语义特征 2.32GB"},
@@ -177,6 +179,7 @@ type voiceService struct {
 	runner  voiceRunner
 	bundle  bool // 随包分发开关，默认关且被许可门挡住
 	license voiceLicenseState
+	call    *voiceCallState // 语音输入/通话（系统语音，见 wails_voice_call.go）
 }
 
 func newVoiceService(root string, runner voiceRunner) *voiceService {
@@ -185,6 +188,7 @@ func newVoiceService(root string, runner voiceRunner) *voiceService {
 	}
 	return &voiceService{
 		root: root, runner: runner,
+		call: newVoiceCallState(filepath.Join(filepath.Dir(root), "voice-call.json"), nil),
 		license: voiceLicenseState{
 			RepoLicense:    "MIT (HeXiaoShu520/dafeiyu-voice-model, LICENSE 实查)",
 			UseRestriction: "README 限定学习与个人娱乐交流，禁止未经授权商业牟利/冒充真人",
@@ -380,12 +384,18 @@ func (r *pythonVoiceRunner) Sing(ctx context.Context, root, inputWAV, outPath st
 // ---- HTTP 接口 ----
 
 type voiceRequest struct {
-	Action     string `json:"action"` // status|speak|sing|set-bundle
-	Text       string `json:"text,omitempty"`
-	InputWAV   string `json:"input_wav,omitempty"`
-	OutPath    string `json:"out_path,omitempty"`
-	PitchShift int    `json:"pitch_shift,omitempty"`
-	Enabled    *bool  `json:"enabled,omitempty"`
+	// status|speak|sing|set-bundle（大肥鱼离线链路）
+	// call-status|tts|preview|set|stt-start|stt-stop|stt-poll|transcribe|
+	// open-mic-settings|model-download|model-cancel|model-delete（语音输入/通话）
+	Action     string   `json:"action"`
+	Text       string   `json:"text,omitempty"`
+	InputWAV   string   `json:"input_wav,omitempty"`
+	OutPath    string   `json:"out_path,omitempty"`
+	PitchShift int      `json:"pitch_shift,omitempty"`
+	Enabled    *bool    `json:"enabled,omitempty"`
+	Mode       string   `json:"mode,omitempty"`
+	Rate       *float64 `json:"rate,omitempty"`
+	VoiceID    *string  `json:"voice_id,omitempty"`
 }
 
 func (s *voiceService) middleware(next http.Handler) http.Handler {
@@ -441,6 +451,59 @@ func (s *voiceService) middleware(next http.Handler) http.Handler {
 				return
 			}
 			emit(map[string]any{"ok": true, "status": s.Status()})
+		case "call-status":
+			emit(map[string]any{"ok": true, "call": s.callStatus(r.Context())})
+		case "tts":
+			out, err := s.callTTS(r.Context(), q.Text)
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(out)
+		case "preview":
+			out, err := s.callTTS(r.Context(), "你好，我是研伴，这是当前音色的试听。")
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(out)
+		case "set":
+			if err := s.callSet(r.Context(), q.Mode, q.Rate, q.VoiceID); err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(map[string]any{"ok": true, "call": s.callStatus(r.Context())})
+		case "stt-start":
+			if err := s.callSTTStart(r.Context()); err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(map[string]any{"ok": true, "listening": true})
+		case "stt-stop":
+			s.callSTTStop()
+			emit(map[string]any{"ok": true, "listening": false})
+		case "stt-poll":
+			events, listening := s.callSTTPoll()
+			if events == nil {
+				events = []voiceSTTEvent{}
+			}
+			emit(map[string]any{"ok": true, "events": events, "listening": listening})
+		case "transcribe":
+			out, err := s.callTranscribe(r.Context(), q.InputWAV)
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(out)
+		case "open-mic-settings":
+			if err := s.call.driver.openMicSettings(r.Context()); err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(map[string]any{"ok": true})
+		case "model-download", "model-cancel", "model-delete":
+			// 大肥鱼/VoxCPM2 未打包（许可+体积），明标即将推出，不假装下载。
+			emit(map[string]any{"ok": false, "error": "克隆音色模型即将推出：当前通话使用 Windows 系统语音（离线），无需下载"})
 		default:
 			http.Error(w, "unknown action", http.StatusBadRequest)
 		}

@@ -114,8 +114,8 @@ func (c *roomPairController) poll(ctx context.Context, id string) error {
 		if q.Tool == "status" {
 			return map[string]any{
 				"assistant": b.Name, "bound": true,
-				"tools": []string{"pair", "status", "list_windows", "new_window", "send_instruction", "read_result", "wait_complete", "collab_message_send", "collab_message_list", "collab_status", "list_actions", "action"},
-				"note":  "已连接助理权限相同、同时生效；专家/技能/连接器/资料库选择与 list_actions 之外的业务 action 尚未迁移，调用会如实报错。",
+				"tools":   []string{"pair", "status", "list_windows", "new_window", "send_instruction", "read_result", "wait_complete", "collab_message_send", "collab_message_list", "collab_status", "list_actions", "action"},
+				"note":    "已连接助理权限相同、同时生效；专家/技能/连接器/资料库选择与 list_actions 之外的业务 action 尚未迁移，调用会如实报错。",
 				"stopped": c.gate.state().Stopped, "paused": c.gate.state().Paused[id],
 			}, nil
 		}
@@ -141,7 +141,7 @@ func (c *roomPairController) poll(ctx context.Context, id string) error {
 				return nil, e
 			}
 			switch a.Action {
-			case "collab_message_send", "collab_message_list":
+			case "collab_message_send", "collab_message_list", "collab_message_ack":
 				return c.room.invoke(actor, q.RequestID, a.Action, a.Params)
 			case "collab_memory_write", "collab_memory_read":
 				return c.memoryAction(b.Name, a.Action, a.Params)
@@ -219,21 +219,45 @@ func (c *roomPairController) collabStatus(actor string) (any, error) {
 		}
 	}
 	if c.room.room != nil {
-		if page, e := c.room.room.page(roomActor{ID: c.room.room.owner, Owner: true}, 0); e == nil {
+		if msgs, all, e := c.room.room.recent(100); e == nil {
 			labels := map[string]string{c.room.room.owner: "Owner"}
 			for _, id := range c.reg.ids() {
 				if name, ok := c.reg.member(id); ok {
 					labels[id] = name
 				}
 			}
-			rows := make([]roomWire, 0, len(page.Messages))
-			for _, m := range page.Messages {
-				rows = append(rows, roomWire{m.Seq, m.Created.UnixMilli(), m.Name, labels[m.To], m.Text})
+			names := func(ids []string) []string {
+				if len(ids) == 0 {
+					return nil
+				}
+				out := make([]string, 0, len(ids))
+				for _, id := range ids {
+					out = append(out, labels[id])
+				}
+				return out
 			}
-			if len(rows) > 100 {
-				rows = rows[len(rows)-100:]
+			rows := make([]roomWire, 0, len(msgs))
+			for _, m := range msgs {
+				w := roomWire{
+					ID: m.Seq, Time: m.Created.UnixMilli(), From: m.Name, To: labels[m.To],
+					Text: m.Text, Recipients: names(m.Recipients), Pending: names(m.Pending),
+					Mentions: m.Mentions, Mode: m.Mode, ReplyTo: m.ReplyTo, RefSeq: m.RefSeq,
+					Kind: m.Kind, Edited: m.Edited, MergedInto: m.MergedInto,
+					RelayRound: m.RelayRound, Process: m.Process,
+				}
+				if m.ReplyTo > 0 && m.ReplyTo <= uint64(len(all)) {
+					q := all[m.ReplyTo-1].Message
+					w.QuoteFrom, w.QuoteText = q.Name, q.Text
+					if r := []rune(w.QuoteText); len(r) > 200 {
+						w.QuoteText = string(r[:200]) + "…"
+					}
+				}
+				rows = append(rows, w)
 			}
 			out["messages"] = rows
+		}
+		if view, e := c.room.room.stateView(); e == nil {
+			out["collab"] = view
 		}
 	}
 	return out, nil

@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light">
 <link rel="icon" href="yanban-icon.png">
 <link rel="stylesheet" href="custom-provider.css">
-<link rel="stylesheet" href="browser-panel.css?v=20261221t19">
+<link rel="stylesheet" href="browser-panel.css?v=20261226ego">
 <link rel="stylesheet" href="artifacts.css">
 <link rel="stylesheet" href="pairing.css">
 <title>研伴</title>
@@ -469,6 +469,7 @@ html[data-theme="dark"] .cl-ok:hover{background:#4A82FF}
 .voice-group{display:flex;align-items:center;gap:16px;color:var(--icon2)}
 .voice-group button,.plus-btn{display:flex;padding:4px;border-radius:8px;color:var(--icon2)}
 .voice-group button:hover,.plus-btn:hover{background:var(--pill)}
+.voice-group button.recording{background:var(--primary);color:var(--on-primary)}
 .send-wrap{position:relative;display:inline-flex;margin-left:12px}
 .send-btn{width:32px;height:32px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:inline-flex;align-items:center;justify-content:center;transition:background .2s ease,color .2s ease,transform .1s ease}
 .send-btn:hover{background:var(--primary-hover)}
@@ -910,7 +911,7 @@ body.sm-dragging{user-select:none;-webkit-user-select:none;cursor:move}
 .wb-thumb{position:absolute;top:50%;width:14px;height:22px;border-radius:999px;background:#fff;border:1px solid var(--border);box-shadow:0 1px 4px rgba(0,0,0,.25);transform:translate(-50%,-50%);pointer-events:none}
 .wb-slider-labels{position:relative;height:18px;font-size:13px;color:var(--sub);margin-top:2px}
 .wb-slider-labels .lo{position:absolute;left:0}
-.wb-slider-labels .def{position:absolute;left:20%;transform:translateX(-50%)}
+.wb-slider-labels .def{position:absolute;left:40%;transform:translateX(-50%)}
 .wb-slider-labels .hi{position:absolute;right:0}
 /* 个性化（WorkBuddy 六卡） */
 .wb-pers{display:flex;flex-direction:column;gap:12px}
@@ -1288,8 +1289,8 @@ html[data-theme="dark"] .plug-subseg button.active{background:var(--seg-sel)}
 .plug-switch.on{background:var(--primary)}
 .plug-switch.on::after{transform:translateX(14px)}
 .plug-switch:focus-visible{outline:none;box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--primary)}
-.conn-tile{width:46px;height:48px;flex:0 0 46px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:#fff;display:inline-flex;align-items:center;justify-content:center}
-.conn-tile svg{display:block;width:46px;height:46px;flex:0 0 46px}
+.conn-tile{width:32px;height:32px;flex:0 0 32px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:#fff;display:inline-flex;align-items:center;justify-content:center}
+.conn-tile svg{display:block;width:32px;height:32px;flex:0 0 32px}
 .plug-install{height:29px;padding:0 13px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--ink);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;transition:background .15s,border-color .15s}
 .plug-install:hover{border-color:var(--border-strong);background:var(--hover)}
 .plug-install svg{width:13px;height:13px}
@@ -1306,7 +1307,7 @@ html[data-theme="dark"] .plug-subseg button.active{background:var(--seg-sel)}
 .plug-modal-close:hover{background:var(--hover)}
 .plug-modal-head{display:flex;align-items:center;gap:14px;padding-right:36px}
 .plug-modal-head .expert-avatar{width:52px;height:52px;flex-basis:52px;font-size:21px}
-.plug-modal-head .conn-tile{width:52px;height:52px;flex-basis:52px;border-radius:13px}
+.plug-modal-head .conn-tile{width:40px;height:40px;flex-basis:40px;border-radius:10px}
 .plug-modal-head h2{font-size:18px;font-weight:600;display:flex;align-items:center;gap:6px;min-width:0}
 .plug-modal-meta{margin-top:3px;font-size:13px;color:var(--sub)}
 .plug-modal-desc{margin-top:16px;font-size:14px;color:var(--icon2);line-height:1.7}
@@ -1823,6 +1824,43 @@ html[data-theme="dark"] .collab-time{background:rgba(255,255,255,.14)}
 .collab-send.disabled{background:var(--hover);color:var(--ph);cursor:default}
 .collab-send.disabled:hover{background:var(--hover)}
 .collab-send.disabled:active{transform:none}
+
+/* 协作 P0（机制借自 Lenka0605/ClawChat，PolyForm Noncommercial 1.0.0，
+   见 THIRD_PARTY_NOTICES.md）：@整体标签/收件人提示/轮次条/引用/过程 */
+.collab-turns{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 8px}
+.collab-turns[hidden]{display:none!important}
+.collab-turn{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);background:var(--card);border:1px solid var(--border);border-radius:999px;padding:4px 6px 4px 10px}
+.collab-turn b{color:var(--ink);font-weight:600}
+.collab-turn.stuck,.collab-turn.interrupted{color:var(--danger,#c0392b);border-color:var(--danger,#c0392b)}
+.collab-turn button{font-size:12px;color:var(--ink);background:var(--hover);border-radius:999px;padding:2px 8px}
+.collab-turn button:hover{background:var(--sel)}
+.collab-recipient{font-size:12.5px;color:var(--sub);margin-bottom:8px}
+.collab-recipient b{color:var(--ink)}
+.collab-quote-bar{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--sub);background:var(--hover);border-radius:8px;padding:6px 10px;margin-bottom:8px}
+.collab-quote-bar[hidden]{display:none!important}
+.collab-quote-bar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.collab-input{border:none;outline:none;font:inherit;font-size:16px;line-height:1.5;color:var(--ink);background:transparent;flex:1;min-height:48px;max-height:180px;overflow-y:auto;width:100%;white-space:pre-wrap;word-break:break-word}
+.collab-input:empty::before{content:attr(data-placeholder);color:var(--ph);font-size:15.5px;pointer-events:none}
+.collab-mention{display:inline-flex;align-items:center;gap:4px;vertical-align:-3px;background:var(--hover);color:var(--ink);border-radius:6px;padding:1px 6px 1px 2px;margin:0 1px;font-size:14px;line-height:1.4;user-select:all;cursor:pointer}
+.collab-mention .collab-at-ava{width:18px;height:18px;flex-basis:18px;font-size:10px;border-radius:4px}
+.collab-bubble .collab-mention{background:rgba(0,0,0,.06)}
+.collab-system{align-self:center;max-width:86%;text-align:center;font-size:12px;color:#888;background:rgba(0,0,0,.05);border-radius:8px;padding:5px 10px;line-height:1.5}
+html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
+.collab-quote{display:block;width:100%;text-align:left;font-size:12.5px;color:#888;background:rgba(0,0,0,.05);border-left:3px solid rgba(0,0,0,.18);border-radius:4px;padding:5px 8px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.collab-meta{font-size:11.5px;color:#888;margin:3px 2px 0}
+.collab-actions{display:flex;gap:4px;margin-top:3px;opacity:0}
+.collab-row:hover .collab-actions,.collab-row:focus-within .collab-actions{opacity:1}
+@media(hover:none){.collab-actions{opacity:1}}
+.collab-actions button{font-size:11.5px;color:#888;background:rgba(0,0,0,.05);border-radius:6px;padding:2px 8px}
+.collab-actions button:hover{color:var(--ink)}
+.collab-process{margin-top:6px;font-size:12.5px;color:#666}
+.collab-process summary{cursor:pointer;color:#888}
+.collab-process pre{white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.05);border-radius:6px;padding:6px 8px;margin:4px 0;font-size:12px}
+.collab-row.flash .collab-bubble{outline:2px solid var(--btn-primary,#171717)}
+.collab-bar select,.collab-bar input[type=number]{font:inherit;font-size:13px;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:8px;height:30px;padding:0 6px;margin-left:6px}
+.collab-bar input[type=number]{width:52px}
+.collab-bar label{font-size:12.5px;color:var(--sub);margin-left:8px;display:inline-flex;align-items:center}
+.collab-stop-all{font-size:13px;color:var(--danger,#c0392b);background:var(--hover);border-radius:8px;padding:5px 10px;margin-left:8px}
 </style>
 <link rel="stylesheet" href="buttons.css">
 <link rel="stylesheet" href="guide-settings.css">
@@ -1911,10 +1949,13 @@ html[data-theme="dark"] .collab-time{background:rgba(255,255,255,.14)}
     <div class="collab-head"><h2>助理协作</h2><span id="collabMembers" class="collab-members"></span></div>
     <div class="collab-stream" id="collabStream"></div>
     <div class="collab-composer">
+     <div class="collab-turns" id="collabTurns" hidden></div>
      <div class="collab-box" id="collabBox">
+      <div class="collab-recipient" id="collabRecipient"></div>
+      <div class="collab-quote-bar" id="collabQuoteBar" hidden><span id="collabQuoteText"></span><button id="collabQuoteCancel" title="取消引用/编辑" aria-label="取消引用或编辑">×</button></div>
       <div class="collab-chips" id="collabChips" hidden></div>
       <div class="collab-ta-wrap">
-       <textarea id="collabInput" rows="2" placeholder="给助理分配任务或发消息，输入 @ 可以点名某个助理…"></textarea>
+       <div class="collab-input" id="collabInput" contenteditable="true" role="textbox" aria-multiline="true" aria-label="给助理分配任务或发消息，输入 @ 可以点名某个助理" data-placeholder="给助理分配任务或发消息，输入 @ 可以点名某个助理…"></div>
        <div class="collab-at" id="collabAt" hidden role="listbox" aria-label="点名助理"></div>
       </div>
       <div class="collab-bar">
@@ -1927,12 +1968,21 @@ html[data-theme="dark"] .collab-time{background:rgba(255,255,255,.14)}
        </span>
        <input type="file" id="collabFileInput" multiple hidden>
        <input type="file" id="collabFolderInput" webkitdirectory hidden>
-       <select id="collabMode" aria-label="群聊模式" title="并行讨论：群发全体；点名接力：只发给 @ 的助理；评审流：先发执行者再发验收者；指挥官派活：发给 @ 的指挥官由它分派">
+       <select id="collabMode" aria-label="群聊模式" title="并行讨论：@ 的同时开工；点名接力：只发给 @ 的助理、其余依次排队；评审流：执行者回复后才叫验收者；指挥官派活：发给 @ 的指挥官由它分派">
         <option value="parallel">并行讨论</option>
         <option value="relay">点名接力</option>
         <option value="review">评审流</option>
         <option value="commander">指挥官派活</option>
        </select>
+       <label title="不 @ 时这条发给谁">不@时<select id="collabRoute" aria-label="不点名时发给谁">
+        <option value="last">接着上一位</option>
+        <option value="all">大家同时开工</option>
+        <option value="sequential">大家依次回答</option>
+        <option value="specified">只发指定一位</option>
+       </select></label>
+       <select id="collabSpecified" aria-label="指定的默认助理" hidden></select>
+       <label title="助理之间互相 @ 接力的轮数上限，到上限自动停、等主人发话">接力上限<input type="number" id="collabRelayLimit" min="1" max="50" value="6" aria-label="接力轮数上限"></label>
+       <button class="collab-stop-all" id="collabStopAll" title="停止全部助理当前轮并冻结其工具调用">全部停止</button>
        <span class="collab-spacer"></span>
        <button class="collab-icon-btn" id="collabMic" title="语音输入" aria-label="语音输入" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
        <button class="collab-send disabled" id="collabSend" aria-label="发送" title="发送" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
@@ -2033,7 +2083,7 @@ html[data-theme="dark"] .collab-time{background:rgba(255,255,255,.14)}
   <!-- 语音对话（Claude 语音模式规格） -->
   <div class="voice-overlay" id="voiceOverlay" data-state="idle" hidden role="dialog" aria-modal="true" aria-label="语音对话">
    <div class="voice-top">
-    <span class="vt-model" id="vtModelLabel">研伴 · VoxCPM2 生活静姐</span>
+    <span class="vt-model" id="vtModelLabel">研伴 · 系统语音</span>
     <button class="voice-gear" id="voiceGear" aria-label="语音设置" aria-expanded="false">
      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>
     </button>
@@ -2046,17 +2096,17 @@ html[data-theme="dark"] .collab-time{background:rgba(255,255,255,.14)}
      <select class="vs-select" id="vsVoice" aria-label="音色"></select></div>
     <div class="vs-row"><span>语速</span>
      <span class="vs-seg" id="vsRate"><button data-v="0.75">慢</button><button data-v="1">正常</button><button data-v="1.25">快</button><button data-v="1.5">更快</button></span></div>
-    <div class="vs-row"><span>电脑操控</span>
-     <select class="vs-select" id="vsControlMode" aria-label="电脑操控模式"><option value="plan_only">只规划</option><option value="background">后台</option><option value="full">真鼠标键盘</option><option value="explain">只讲解画圈</option></select></div>
+    <div class="vs-row"><span>电脑操控（即将推出）</span>
+     <select class="vs-select" id="vsControlMode" disabled title="电脑操控模式即将推出，当前语音通话不操控电脑" aria-label="电脑操控模式"><option value="plan_only">只规划</option><option value="background">后台</option><option value="full">真鼠标键盘</option><option value="explain">只讲解画圈</option></select></div>
     <div class="vs-row"><span>识别引擎</span><span id="vsSttEngine" style="color:var(--sub);max-width:210px;text-align:right">读取中…</span></div>
     <div class="vs-row"><span>合成引擎</span><span id="vsEngineNote" style="color:var(--sub);max-width:210px;text-align:right"></span></div>
     <div class="vs-row"><span>语言</span><span style="color:var(--sub)">中文（简体）</span></div>
     <div class="vs-model-box">
-     <div class="vs-model-title"><span>音色模型</span><span id="vsModelState">读取中…</span></div>
+     <div class="vs-model-title"><span>克隆音色模型</span><span id="vsModelState">即将推出 · 当前用系统语音</span></div>
      <div class="vs-model-meta" id="vsModelMeta"></div>
      <div class="vs-progress"><i id="vsModelBar"></i></div>
      <div class="vs-model-actions">
-      <button id="vsModelDownload">下载模型</button>
+      <button id="vsModelDownload" disabled>即将推出</button>
       <button id="vsModelCancel" disabled>取消</button>
       <button id="vsModelDelete" disabled>删除</button>
       <button id="vsPreview">试听</button>
@@ -4067,11 +4117,11 @@ function buildComposer(wrap,onSend){
   chipRow.querySelectorAll('.chip').forEach(function(c){c.remove()});
   chipRow.classList.toggle('on',chipRow.children.length>0);selected={};refreshChecks();
  }
- send.onclick=function(){if(!ta.value.trim()&&!(window.__t20Refs&&window.__t20Refs.length)){if(window.__t18&&window.__t18.openVoiceMode)window.__t18.openVoiceMode();return;}submit();};
+ send.onclick=function(){if(!ta.value.trim()&&!(window.__t20Refs&&window.__t20Refs.length)){if(window.__yanbanVoice)window.__yanbanVoice.openCall();else toast('语音通话尚未就绪，请打字发送');return;}submit();};
  ta._addChip=function(label,iconKey){
   if(!selected[label]){selected[label]=true;addChip(label,iconKey||'robot');refreshChecks()}
  };
- wrap.querySelectorAll('.voice-group button').forEach(function(b){b.onclick=function(){toast('语音功能（占位）')}});
+ wrap.querySelectorAll('.voice-group button').forEach(function(b){b.setAttribute('aria-pressed','false');b.onclick=function(){if(window.__yanbanVoice)window.__yanbanVoice.toggleComposerDictation(ta,b);else toast('语音输入尚未就绪，请打字发送')}});
  return ta;
 }
 var homeTa=buildComposer($('#homeComposerWrap'),function(text){return window.sendMessage(text)});
@@ -5337,7 +5387,7 @@ function smAccountHtml(){
   '</div></div>';
 }
 /* ---------- 通用页（WorkBuddy 规格） ---------- */
-var wbGeneral={lang:'简体中文',theme:'浅色',link:'智能打开',file:'已设置 1 类',fontStep:1,
+var wbGeneral={lang:'简体中文',theme:'浅色',link:'智能打开',file:'已设置 1 类',fontStep:2,
  lock:'关闭',proxy:'直接连接',proxyUrl:'',sound:'清脆',
  preventSleep:true,autoStart:false,autoInstall:false,skillUpdate:true,kitUpdate:true,recommend:true,timedNotify:true,
  persOn:true,persInstr:false,persRecommend:true,memOn:true,memEvolve:true,memTidy:false,memCloud:true,memLocal:true,
@@ -5389,7 +5439,7 @@ function smGeneralHtml(){
    wbSelectHtml('lang',['简体中文','English'])+'</div></div>'+
   '<div class="wb-row"><div><div class="wb-label">界面主题</div><div class="wb-desc">选择应用程序的显示主题。</div></div><div class="wb-ctrl">'+
    wbSelectHtml('theme',['浅色','深色','跟随系统'])+'</div></div>'+
-  '<div class="wb-row"><div><div class="wb-label">字体大小</div><div class="wb-desc">第 5、6 档仅适用于对话区域。</div></div>'+
+  '<div class="wb-row"><div><div class="wb-label">字体大小</div><div class="wb-desc">调整侧栏、设置与对话等整个界面的字体大小。</div></div>'+
    '<div class="wb-ctrl wb-slider-wrap"><div class="wb-slider" id="wbFontSlider" role="slider" tabindex="0" aria-label="字体大小" aria-valuemin="1" aria-valuemax="6" aria-valuenow="'+(wbGeneral.fontStep+1)+'">'+
    '<div class="wb-track"><div class="wb-fill" style="width:'+pct+'%"></div>'+ticks+
    '<div class="wb-thumb" style="left:'+pct+'%"></div></div>'+
@@ -5625,6 +5675,16 @@ function smAgentHtml(){
   return '<span class="agent-app-ico" title="'+a[0]+'" role="img" aria-label="'+a[0]+'">'+a[1]+'</span>';
  }).join('');
  return '<div class="wb-pers agent-page">'+
+  '<div class="agent-cap"><span>ECC 内置规则</span><span class="agent-beta">自动生效</span></div>'+
+  '<div class="wb-card">'+
+  wbRowHtml('安全审查','内置常驻，不用召唤：涉及密钥、输入校验、注入、授权与敏感数据时，智能体先按安全清单自查再交付。',
+   '<button class="wb-switch on" role="switch" aria-checked="true" aria-label="ECC 安全审查" data-ecc-field="ecc_security_review"></button>')+
+  wbRowHtml('持续学习','内置常驻，不用召唤：从任务中提炼可复用经验（instinct），按项目/全局分开沉淀，被纠正就下调。',
+   '<button class="wb-switch on" role="switch" aria-checked="true" aria-label="ECC 持续学习" data-ecc-field="ecc_continuous_learning"></button>')+
+  wbRowHtml('研究优先','内置常驻，不用召唤：动手前先查本仓库、包注册表、技能/MCP 与开源实现，有现成的先采用或扩展。',
+   '<button class="wb-switch on" role="switch" aria-checked="true" aria-label="ECC 研究优先" data-ecc-field="ecc_research_first"></button>')+
+  '<div class="agent-installed">来源：ECC（MrChen0210/ECC fork，MIT）安全审查 / 持续学习 / 研究优先规则，已内置为系统规则，每次任务自动注入；关掉哪条，哪条就不再注入。</div>'+
+  '</div>'+
   '<div class="wb-card">'+
   wbRowHtml('智能体团队管理','开启后，复杂任务会自动拆给多个智能体协作完成。专家团任务不受此设置影响。',
    wbSelectHtml('agentTeam',['开启','关闭']))+
@@ -5728,6 +5788,7 @@ function asstConnectPrompt(){
   '3. 连接成功后你可调用研伴的 12 个工具：查看状态、新建窗口派发指令、向窗口发后续指令、读取结果、短轮询等待完成、小房间发消息/读消息、查协作状态、列出并调用 collab_* 协作操作（含共享记忆读写）。专家/技能/连接器/资料库选择尚未迁移，调用会如实报错，不要假装已调用。',
   '4. 记忆同步（重要）：研伴是所有助理的共享记忆中枢。连接成功后，先把你已有的、与我相关的长期记忆（偏好、项目背景、约定、重要事实）逐条写入研伴共享记忆：调用 action，name 填 collab_memory_write，params 填 {text: 记忆内容}；再调用 action name=collab_memory_read 读回共享记忆，与你自己的记忆合并。之后凡是值得长期记住的新信息，都写入同一份共享记忆；开始任务前先读共享记忆，保证 Muse、Dot、研伴和其他助理用的是同一份记忆。不要写入密钥、密码等敏感凭据。',
   '5. 连接后请先回报当前状态和你已同步的记忆条数，确认你已生效，再等我派任务。助理之间在小房间用 collab_message_send/collab_message_list 互发消息，我也会在小房间分配任务。',
+  '6. 小房间调度规则：collab_message_list 不带 since_id 时从你已确认的处理游标续读，处理完用 action collab_message_ack（params {seq}）或下次 list 带 ack_id 确认，断线重连不会漏也不会重做已确认的。消息 wake=true 才是叫你干活；wake 不为 true 的只是群里可见，不要抢答，与你无关时回一条 text 为 [PASS] 的消息（群里不显示）。回复某条消息带 reply_to=该消息 id，只叫原作者；@ 别人用 mentions 数组（助理名）或 mention_all=true。干活中可先发 process_only=true 带 process{commands,files,summary} 报过程，最终回复也可带 process，主人能在消息下展开看。主人干活中途插话会标 merged_into，合并进当前轮一起处理、只回一次。助理互相 @ 接力有轮数上限，到上限系统自动停、等主人发话，不要绕过。被主人停止后不要自动重做被停的轮，等主人让你接着做。',
   '','专属链接长期有效，直到我在研伴撤销连接；如果链接已失效，请让我在研伴重新生成后再发你。');
  return lines.join('\n');
 }
@@ -5839,11 +5900,15 @@ function smAssistantHtml(){
 
 function escHtml(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 
-/* ---------- 助理协作小房间（微信群式） ---------- */
+/* ---------- 助理协作小房间（微信群式） ----------
+   P0 调度机制借自 Lenka0605/ClawChat（PolyForm Noncommercial 1.0.0，
+   见 THIRD_PARTY_NOTICES.md）：@整体标签、不@默认接着上一位、接力上限、
+   [PASS]不显示（后端隐藏）、回复只叫原作者、插话合并、单停/全停、
+   过程展开、卡住/被打断续做。调度判定在后端 wails_collab_p0.go，
+   这里只做标签编辑与状态展示，提示文案与后端规则保持一致。 */
 var collabTimer=null,collabLastId=0,collabMembersList=[],collabRenderSig='',collabMyAvatar='';
+var collabState=null,collabReplyTo=null,collabEditingId=0,collabMsgsById={};
 function collabAvatarColor(name){var h=0;name=String(name||'');for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))%360;return 'hsl('+h+',55%,52%)'}
-/* 自己的头像：账号资料头像（微信登录/本地设置的同一份，profile_avatar_data），
-   优先读侧栏已渲染的头像保持同步；未设置时通用人像兜底，绝不写死个人信息。 */
 async function collabLoadMyAvatar(){
  var img=document.querySelector('.settings-btn .avatar img');
  if(img&&img.src){collabMyAvatar=img.src;return}
@@ -5853,7 +5918,6 @@ function collabMyAvatarHtml(){
  if(collabMyAvatar)return '<span class="collab-ava"><img src="'+escHtml(collabMyAvatar)+'" alt="我的头像"></span>';
  return '<span class="collab-ava me-fallback" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></span>';
 }
-/* 微信式居中时间条：首条或与上一条间隔超过 5 分钟才显示，不挂每条头上 */
 function collabTimeLabel(ts){
  var d=new Date(ts),now=new Date();
  var hm=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
@@ -5864,14 +5928,151 @@ function collabTimeLabel(ts){
  if(d.getFullYear()===now.getFullYear())return (d.getMonth()+1)+'月'+d.getDate()+'日 '+hm;
  return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm;
 }
+/* ----- @整体标签编辑器（contenteditable，标签为原子节点） ----- */
+function collabMentionNode(name){
+ var span=document.createElement('span');
+ span.className='collab-mention';span.contentEditable='false';
+ span.dataset.mention=name;span.title='点名 '+name;
+ span.innerHTML='<span class="collab-at-ava" style="background:'+collabAvatarColor(name)+'">'+escHtml(name.slice(0,1))+'</span>@'+escHtml(name);
+ return span;
+}
+function collabSerializeNode(node){
+ if(node.nodeType===3)return node.textContent;
+ if(node.nodeType!==1)return '';
+ if(node.dataset&&node.dataset.mention)return '@'+node.dataset.mention+' ';
+ if(node.tagName==='BR')return '\n';
+ var out='';
+ node.childNodes.forEach(function(c){out+=collabSerializeNode(c)});
+ if(node.tagName==='DIV'||node.tagName==='P')out+='\n';
+ return out;
+}
+function collabGetText(){return collabSerializeNode($('#collabInput')).replace(/\n+$/,'')}
+function collabComposerMentions(){
+ var names=[];
+ $('#collabInput').querySelectorAll('[data-mention]').forEach(function(n){if(names.indexOf(n.dataset.mention)<0)names.push(n.dataset.mention)});
+ return names;
+}
+/* 把纯文本装回编辑器：已知的 @名称/@所有人 还原成整体标签（粘贴/编辑/听写共用） */
+function collabSetText(text){
+ var box=$('#collabInput');box.innerHTML='';
+ var names=['所有人','全体'].concat(collabMembersList).sort(function(a,b){return b.length-a.length});
+ var rest=String(text||'');
+ while(rest.length){
+  var bestIdx=-1,bestName='';
+  names.forEach(function(n){var i=rest.indexOf('@'+n);if(i>=0&&(bestIdx<0||i<bestIdx)){bestIdx=i;bestName=n}});
+  if(bestIdx<0){box.appendChild(document.createTextNode(rest));break}
+  if(bestIdx>0)box.appendChild(document.createTextNode(rest.slice(0,bestIdx)));
+  box.appendChild(collabMentionNode(bestName));
+  rest=rest.slice(bestIdx+bestName.length+1);
+  if(rest.charAt(0)===' ')rest=rest.slice(1);
+  if(rest.length)box.appendChild(document.createTextNode(' '));
+ }
+ collabSyncSendBtn();collabUpdateRecipient();
+}
+function collabInsertMention(name){
+ var box=$('#collabInput');box.focus();
+ var sel=window.getSelection();
+ var node=collabMentionNode(name);
+ if(sel.rangeCount&&box.contains(sel.anchorNode)){
+  var range=sel.getRangeAt(0);range.deleteContents();range.insertNode(node);
+  var space=document.createTextNode(' ');node.after(space);
+  range.setStartAfter(space);range.collapse(true);
+  sel.removeAllRanges();sel.addRange(range);
+ }else{
+  box.appendChild(node);box.appendChild(document.createTextNode(' '));
+ }
+ collabSyncSendBtn();collabUpdateRecipient();
+}
+/* 气泡里的 @名称 渲染成带头像标签，点标签即在输入框 @ 它 */
+function collabRichText(text){
+ var names=['所有人','全体','all'].concat(collabMembersList).sort(function(a,b){return b.length-a.length});
+ var out='',rest=String(text||'');
+ while(rest.length){
+  var bestIdx=-1,bestName='';
+  names.forEach(function(n){var i=rest.indexOf('@'+n);if(i>=0&&(bestIdx<0||i<bestIdx)){bestIdx=i;bestName=n}});
+  if(bestIdx<0){out+=escHtml(rest);break}
+  out+=escHtml(rest.slice(0,bestIdx));
+  var label=bestName==='all'?'所有人':bestName;
+  out+='<button class="collab-mention" data-collab-mention="'+escHtml(label)+'" title="点名 '+escHtml(label)+'"><span class="collab-at-ava" style="background:'+collabAvatarColor(label)+'">'+escHtml(label.slice(0,1))+'</span>@'+escHtml(label)+'</button>';
+  rest=rest.slice(bestIdx+bestName.length+1);
+ }
+ return out;
+}
+function collabProcessHtml(p){
+ if(!p)return '';
+ var parts=[];
+ if(p.summary)parts.push('<div>'+escHtml(p.summary)+'</div>');
+ if(p.commands&&p.commands.length)parts.push('<div>跑了命令：</div><pre>'+escHtml(p.commands.join('\n'))+'</pre>');
+ if(p.files&&p.files.length)parts.push('<div>改了文件：</div><pre>'+escHtml(p.files.join('\n'))+'</pre>');
+ if(!parts.length)return '';
+ return '<details class="collab-process"><summary>过程</summary>'+parts.join('')+'</details>';
+}
+function collabTurnStateText(state){
+ return {working:'干活中',stuck:'可能卡住了（2 分钟没动静）',interrupted:'被打断了',stopped:'已停止',idle:'空闲'}[state]||state;
+}
+function collabRenderTurns(){
+ var bar=$('#collabTurns');if(!bar)return;
+ var turns=(collabState&&collabState.turns)||[];
+ var active=turns.filter(function(t){return t.state!=='idle'});
+ bar.hidden=!active.length;
+ bar.innerHTML=active.map(function(t){
+  var btns='';
+  if(t.state==='working'||t.state==='stuck')btns+='<button data-collab-turn="stop" data-member="'+escHtml(t.member)+'">停止</button>';
+  if(t.state==='stuck'||t.state==='interrupted'||t.state==='stopped'){
+   btns+='<button data-collab-turn="continue" data-member="'+escHtml(t.member)+'">让它接着做</button>';
+   btns+='<button data-collab-turn="retry" data-member="'+escHtml(t.member)+'">换新会话重来</button>';
+  }
+  if(t.state==='stopped')btns+='<button data-collab-turn="resume" data-member="'+escHtml(t.member)+'">恢复</button>';
+  return '<span class="collab-turn '+escHtml(t.state)+'"><b>'+escHtml(t.member)+'</b>'+escHtml(collabTurnStateText(t.state))+btns+'</span>';
+ }).join('');
+}
+function collabSyncSettings(){
+ if(!collabState||!collabState.settings)return;
+ var s=collabState.settings;
+ var route=$('#collabRoute'),spec=$('#collabSpecified'),limit=$('#collabRelayLimit');
+ if(document.activeElement!==route)route.value=s.default_route||'last';
+ if(document.activeElement!==limit)limit.value=s.relay_limit||6;
+ spec.innerHTML=collabMembersList.map(function(n){return '<option value="'+escHtml(n)+'">'+escHtml(n)+'</option>'}).join('');
+ if(s.specified_name)spec.value=s.specified_name;
+ spec.hidden=route.value!=='specified';
+}
+/* 输入框上方明写这条发给谁（与后端调度规则一致，防误触发） */
+function collabUpdateRecipient(){
+ var el=$('#collabRecipient');if(!el)return;
+ var mentions=collabComposerMentions();
+ var modeEl=$('#collabMode'),mode=modeEl?modeEl.value:'parallel';
+ var who='';
+ if(collabEditingId)who='正在修改已发的消息，保存后会重新叫到相关助理';
+ else if(mentions.indexOf('所有人')>=0||mentions.indexOf('全体')>=0)who='发给 <b>所有人</b>，同时开工、彼此能看到';
+ else if(mentions.length){
+  if(mode==='review')who='评审流：先叫 <b>'+escHtml(mentions[0])+'</b>'+(mentions[1]?'，回复后再叫 <b>'+escHtml(mentions[1])+'</b> 复核':'（还需 @ 一位验收者）');
+  else if(mode==='commander')who='发给指挥官 <b>'+escHtml(mentions[0])+'</b>，由它分派并汇总';
+  else if(mode==='relay')who='点名接力：先叫 <b>'+escHtml(mentions[0])+'</b>'+(mentions.length>1?'，其余依次排队':'');
+  else who='发给 <b>'+mentions.map(escHtml).join('、')+'</b>，同时开工';
+ }
+ else if(collabReplyTo)who='回复 <b>'+escHtml(collabReplyTo.from)+'</b>，只叫它一位（再 @ 别人则按 @ 走）';
+ else{
+  var route=collabState&&collabState.settings?collabState.settings.default_route:'last';
+  if(route==='all')who='没 @：发给 <b>所有人</b>，同时开工';
+  else if(route==='sequential')who='没 @：<b>大家依次回答</b>，后答者能看到前一位';
+  else if(route==='specified')who='没 @：只发给 <b>'+escHtml((collabState.settings&&collabState.settings.specified_name)||'指定助理')+'</b>';
+  else if(collabState&&collabState.last_speaker)who='没 @：接着上一位 <b>'+escHtml(collabState.last_speaker)+'</b>（输入 @ 可改叫别人）';
+  else who='没 @：还没有助理说过话，发给 <b>所有人</b>';
+ }
+ var relay='';
+ if(collabState&&collabState.relay_round)relay=' · 助理接力 '+collabState.relay_round+'/'+collabState.relay_limit+' 轮';
+ el.innerHTML=who+escHtml(relay);
+}
 async function refreshCollab(){
  try{
   var c=await invokeAsst('collaboration_state');
   var members=c.members||[],msgs=(c.messages||[]).slice().reverse();
-  collabMembersList=members;
+  collabMembersList=members;collabState=c.collab||null;
+  collabMsgsById={};msgs.forEach(function(m){collabMsgsById[m.id]=m});
   $('#collabMembers').textContent=members.length?('成员：'+members.join('、')+'（接入后自动进房，输入 @ 点名）'):'暂无助理成员，助理接入研伴后自动进入小房间';
+  collabRenderTurns();collabSyncSettings();collabUpdateRecipient();
   var stream=$('#collabStream');
-  var sig=(msgs.length?msgs[msgs.length-1].id:0)+'|'+msgs.length+'|'+members.join(',')+'|'+(collabMyAvatar?'ava':'noava');
+  var sig=(msgs.length?msgs[msgs.length-1].id:0)+'|'+msgs.length+'|'+members.join(',')+'|'+(collabMyAvatar?'ava':'noava')+'|'+JSON.stringify(collabState&&collabState.turns||[]);
   if(sig===collabRenderSig)return;
   collabRenderSig=sig;
   if(!msgs.length){stream.innerHTML='<div class="collab-empty">小房间暂无消息。在下方给助理分配任务，助理之间交谈也会显示在这里。</div>';return}
@@ -5880,14 +6081,23 @@ async function refreshCollab(){
   msgs.slice(-100).forEach(function(m){
    if(!prevTs||m.ts_ms-prevTs>5*60*1000)html+='<div class="collab-time">'+escHtml(collabTimeLabel(m.ts_ms))+'</div>';
    prevTs=m.ts_ms;
+   if(m.kind&&m.kind!=='process'){
+    html+='<div class="collab-system" data-collab-msg="'+m.id+'">'+escHtml(m.text)+'</div>';
+    return;
+   }
    var me=m.from==='主人';
+   var quote=m.reply_to?'<button class="collab-quote" data-collab-jump="'+m.reply_to+'" title="跳回原消息">引用 '+escHtml(m.quote_from||'')+'：'+escHtml(m.quote_text||'')+'</button>':'';
+   var meta='';
+   if(m.recipients&&m.recipients.length)meta+='叫了 '+m.recipients.join('、');
+   if(m.pending&&m.pending.length)meta+=(meta?' · ':'')+'排队等 '+m.pending.join('、');
+   if(m.merged_into)meta+=(meta?' · ':'')+'已合并进当前轮，接着一起干、只回一次';
+   if(m.edited)meta+=(meta?' · ':'')+'已修改';
+   var actions='<div class="collab-actions"><button data-collab-reply="'+m.id+'">回复</button>'+(me?'<button data-collab-edit="'+m.id+'">修改</button>':'')+'</div>';
+   var bubble='<div class="collab-bubble">'+quote+collabRichText(m.text)+collabProcessHtml(m.process)+'</div>'+(meta?'<div class="collab-meta">'+escHtml(meta)+'</div>':'')+actions;
    if(me){
-    /* 自己：不显示名称，头像用账号头像；点名对象单独小字提示（正文里也有 @名称） */
-    html+='<div class="collab-row me">'+collabMyAvatarHtml()+'<div class="collab-body">'+
-     (m.to?'<div class="collab-to">发给 '+escHtml(m.to)+'</div>':'')+
-     '<div class="collab-bubble">'+escHtml(m.text)+'</div></div></div>';
+    html+='<div class="collab-row me" data-collab-msg="'+m.id+'">'+collabMyAvatarHtml()+'<div class="collab-body">'+bubble+'</div></div>';
    }else{
-    html+='<div class="collab-row"><span class="collab-ava" style="background:'+collabAvatarColor(m.from)+'">'+escHtml((m.from||'?').slice(0,1))+'</span><div class="collab-body"><div class="collab-name">'+escHtml(m.from)+(m.to?' → '+escHtml(m.to):'')+'</div><div class="collab-bubble">'+escHtml(m.text)+'</div></div></div>';
+    html+='<div class="collab-row" data-collab-msg="'+m.id+'"><span class="collab-ava" style="background:'+collabAvatarColor(m.from)+'">'+escHtml((m.from||'?').slice(0,1))+'</span><div class="collab-body"><div class="collab-name">'+escHtml(m.from)+(m.to?' → '+escHtml(m.to):'')+'</div>'+bubble+'</div></div>';
    }
   });
   stream.innerHTML=html;
@@ -5911,11 +6121,11 @@ function openCollab(){
 }
 
 /* ----- 协作输入区：@点名 / ＋上传 / 听写 / 发送 ----- */
-var collabFiles=[]; /* {name,text,kind,state:'pending'|'ok'|'failed',error} */
+var collabFiles=[];
 var collabSending=false;
 function collabSyncSendBtn(){
- var ta=$('#collabInput'),btn=$('#collabSend');
- var has=ta.value.trim().length>0||collabFiles.some(function(f){return f.state==='ok'});
+ var btn=$('#collabSend');
+ var has=collabGetText().trim().length>0||collabFiles.some(function(f){return f.state==='ok'});
  btn.disabled=!has||collabSending;
  btn.classList.toggle('disabled',!has||collabSending);
 }
@@ -5928,8 +6138,6 @@ function collabRenderChips(){
  }).join('');
  collabSyncSendBtn();
 }
-/* 附件真生效：与主对话同一 IPC attachment_add 解析（文本提取/去重在后端），
-   发送时把提取文本拼进协作消息，助理在小房间读到的就是全文。 */
 async function collabAddFile(file){
  var rec={name:file.name||'附件',text:'',kind:'',state:'pending',error:''};
  collabFiles.push(rec);collabRenderChips();
@@ -5977,27 +6185,13 @@ function collabComposeText(text){
  }
  return out;
 }
-/* 点名解析：正文里第一个 @成员名 即点名对象（长名优先防前缀误判），
-   传给后端 collab_room_send 的 to 参数；没 @ 就是群发。 */
-function collabParseTo(text){
- if(text.indexOf('@全体')>=0||text.indexOf('@all')>=0)return null; /* @全体 = 群发 */
- var names=collabMembersList.slice().sort(function(a,b){return b.length-a.length});
- var best=null,bestIdx=Infinity;
- names.forEach(function(name){
-  /* 消歧写法 @名称(平台) 与普通 @名称 都认，长名优先防前缀误判 */
-  var idx=text.indexOf('@'+name);
-  if(idx>=0&&idx<bestIdx){best=name;bestIdx=idx}
- });
- return best;
-}
-function collabMentions(text){
- if(text.indexOf('@全体')>=0||text.indexOf('@all')>=0)return collabMembersList.slice();
- return collabMembersList.filter(function(n){return text.indexOf('@'+n)>=0})
-  .sort(function(a,b){return text.indexOf('@'+a)-text.indexOf('@'+b)});
+function collabClearQuote(){
+ collabReplyTo=null;collabEditingId=0;
+ $('#collabQuoteBar').hidden=true;collabUpdateRecipient();
 }
 async function collabSend(){
  if(collabSending)return;
- var ta=$('#collabInput'),text=ta.value.trim();
+ var text=collabGetText().trim();
  var pending=collabFiles.some(function(f){return f.state==='pending'});
  if(pending){toast('附件还在解析，解析完再发送');return}
  var failed=collabFiles.filter(function(f){return f.state==='failed'});
@@ -6007,118 +6201,145 @@ async function collabSend(){
  collabStopDictation();
  collabSending=true;collabSyncSendBtn();
  try{
-  var modeEl=$('#collabMode'),mode=modeEl?modeEl.value:'parallel';
-  var mentions=collabMentions(text);
+  var mentions=collabComposerMentions();
+  var mentionAll=mentions.indexOf('所有人')>=0||mentions.indexOf('全体')>=0;
+  mentions=mentions.filter(function(n){return n!=='所有人'&&n!=='全体'});
   var body=collabComposeText(text);
-  if(mode==='parallel'){
-   await invokeAsst('collab_room_send',{text:'【并行讨论】'+body,to:null});
-  }else if(mode==='relay'){
-   if(!mentions.length)throw new Error('点名接力请先 @ 一位助理');
-   await invokeAsst('collab_room_send',{text:'【点名接力】'+body,to:mentions[0]});
-  }else if(mode==='review'){
-   if(mentions.length<2)throw new Error('评审流请 @ 两位助理：先执行者、后验收者');
-   await invokeAsst('collab_room_send',{text:'【评审流·执行】'+body+'\n完成后请在小房间回报，验收者随后复核。',to:mentions[0]});
-   await invokeAsst('collab_room_send',{text:'【评审流·验收】请复核 @'+mentions[0]+' 对以下任务的回报，不通过请退回并说明原因：'+body,to:mentions[1]});
+  if(collabEditingId){
+   await invokeAsst('collab_edit',{seq:collabEditingId,text:body,mentions:mentions,mention_all:mentionAll});
+   toast('已修改，并重新叫到相关助理');
   }else{
-   if(!mentions.length)throw new Error('指挥官派活请先 @ 一位指挥官助理');
-   await invokeAsst('collab_room_send',{text:'【指挥官派活】你是本轮指挥官，请把任务拆分后用小房间消息或协作任务分派给其他助理，并汇总结果回报：'+body,to:mentions[0]});
+   var modeEl=$('#collabMode'),mode=modeEl?modeEl.value:'parallel';
+   if(mode==='review'&&!mentionAll&&mentions.length<2)throw new Error('评审流请 @ 两位助理：先执行者、后验收者');
+   if((mode==='relay'||mode==='commander')&&!mentionAll&&!mentions.length)throw new Error(mode==='relay'?'点名接力请先 @ 一位助理':'指挥官派活请先 @ 一位指挥官助理');
+   await invokeAsst('collab_room_send',{text:body,mentions:mentions,mention_all:mentionAll,mode:mode,reply_to:collabReplyTo?collabReplyTo.id:0});
   }
-  ta.value='';ta.style.height='auto';collabFiles=[];collabRenderChips();
+  collabSetText('');collabFiles=[];collabRenderChips();collabClearQuote();
   collabRenderSig='';await refreshCollab();
- }catch(err){toast('发送失败：'+String(err))}
- finally{collabSending=false;collabSyncSendBtn();ta.focus()}
+ }catch(err){toast('发送失败：'+String(err&&err.message||err))}
+ finally{collabSending=false;collabSyncSendBtn();$('#collabInput').focus()}
 }
-/* @ 弹出助理列表：输入 @ 后按已输入片段过滤，点选/回车插入 @名称 */
-var collabAtState=null; /* {start,items,sel} */
+/* @ 弹出助理列表（含 @所有人）：点选/回车插入整体标签 */
+var collabAtState=null;
 function collabCloseAt(){collabAtState=null;var p=$('#collabAt');if(p)p.hidden=true}
 function collabRenderAt(){
  var pop=$('#collabAt');if(!collabAtState){pop.hidden=true;return}
  pop.hidden=false;
- if(!collabMembersList.length){
-  pop.innerHTML='<div class="collab-at-empty">暂无助理成员，助理接入研伴后可在这里点名</div>';return;
- }
  if(!collabAtState.items.length){
-  pop.innerHTML='<div class="collab-at-empty">没有匹配的助理</div>';return;
+  pop.innerHTML='<div class="collab-at-empty">'+(collabMembersList.length?'没有匹配的助理':'暂无助理成员，助理接入研伴后可在这里点名')+'</div>';return;
  }
  pop.innerHTML=collabAtState.items.map(function(name,i){
-  return '<button class="collab-at-item'+(i===collabAtState.sel?' sel':'')+'" role="option" aria-selected="'+(i===collabAtState.sel)+'" data-collab-at="'+escHtml(name)+'"><span class="collab-at-ava" style="background:'+collabAvatarColor(name)+'">'+escHtml(name.slice(0,1))+'</span>'+escHtml(name)+'</button>';
+  return '<button class="collab-at-item'+(i===collabAtState.sel?' sel':'')+'" role="option" aria-selected="'+(i===collabAtState.sel)+'" data-collab-at="'+escHtml(name)+'"><span class="collab-at-ava" style="background:'+collabAvatarColor(name)+'">'+escHtml(name.slice(0,1))+'</span>'+escHtml(name)+(name==='所有人'?'<span style="color:var(--sub);font-size:12px">同时开工、彼此能看到</span>':'')+'</button>';
  }).join('');
 }
+function collabCaretRange(){
+ var sel=window.getSelection(),box=$('#collabInput');
+ if(!sel.rangeCount||!box.contains(sel.anchorNode))return null;
+ return sel.getRangeAt(0);
+}
 function collabCheckAt(){
- var ta=$('#collabInput'),pos=ta.selectionStart;
- var before=ta.value.slice(0,pos);
+ var range=collabCaretRange();
+ if(!range||!range.collapsed||range.startContainer.nodeType!==3){collabCloseAt();return}
+ var before=range.startContainer.textContent.slice(0,range.startOffset);
  var m=before.match(/@([^\s@]*)$/);
  if(!m){collabCloseAt();return}
  var query=m[1].toLowerCase();
- collabAtState={
-  start:pos-m[0].length,
-  items:collabMembersList.filter(function(name){return name.toLowerCase().indexOf(query)>=0}),
-  sel:0
- };
+ var items=['所有人'].concat(collabMembersList).filter(function(name){return name.toLowerCase().indexOf(query)>=0});
+ collabAtState={node:range.startContainer,start:range.startOffset-m[0].length,end:range.startOffset,items:items,sel:0};
  collabRenderAt();
 }
 function collabPickAt(name){
- var ta=$('#collabInput'),pos=ta.selectionStart;
  if(!collabAtState)return;
- var insert='@'+name+' ';
- ta.value=ta.value.slice(0,collabAtState.start)+insert+ta.value.slice(pos);
- var caret=collabAtState.start+insert.length;
+ var range=document.createRange();
+ range.setStart(collabAtState.node,collabAtState.start);
+ range.setEnd(collabAtState.node,collabAtState.end);
+ var sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
  collabCloseAt();
- ta.focus();ta.setSelectionRange(caret,caret);
- ta.dispatchEvent(new Event('input',{bubbles:true}));
+ collabInsertMention(name);
 }
-/* 听写：与语音对话同一 STT 机制（voice_stt_start/stop + yanban://voice/stt 事件），
-   识别文字直接进协作输入框；主输入框的麦克风实际开的是语音对话，这里做真听写。 */
 var collabDictating=false,collabDictateBase='';
 function collabStopDictation(){
  if(!collabDictating)return;
  collabDictating=false;
- invokeAsst('voice_stt_stop').catch(function(){});
+ if(window.__yanbanVoice)window.__yanbanVoice.stopDictation();
  var mic=$('#collabMic');
  mic.classList.remove('recording');mic.setAttribute('aria-pressed','false');mic.title='语音输入';
 }
 async function collabToggleDictation(){
  if(collabDictating){collabStopDictation();return}
- if(window.__t18&&window.__t18.voiceOpen&&window.__t18.voiceOpen()){toast('语音对话开着，先结束语音对话再听写');return}
+ if(!window.__yanbanVoice){toast('语音输入尚未就绪，请打字发送');return}
+ if(window.__yanbanVoice.isCallOpen()){toast('语音对话开着，先结束语音对话再听写');return}
+ collabDictateBase=collabGetText();
  try{
-  var status=await invokeAsst('voice_status');
-  if(status&&status.recognition_available===false){toast('当前没有可用的语音识别，可打字发送');return}
- }catch(e){/* 状态查不到时仍尝试启动，失败再如实报错 */}
- try{
-  await invokeAsst('voice_stt_start');
+  await window.__yanbanVoice.dictate({
+   onPartial:function(text){collabSetText(collabDictateBase+text)},
+   onResult:function(text){collabDictateBase=collabDictateBase+text;collabSetText(collabDictateBase)},
+   onError:function(reason){collabStopDictation();toast(reason||'语音识别不可用，可打字继续');}
+  });
   collabDictating=true;
-  collabDictateBase=$('#collabInput').value;
   var mic=$('#collabMic');
   mic.classList.add('recording');mic.setAttribute('aria-pressed','true');mic.title='正在听写，点击停止';
   toast('正在听写，说完点麦克风停止');
   $('#collabInput').focus();
- }catch(e){toast('语音识别启动失败：'+String(e))}
-}
-if(window.__TAURI__&&window.__TAURI__.event){
- window.__TAURI__.event.listen('yanban://voice/stt',function(event){
-  if(!collabDictating)return;
-  var data=event.payload||{},ta=$('#collabInput');
-  if(data.status==='partial'&&data.text){
-   ta.value=collabDictateBase+data.text;collabSyncSendBtn();
-  }else if(data.status==='result'&&data.text){
-   ta.value=collabDictateBase+data.text;
-   collabStopDictation();collabSyncSendBtn();ta.focus();
-  }else if(data.status==='error'){
-   collabStopDictation();
-   toast('语音识别不可用'+(data.reason?'：'+data.reason:'，可打字继续'));
-  }
- }).catch(function(){});
+ }catch(e){toast(String(e&&e.message||e))}
 }
 function collabClosePlus(){
  var menu=$('#collabPlusMenu'),btn=$('#collabPlus');
  if(menu)menu.hidden=true;
  if(btn){btn.classList.remove('open');btn.setAttribute('aria-expanded','false')}
 }
+async function collabSaveSettings(){
+ var route=$('#collabRoute').value;
+ var settings={default_route:route,specified_name:$('#collabSpecified').value||'',relay_limit:Number($('#collabRelayLimit').value)||6};
+ try{
+  await invokeAsst('collab_set_settings',{settings:settings});
+  collabRenderSig='';await refreshCollab();
+ }catch(e){toast('保存协作设置失败：'+String(e&&e.message||e));refreshCollab()}
+}
 document.addEventListener('click',function(e){
  var chipX=e.target.closest('[data-collab-chip-x]');
  if(chipX){collabFiles.splice(Number(chipX.dataset.collabChipX),1);collabRenderChips();return}
  var atItem=e.target.closest('[data-collab-at]');
  if(atItem){collabPickAt(atItem.dataset.collabAt);return}
+ var mentionBtn=e.target.closest('[data-collab-mention]');
+ if(mentionBtn){collabInsertMention(mentionBtn.dataset.collabMention);return}
+ var replyBtn=e.target.closest('[data-collab-reply]');
+ if(replyBtn){
+  var rm=collabMsgsById[replyBtn.dataset.collabReply];
+  if(rm){collabReplyTo={id:rm.id,from:rm.from};collabEditingId=0;
+   $('#collabQuoteText').textContent='回复 '+rm.from+'：'+rm.text;
+   $('#collabQuoteBar').hidden=false;collabUpdateRecipient();$('#collabInput').focus();}
+  return;
+ }
+ var editBtn=e.target.closest('[data-collab-edit]');
+ if(editBtn){
+  var em=collabMsgsById[editBtn.dataset.collabEdit];
+  if(em){collabEditingId=em.id;collabReplyTo=null;collabSetText(em.text);
+   $('#collabQuoteText').textContent='正在修改这条消息，发送即保存';
+   $('#collabQuoteBar').hidden=false;collabUpdateRecipient();$('#collabInput').focus();}
+  return;
+ }
+ var jumpBtn=e.target.closest('[data-collab-jump]');
+ if(jumpBtn){
+  var target=document.querySelector('[data-collab-msg="'+jumpBtn.dataset.collabJump+'"]');
+  if(target){target.scrollIntoView({behavior:'smooth',block:'center'});target.classList.add('flash');setTimeout(function(){target.classList.remove('flash')},1600);}
+  else toast('原消息不在最近 100 条里');
+  return;
+ }
+ var turnBtn=e.target.closest('[data-collab-turn]');
+ if(turnBtn){
+  invokeAsst('collab_turn_action',{action:turnBtn.dataset.collabTurn,member:turnBtn.dataset.member})
+   .then(function(){collabRenderSig='';return refreshCollab()})
+   .catch(function(err){toast(String(err&&err.message||err))});
+  return;
+ }
+ if(e.target.closest('#collabQuoteCancel')){collabClearQuote();if(collabEditingId===0)collabSetText(collabGetText());return}
+ if(e.target.closest('#collabStopAll')){
+  invokeAsst('collab_turn_action',{action:'stop_all'})
+   .then(function(){toast('已全部停止，工具调用已冻结');collabRenderSig='';return refreshCollab()})
+   .catch(function(err){toast(String(err&&err.message||err))});
+  return;
+ }
  if(e.target.closest('#collabSend')){collabSend();return}
  if(e.target.closest('#collabMic')){collabToggleDictation();return}
  if(e.target.closest('#collabPlus')){
@@ -6136,13 +6357,56 @@ document.addEventListener('click',function(e){
 document.addEventListener('change',function(e){
  if(e.target.id==='collabFileInput'){var files=e.target.files;e.target.value='';collabAddFiles(files,false)}
  else if(e.target.id==='collabFolderInput'){var ffiles=e.target.files;e.target.value='';collabAddFiles(ffiles,true)}
+ else if(e.target.id==='collabRoute'||e.target.id==='collabSpecified'||e.target.id==='collabRelayLimit'){
+  $('#collabSpecified').hidden=$('#collabRoute').value!=='specified';
+  collabSaveSettings();
+ }
+ else if(e.target.id==='collabMode'){collabUpdateRecipient()}
 });
 document.addEventListener('input',function(e){
  if(e.target.id!=='collabInput')return;
- var ta=e.target;
- ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,180)+'px';
- collabSyncSendBtn();
- collabCheckAt();
+ collabSyncSendBtn();collabCheckAt();collabUpdateRecipient();
+});
+/* 复制带 @标签的消息：纯文本带 @名称，HTML 带标签节点，粘贴自动还原 */
+document.addEventListener('copy',function(e){
+ if(!e.target.closest||!e.target.closest('#collabInput'))return;
+ var sel=window.getSelection();
+ if(!sel.rangeCount||sel.isCollapsed)return;
+ var frag=sel.getRangeAt(0).cloneContents();
+ var holder=document.createElement('div');holder.appendChild(frag);
+ if(!holder.querySelector('[data-mention]'))return;
+ e.preventDefault();
+ e.clipboardData.setData('text/plain',collabSerializeNode(holder).trim());
+ e.clipboardData.setData('text/html',holder.innerHTML);
+});
+document.addEventListener('paste',function(e){
+ if(!e.target.closest||!e.target.closest('#collabInput'))return;
+ e.preventDefault();
+ var html=e.clipboardData.getData('text/html');
+ var text=e.clipboardData.getData('text/plain');
+ if(html&&html.indexOf('data-mention')>=0){
+  var holder=document.createElement('div');holder.innerHTML=html;
+  /* 只保留文本与 @标签节点，其余标记剥掉防注入 */
+  (function clean(node){
+   Array.prototype.slice.call(node.childNodes).forEach(function(c){
+    if(c.nodeType===1&&!(c.dataset&&c.dataset.mention)){clean(c);c.replaceWith.apply(c,Array.prototype.slice.call(c.childNodes));}
+   });
+  })(holder);
+  var range=collabCaretRange();
+  if(range){range.deleteContents();var frag=document.createDocumentFragment();
+   Array.prototype.slice.call(holder.childNodes).forEach(function(c){frag.appendChild(c)});
+   range.insertNode(frag);range.collapse(false);
+   var sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);}
+ }else if(text){
+  var before=collabGetText();
+  var range2=collabCaretRange();
+  if(range2&&!range2.collapsed)range2.deleteContents();
+  document.execCommand('insertText',false,text);
+  /* 把粘贴进来的 @名称 还原成标签 */
+  var after=collabGetText();
+  if(after!==before)collabSetText(after);
+ }
+ collabSyncSendBtn();collabUpdateRecipient();
 });
 document.addEventListener('keydown',function(e){
  if(e.target.id!=='collabInput')return;
@@ -6157,6 +6421,25 @@ document.addEventListener('keydown',function(e){
    e.preventDefault();collabPickAt(collabAtState.items[collabAtState.sel]);return;
   }
   if(e.key==='Escape'){e.preventDefault();collabCloseAt();return}
+ }
+ /* @标签整块删除：退格先选中标签，再按一次才删；Delete 同理 */
+ if((e.key==='Backspace'||e.key==='Delete')&&!e.isComposing){
+  var range=collabCaretRange();
+  if(range&&range.collapsed){
+   var node=range.startContainer,offset=range.startOffset,tag=null;
+   if(node.nodeType===3){
+    if(e.key==='Backspace'&&offset===0)tag=node.previousSibling;
+    if(e.key==='Delete'&&offset===node.textContent.length)tag=node.nextSibling;
+   }else if(node.id==='collabInput'){
+    tag=e.key==='Backspace'?node.childNodes[offset-1]:node.childNodes[offset];
+   }
+   if(tag&&tag.nodeType===1&&tag.dataset&&tag.dataset.mention){
+    e.preventDefault();
+    var sel=window.getSelection(),r=document.createRange();
+    r.selectNode(tag);sel.removeAllRanges();sel.addRange(r);
+    return;
+   }
+  }
  }
  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();collabSend()}
 });
@@ -6587,8 +6870,8 @@ function smBrowserHtml(){
  }).join('');
  return '<div class="wb-pers browser-page">'+
   '<div class="wb-card">'+
-  wbRowHtml('浏览器插件 <span class="wb-beta">即将推出</span>',
-   '安装后即可操作内置浏览器；操作 Chrome、Edge 等外部浏览器需再装对应扩展程序。Go 版内置浏览器与扩展桥正在迁移，当前还不能使用。',
+  wbRowHtml('内置浏览器 Space <span class="wb-beta">Beta</span>',
+   '点右上角面板按钮（Ctrl+Shift+B）新建 Space，网页在独立窗口真打开，共享研伴浏览器登录态；智能体按页面 Snapshot 的 @N 定位点击输入，不靠截图，你可随时接管或停止。操作你日常 Chrome/Edge 需另装扩展桥（即将推出）。',
    '<button class="wb-icon-btn" data-browser-menu aria-label="浏览器插件更多操作" title="更多操作">'+
    icon('<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',20)+'</button>'+
    '<button class="wb-icon-btn" data-browser-chat aria-label="在对话中使用浏览器" title="在对话中使用">'+
@@ -6604,12 +6887,12 @@ function smBrowserHtml(){
 function initBrowserUI(root){
  if(window.__task7){window.__task7.initBrowser(root);return;}
  /* Go 版兜底页：菜单/对话/帮助按钮如实提示未迁移，不走假流程。 */
- var note='内置浏览器与扩展桥即将推出，Go 版正在迁移，当前还不能使用';
+ var note='内置浏览器在右上角面板（Ctrl+Shift+B）；外部浏览器扩展桥即将推出';
  root.querySelectorAll('[data-browser-menu],[data-browser-chat]').forEach(function(btn){
   btn.onclick=function(){toast(note)};
  });
  var help=root.querySelector('[data-ext-help]');
- if(help)help.onclick=function(){toast('扩展桥即将推出，当前还不能安装扩展；迁移完成后这里会显示安装引导')};
+ if(help)help.onclick=function(){toast('扩展桥即将推出；内置浏览器 Space 现在就能用，点右上角面板按钮')};
 }
 function smDevicesHtml(){
  if(window.__task7)return window.__task7.devicesHtml();
@@ -6620,9 +6903,9 @@ function smDevicesHtml(){
     不假装已连接/已同步；打开指引是真实可用的说明，照旧显示。 */
  return '<div class="wb-pers devices-page">'+
   '<div class="wb-card">'+
-  wbRowHtml('微信小程序「研伴AI助手」 <span class="wb-beta">即将推出</span>',
-   '手机功能用微信小程序实现：微信扫码打开小程序，登录与桌面相同的研伴账号，即可同步查看项目、对话、产物，并从手机派任务给这台电脑执行。Go 版设备连接正在迁移，当前还不能在这里显示小程序码。',
-   '<button class="wb-btn-outline btn btn-secondary" disabled title="设备连接即将推出">显示小程序码</button>')+
+  wbRowHtml('微信小程序「研伴AI助手」',
+   '手机功能用微信小程序实现：点右侧按钮出登录二维码，用微信扫码进入小程序确认，即可登录与桌面相同的研伴账号，同步查看项目、对话、产物，并从手机派任务给这台电脑执行。',
+   '<button class="wb-btn-outline btn btn-secondary" id="devicesLoginBtn">微信扫码登录</button>')+
   wbRowHtml('打开指引','也可以在微信里搜索「研伴AI助手」打开小程序；登录同一账号后自动同步，无需再配对。','')+
   '</div>'+
   '<div class="wb-card"><div class="wb-cap">连接状态 <span class="wb-beta">即将推出</span></div>'+
@@ -7619,9 +7902,10 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 <script>document.addEventListener('click',e=>{const t=e.target.closest('button,a,[role="button"]');if(t&&t.textContent.trim()==='知识库'&&window.YanbanKnowledgeGo)setTimeout(()=>window.YanbanKnowledgeGo.show(),50);});</script>
 <script src="task11-bridge.js?v=20261221t23b"></script>
 <script src="task12-bridge.js?v=20261219c"></script>
-<script src="browser-panel.js?v=20261221t19"></script>
+<script src="browser-panel.js?v=20261226ego"></script>
  <script src="task15-bridge.js?v=20261219a"></script>
  <script src="update.js"></script>
+ <script src="tray.js"></script>
  <script src="task16-bridge.js?v=20261221t19"></script>
  <script src="task17-bridge.js?v=20261220t17c"></script>
 <script src="task18-bridge.js?v=20261221t18h"></script>
@@ -7631,6 +7915,10 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 <script src="task23-bridge.js?v=20261221t23b"></script>
 <script src="pairing.js"></script>
 <script src="wails-room-bridge.js"></script>
+<script src="voice-bridge.js"></script>
+<script src="wails-guide.js"></script>
 <script src="guide-settings.js"></script>
+<link rel="stylesheet" href="connectors.css">
+<script src="connectors.js"></script>
 </body>
 </html>

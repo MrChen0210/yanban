@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 )
@@ -26,7 +25,7 @@ func (c *miniQRClient) listTasks(ctx context.Context, token string) (miniTaskLis
 	if token == "" || len(token) > 4096 {
 		return data, errors.New("invalid session")
 	}
-	err := c.call(ctx, map[string]string{"action": "mtask_list", "access_token": token, "limit": "25"}, &data)
+	err := c.call(ctx, map[string]any{"action": "mtask_list", "access_token": token, "limit": 25}, &data)
 	if err != nil {
 		return miniTaskList{}, err
 	}
@@ -54,11 +53,11 @@ func (d *miniQRDesktop) taskListMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		service, ok := d.svc.(miniTaskReader)
-		var session struct {
-			Access string `json:"access_token"`
-		}
 		d.mu.Lock()
-		valid := d.view().State == "confirmed" && json.Unmarshal(d.session, &session) == nil && session.Access != ""
+		d.ensureFresh(r.Context())
+		rec, valid := d.saved()
+		session := struct{ Access string }{rec.Access}
+		valid = valid && d.view().State == "confirmed" && session.Access != ""
 		d.mu.Unlock()
 		if !ok || !valid {
 			http.Error(w, "login required", 401)

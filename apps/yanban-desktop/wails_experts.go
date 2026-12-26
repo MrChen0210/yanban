@@ -62,9 +62,10 @@ type expertState struct {
 }
 
 type expertStore struct {
-	path string // experts-state.json
-	mu   sync.Mutex
-	now  func() time.Time
+	prefs *preferences // ECC 常驻规则开关来源；nil = 全部默认开启
+	path  string       // experts-state.json
+	mu    sync.Mutex
+	now   func() time.Time
 }
 
 type expertRequest struct {
@@ -433,7 +434,7 @@ func (s *expertStore) middleware(next http.Handler) http.Handler {
 				emit(map[string]any{"status": "ready_for_task", "task": map[string]any{
 					"kind": "team", "team_id": team.ID, "team_name": team.Name,
 					"members": members, "input": input,
-					"expected_deliverables": team.Deliverables, "prompt": prompt.String()}})
+					"expected_deliverables": team.Deliverables, "prompt": eccPromptPrefix(s.prefs) + prompt.String()}})
 				return
 			}
 			def, ok := expertByID(q.ID)
@@ -451,7 +452,7 @@ func (s *expertStore) middleware(next http.Handler) http.Handler {
 			emit(map[string]any{"status": "ready_for_task", "task": map[string]any{
 				"kind": "expert", "expert_id": def.ID, "expert_name": def.Name,
 				"department": def.Department, "persona": def.Persona, "input": input,
-				"expected_deliverables": def.Deliverables, "prompt": prompt}})
+				"expected_deliverables": def.Deliverables, "prompt": eccPromptPrefix(s.prefs) + prompt}})
 		default:
 			http.Error(w, fmt.Sprintf("unknown action %q", q.Action), 400)
 		}

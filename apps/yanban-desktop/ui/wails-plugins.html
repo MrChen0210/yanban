@@ -31,10 +31,10 @@
 </section>
 </section>
 <section id="panel-skills" role="tabpanel" aria-labelledby="plug-skills" tabindex="0" class="yb-plugin-empty" hidden>
-<h2>已安装技能</h2><p id="installedSkillStatus" role="status">正在读取…</p><ul id="installedSkillList"></ul><h2>发现技能</h2><p>搜索时只有搜索词会发送给 skills.sh。目前只支持公开仓库的纯文本技能，带脚本的技能不能安装。</p> <form id="skillSearch" class="yb-skill-search" role="search" aria-label="在线技能目录"> <label for="skillQuery">技能关键词</label> <div><input id="skillQuery" name="q" type="search" placeholder="例如：论文、数据分析" maxlength="100" required><button type="submit">搜索</button></div> </form> <p id="skillStatus" role="status"></p><ul id="skillResults" class="yb-skill-results"></ul>
+<h2>内置技能</h2><ul><li><strong>REA 逆向调查（reverse-engineer-anything）</strong><div>学逆向用：中文版工作流，来源 morluto/rea（MIT）。只分析自有或已授权软件；配合连接器页「REA 逆向分析（MCP）」检测工具、验证连接。</div><button type="button" id="reaSkillInstall">安装内置技能</button> <span id="reaSkillStatus" role="status"></span></li></ul><h2>已安装技能</h2><p id="installedSkillStatus" role="status">正在读取…</p><ul id="installedSkillList"></ul><h2>发现技能</h2><p>搜索时只有搜索词会发送给 skills.sh。目前只支持公开仓库的纯文本技能，带脚本的技能不能安装。</p> <form id="skillSearch" class="yb-skill-search" role="search" aria-label="在线技能目录"> <label for="skillQuery">技能关键词</label> <div><input id="skillQuery" name="q" type="search" placeholder="例如：论文、数据分析" maxlength="100" required><button type="submit">搜索</button></div> </form> <p id="skillStatus" role="status"></p><ul id="skillResults" class="yb-skill-results"></ul>
 </section>
 <section id="panel-links" role="tabpanel" aria-labelledby="plug-links" tabindex="0" hidden>
-<p>点「配置」填写连接信息，能授权的点「去授权」直达授权页。密钥只保存已设置状态，不回显明文。</p>
+<p>点连接器直接进配置，能授权的点「去授权」直达授权页。标「即将推出」的尚未真接通：可先保存非密钥配置，暂不收集密钥、不能启用。</p>
 <p id="connectorStatus" role="status"></p>
 <ul id="connectorList"></ul>
 </section>

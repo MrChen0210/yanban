@@ -14,12 +14,27 @@ import (
 type settings struct {
 	Appearance string `json:"appearance"`
 	FontScale  int    `json:"font_scale"`
+	// ECC 内置常驻规则开关（见 wails_ecc_rules.go）。指针区分
+	// 「旧存档/旧客户端没带这个字段」（nil = 默认开启）与用户显式关闭。
+	ECCSecurity *bool `json:"ecc_security_review"`
+	ECCLearning *bool `json:"ecc_continuous_learning"`
+	ECCResearch *bool `json:"ecc_research_first"`
 }
 type preferences struct {
 	path string
 	mu   sync.Mutex
 }
 
+// normalizeECC 把缺失的 ECC 开关补成默认开启，GET 永远返回明确的
+// true/false，设置页不用猜默认态。
+func normalizeECC(v *settings) {
+	for _, field := range []**bool{&v.ECCSecurity, &v.ECCLearning, &v.ECCResearch} {
+		if *field == nil {
+			on := true
+			*field = &on
+		}
+	}
+}
 func valid(v settings) bool {
 	return (v.Appearance == "light" || v.Appearance == "dark" || v.Appearance == "system") && v.FontScale >= 1 && v.FontScale <= 6
 }
@@ -27,7 +42,9 @@ func (p *preferences) read() (settings, error) {
 	var v settings
 	data, e := os.ReadFile(p.path)
 	if errors.Is(e, os.ErrNotExist) {
-		return settings{"system", 3}, nil
+		v = settings{Appearance: "system", FontScale: 3}
+		normalizeECC(&v)
+		return v, nil
 	}
 	if e != nil {
 		return v, e
@@ -35,6 +52,7 @@ func (p *preferences) read() (settings, error) {
 	if e = json.Unmarshal(data, &v); e != nil || !valid(v) {
 		return v, errors.New("invalid settings data")
 	}
+	normalizeECC(&v)
 	return v, nil
 }
 func (p *preferences) write(v settings) error {
@@ -85,8 +103,21 @@ func (p *preferences) middleware(next http.Handler) http.Handler {
 				http.Error(w, "invalid settings", 400)
 				return
 			}
-			if _, e = p.read(); e == nil {
+			// 旧客户端（外观页/字号滑杆）PUT 只带 appearance/font_scale：
+			// 没带的 ECC 开关保留存档原值，不许被一次改字号冲回默认开启。
+			if old, readErr := p.read(); readErr == nil {
+				if v.ECCSecurity == nil {
+					v.ECCSecurity = old.ECCSecurity
+				}
+				if v.ECCLearning == nil {
+					v.ECCLearning = old.ECCLearning
+				}
+				if v.ECCResearch == nil {
+					v.ECCResearch = old.ECCResearch
+				}
 				e = p.write(v)
+			} else {
+				e = readErr
 			}
 		default:
 			w.Header().Set("Allow", "GET, PUT")

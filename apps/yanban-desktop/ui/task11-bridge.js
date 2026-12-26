@@ -104,8 +104,8 @@
     .t11-switch.on::after{transform:translateX(10px)}
     .t11-conn-grid{display:grid;grid-template-columns:1fr 1fr;column-gap:44px;margin-top:16px}
     .t11-conn-item{display:flex;gap:13px;align-items:flex-start;padding:15px 6px;border-bottom:1px solid var(--seg);min-height:74px}
-    .t11-conn-icon{width:46px;height:48px;flex:0 0 46px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:#fff;display:inline-flex;align-items:center;justify-content:center}
-    .t11-conn-icon svg{display:block;width:46px;height:46px;flex:0 0 46px}
+    .t11-conn-icon{width:32px;height:32px;flex:0 0 32px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:#fff;display:inline-flex;align-items:center;justify-content:center}
+    .t11-conn-icon svg{display:block;width:32px;height:32px;flex:0 0 32px}
     .t11-conn-main{flex:1;min-width:0}
     .t11-conn-name{font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:7px}
     .t11-conn-desc{font-size:12.5px;color:var(--sub);line-height:1.5;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -752,7 +752,7 @@
       const suites = [
         { name: 'Superpowers 工作流套件', description: 'brainstorming → writing-plans → TDD → subagent 执行 → 审查 → 验证', ids: view.skills.filter((s) => s.id.startsWith('superpowers-')).map((s) => s.id) },
         { name: 'Ponytail 克制套件', description: '先复用/标准库/原生，最小实现，review/audit 命令', ids: view.skills.filter((s) => s.id.startsWith('ponytail')).map((s) => s.id) },
-        { name: 'ECC 精选套件', description: 'AgentShield 安全审查、持续学习 instinct、E2E 与智能体评估', ids: view.skills.filter((s) => s.id.startsWith('ecc-')).map((s) => s.id) },
+        { name: 'ECC 内置规则', description: '安全审查、持续学习 instinct、研究优先已内置常驻自动生效，不用召唤；开关在设置 → 智能体', ids: view.skills.filter((s) => s.id.startsWith('ecc-')).map((s) => s.id) },
         { name: '科研制图套件', description: '水文地球化学 PHREEQC、Origin、ArcGIS Pro、CAD', ids: view.skills.filter((s) => ['phreeqc', 'origin-scientific-plot', 'arcgis-pro', 'cad-drafting'].includes(s.id)).map((s) => s.id) }
       ];
       return header + `<div class="t11-grid2">${suites.map((suite) => {
@@ -1301,7 +1301,7 @@
     body.innerHTML = `
       <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>您的插件</h2></div>${yours.length ? `<div class="t11-grid2">${filteredByQuery(yours, query).map(pluginRow).join('')}</div>` : '<div class="t11-empty">还没有安装插件。点击右上「添加」上传插件。</div>'}</div>
       <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>最常用</h2></div><div class="t11-muted">没有真实使用量来源时不编造：这里显示已安装插件的真实安装时间与技能数量。</div><div class="t11-grid2">${yours.length ? yours.slice(0, 4).map(pluginRow).join('') : '<div class="t11-empty">暂无</div>'}</div></div>
-      <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>热门工作流</h2></div><div class="t11-grid2">${suites.length ? suites.map((suite) => `<div class="t11-skill-row"><span class="t11-skill-icon">${ICON.wand}</span><div class="t11-skill-main"><div class="t11-skill-name">${esc(suite.name)} 工作流</div><div class="t11-skill-desc">内置技能包，真实可启停；Superpowers 管流程、Ponytail 管克制、ECC 管审查安全。</div><div class="t11-skill-meta">${suite.count} 个内置技能</div></div></div>`).join('') : '<div class="t11-empty">暂无</div>'}</div></div>
+      <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>热门工作流</h2></div><div class="t11-grid2">${suites.length ? suites.map((suite) => `<div class="t11-skill-row"><span class="t11-skill-icon">${ICON.wand}</span><div class="t11-skill-main"><div class="t11-skill-name">${esc(suite.name)} 工作流</div><div class="t11-skill-desc">内置技能包，真实可启停；Superpowers 管流程、Ponytail 管克制，ECC 安全审查/持续学习/研究优先已内置常驻自动生效（设置 → 智能体可关）。</div><div class="t11-skill-meta">${suite.count} 个内置技能</div></div></div>`).join('') : '<div class="t11-empty">暂无</div>'}</div></div>
       <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>热度上升</h2></div><div class="t11-muted">没有真实热度接口，不使用假数据；可在「技能市场」按 skills.sh 真实安装量排序查看。</div></div>
       <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>最新添加</h2>${latest.length ? '<button class="t11-show-all" id="t11PluginShowAll">显示全部 →</button>' : ''}</div><div class="t11-grid2">${latest.length ? latest.map(pluginRow).join('') : '<div class="t11-empty">暂无</div>'}</div></div>
       <div class="t11-plug-section"><div class="t11-plug-sec-head"><h2>类别</h2></div><div class="t11-cats">${[['专家', 'expert'], ['技能', 'skill'], ['连接器', 'connector'], ['技能市场', 'market']].map(([label, tab]) => `<button class="t11-cat" data-t11-plugin-cat="${tab}">${ICON.plus}<span>${label}</span></button>`).join('')}</div></div>`;

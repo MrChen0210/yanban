@@ -21,6 +21,18 @@ func (f *chatAttachmentFixture) reply(_ context.Context, history []chatMessage) 
 	f.got = history
 	return "OK", nil
 }
+
+// gotContains 在发给模型的消息里找含目标文本的一条（首条可能是
+// ECC 常驻规则 system 消息，不能写死下标）。
+func gotContains(messages []chatMessage, want string) bool {
+	for _, m := range messages {
+		if strings.Contains(m.Content, want) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestChatAttachmentFailureCannotSendTextOnly(t *testing.T) {
 	s := newChatStore(filepath.Join(t.TempDir(), "chat.json"))
 	f := &chatAttachmentFixture{}
@@ -47,7 +59,7 @@ func TestChatAttachmentFailureCannotSendTextOnly(t *testing.T) {
 		t.Fatalf("failed attachment led to send: %d %d", v.Code, f.attempts)
 	}
 	q.Attachments = []chatAttachment{{"notes.txt", "unique local text"}}
-	if v := request(q); v.Code != 200 || f.attempts != 1 || !strings.Contains(f.got[0].Content, "unique local text") {
+	if v := request(q); v.Code != 200 || f.attempts != 1 || !gotContains(f.got, "unique local text") {
 		t.Fatalf("valid file not bound: %d", v.Code)
 	}
 	all, e := s.read()
@@ -56,7 +68,7 @@ func TestChatAttachmentFailureCannotSendTextOnly(t *testing.T) {
 	}
 	q.Attachments = nil
 	q.Text = "Follow up"
-	if v := request(q); v.Code != 200 || !strings.Contains(f.got[0].Content, "unique local text") {
+	if v := request(q); v.Code != 200 || !gotContains(f.got, "unique local text") {
 		t.Fatal("follow-up lost attachment")
 	}
 	q.Attachments = []chatAttachment{{"notes.txt", "\x00"}}

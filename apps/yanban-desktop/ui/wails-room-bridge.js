@@ -3,6 +3,10 @@
 // The reference UI talks to the old Tauri backend through invokeAsst(cmd).
 // In the Wails build there is no __TAURI__, so every assistant command used
 // to throw and the 助理协作 page / pairing settings were dead ends. This
+// Collaboration scheduling mechanisms (@ tags, default-to-last-speaker,
+// relay cap, [PASS], reply routing, stop/resume) are adapted from
+// Lenka0605/ClawChat under PolyForm Noncommercial License 1.0.0
+// (https://github.com/Lenka0605/ClawChat); see THIRD_PARTY_NOTICES.md.
 // bridge implements those commands against the real Go endpoints
 // (/migration/room-pair, /migration/collaboration, /migration/room-task,
 // /migration/cli). Commands that are not migrated yet reject with an
@@ -27,7 +31,10 @@
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body || {}), cache: 'no-store',
     });
-    if (!reply.ok) throw new Error('操作未确认（HTTP ' + reply.status + '），请检查连接后重试');
+    if (!reply.ok) {
+      const detail = (await reply.text().catch(() => '')).trim();
+      throw new Error(detail || ('操作未确认（HTTP ' + reply.status + '），请检查连接后重试'));
+    }
     return reply.json();
   }
   const pair = (body) => post('/migration/room-pair', body);
@@ -45,6 +52,19 @@
       to: m.to === 'Owner' ? '主人' : (m.to || ''),
       ts_ms: m.ts_ms,
       text: m.text,
+      recipients: m.recipients || [],
+      pending: m.pending || [],
+      mentions: m.mentions || [],
+      mode: m.mode || '',
+      reply_to: m.reply_to || 0,
+      ref_seq: m.ref_seq || 0,
+      kind: m.kind || '',
+      edited: !!m.edited,
+      merged_into: m.merged_into || 0,
+      relay_round: m.relay_round || 0,
+      process: m.process || null,
+      quote_from: m.quote_from || '',
+      quote_text: m.quote_text || '',
     })).reverse(); // UI expects newest first
     const stateMap = { queued: 'waiting', editing: 'running', review: 'review', changes_requested: 'running', approved: 'done', cancelled: 'failed' };
     const tasks = (data.tasks || []).map((t) => ({
@@ -55,7 +75,7 @@
       wait_reason: t.State === 'queued' ? '等待负责修改的助理领取' : '',
       resources: t.Files || [],
     }));
-    return { members, bound, messages, tasks, sharedMemory: data.shared_memory || [], stopped: !!data.stopped };
+    return { members, bound, messages, tasks, sharedMemory: data.shared_memory || [], stopped: !!data.stopped, collab: data.collab || null };
   }
 
   function assistantList(view) {
@@ -104,6 +124,7 @@
         events: [],
         shared_memory: view.sharedMemory,
         messages: view.messages,
+        collab: view.collab,
       },
     };
   }
@@ -143,12 +164,33 @@
   const commands = {
     async collaboration_state() {
       const view = await overview();
-      return { members: view.bound.map((m) => m.name), messages: view.messages };
+      return { members: view.bound.map((m) => m.name), messages: view.messages, collab: view.collab, stopped: view.stopped };
     },
     async collab_room_send(args) {
       return post('/migration/collaboration', {
         action: 'send', operation: operationID(),
         text: String((args && args.text) || ''), to: (args && args.to) || '',
+        mentions: (args && args.mentions) || [],
+        mention_all: !!(args && args.mention_all),
+        mode: (args && args.mode) || '',
+        reply_to: (args && args.reply_to) || 0,
+      });
+    },
+    async collab_edit(args) {
+      return post('/migration/collaboration', {
+        action: 'edit', seq: (args && args.seq) || 0,
+        text: String((args && args.text) || ''),
+        mentions: (args && args.mentions) || [],
+        mention_all: !!(args && args.mention_all),
+      });
+    },
+    async collab_set_settings(args) {
+      return post('/migration/collaboration', { action: 'set_settings', settings: (args && args.settings) || {} });
+    },
+    async collab_turn_action(args) {
+      // stop / stop_all / resume / resume_all / continue / retry
+      return post('/migration/collaboration', {
+        action: String((args && args.action) || ''), member: (args && args.member) || '',
       });
     },
     async assistant_list() {
@@ -230,9 +272,13 @@
     async attachment_add() {
       throw new Error('协作附件尚未迁移到 Go 版，请把内容粘贴到消息里发送');
     },
-    async voice_status() { return { recognition_available: false }; },
-    async voice_stt_start() { throw new Error('协作听写尚未迁移到 Go 版，请打字发送'); },
-    async voice_stt_stop() { return { ok: true }; },
+    // 语音已迁移：走 /migration/voice 系统语音引擎（voice-bridge.js 驱动界面）。
+    async voice_status() {
+      const data = await post('/migration/voice', { action: 'call-status' });
+      return data.call || { recognition_available: false };
+    },
+    async voice_stt_start() { const d = await post('/migration/voice', { action: 'stt-start' }); if (d && d.ok === false) throw new Error(d.error || '语音识别启动失败'); return d; },
+    async voice_stt_stop() { return post('/migration/voice', { action: 'stt-stop' }); },
     async cli_probe_all() {
       const reply = await fetch('/migration/cli', { cache: 'no-store' });
       if (!reply.ok) throw new Error('CLI 检测失败');

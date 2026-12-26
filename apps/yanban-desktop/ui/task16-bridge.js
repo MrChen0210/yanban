@@ -29,7 +29,7 @@
     '关于': 'About', '获取帮助': 'Help', '设置（占位）': 'Settings', '设置菜单': 'Settings menu',
     '常规': 'General', '权限': 'Permissions', '通知': 'Notifications',
     '语言': 'Language', '界面主题': 'Appearance theme', '选择应用程序的显示主题。': 'Choose how Yanban looks.',
-    '字体大小': 'Font size', '第 5、6 档仅适用于对话区域。': 'Levels 5 and 6 only enlarge the conversation area.',
+    '字体大小': 'Font size', '调整侧栏、设置与对话等整个界面的字体大小。': 'Adjusts text size across the whole interface — sidebar, settings and conversations.',
     '链接打开方式': 'Link opening', '设置研伴对话中链接的默认打开策略。': 'Choose how links in conversations open.',
     '将研伴设为文件默认打开方式': 'Set Yanban as the default app for files',
     '已设置 1 类': '1 file type', '全部文件类型': 'All file types', '未设置': 'Not set',
@@ -74,7 +74,7 @@
     '任务运行完成时播放的提示音。': 'Sound played when a task finishes.',
     '定时任务的产物生成后，将会通过系统弹窗提醒你。': 'Show a Windows notification when a scheduled task produces output.',
     '设置研伴对话中链接的默认打开策略。': 'Choose how links in conversations open.',
-    '第 5、6 档仅适用于对话区域。': 'Levels 5 and 6 only enlarge the conversation area.',
+    '调整侧栏、设置与对话等整个界面的字体大小。': 'Adjusts text size across the whole interface — sidebar, settings and conversations.',
     '选择应用程序的显示主题。': 'Choose how Yanban looks.',
     '每次启动新任务时，为你推荐适合完成任务的专家与技能。': 'Suggest experts and skills that fit each new task.',
     '前往系统设置': 'Open system settings',
@@ -273,13 +273,13 @@
   function applyVisuals() {
     const p = prefs();
     if (!p) return;
-    const step = Math.max(1, Math.min(6, Number(p.font_scale) || 2));
-    const uiScale = [0.94, 1, 1.035, 1.07][Math.min(step, 4) - 1];
+    // 六档全部全局生效（与 task6 同一张表，第 3 档为 1）：根元素 zoom
+    // 同比缩放侧栏、设置与对话，对话不再单独放大。
+    const step = Math.max(1, Math.min(6, Number(p.font_scale) || 3));
+    const uiScale = [0.87,0.94,1,1.07,1.16,1.29][step - 1];
     document.documentElement.dataset.fontStep = String(step);
     document.documentElement.style.setProperty('--font-scale', String(uiScale));
-    document.body.style.zoom = String(uiScale);
-    const chatScale = step === 5 ? 1.15 : step === 6 ? 1.21 : uiScale;
-    document.documentElement.style.setProperty('--yanban-chat-scale', String(chatScale));
+    document.documentElement.style.zoom = String(uiScale);
     const accent = ACCENTS[p.accent] || ACCENTS.dai;
     document.documentElement.style.setProperty('--accent', accent);
     document.documentElement.style.setProperty('--run-accent', accent);
@@ -657,8 +657,6 @@ function refreshAll() {
     .task16-rec-main{display:flex;flex-direction:column;align-items:flex-start;line-height:1.2}
     .task16-rec-name{font-size:13px}
     .task16-rec-sub{font-size:11px;color:var(--sub)}
-    html[data-font-step="5"] .msg-user,html[data-font-step="5"] .msg-asst{font-size:17px!important}
-    html[data-font-step="6"] .msg-user,html[data-font-step="6"] .msg-asst{font-size:18px!important}
     .task-badge[data-lock-paused="1"]{color:var(--sub);border-color:var(--border)}
   `;
   document.head.appendChild(style);

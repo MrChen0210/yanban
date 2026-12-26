@@ -13,14 +13,43 @@ import (
 	"unicode/utf8"
 )
 
+// roomProcess is the structured work trace an assistant may attach to a
+// reply (or send on its own while working): commands run, files changed
+// and a short thinking summary. The UI renders it collapsed under the
+// bubble; it is data supplied by the assistant, never scraped from text.
+type roomProcess struct {
+	Commands []string `json:"commands,omitempty"`
+	Files    []string `json:"files,omitempty"`
+	Summary  string   `json:"summary,omitempty"`
+}
+
+// roomMessage is one entry in the collaboration room. To is the legacy
+// private/directed channel (only sender, recipient and owner can see it).
+// Recipients is the group wake list: the message is visible to the whole
+// room, but only listed members are woken to act on it. Pending holds the
+// not-yet-woken tail of a sequential dispatch. Kind is "" for chat, or
+// pass/process/system/wake/edit/stop for structured events. All fields
+// beyond the original six are additive so old history files load as-is.
 type roomMessage struct {
-	Seq       uint64    `json:"seq"`
-	Sender    string    `json:"sender"`
-	Name      string    `json:"name"`
-	To        string    `json:"to,omitempty"`
-	Text      string    `json:"text"`
-	Created   time.Time `json:"created"`
-	Operation string    `json:"-"`
+	Seq        uint64       `json:"seq"`
+	Sender     string       `json:"sender"`
+	Name       string       `json:"name"`
+	To         string       `json:"to,omitempty"`
+	Text       string       `json:"text"`
+	Created    time.Time    `json:"created"`
+	Operation  string       `json:"-"`
+	Recipients []string     `json:"recipients,omitempty"`
+	Pending    []string     `json:"pending,omitempty"`
+	Mentions   []string     `json:"mentions,omitempty"`
+	Mode       string       `json:"mode,omitempty"`
+	ReplyTo    uint64       `json:"reply_to,omitempty"`
+	RefSeq     uint64       `json:"ref_seq,omitempty"`
+	Kind       string       `json:"kind,omitempty"`
+	Hidden     bool         `json:"hidden,omitempty"`
+	Edited     bool         `json:"edited,omitempty"`
+	MergedInto uint64       `json:"merged_into,omitempty"`
+	RelayRound int          `json:"relay_round,omitempty"`
+	Process    *roomProcess `json:"process,omitempty"`
 }
 type roomStoredMessage struct {
 	Message   roomMessage
@@ -33,6 +62,14 @@ type roomMessages struct {
 	// Only the verified pairing registry may supply assistant IDs and labels.
 	member    func(string) (string, bool)
 	memberIDs func() []string
+	// gate is the owner's stop/pause switch; single-stop and stop-all in
+	// the collaboration window drive it so a stopped member's tool calls
+	// (including commands it would run through the room) are frozen.
+	gate *roomGate
+	// now and boot are seams for tests: boot identifies this process run
+	// so turns left working by a previous run read as interrupted.
+	now  func() time.Time
+	boot string
 }
 
 func (r *roomMessages) identity(actor roomActor) (string, bool) {
@@ -101,39 +138,13 @@ func (r *roomMessages) save(all []roomStoredMessage) error {
 	}
 	return os.Rename(f.Name(), r.path)
 }
+
+// send is the legacy directed/broadcast path, kept for existing callers:
+// owner with no recipient broadcasts to (wakes) everyone, an assistant
+// with a recipient posts privately, without one posts to the group.
+// New collaboration-window sends go through sendRich.
 func (r *roomMessages) send(actor roomActor, operation, to, body string) (roomMessage, error) {
-	name, ok := r.identity(actor)
-	body = strings.TrimSpace(body)
-	if !ok || !roomID.MatchString(operation) || body == "" || len(body) > 100000 || !utf8.ValidString(body) {
-		return roomMessage{}, errors.New("invalid message or sender")
-	}
-	if to != "" && to != r.owner {
-		if _, yes := r.identity(roomActor{ID: to}); !yes {
-			return roomMessage{}, errors.New("unknown room recipient")
-		}
-	}
-	if to == actor.ID {
-		return roomMessage{}, errors.New("cannot address yourself")
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	all, e := r.load()
-	if e != nil {
-		return roomMessage{}, e
-	}
-	for _, v := range all {
-		if v.Message.Sender == actor.ID && v.Operation == operation {
-			if v.Message.To != to || v.Message.Text != body {
-				return roomMessage{}, errors.New("message ID already used")
-			}
-			return v.Message, nil
-		}
-	}
-	m := roomMessage{Seq: uint64(len(all) + 1), Sender: actor.ID, Name: name, To: to, Text: body, Created: time.Now().UTC()}
-	if e = r.save(append(all, roomStoredMessage{m, operation})); e != nil {
-		return roomMessage{}, e
-	}
-	return m, nil
+	return r.sendRich(actor, roomSendInput{Operation: operation, To: to, Text: body, Legacy: true})
 }
 
 type roomPage struct {
@@ -158,7 +169,11 @@ func (r *roomMessages) page(actor roomActor, after uint64) (roomPage, error) {
 	out := roomPage{Messages: []roomMessage{}, Cursor: after}
 	for _, v := range all[after:] {
 		m := v.Message
-		visible := actor.Owner || m.To == "" || m.To == actor.ID || m.Sender == actor.ID
+		// Hidden [PASS] entries are visible only to their sender (the
+		// owner UI filters them out of the stream entirely); legacy
+		// private messages stay directional; everything else is group.
+		visible := m.Sender == actor.ID ||
+			(!m.Hidden && (actor.Owner || m.To == "" || m.To == actor.ID))
 		if visible {
 			if len(out.Messages) == 50 {
 				out.More = true
@@ -173,6 +188,8 @@ func (r *roomMessages) page(actor roomActor, after uint64) (roomPage, error) {
 
 // The owner endpoint is only mounted on the Wails private asset handler.
 // A remote transport must instead provide its own verified pairing identity.
+// Actions: list/send/edit/state/set_settings/stop/stop_all/resume/
+// resume_all/continue/retry. Scheduling rules live in wails_collab_p0.go.
 func (r *roomMessages) desktop(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		if q.URL.Path != "/migration/collaboration" {
@@ -185,11 +202,18 @@ func (r *roomMessages) desktop(next http.Handler) http.Handler {
 			return
 		}
 		var in struct {
-			Action    string
-			Operation string
-			Text      string
-			To        string
-			After     uint64
+			Action     string         `json:"action"`
+			Operation  string         `json:"operation"`
+			Text       string         `json:"text"`
+			To         string         `json:"to"`
+			After      uint64         `json:"after"`
+			Mentions   []string       `json:"mentions"`
+			MentionAll bool           `json:"mention_all"`
+			Mode       string         `json:"mode"`
+			ReplyTo    uint64         `json:"reply_to"`
+			Seq        uint64         `json:"seq"`
+			Member     string         `json:"member"`
+			Settings   collabSettings `json:"settings"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, q.Body, 262144))
 		dec.DisallowUnknownFields()
@@ -198,34 +222,77 @@ func (r *roomMessages) desktop(next http.Handler) http.Handler {
 			return
 		}
 		actor := roomActor{ID: r.owner, Owner: true}
+		fail := func(e error) {
+			// Scheduling errors are owner-facing Chinese already; surface
+			// them instead of a bare 409 so the UI can show the reason.
+			http.Error(w, e.Error(), 409)
+		}
 		switch in.Action {
 		case "list":
 			x, e := r.page(actor, in.After)
 			if e != nil {
-				http.Error(w, "could not read room", 409)
+				fail(e)
 				return
 			}
 			emitChat(w, x)
 		case "send":
-			to := ""
-			if name := strings.TrimSpace(in.To); name != "" {
-				// 主界面 @点名传助理名；只认已绑定成员，找不到就如实报错，
-				// 不悄悄改成群发。
-				if r.memberIDs != nil {
-					for _, id := range r.memberIDs() {
-						if label, ok := r.member(id); ok && strings.EqualFold(label, name) {
-							to = id
-						}
-					}
-				}
-				if to == "" {
-					http.Error(w, "unknown room recipient", 409)
-					return
-				}
+			mentions := in.Mentions
+			if name := strings.TrimSpace(in.To); name != "" && len(mentions) == 0 {
+				mentions = []string{name} // legacy @点名传助理名
 			}
-			x, e := r.send(actor, in.Operation, to, in.Text)
+			x, e := r.sendRich(actor, roomSendInput{
+				Operation: in.Operation, Text: in.Text, Mentions: mentions,
+				MentionAll: in.MentionAll, Mode: in.Mode, ReplyTo: in.ReplyTo,
+			})
 			if e != nil {
-				http.Error(w, "could not save message", 409)
+				fail(e)
+				return
+			}
+			emitChat(w, x)
+		case "edit":
+			x, e := r.editMessage(actor, in.Seq, in.Text, in.Mentions, in.MentionAll)
+			if e != nil {
+				fail(e)
+				return
+			}
+			emitChat(w, x)
+		case "state":
+			x, e := r.stateView()
+			if e != nil {
+				fail(e)
+				return
+			}
+			emitChat(w, x)
+		case "set_settings":
+			x, e := r.setSettings(actor, in.Settings)
+			if e != nil {
+				fail(e)
+				return
+			}
+			emitChat(w, x)
+		case "stop", "stop_all", "resume", "resume_all", "continue", "retry":
+			var e error
+			switch in.Action {
+			case "stop":
+				e = r.stopMember(actor, in.Member, false)
+			case "stop_all":
+				e = r.stopMember(actor, "", true)
+			case "resume":
+				e = r.resumeMember(actor, in.Member, false)
+			case "resume_all":
+				e = r.resumeMember(actor, "", true)
+			case "continue":
+				e = r.continueTurn(actor, in.Member, false)
+			case "retry":
+				e = r.continueTurn(actor, in.Member, true)
+			}
+			if e != nil {
+				fail(e)
+				return
+			}
+			x, e := r.stateView()
+			if e != nil {
+				fail(e)
 				return
 			}
 			emitChat(w, x)

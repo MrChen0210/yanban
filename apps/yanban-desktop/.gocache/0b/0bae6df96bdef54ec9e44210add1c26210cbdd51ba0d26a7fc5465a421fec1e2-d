@@ -1,0 +1,6 @@
+./install_log.go
+./installer.go
+./main.go
+./platform_windows.go
+./setup_embed.go
+./update_service.go

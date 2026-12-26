@@ -1,8 +1,16 @@
 package main
 
-// 连接器目录：内置连接器清单 + 启用开关 + 配置落盘（原子写），重启保持。
+// 连接器目录：内置连接器清单 + 配置落盘（原子写），重启保持。
+// 现状（2026-12-26 主人反馈「功能也没用」后核实）：GitHub/腾讯文档/
+// QQ 邮箱/CloudBase 四个连接器都没有真正接通数据调用（无工具执行、
+// 无 OAuth 回调换 token、密钥无安全存储），标 availability=coming_soon
+// （即将推出）：可以提前保存非密钥配置、可以真打开授权页，但不许启用、
+// 不收集密钥、不显示「已连接」。
+// 例外：REA 逆向分析（rea-reverse）已真接通——工具检测与 MCP stdio
+// 握手在 wails_rea.go 实测通过，标 available；启用前须先确认合法用途。
+// 某个连接器真接通时把 Availability 改为 available 并补真调用，再放开启用。
 // 安全边界：密钥字段只存「是否已设置 + 尾号掩码」，明文既不落盘也不回传；
-// 真调用连接器时密钥须另走系统安全存储（DPAPI/Secure Vault），本层只管目录与配置状态。
+// coming_soon 期间直接拒绝接收密钥明文，免得用户白填一份被丢弃的凭据。
 // 授权：能构造跳转 URL 的如实构造，缺配置（如 GitHub OAuth 缺 client_id）如实报错，不假装已授权。
 import (
 	"crypto/rand"
@@ -38,12 +46,18 @@ type connectorField struct {
 
 // connectorDef 内置连接器定义（目录数据，不落盘）。
 type connectorDef struct {
-	ID          string           `json:"id"`
-	Name        string           `json:"name"`
-	Description string           `json:"description"`
-	AuthType    string           `json:"auth_type"` // oauth|token|none
-	Fields      []connectorField `json:"fields"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	AuthType    string `json:"auth_type"` // oauth|token|none
+	// Availability: available=已真接通可启用；coming_soon=即将推出，
+	// 前端必须明标、后端拒绝启用与接收密钥，不装假连接。
+	Availability     string           `json:"availability"`
+	AvailabilityNote string           `json:"availability_note,omitempty"`
+	Fields           []connectorField `json:"fields"`
 }
+
+func (d connectorDef) comingSoon() bool { return d.Availability != "available" }
 
 // connectorSecretState 密钥字段的落盘形态：只有是否已设置与尾号掩码。
 type connectorSecretState struct {
@@ -83,18 +97,20 @@ type connectorRequest struct {
 
 // builtinConnectors 内置连接器：点卡片直接进配置，能授权的跳授权页。
 var builtinConnectors = []connectorDef{
-	{ID: "github", Name: "GitHub", AuthType: "oauth",
-		Description: "仓库、Issue 与 Release：查看研伴更新源、同步源码与发布版本。优先 OAuth 授权，Token 作兜底。",
+	{ID: "github", Name: "GitHub", AuthType: "oauth", Availability: "coming_soon",
+		AvailabilityNote: "即将推出：可以先填 Client ID 并打开 GitHub 授权页，但研伴尚未接通授权回调与仓库工具，授权后暂不能同步数据。",
+		Description:      "仓库、Issue 与 Release：查看研伴更新源、同步源码与发布版本。优先 OAuth 授权，Token 作兜底。",
 		Fields: []connectorField{
 			{Key: "client_id", Label: "OAuth Client ID", Type: "text",
 				Placeholder: "Iv1.xxxxxxxxxxxxxxxx",
 				Help:        "在 GitHub 建 OAuth App（启用 Device Flow）后填入；也可由环境变量 YANBAN_GITHUB_OAUTH_CLIENT_ID 提供。未配置时授权会如实报错。"},
 			{Key: "username", Label: "GitHub 用户名", Type: "text", Placeholder: "你的 GitHub 用户名"},
 			{Key: "token", Label: "Personal Access Token（兜底）", Type: "password", Secret: true,
-				Help: "OAuth 不可用时的兜底。只记录是否已设置与尾号，明文不落盘不回传。"},
+				Help: "即将推出，暂不收集：接通安全存储后再填写，现在填了也不会保存。"},
 		}},
-	{ID: "tencent-docs", Name: "腾讯文档", AuthType: "oauth",
-		Description: "腾讯文档在线文档与表格：读取、整理与导出。走腾讯开放平台 OAuth 授权，不填密钥。",
+	{ID: "tencent-docs", Name: "腾讯文档", AuthType: "oauth", Availability: "coming_soon",
+		AvailabilityNote: "即将推出：腾讯开放平台应用尚未申请审核通过，文档读取与编辑工具未接通；配好 AppID 与授权端点后可先打开授权页验证。",
+		Description:      "腾讯文档在线文档与表格：读取、整理与导出。走腾讯开放平台 OAuth 授权，不填密钥。",
 		Fields: []connectorField{
 			{Key: "app_id", Label: "腾讯开放平台 AppID", Type: "text",
 				Help: "在腾讯开放平台创建应用并通过审核后获得；未配置时授权会如实报错。"},
@@ -104,17 +120,19 @@ var builtinConnectors = []connectorDef{
 			{Key: "redirect_uri", Label: "回调地址 Redirect URI", Type: "url",
 				Placeholder: "https://…/callback"},
 		}},
-	{ID: "qq-mail", Name: "QQ 邮箱", AuthType: "token",
-		Description: "QQ 邮箱收发：验证码与版本更新通知等邮件往来。用授权码（非 QQ 密码）登录 IMAP/SMTP。",
+	{ID: "qq-mail", Name: "QQ 邮箱", AuthType: "token", Availability: "coming_soon",
+		AvailabilityNote: "即将推出：授权码安全存储与 IMAP/SMTP 收发尚未接通，现在不要填写授权码，填了也不会保存。",
+		Description:      "QQ 邮箱收发：验证码与版本更新通知等邮件往来。用授权码（非 QQ 密码）登录 IMAP/SMTP。",
 		Fields: []connectorField{
 			{Key: "email", Label: "邮箱地址", Type: "email", Required: true, Placeholder: "name@qq.com"},
 			{Key: "auth_code", Label: "邮箱授权码", Type: "password", Required: true, Secret: true,
-				Help: "QQ 邮箱设置里生成的授权码，不是 QQ 密码。只记录是否已设置与尾号。"},
+				Help: "即将推出，暂不收集：接通安全存储后再填 QQ 邮箱授权码（不是 QQ 密码）。"},
 			{Key: "imap_host", Label: "IMAP 服务器", Type: "text", Placeholder: "imap.qq.com"},
 			{Key: "smtp_host", Label: "SMTP 服务器", Type: "text", Placeholder: "smtp.qq.com"},
 		}},
-	{ID: "tencent-cloudbase", Name: "腾讯云 CloudBase", AuthType: "token",
-		Description: "云开发环境：云函数、数据库与小程序后端（研伴微信登录/助理中继所在环境）。",
+	{ID: "tencent-cloudbase", Name: "腾讯云 CloudBase", AuthType: "token", Availability: "coming_soon",
+		AvailabilityNote: "即将推出：云函数/数据库调用尚未接通，可以先保存环境 ID 等非密钥配置；SecretKey 暂不收集，填了也不会保存。",
+		Description:      "云开发环境：云函数、数据库与小程序后端（研伴微信登录/助理中继所在环境）。",
 		Fields: []connectorField{
 			{Key: "env_id", Label: "环境 ID", Type: "text", Required: true, Placeholder: "如 horizontal-louse"},
 			{Key: "region", Label: "地域", Type: "select", Options: []string{"ap-shanghai", "ap-guangzhou", "ap-beijing", "ap-chengdu"},
@@ -122,7 +140,30 @@ var builtinConnectors = []connectorDef{
 			{Key: "secret_id", Label: "SecretId", Type: "text", Required: true,
 				Help: "腾讯云 API 密钥 ID（标识符，非密钥本体）。"},
 			{Key: "secret_key", Label: "SecretKey", Type: "password", Required: true, Secret: true,
-				Help: "腾讯云 API 密钥。只记录是否已设置与尾号，明文不落盘不回传。"},
+				Help: "即将推出，暂不收集：接通安全存储后再填写腾讯云 API 密钥。"},
+		}},
+	// REA 逆向分析：开源项目 morluto/rea（MIT）的本地 MCP，研伴通过
+	// npx -y rea-agents@<版本> mcp 真启动并握手（见 wails_rea.go）。
+	// 只用于合法学习与自有/已授权软件分析；启用前必须先确认用途，
+	// 因此 legal_ack 为必填——没确认就 configured=false、不能启用。
+	{ID: "rea-reverse", Name: "REA 逆向分析（MCP）", AuthType: "none", Availability: "available",
+		Description: "学逆向用：REA（Reverse Engineer Anything，morluto/rea，MIT）本地 MCP，分析自有或已授权软件的二进制/Electron/.NET/APK 等。点「检测工具」看本机缺什么，点「验证 MCP 连接」真握手。只限合法学习与自有软件分析。",
+		Fields: []connectorField{
+			{Key: "legal_ack", Label: "用途确认", Type: "select", Required: true,
+				Options: []string{"仅分析自有/已授权软件（合法学习）"},
+				Help:    "必须确认后才能启用。不用于绕过授权/DRM/付费墙，IDA/Hopper 等商业工具须自备合法授权。"},
+			{Key: "rea_version", Label: "REA 版本", Type: "text", Placeholder: reaPinnedVersion,
+				Help: "留空用实测固定版 " + reaPinnedVersion + "；只接受 x.y.z，来源只认 npm 包 rea-agents。"},
+			{Key: "ghidra_dir", Label: "Ghidra 安装目录", Type: "text", Placeholder: "如 D:\\Tools\\ghidra_12.2_PUBLIC",
+				Help: "原生反编译引擎（免费）；也可设环境变量 GHIDRA_INSTALL_DIR。需 Ghidra 12.x（≥12.2）+ 64 位 JDK 25+。"},
+			{Key: "java_home", Label: "JAVA_HOME（JDK 目录）", Type: "text",
+				Help: "Ghidra/JADX 用的 JDK 目录；留空则用系统 java。"},
+			{Key: "ida_mcp_config", Label: "IDA MCP 注册 JSON 路径", Type: "text",
+				Help: "已有合法 IDA 授权时填上游 IDA MCP 注册文件；也可设 REA_IDA_MCP_CONFIG。"},
+			{Key: "jadx_jar", Label: "JADX MCP JAR 路径", Type: "text",
+				Help: "分析 Android APK 时填 jadx-headless-mcp JAR 路径；也可设 REA_JADX_MCP_JAR。"},
+			{Key: "kuna_command", Label: "Kuna 可执行文件路径", Type: "text",
+				Help: "可选开源反编译引擎；也可设 REA_KUNA_COMMAND。"},
 		}},
 }
 
@@ -250,8 +291,9 @@ func connectorViewOf(def connectorDef, st connectorState) connectorView {
 			configured = false
 		}
 	}
-	return connectorView{connectorDef: def, Enabled: st.Enabled, Configured: configured,
-		Values: st.Values, Secrets: st.Secrets}
+	// 旧版本可能存过「已启用」：没真接通的连接器一律不回已启用，免得假状态复活。
+	return connectorView{connectorDef: def, Enabled: st.Enabled && !def.comingSoon(),
+		Configured: configured, Values: st.Values, Secrets: st.Secrets}
 }
 
 func (s *connectorStore) views(all map[string]connectorState) []connectorView {
@@ -367,6 +409,11 @@ func (s *connectorStore) middleware(next http.Handler) http.Handler {
 			if q.Enabled != nil {
 				want = *q.Enabled
 			}
+			if want && def.comingSoon() {
+				// 没真接通就不许点出「已启用」：配置可以先存，启用等接通。
+				fail(409, "coming_soon", def.AvailabilityNote)
+				return
+			}
 			if want && !connectorViewOf(def, st).Configured {
 				fail(409, "not_configured", "还没配置好，不能启用：先点「配置」填完必填项并保存。")
 				return
@@ -395,6 +442,12 @@ func (s *connectorStore) middleware(next http.Handler) http.Handler {
 				if fd.Secret {
 					if v == "" {
 						delete(st.Secrets, k)
+					} else if def.comingSoon() {
+						// 还没接通安全存储与真调用：不收密钥明文，
+						// 免得用户以为填了就能用、其实被丢弃。
+						fail(409, "coming_soon_secret",
+							fmt.Sprintf("「%s」即将推出，暂不收集密钥：%s", def.Name, def.AvailabilityNote))
+						return
 					} else {
 						// 明文到此为止：只落已设置+掩码。
 						st.Secrets[k] = connectorSecretState{Set: true, Mask: secretMask(v)}
@@ -440,7 +493,8 @@ func (s *connectorStore) authorize(def connectorDef, st connectorState,
 		u := "https://github.com/login/oauth/authorize?" + url.Values{
 			"client_id": {clientID}, "scope": {"repo read:user"}, "state": {state},
 		}.Encode()
-		emit(map[string]any{"ok": true, "auth_type": "oauth", "authorize_url": u, "state": state})
+		emit(map[string]any{"ok": true, "auth_type": "oauth", "authorize_url": u, "state": state,
+			"availability": def.Availability, "note": def.AvailabilityNote})
 	case "tencent-docs":
 		appID := strings.TrimSpace(st.Values["app_id"])
 		if appID == "" {
@@ -466,7 +520,8 @@ func (s *connectorStore) authorize(def connectorDef, st connectorState,
 			qs.Set("redirect_uri", redirect)
 		}
 		u.RawQuery = qs.Encode()
-		emit(map[string]any{"ok": true, "auth_type": "oauth", "authorize_url": u.String(), "state": state})
+		emit(map[string]any{"ok": true, "auth_type": "oauth", "authorize_url": u.String(), "state": state,
+			"availability": def.Availability, "note": def.AvailabilityNote})
 	default:
 		// token/none 型没有跳转授权：明确告诉前端走配置页填值。
 		fail(409, "no_oauth_flow",

@@ -86,6 +86,8 @@ func (s *chatStore) streamChat(w http.ResponseWriter, r *http.Request, q chatReq
 		_ = write(streamChatEvent{Type: "end", State: "interrupted"})
 		return
 	}
+	// ECC 内置规则常驻注入（与 send 同路，脱敏后、调用前）。
+	modelMessages = injectECCRules(s.prefs, modelMessages)
 	var text strings.Builder // 还原后累积文本，展示与落盘都用它
 	// 流式还原：占位符可能被 delta 切碎（如 "[手机" + "号_1]"）。每片先拼到
 	// pending，只发出尾部不可能是已知占位符前缀的安全部分，疑似片段留待

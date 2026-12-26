@@ -143,3 +143,25 @@
  .bp-tab{flex-basis:96px;max-width:96px}
  .bp-tab .bp-tx{opacity:1}
 }
+
+/* ego-lite Space 面板：Space 条 / Snapshot / 填入行 */
+.bp-spacebar{display:flex;gap:6px;align-items:center;padding:8px 10px;background:var(--card);border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:none}
+.bp-spacebar::-webkit-scrollbar{display:none}
+.bp-space{flex:0 0 auto;height:28px;padding:0 12px;border-radius:999px;border:1px solid var(--border);background:var(--main);color:var(--sub);font-size:12.5px;white-space:nowrap}
+.bp-space:hover{color:var(--ink);border-color:var(--border-strong)}
+.bp-space.on{background:var(--sel);color:var(--ink);border-color:transparent;font-weight:600}
+.bp-space-new{border-style:dashed}
+.bp-agent-bar{position:static;transform:none;max-width:none;border-radius:0;justify-content:flex-start;text-align:left;box-shadow:none;background:var(--side);color:var(--sub);border-bottom:1px solid var(--border);padding:7px 12px}
+.bp-agent-bar button{background:var(--card);color:var(--ink);border:1px solid var(--border)}
+.bp-agent-bar button:hover{border-color:var(--border-strong)}
+.bp-snap-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px 6px;font-size:12.5px;color:var(--sub)}
+.bp-snap-head button,.bp-fill-row button{height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink);font-size:12.5px;white-space:nowrap}
+.bp-snap-head button:hover,.bp-fill-row button:hover{border-color:var(--border-strong)}
+.bp-fill-row{display:flex;gap:6px;padding:0 12px 8px}
+.bp-fill-row input{height:28px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--ink);padding:0 9px;font:inherit;font-size:12.5px;outline:none;min-width:0}
+.bp-fill-row input:focus{border-color:var(--border-strong);background:var(--card)}
+#bpFillRef{width:56px;flex:0 0 56px;text-align:center}
+#bpFillText{flex:1}
+.bp-snap{flex:1;min-height:0;overflow:auto;margin:0;padding:10px 14px 18px;font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);white-space:pre-wrap;word-break:break-word}
+.bp-ref-line{cursor:pointer;border-radius:4px}
+.bp-ref-line:hover{background:var(--hover);text-decoration:underline}

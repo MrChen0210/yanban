@@ -1,1 +1,30 @@
-.cn-tabs{display:flex;gap:12px;margin:16px 0}.cn-card-head{display:flex;justify-content:space-between;align-items:center}.cn-state{border-radius:12px;background:#e8f0fa;color:#52708f;font-size:11px;padding:3px 9px}.cn-state.connected{background:#e2f4ee;color:#227257}.cn-state.error,.cn-state.unavailable{background:#f4e9ec;color:#8d4856}.cn-card>button{font-size:17px;font-weight:600;text-align:left}.cn-card p{line-height:1.7}.cn-dialog{width:min(760px,92vw)}.cn-tool{padding:12px;border:1px solid var(--border);border-radius:12px;margin:12px 0}.cn-tool summary{cursor:pointer;font-size:13px;color:var(--accent)}.cn-tool pre{max-height:220px;overflow:auto}.cn-traces{margin-top:26px}.cn-traces h2{font-size:15px}.cn-trace{font-size:12px;color:var(--muted);padding:8px 0;border-bottom:1px solid var(--border)}.cn-approval{background:#e7f1ff;border:1px solid #9dbfe9;padding:16px;border-radius:14px;margin:12px 0}.cn-approval p{overflow-wrap:anywhere}.cn-dialog label{display:grid;gap:7px;margin-top:12px}.cn-dialog input,.cn-dialog select,.cn-dialog textarea{box-sizing:border-box;max-width:100%}.cn-dialog input[type=checkbox]{width:18px}.cn-dialog a{color:var(--accent)}.cn-dialog [hidden]{display:none}.cn-reason{font-size:12px;color:var(--muted);margin:6px 0 0;line-height:1.5}.cn-state.blocked,.cn-state.not_logged_in,.cn-state.not_installed,.cn-state.pending_integration{background:#f6eeda;color:#8a6d3b}.cn-state.disabled{background:#eef2f7;color:#5c6b7a}
+/* 连接器页：与插件页专家/技能同一套尺寸，不再单独放大。
+   图标 32px = .plug-icon（技能图标）；名称 14.5 / 说明 13 / 状态 12.5，
+   与旧版 t11 连接器行（14.5/12.5/11.5）及侧栏 14.5 同档。 */
+.cn-item{min-height:64px;padding:13px 8px;gap:12px}
+.cn-item .conn-tile{width:32px;height:32px;flex:0 0 32px;border-radius:8px}
+.cn-item .conn-tile svg{width:32px;height:32px;flex:0 0 32px}
+.cn-item .plug-name{font-size:14.5px;font-weight:500}
+.cn-item .plug-desc{font-size:13px;margin-top:2px}
+.cn-item .plug-meta{font-size:12.5px;margin-top:2px}
+.cn-soon{flex:0 0 auto;font-size:11px;font-weight:500;line-height:1;color:#8a6d3b;background:#f6eeda;border-radius:999px;padding:3px 8px}
+html[data-theme="dark"] .cn-soon{color:#e3c07f;background:#3a3220}
+.cn-side{flex:0 0 auto;display:flex;align-items:center;padding-top:2px}
+.cn-config-btn{height:29px;padding:0 13px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--ink);font-size:13px;font-weight:500;white-space:nowrap}
+.cn-config-btn:hover{border-color:var(--border-strong);background:var(--hover)}
+.cn-empty{font-size:13.5px;color:var(--sub);padding:18px 8px;line-height:1.6}
+/* 配置弹窗：标题 16 / 标签 13 / 输入 14 / 说明 12，与设置页同档 */
+.cn-modal-head .conn-tile{width:40px;height:40px;flex:0 0 40px;border-radius:10px}
+.cn-modal-head .conn-tile svg{width:40px;height:40px;flex:0 0 40px}
+.cn-modal-head h2{font-size:16px}
+.cn-note{margin-top:14px;font-size:13px;line-height:1.65;color:var(--icon2);background:var(--hover);border-radius:10px;padding:10px 12px}
+.cn-field{display:block;margin-top:14px}
+.cn-field>span{display:block;font-size:13px;font-weight:500;color:var(--icon2);margin-bottom:6px}
+.cn-field input,.cn-field select{width:100%;box-sizing:border-box;height:34px;border:1px solid var(--border);border-radius:8px;background:var(--card);padding:0 10px;font:inherit;font-size:14px;color:var(--ink);outline:none}
+.cn-field input:focus,.cn-field select:focus{border-color:var(--border-strong);box-shadow:0 0 0 3px var(--hover)}
+.cn-field input:disabled{color:var(--ph);background:var(--hover);cursor:not-allowed}
+.cn-field small{display:block;margin-top:5px;font-size:12px;line-height:1.55;color:var(--sub)}
+.cn-error{margin-top:14px;font-size:13px;line-height:1.6;color:var(--danger)}
+.cn-error:empty{display:none}
+/* 输入框 + 菜单里的连接器行：状态字 11.5，不再放假开关 */
+.conn-soon{font-size:11.5px;color:var(--ph);white-space:nowrap}

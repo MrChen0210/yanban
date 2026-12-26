@@ -38,17 +38,18 @@ type assistantAccount struct {
 }
 
 var accountPlatforms = map[string]struct{ Label, WebURL string }{
-	"muse":   {"Muse · Meta", "https://muse.ai/"},
-	"dot":    {"Dot · ChatGPT", "https://chatgpt.com/"},
+	"muse":    {"Muse · Meta", "https://muse.ai/"},
+	"dot":     {"Dot · ChatGPT", "https://chatgpt.com/"},
 	"xiaodou": {"小豆 · 豆包", "https://www.doubao.com/"},
-	"gemini": {"Gemini · Google", "https://gemini.google.com/"},
-	"cue":    {"Cue · Manus", "https://cue.im/"},
-	"custom": {"自定义", ""},
+	"gemini":  {"Gemini · Google", "https://gemini.google.com/"},
+	"cue":     {"Cue · Manus", "https://cue.im/"},
+	"custom":  {"自定义", ""},
 }
 
 type assistantAccounts struct {
-	dir string // state dir; accounts.json + account-keys/<id>.dpapi + account-profiles/<id>/
-	mu  sync.Mutex
+	prefs *preferences // ECC 常驻规则开关来源；nil = 全部默认开启
+	dir   string       // state dir; accounts.json + account-keys/<id>.dpapi + account-profiles/<id>/
+	mu    sync.Mutex
 	// modelFor builds the direct-chat model; replaced in tests.
 	modelFor func(endpoint, key, model string) (chatModel, error)
 }
@@ -305,7 +306,8 @@ func (a *assistantAccounts) middleware(next http.Handler) http.Handler {
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 			defer cancel()
-			reply, e := model.reply(ctx, redacted)
+			// ECC 内置规则常驻注入（助理直聊同样生效，脱敏后、调用前）。
+			reply, e := model.reply(ctx, injectECCRules(a.prefs, redacted))
 			if e != nil || strings.TrimSpace(reply) == "" {
 				fail("模型没有返回可用回复，请检查接口地址、模型名与 Key", 502)
 				return

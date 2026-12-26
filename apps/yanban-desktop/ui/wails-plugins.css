@@ -8,4 +8,19 @@ html[data-yb-page="plugins"] .yb-plugin-tabs button[aria-selected="true"] {borde
 .yb-plugin-empty {border:1px solid var(--yb-line);padding:clamp(16px,4vw,30px);max-width:52rem;line-height:1.65}
 .yb-plugin-empty h2 {font-size:1rem;margin:0}
 .yb-plugin-empty p {margin:.35rem 0}
- .yb-skill-search{display:grid;gap:6px;margin:14px 0}.yb-skill-search div{display:flex;gap:8px;flex-wrap:wrap}.yb-skill-search input{min-width:0;flex:1 1 13rem}.yb-skill-results{list-style:none;padding:0;margin:0}.yb-skill-results li{display:flex;align-items:baseline;gap:8px 14px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--yb-line);overflow-wrap:anywhere}.yb-skill-results a{margin-left:auto} 
+ .yb-skill-search{display:grid;gap:6px;margin:14px 0}.yb-skill-search div{display:flex;gap:8px;flex-wrap:wrap}.yb-skill-search input{min-width:0;flex:1 1 13rem}.yb-skill-results{list-style:none;padding:0;margin:0}.yb-skill-results li{display:flex;align-items:baseline;gap:8px 14px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--yb-line);overflow-wrap:anywhere}.yb-skill-results a{margin-left:auto} /* 连接器列表：与主界面插件页同一套尺寸（名称14.5/说明13/状态12.5/按钮13），
+   不再用正文 15px/1.6 的大字排版。 */
+#connectorList{list-style:none;padding:0;margin:0;font-size:14px;line-height:1.55}
+#connectorList li{padding:13px 8px;border-bottom:1px solid var(--yb-line);cursor:pointer}
+#connectorList li:hover{background:var(--yb-panel-soft)}
+#connectorList .cn-name{font-size:14.5px;font-weight:550}
+#connectorList .cn-desc{font-size:13px;color:var(--yb-muted);margin-top:2px}
+#connectorList .cn-meta{font-size:12.5px;color:var(--yb-muted);margin-top:2px}
+#connectorList .cn-soon{font-size:11px;font-weight:500;color:#8a6d3b;background:#f6eeda;border-radius:999px;padding:3px 8px;margin-left:7px;vertical-align:1px}
+#connectorList .cn-actions{display:flex;gap:8px;margin-top:9px}
+#connectorList .cn-actions button{font-size:13px;min-height:29px;padding:4px 13px;border-radius:999px}
+#connectorList form{cursor:default;margin-top:12px;display:grid;gap:10px;max-width:460px}
+#connectorList form label{font-size:13px;display:grid;gap:5px}
+#connectorList form input,#connectorList form select{font-size:14px;min-height:34px;padding:6px 10px}
+#connectorList form small{font-size:12px;color:var(--yb-muted);line-height:1.55}
+#panel-links>p{font-size:13.5px}

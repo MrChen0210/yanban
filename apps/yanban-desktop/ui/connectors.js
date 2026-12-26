@@ -1,32 +1,286 @@
-/* Shared rendering/IPC glue. Connector behavior, policy and execution live in Rust. */
-(()=>{
-const ipc=(cmd,args={})=>window.__TAURI__.core.invoke(cmd,args),el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
-let data,app,query='',category='',tab='all',sort='office',scope='global',selected;
-const root=el('section',undefined,'panel-content hidden');root.id='panel-connectors';
-const head=el('div',undefined,'sk-head');head.append(el('h1','连接器'),button('＋ 自定义 MCP','connector-add',()=>configure()));
-const tabs=el('div',undefined,'cn-tabs');for(const [value,label]of [['all','全部连接器'],['mine','我的连接器'],['recent','最近使用']])tabs.append(button(label,'connector-tab-'+value,()=>{tab=value;render();}));
-const controls=el('div',undefined,'sk-controls'),search=el('input'),cats=el('select'),sorting=el('select');search.id='connector-search';search.type='search';search.placeholder='搜索连接器、服务与说明';search.setAttribute('aria-label','搜索连接器');search.oninput=()=>{query=search.value.toLowerCase();render();};cats.id='connector-category';cats.setAttribute('aria-label','连接器分类');for(const [v,t]of [['','全部分类'],['办公','办公'],['沟通','沟通'],['云服务','云服务'],['开发','开发'],['本地','本地'],['自定义','自定义']])option(cats,v,t);cats.onchange=()=>{category=cats.value;render();};sorting.id='connector-sort';option(sorting,'office','办公优先');option(sorting,'recent','最近使用');option(sorting,'name','名称');sorting.onchange=()=>{sort=sorting.value;render();};controls.append(search,cats,sorting);
-const count=el('p','','sk-muted');count.id='connector-count';const status=el('p','','sk-status');status.id='connector-notice';status.setAttribute('role','status');const cards=el('div',undefined,'sk-grid');cards.id='connector-list';const trace=el('div',undefined,'cn-traces');trace.id='connector-traces';const approvals=el('div');approvals.id='connector-approvals';root.append(head,el('p','连接办公服务与资料，按任务选择工具。连接状态来自实际验证。','panel-description'),tabs,controls,count,status,approvals,cards,trace);
-const dialog=el('dialog',undefined,'sk-dialog cn-dialog');dialog.id='connector-dialog';dialog.setAttribute('aria-label','连接器管理');document.body.append(dialog);
-function button(text,id,fn){const b=el('button',text,'sk-button');b.id=id;b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){notice(String(e));}finally{b.disabled=false;}};return b;}
-function option(host,value,text){const o=el('option',text);o.value=value;host.append(o);}
-function notice(text){status.textContent=text;const s=document.getElementById('connector-dialog-status');if(s)s.textContent=text;}
-function modal(title){dialog.replaceChildren();const x=button('×','connector-close',()=>dialog.close());x.setAttribute('aria-label','取消');x.title='取消';x.style.cssText='position:absolute;top:10px;right:12px;width:30px;height:30px;border-radius:8px;font-size:18px;line-height:1';dialog.style.position='relative';dialog.append(x,el('h2',title));const body=el('div',undefined,'sk-dialog-body');dialog.append(body);const s=el('p','','sk-status');s.id='connector-dialog-status';s.setAttribute('role','status');dialog.append(s);if(!dialog.open)dialog.showModal();return body;}
-function field(body,label,id,value='',tag='input'){const l=el('label',label),e=el(tag);e.id=id;e.value=value;l.append(e);body.append(l);return e;}
-function enabled(id,tool){let on=true,t=true;for(const rule of [data.policy.global[id],data.policy.projects[data.project_id]?.[id],data.policy.tasks[data.task_id]?.[id]]){if(!rule)continue;if(rule.enabled!==null&&rule.enabled!==undefined)on=rule.enabled;if(tool&&rule.tools[tool]!==undefined)t=rule.tools[tool];}return on&&t;}
-function scopeKey(){return scope==='project'?data.project_id:scope==='task'?data.task_id:'';}
-async function refresh(){data=await ipc('connector_directory');app=await ipc('app_state');window.dispatchEvent(new CustomEvent('connector-data',{detail:app}));render();}
-const labels={unconfigured:'未配置',pending_auth:'待授权',connecting:'连接中',connected:'已连接',disabled:'已停用',unavailable:'不可用',error:'错误',not_installed:'未安装',not_logged_in:'未登录',blocked:'受限',pending_integration:'待接入',unknown:'未知'};
-function render(){if(!data)return;for(const item of tabs.children)item.setAttribute('aria-pressed',String(item.id==='connector-tab-'+tab));const visibleCards=data.cards.filter(c=>c.id!=='filesystem'&&c.name!=='本地文件');count.textContent=visibleCards.length+' 项 · 已连接 '+visibleCards.filter(c=>c.status==='connected').length+' · '+(data.task_id?'当前任务 #'+data.task_id:'尚未创建任务');cards.replaceChildren();let rows=visibleCards.filter(c=>(!category||category===c.category)&&(!query||(c.name+c.description+c.id).toLowerCase().includes(query))&&(tab!=='mine'||c.config)&&(tab!=='recent'||c.last_used_at_ms));rows.sort((a,b)=>sort==='recent'||tab==='recent'?(b.last_used_at_ms||0)-(a.last_used_at_ms||0):sort==='name'?a.name.localeCompare(b.name):Number(b.category==='办公')-Number(a.category==='办公'));for(const c of rows){const card=el('article',undefined,'sk-card cn-card');card.dataset.id=c.id;const line=el('div',undefined,'cn-card-head');line.append(el('span',c.category,'sk-tag'),el('span',labels[c.status]||c.status,'cn-state '+c.status));card.append(line,button(c.name,'connector-detail-'+c.id,()=>detail(c.id)),el('p',c.description));if(c.status!=='connected'&&c.message)card.append(el('p',c.message,'cn-reason'));const actions=el('div',undefined,'sk-actions');const busyState=c.status==='pending_integration'||c.status==='unavailable';const manage=button(c.config?'管理':c.status==='unavailable'?'不可用':c.status==='pending_integration'?'待接入':'＋ 连接','connector-manage-'+c.id,()=>c.config?detail(c.id):configure(c));manage.disabled=busyState&&!c.config;actions.append(manage);if(c.status==='connected')actions.append(button('去对话','connector-chat-'+c.id,async()=>{const s=app.ecosystem.selection;await ipc('set_ecosystem_selection',{expertId:s.expert_id,skillIds:s.skill_ids,connectorIds:[...new Set([...s.connector_ids,c.id])]});await refresh();window.dispatchEvent(new CustomEvent('connector-chat'));}));const choose=button(app.ecosystem.selection.connector_ids.includes(c.id)?'✓ 已选':'＋ 选择','connector-select-'+c.id,async()=>{const s=app.ecosystem.selection,ids=new Set(s.connector_ids);ids.has(c.id)?ids.delete(c.id):ids.add(c.id);await ipc('set_ecosystem_selection',{expertId:s.expert_id,skillIds:s.skill_ids,connectorIds:[...ids]});await refresh();});choose.disabled=!c.available||busyState;choose.setAttribute('aria-pressed',String(app.ecosystem.selection.connector_ids.includes(c.id)));actions.append(choose);card.append(actions);cards.append(card);}if(!rows.length)cards.append(el('p','没有匹配的连接器。','sk-muted'));trace.replaceChildren(el('h2','最近工具调用'));for(const t of data.traces.slice(-12).reverse())trace.append(el('p',`#${t.task_id||'手动'} · ${t.connector_id}/${t.tool} · ${t.status} · ${t.elapsed_ms}ms · ${t.result_bytes}B`,'cn-trace'));renderApprovals();}
-function renderApprovals(){approvals.replaceChildren();for(const a of data.approvals){const box=el('article',undefined,'cn-approval');box.append(el('strong',(a.risk==='write'?'写操作确认':'破坏性操作确认')+' · '+a.connector_id+'/'+a.tool),el('p',a.preview),button('拒绝本次','connector-deny-'+a.token,async()=>{await ipc('approve_connector_call',{token:a.token,allow:false});await refresh();}),button('确认本次操作','connector-allow-'+a.token,async()=>{await ipc('approve_connector_call',{token:a.token,allow:true});await refresh();}));approvals.append(box);}}
-function detail(id){selected=id;const c=data.cards.find(c=>c.id===id),body=modal(c.name);body.append(el('p',labels[c.status]+' · '+(c.message||c.api_status)),el('p',c.guide));if(c.official_url){const a=el('a','官方接口与接入说明');a.href=c.official_url;a.target='_blank';a.rel='noreferrer';body.append(a);}body.append(el('p',c.api_status,'sk-muted'));if(!c.available||c.status==='pending_integration'||c.status==='unavailable'){body.append(el('p',c.status==='pending_integration'?'待接入：研伴尚未内置该平台官方接入（详见接入说明与指引）。如已有已获准的 MCP 服务，经审核后可在「自定义 MCP」中接入；不显示假连接。':'该平台当前不可用，仅展示接入指引。','sk-muted'));}if(c.available&&c.status!=='pending_integration'&&c.status!=='unavailable'){const actions=el('div',undefined,'sk-actions');actions.append(button(c.config?'修改配置':'连接并配置','connector-configure',()=>configure(c)),button('测试连接','connector-test',()=>connect(id)),button('断开','connector-disconnect',async()=>{await ipc('disconnect_connector',{connectorId:id});await refresh();detail(id);notice('已断开');}),button('重新授权','connector-reauth',async()=>{await ipc('disconnect_connector',{connectorId:id});await refresh();configure(data.cards.find(x=>x.id===id));notice('连接已撤销；保存新凭据后重新测试。');}),button('删除配置','connector-delete',()=>confirmDelete(id)));body.append(actions);}
-body.append(el('h3','作用范围'));const ranges=el('select');ranges.id='connector-scope';for(const[v,t]of [['global','全局'],['project','当前项目'],['task','当前任务'+(data.task_id?' #'+data.task_id:'（先创建任务）')]])option(ranges,v,t);ranges.value=scope;ranges.onchange=()=>{scope=ranges.value;detail(id);};body.append(ranges,el('p','覆盖顺序：全局 < 项目 < 任务；未设置时继承。写操作与破坏性操作仍逐次确认。','sk-muted'));if(c.config){body.append(button(enabled(id)?'停用此范围':'启用此范围','connector-scope-toggle',async()=>{await ipc('set_connector_policy',{scope,key:scopeKey(),connectorId:id,tool:null,enabled:!enabled(id)});await refresh();detail(id);}),button('恢复继承','connector-inherit',async()=>{await ipc('set_connector_policy',{scope,key:scopeKey(),connectorId:id,tool:null,enabled:null});await refresh();detail(id);}));}
-body.append(el('h3','工具与参数'));for(const t of c.tools){const box=el('details',undefined,'cn-tool');const sum=el('summary',t.name+' · '+(t.annotations.readOnlyHint?'只读':t.annotations.destructiveHint===false?'写入 · 单次确认':'破坏性 · 单次确认'));box.append(sum,el('p',t.description),el('pre',JSON.stringify(t.inputSchema,null,2)));box.append(button(enabled(id,t.name)?'停用工具':'启用工具','connector-tool-'+t.name,async()=>{await ipc('set_connector_policy',{scope,key:scopeKey(),connectorId:id,tool:t.name,enabled:!enabled(id,t.name)});await refresh();detail(id);}));body.append(box);}if(!c.tools.length)body.append(el('p','授权并连接成功后发现真实工具；不预置虚假工具。'));if(c.tools.length){const args=field(body,'测试工具参数（JSON）','connector-call-args',JSON.stringify(c.id==='git'?{}:c.id==='github'?{owner:'rust-lang',repo:'rust'}:{path:'.'}),'textarea'),tool=el('select');tool.id='connector-call-tool';for(const t of c.tools)option(tool,t.name,t.name);body.append(tool,button('调用所选工具','connector-call',async()=>{const t=c.tools.find(t=>t.name===tool.value),value=JSON.parse(args.value);if(t.annotations.readOnlyHint){const result=await ipc('call_connector_tool',{connectorId:id,tool:tool.value,args:value,approval:null});await refresh();detail(id);const pre=el('pre',JSON.stringify(result,null,2));pre.id='connector-call-result';document.querySelector('#connector-dialog .sk-dialog-body').append(pre);notice('真实工具调用完成');}else{const approval=await ipc('request_connector_call',{connectorId:id,tool:tool.value,args:value});const confirm=modal(t.annotations.destructiveHint===false?'确认本次写操作':'确认本次破坏性操作');confirm.append(el('p',approval.preview),button('拒绝','connector-call-deny',async()=>{await ipc('approve_connector_call',{token:approval.token,allow:false});detail(id);notice('已拒绝，未执行');}),button('确认并执行','connector-call-confirm',async()=>{await ipc('approve_connector_call',{token:approval.token,allow:true});const result=await ipc('call_connector_tool',{connectorId:id,tool:t.name,args:value,approval:approval.token});await refresh();detail(id);notice(JSON.stringify(result));}));}}));}}
-async function connect(id){notice('连接中，正在握手与探测…');const p=ipc('connect_connector',{connectorId:id});setTimeout(()=>ipc('connector_directory').then(v=>{data=v;render();}).catch(()=>{}),100);try{const message=await p;await refresh();detail(id);notice(message);}catch(e){await refresh();detail(id);notice(String(e));}}
-function configure(card){const old=card?.config,body=modal(card?card.name+' · 配置':'自定义 MCP');const id=field(body,'稳定 ID（自定义以 custom- 开头）','connector-id',card?.id||'custom-'),name=field(body,'名称','connector-name',card?.name||'');id.readOnly=!!card;const transport=el('select');transport.id='connector-transport';for(const v of card?.id==='git'?['git']:card?.id==='github'?['github']:['http','stdio'])option(transport,v,v==='http'?'HTTP（Streamable HTTP）':v==='stdio'?'stdio（直接命令）':v);transport.value=old?.transport||transport.options[0].value;body.append(el('label','传输方式'),transport);const command=field(body,'启动命令（不要填密钥）','connector-command',old?.command||''),args=field(body,'命令参数（JSON 字符串数组）','connector-args',JSON.stringify(old?.args||[])),url=field(body,'MCP 地址（HTTPS / 本机 HTTP，不带密钥）','connector-url',old?.url||''),refs=field(body,'环境变量引用（JSON：变量名 → env:名称 / vault:引用）','connector-env',JSON.stringify(old?.env_refs||{}),'textarea'),auth=field(body,'鉴权安全引用（可选）','connector-auth-ref',old?.auth_ref||''),folder=field(body,card?.id==='git'?'Git 工作树根目录（需本机安装 Git）':'工作文件夹','connector-root',old?.root||app.project_path),timeout=field(body,'超时毫秒（100–60000）','connector-timeout',String(old?.timeout_ms||15000));
-const pub=el('input');pub.type='checkbox';pub.id='connector-public';pub.checked=old?.public_only||false;const pl=el('label','GitHub 公开仓库只读模式（未授权私有数据）');pl.prepend(pub);body.append(pl);if(card?.id==='github'||card?.category==='办公'||card?.category==='云服务'){const secret=field(body,'保存新凭据（系统加密；留空保留，不回显）','connector-secret');secret.type='password';secret.autocomplete='new-password';body.append(button('保存安全凭据引用','connector-secret-save',async()=>{try{auth.value=await ipc('save_connector_secret',{connectorId:id.value,secret:secret.value});notice('凭据已保存在系统安全存储，只显示引用。请保存配置后测试连接。');}finally{secret.value='';}}));}
-const adapt=()=>{command.parentElement.hidden=transport.value!=='stdio';args.parentElement.hidden=transport.value!=='stdio';url.parentElement.hidden=transport.value!=='http';refs.parentElement.hidden=transport.value!=='stdio';folder.parentElement.hidden=!['builtin','git'].includes(transport.value);auth.parentElement.hidden=transport.value==='git';pl.hidden=transport.value!=='github';};transport.onchange=adapt;adapt();body.append(button('保存配置','connector-save',async()=>{await ipc('save_connector',{config:{id:id.value,name:name.value,transport:transport.value,command:command.value,args:JSON.parse(args.value),url:url.value,env_refs:JSON.parse(refs.value),auth_ref:auth.value||null,root:folder.value,public_only:pub.checked,timeout_ms:Number(timeout.value)}});await refresh();detail(id.value);notice('已保存；请测试连接验证实际状态。');}));}
-function confirmDelete(id){const body=modal('删除连接器配置');body.append(el('p','删除本机配置、关联的安全凭据与作用域策略，取消当前选择。预置目录条目保留为未配置。'),button('确认删除','connector-delete-confirm',async()=>{await ipc('delete_connector',{connectorId:id});dialog.close();await refresh();notice('已删除连接器配置。');}));}
-async function poll(){if(!window.__TAURI__)return;try{const v=await ipc('connector_directory');data=v;renderApprovals();const existing=document.getElementById('connector-task-approval');if(v.approvals.length&&!existing&&!dialog.open){const a=v.approvals[0],body=modal(a.risk==='write'?'任务请求写操作':'任务请求破坏性操作');body.id='connector-task-approval';body.append(el('p',a.connector_id+'/'+a.tool+' · 任务 #'+a.task_id),el('p',a.preview),button('拒绝本次','connector-task-deny',async()=>{await ipc('approve_connector_call',{token:a.token,allow:false});dialog.close();}),button('确认本次操作','connector-task-allow',async()=>{await ipc('approve_connector_call',{token:a.token,allow:true});dialog.close();}));}if(!root.classList.contains('hidden'))render();}catch{}}
-window.ConnectorHub={mount(host){host.append(root);try{if(window.CloudCatalog)root.append(window.CloudCatalog.section('connectors'));}catch(_){}},show:refresh};setInterval(poll,1000);
+/* 连接器页（Go/Wails 版）：数据与状态全部来自后端 /migration/connectors，
+ * 不再用 index.html 里写死的假状态（假「已连接」、900ms 假连接）。
+ * GitHub/腾讯文档/QQ 邮箱/CloudBase 未真接通，标 availability=coming_soon；
+ * REA 逆向分析已真接通（工具检测+MCP 握手，/migration/rea），标 available：
+ * 这里明标「即将推出」，点卡片直接进配置（非密钥项真保存、重启保持），
+ * 能授权的点「去授权」真打开授权页；不显示已连接、不放启用开关。
+ * 尺寸见 connectors.css，与插件页专家/技能同一套。 */
+(() => {
+  'use strict';
+  if (window.__TAURI__ || new URLSearchParams(location.search).get('runtime') !== 'wails') return;
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g,
+    (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const ICON_KEY = { 'github': 'github', 'tencent-docs': 'txdoc', 'qq-mail': 'qqmail', 'tencent-cloudbase': 'cloudbase', 'rea-reverse': 'rea' };
+  // REA 图标为研伴自绘（放大镜+二进制），不复制上游 Logo。
+  const REA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#171717"/><circle cx="10.5" cy="10.5" r="5.5" fill="none" stroke="#fff" stroke-width="2"/><path d="M14.8 14.8 20 20" stroke="#fff" stroke-width="2" stroke-linecap="round"/><text x="10.5" y="13" font-size="6" fill="#fff" text-anchor="middle" font-family="monospace">01</text></svg>';
+  const iconOf = (c) => c.id === 'rea-reverse' ? REA_ICON
+    : ((typeof CONN_ICONS !== 'undefined' && CONN_ICONS[ICON_KEY[c.id] || c.id]) || '');
+  let cache = null;      // 后端目录（含每项配置状态），null=未读到
+  let loadError = '';
+  let loading = null;
+
+  async function api(body) {
+    const r = await fetch('/migration/connectors', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((data && (data.error || data.reason)) || ('请求失败 ' + r.status));
+    return data;
+  }
+
+  function syncPlusMenu() {
+    // 输入框 + 菜单里的连接器行同样不许假装已连接/可切换。
+    if (typeof PLUS_GROUPS !== 'undefined') {
+      PLUS_GROUPS.forEach((g) => {
+        if (g.id === 'connector') g.subs.forEach((e) => { e.status = 'connect'; });
+      });
+    }
+    if (typeof refreshConnRows === 'function') refreshConnRows();
+  }
+  window.connStatusHtml = () => '<span class="conn-soon">即将推出</span>';
+
+  async function load() {
+    if (loading) return loading;
+    loading = (async () => {
+      try {
+        const data = await api({ action: 'list' });
+        cache = data.connectors || [];
+        loadError = '';
+      } catch (e) {
+        loadError = String(e && e.message || e);
+      } finally {
+        loading = null;
+        syncPlusMenu();
+        if (window.state && state.view === 'plugins' &&
+            typeof plugState !== 'undefined' && plugState.tab === 'connector' &&
+            typeof renderPlugins === 'function') renderPlugins();
+      }
+    })();
+    return loading;
+  }
+
+  function hasSavedConfig(c) {
+    return Object.values(c.values || {}).some((v) => String(v).trim() !== '');
+  }
+  function metaText(c) {
+    if (c.availability !== 'available') {
+      return '即将推出 · ' + (hasSavedConfig(c) ? '已保存配置' : '未配置');
+    }
+    return c.enabled ? '已连接 · 已启用' : c.configured ? '已配置 · 未启用' : '未配置';
+  }
+
+  function cardHtml(c) {
+    const icon = iconOf(c);
+    const soon = c.availability !== 'available'
+      ? '<span class="cn-soon">即将推出</span>' : '';
+    return '<article class="plug-item cn-item" data-connector-id="' + esc(c.id) +
+      '" tabindex="0" role="button" aria-label="配置连接器「' + esc(c.name) + '」">' +
+      '<span class="conn-tile" aria-hidden="true">' + icon + '</span>' +
+      '<div class="plug-info"><div class="plug-name"><span>' + esc(c.name) + '</span>' + soon + '</div>' +
+      '<div class="plug-desc">' + esc(c.description) + '</div>' +
+      '<div class="plug-meta">' + esc(metaText(c)) + '</div></div>' +
+      '<div class="cn-side"><button type="button" class="cn-config-btn" data-conn-config="' +
+      esc(c.id) + '">配置</button></div></article>';
+  }
+
+  // 覆盖 index.html 的假渲染：只画后端目录，读不到就如实说读不到。
+  window.renderConnectors = function (q) {
+    if (!cache) {
+      load();
+      return '<section><div class="cn-empty">' +
+        (loadError ? '连接器目录读取失败：' + esc(loadError) + '。点其他页签再回来可重试。'
+                   : '正在读取连接器目录…') + '</div></section>';
+    }
+    const items = cache.filter((c) =>
+      !q || (c.name + c.description + c.id).toLowerCase().indexOf(q) !== -1);
+    return '<section><div class="plug-grid">' +
+      (items.length ? items.map(cardHtml).join('')
+                    : '<div class="plug-empty">没有找到匹配的连接器</div>') +
+      '</div></section>';
+  };
+
+  function find(idOrName) {
+    return (cache || []).find((c) => c.id === idOrName || c.name === idOrName);
+  }
+
+  function fieldHtml(c, f) {
+    const saved = (c.values || {})[f.key] || '';
+    let control;
+    if (f.type === 'select') {
+      control = '<select data-cn-field="' + esc(f.key) + '">' +
+        (saved ? '' : '<option value="">请选择</option>') +
+        (f.options || []).map((o) =>
+          '<option value="' + esc(o) + '"' + (o === saved ? ' selected' : '') + '>' +
+          esc(o) + '</option>').join('') + '</select>';
+    } else if (f.secret) {
+      // 即将推出期间后端拒收密钥，这里直接禁用，不让用户白填。
+      control = '<input type="password" data-cn-field="' + esc(f.key) +
+        '" disabled placeholder="即将推出，暂不收集" autocomplete="off">';
+    } else {
+      const type = f.type === 'email' ? 'email' : 'text';
+      control = '<input type="' + type + '" data-cn-field="' + esc(f.key) +
+        '" value="' + esc(saved) + '" placeholder="' + esc(f.placeholder || '') +
+        '" autocomplete="off" spellcheck="false">';
+    }
+    return '<label class="cn-field"><span>' + esc(f.label) +
+      (f.required ? '（必填）' : '') + '</span>' + control +
+      (f.help ? '<small>' + esc(f.help) + '</small>' : '') + '</label>';
+  }
+
+  // 点卡片直接进配置：保存真落盘；OAuth 型另有「去授权」真跳转。
+  window.openConnectorModal = async function (idOrName) {
+    if (!cache) await load();
+    const c = find(idOrName);
+    if (!c) { if (typeof toast === 'function') toast('连接器目录还没读到，请稍后再试'); return; }
+    const icon = iconOf(c);
+    const soon = c.availability !== 'available';
+    openPlugModal(
+      '<div class="plug-modal-head cn-modal-head"><span class="conn-tile" aria-hidden="true">' +
+      icon + '</span><div><h2>' + esc(c.name) +
+      (soon ? ' <span class="cn-soon">即将推出</span>' : '') + '</h2>' +
+      '<div class="plug-modal-meta">' + esc(metaText(c)) + '</div></div></div>' +
+      (c.availability_note ? '<p class="cn-note">' + esc(c.availability_note) + '</p>' : '') +
+      (c.id === 'rea-reverse'
+        ? '<div class="cn-rea"><button type="button" class="plug-btn-ghost btn btn-secondary" id="cnReaDetect">检测工具</button> ' +
+          '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnReaProbe">验证 MCP 连接</button>' +
+          '<div class="cn-meta" id="cnReaOut" role="status">先确认用途并保存，再检测工具；只分析自有或已授权软件。</div></div>'
+        : '') +
+      '<form id="cnConfigForm">' + (c.fields || []).map((f) => fieldHtml(c, f)).join('') +
+      '<p class="cn-error" id="cnConfigError" role="alert"></p>' +
+      '<div class="plug-modal-actions">' +
+      '<button type="button" class="plug-btn-ghost btn btn-secondary" data-plug-close>取消</button>' +
+      (c.auth_type === 'oauth'
+        ? '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnAuthorize">去授权</button>'
+        : '') +
+      '<button type="submit" class="plug-btn-primary btn btn-primary" data-plug-primary id="cnSave">保存配置</button>' +
+      '</div></form>',
+      '连接器「' + c.name + '」配置');
+    const form = document.getElementById('cnConfigForm');
+    const errBox = document.getElementById('cnConfigError');
+    const collect = () => {
+      const values = {};
+      form.querySelectorAll('[data-cn-field]').forEach((input) => {
+        if (!input.disabled) values[input.dataset.cnField] = input.value.trim();
+      });
+      return values;
+    };
+    const save = async () => {
+      const r = await api({ action: 'configure', id: c.id, values: collect() });
+      const i = cache.findIndex((x) => x.id === c.id);
+      if (i >= 0 && r.connector) cache[i] = r.connector;
+      return r.connector || c;
+    };
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errBox.textContent = '';
+      try {
+        await save();
+        closePlugModal();
+        if (typeof renderPlugins === 'function') renderPlugins();
+        if (typeof toast === 'function') {
+          toast(soon ? '已保存「' + c.name + '」配置；该连接器即将推出，接通后可启用'
+                     : '已保存「' + c.name + '」配置');
+        }
+      } catch (err) { errBox.textContent = String(err && err.message || err); }
+    });
+    const authBtn = document.getElementById('cnAuthorize');
+    if (authBtn) authBtn.addEventListener('click', async () => {
+      errBox.textContent = '';
+      authBtn.disabled = true;
+      try {
+        await save(); // 先存刚填的 Client ID/AppID，授权跳转才用得上
+        const r = await api({ action: 'authorize', id: c.id });
+        if (!r.authorize_url) throw new Error('后端没有返回授权地址');
+        window.open(r.authorize_url, '_blank');
+        if (typeof toast === 'function') {
+          toast('已打开「' + c.name + '」授权页' +
+            (r.note ? '；' + r.note : ''));
+        }
+      } catch (err) {
+        // 缺 Client ID/AppID 等真实原因直接摆在配置弹窗里，不装已授权。
+        errBox.textContent = String(err && err.message || err);
+      } finally { authBtn.disabled = false; }
+    });
+    // 已真接通的连接器可启用/停用；启用前先保存配置（后端校验必填）。
+    const toggleBtn = document.getElementById('cnToggle');
+    if (toggleBtn) toggleBtn.addEventListener('click', async () => {
+      toggleBtn.disabled = true; errBox.textContent = '';
+      try {
+        await save();
+        const r = await api({ action: 'toggle', id: c.id, enabled: !c.enabled });
+        const i = cache.findIndex((x) => x.id === c.id);
+        if (i >= 0 && r.connector) cache[i] = r.connector;
+        closePlugModal();
+        if (typeof renderPlugins === 'function') renderPlugins();
+        if (typeof toast === 'function') toast(r.connector && r.connector.enabled ? '已启用「' + c.name + '」' : '已停用「' + c.name + '」');
+      } catch (err) { errBox.textContent = String(err && err.message || err); toggleBtn.disabled = false; }
+    });
+    // REA：检测逐项列状态+安装引导；验证真启动 MCP 握手并报工具数。
+    const reaOut = document.getElementById('cnReaOut');
+    const reaApi = async (action) => {
+      const r = await fetch('/migration/rea', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((data && data.error) || ('请求失败 ' + r.status));
+      return data;
+    };
+    const detectBtn = document.getElementById('cnReaDetect');
+    if (detectBtn) detectBtn.addEventListener('click', async () => {
+      detectBtn.disabled = true; reaOut.textContent = '正在检测本机逆向工具…';
+      try {
+        const r = await reaApi('detect');
+        reaOut.innerHTML = '<div>REA ' + esc(r.version) + ' · ' + esc(r.note) + '</div>' +
+          (r.tools || []).map((t) =>
+            '<div>' + (t.detected ? '已检测到' : '未检测到') + '：' + esc(t.name) +
+            (t.version ? '（' + esc(t.version) + '）' : '') +
+            (t.required ? ' · 必需' : ' · 按目标选装') + '</div>' +
+            (t.detected ? '' : '<div>安装引导：' + esc(t.hint) + '（来源：' + esc(t.source) + '）</div>')
+          ).join('');
+      } catch (err) { reaOut.textContent = '检测失败：' + err.message; }
+      finally { detectBtn.disabled = false; }
+    });
+    const probeBtn = document.getElementById('cnReaProbe');
+    if (probeBtn) probeBtn.addEventListener('click', async () => {
+      probeBtn.disabled = true;
+      reaOut.textContent = '正在启动 REA MCP 并握手（首次运行要下载 rea-agents 包，可能要一两分钟）…';
+      try {
+        await save(); // 先存版本/引擎路径，握手才用得上
+        const r = await reaApi('mcp-probe');
+        reaOut.textContent = r.ok
+          ? 'MCP 已真接通：' + r.server + ' ' + r.version + '，共 ' + r.tool_count +
+            ' 个工具（如 ' + (r.sample_tools || []).slice(0, 5).join('、') + '）。' + r.note
+          : 'MCP 未接通：' + (r.note || '握手未完成');
+      } catch (err) { reaOut.textContent = 'MCP 验证失败：' + err.message; }
+      finally { probeBtn.disabled = false; }
+    });
+  };
+
+  // 捕获阶段拦截：卡片/配置按钮/+菜单连接器行都直达配置，
+  // 不让 index.html 的假切换/假连接/选芯片逻辑先跑。
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('[data-conn-config]');
+    const card = e.target.closest && e.target.closest('[data-connector-id]');
+    const row = e.target.closest && e.target.closest('.conn-item');
+    if (!btn && !card && !row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = btn ? btn.dataset.connConfig
+      : card ? card.dataset.connectorId
+      : (row.querySelector('.conn-name') || {}).textContent;
+    if (id) window.openConnectorModal(id);
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target.closest && e.target.closest('[data-connector-id]');
+    if (card && e.target === card) {
+      e.preventDefault();
+      window.openConnectorModal(card.dataset.connectorId);
+    }
+  });
+
+  syncPlusMenu();
+  load();
 })();

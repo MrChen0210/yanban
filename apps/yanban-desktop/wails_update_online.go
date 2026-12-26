@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -503,8 +504,25 @@ func (u *onlineUpdater) tryDelta(m onlineUpdateManifest) (string, error) {
 	return target, nil
 }
 
-// downloadBlob 断点续传下载单个资产并验 SHA-256（全量与差分共用）。
+// downloadBlob 断点续传下载并自动重试：网络卡死/中断时保留 .part
+// 续传，最多 5 次，用户不用手动点重试。
 func (u *onlineUpdater) downloadBlob(name, url string, size int64, sha string) (string, error) {
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		var path string
+		path, err = u.downloadBlobOnce(name, url, size, sha)
+		if err == nil {
+			return path, nil
+		}
+		if errors.Is(err, errChecksumMismatch) {
+			return "", err
+		}
+	}
+	return "", err
+}
+
+// downloadBlobOnce 单次断点续传下载单个资产并验 SHA-256（全量与差分共用）。
+func (u *onlineUpdater) downloadBlobOnce(name, url string, size int64, sha string) (string, error) {
 	dir := u.updatesDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", errors.New("无法创建更新下载目录")
@@ -558,7 +576,27 @@ func (u *onlineUpdater) downloadBlob(name, url string, size int64, sha string) (
 	u.mu.Lock()
 	u.downloaded = offset
 	u.mu.Unlock()
-	written, copyErr := io.Copy(f, io.LimitReader(&progressReader{r: resp.Body, u: u}, size-offset+1))
+	pr := &progressReader{r: resp.Body, u: u}
+	pr.lastByte.Store(time.Now().UnixNano())
+	stopWatch := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopWatch:
+				return
+			case now := <-ticker.C:
+				// 45 秒无新字节判定卡死，取消后由外层续传重试。
+				if now.UnixNano()-pr.lastByte.Load() > int64(45*time.Second) {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	written, copyErr := io.Copy(f, io.LimitReader(pr, size-offset+1))
+	close(stopWatch)
 	if copyErr == nil {
 		copyErr = f.Sync()
 	}
@@ -584,13 +622,15 @@ func (u *onlineUpdater) downloadBlob(name, url string, size int64, sha string) (
 }
 
 type progressReader struct {
-	r io.Reader
-	u *onlineUpdater
+	r        io.Reader
+	u        *onlineUpdater
+	lastByte atomic.Int64 // unix nano
 }
 
 func (p *progressReader) Read(b []byte) (int, error) {
 	n, err := p.r.Read(b)
 	if n > 0 {
+		p.lastByte.Store(time.Now().UnixNano())
 		p.u.mu.Lock()
 		p.u.downloaded += int64(n)
 		p.u.mu.Unlock()

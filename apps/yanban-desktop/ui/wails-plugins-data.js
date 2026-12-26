@@ -74,24 +74,32 @@
    const data = await api('/migration/connectors', {action:'list'});
    connBox.replaceChildren();
    for (const c of data.connectors || []) {
+    const soon = c.availability !== 'available';
     const li = el('li');
-    li.append(el('strong', c.name),
-     el('div', `${c.description || ''} · ${c.configured ? '已配置' : '未配置'} · ${c.enabled ? '已启用' : '未启用'}`));
-    const toggle = el('button', c.enabled ? '停用' : '启用'); toggle.type = 'button';
-    if (!c.enabled && !c.configured) { toggle.disabled = true; toggle.title = '先点「配置」填完必填项并保存，才能启用'; }
-    toggle.addEventListener('click', async () => {
-     try { await api('/migration/connectors', {action:'toggle', id:c.id}); loadConnectors(); }
-     catch (err) { connStatus.textContent = '操作失败：' + err.message; } });
+    const name = el('span', c.name); name.className = 'cn-name';
+    const head = el('div'); head.append(name);
+    if (soon) { const badge = el('span', '即将推出'); badge.className = 'cn-soon'; head.append(badge); }
+    const desc = el('div', c.description || ''); desc.className = 'cn-desc';
+    const hasSaved = Object.values(c.values || {}).some(v => String(v).trim() !== '');
+    const meta = el('div', soon
+     ? `即将推出 · ${hasSaved ? '已保存配置' : '未配置'}`
+     : `${c.configured ? '已配置' : '未配置'} · ${c.enabled ? '已启用' : '未启用'}`);
+    meta.className = 'cn-meta';
+    li.append(head, desc, meta);
+    if (c.availability_note) { const note = el('div', c.availability_note); note.className = 'cn-meta'; li.append(note); }
+    const actions = el('div'); actions.className = 'cn-actions';
     const config = el('button', '配置'); config.type = 'button';
     const form = el('form'); form.hidden = true;
     const inputs = {};
     for (const f of c.fields || []) {
      const label = el('label', f.label + (f.required ? '（必填）' : ''));
      const input = document.createElement(f.type === 'select' ? 'select' : 'input');
-     if (f.type === 'select') for (const o of f.options || []) {
-      const opt = el('option', o); opt.value = o; input.append(opt); }
+     if (f.type === 'select') { const blank = el('option', '请选择'); blank.value = ''; input.append(blank); for (const o of f.options || []) {
+      const opt = el('option', o); opt.value = o; input.append(opt); } }
      else { input.type = f.secret ? 'password' : (f.type === 'email' ? 'email' : 'text');
-      input.placeholder = f.secret && c.secrets && c.secrets[f.key] && c.secrets[f.key].set
+      // 即将推出期间后端拒收密钥：直接禁用，不让用户白填。
+      if (f.secret && soon) { input.disabled = true; input.placeholder = '即将推出，暂不收集'; }
+      else input.placeholder = f.secret && c.secrets && c.secrets[f.key] && c.secrets[f.key].set
        ? '已设置 ' + c.secrets[f.key].mask + '，留空不改' : (f.placeholder || ''); }
      if (!f.secret && c.values && c.values[f.key]) input.value = c.values[f.key];
      inputs[f.key] = input;
@@ -101,25 +109,79 @@
     }
     const save = el('button', '保存配置'); save.type = 'submit';
     form.append(save);
+    const saveConfig = async () => {
+     const values = {};
+     for (const [k, input] of Object.entries(inputs)) if (!input.disabled) values[k] = input.value.trim();
+     await api('/migration/connectors', {action:'configure', id:c.id, values});
+    };
     form.addEventListener('submit', async ev => {
      ev.preventDefault();
-     const values = {};
-     for (const [k, input] of Object.entries(inputs)) if (input.value !== '') values[k] = input.value;
-     try { await api('/migration/connectors', {action:'configure', id:c.id, values});
-      connStatus.textContent = `「${c.name}」配置已保存`; loadConnectors(); }
+     try { await saveConfig();
+      connStatus.textContent = soon
+       ? `已保存「${c.name}」配置；该连接器即将推出，接通后可启用`
+       : `「${c.name}」配置已保存`; loadConnectors(); }
      catch (err) { connStatus.textContent = '保存失败：' + err.message; } });
+    // 点卡片直接进配置（点表单/按钮不重复触发）。
+    li.addEventListener('click', ev => {
+     if (ev.target.closest('form,button')) return;
+     form.hidden = false;
+     const first = form.querySelector('input:not([disabled]),select');
+     if (first) first.focus();
+    });
     config.addEventListener('click', () => { form.hidden = !form.hidden; });
-    li.append(toggle, config);
+    actions.append(config);
+    if (!soon) {
+     const toggle = el('button', c.enabled ? '停用' : '启用'); toggle.type = 'button';
+     if (!c.enabled && !c.configured) { toggle.disabled = true; toggle.title = '先点「配置」填完必填项并保存，才能启用'; }
+     toggle.addEventListener('click', async () => {
+      try { await api('/migration/connectors', {action:'toggle', id:c.id}); loadConnectors(); }
+      catch (err) { connStatus.textContent = '操作失败：' + err.message; } });
+     actions.append(toggle);
+    }
     if (c.auth_type === 'oauth') {
      const auth = el('button', '去授权'); auth.type = 'button';
      auth.addEventListener('click', async () => {
       try {
+       await saveConfig(); // 先存刚填的 Client ID/AppID，授权跳转才用得上
        const r = await api('/migration/connectors', {action:'authorize', id:c.id});
-       if (r.authorize_url) { connStatus.textContent = '正在打开授权页…'; location.href = r.authorize_url; }
+       if (r.authorize_url) {
+        connStatus.textContent = '已打开授权页' + (r.note ? '；' + r.note : '');
+        window.open(r.authorize_url, '_blank');
+       }
       } catch (err) { connStatus.textContent = '还不能授权：' + err.message; form.hidden = false; } });
-     li.append(auth);
+     actions.append(auth);
     }
-    li.append(form);
+    if (c.id === 'rea-reverse') {
+     // REA 真检测/真握手：结果逐项列出，缺什么给中文安装引导，不装已连接。
+     const reaOut = el('div'); reaOut.className = 'cn-meta'; reaOut.setAttribute('role', 'status');
+     const detect = el('button', '检测工具'); detect.type = 'button';
+     detect.addEventListener('click', async () => {
+      detect.disabled = true; reaOut.textContent = '正在检测本机逆向工具…';
+      try {
+       const r = await api('/migration/rea', {action:'detect'});
+       reaOut.replaceChildren(el('div', `REA ${r.version} · ${r.note}`));
+       for (const t of r.tools || []) {
+        reaOut.append(el('div', `${t.detected ? '已检测到' : '未检测到'}：${t.name}${t.version ? '（' + t.version + '）' : ''}${t.required ? ' · 必需' : ' · 按目标选装'}`));
+        if (!t.detected) reaOut.append(el('div', '安装引导：' + t.hint + '（来源：' + t.source + '）'));
+       }
+      } catch (err) { reaOut.textContent = '检测失败：' + err.message; }
+      finally { detect.disabled = false; } });
+     const probe = el('button', '验证 MCP 连接'); probe.type = 'button';
+     probe.addEventListener('click', async () => {
+      probe.disabled = true;
+      reaOut.textContent = '正在启动 REA MCP 并握手（首次运行要下载 rea-agents 包，可能要一两分钟）…';
+      try {
+       const r = await api('/migration/rea', {action:'mcp-probe'});
+       reaOut.textContent = r.ok
+        ? `MCP 已真接通：${r.server} ${r.version}，共 ${r.tool_count} 个工具（如 ${(r.sample_tools || []).slice(0, 5).join('、')}）。${r.note}`
+        : 'MCP 未接通：' + (r.note || '握手未完成');
+      } catch (err) { reaOut.textContent = 'MCP 验证失败：' + err.message; }
+      finally { probe.disabled = false; } });
+     actions.append(detect, probe);
+     li.append(actions, reaOut, form);
+    } else {
+     li.append(actions, form);
+    }
     connBox.append(li);
    }
   } catch (err) { connStatus.textContent = '连接器读取失败：' + err.message; }
@@ -144,4 +206,17 @@
   } catch (err) { installedStatus.textContent = '已安装技能读取失败：' + err.message; }
  }
  loadInstalledSkills();
+ // 内置 REA 技能：一键装进技能库，装好刷新已安装列表（对话里选用）。
+ const reaSkillBtn = document.getElementById('reaSkillInstall');
+ const reaSkillStatus = document.getElementById('reaSkillStatus');
+ if (reaSkillBtn) reaSkillBtn.addEventListener('click', async () => {
+  reaSkillBtn.disabled = true;
+  reaSkillStatus.textContent = '正在安装…';
+  try {
+   const r = await api('/migration/rea', {action:'skill-install'});
+   reaSkillStatus.textContent = (r.already_installed ? '已安装过。' : '已安装。') + r.note;
+   loadInstalledSkills();
+  } catch (err) { reaSkillStatus.textContent = '安装失败：' + err.message; }
+  finally { reaSkillBtn.disabled = false; }
+ });
 })();

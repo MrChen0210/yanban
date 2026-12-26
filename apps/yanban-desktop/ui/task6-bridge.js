@@ -54,7 +54,7 @@
     if (!prefs || typeof wbGeneral === 'undefined') return;
     wbGeneral.lang = prefs.language === 'en' ? 'English' : '简体中文';
     wbGeneral.theme = prefs.appearance === 'dark' ? '深色' : prefs.appearance === 'system' ? '跟随系统' : '浅色';
-    wbGeneral.fontStep = Math.max(0, Math.min(5, (prefs.font_scale || 2) - 1));
+    wbGeneral.fontStep = Math.max(0, Math.min(5, (prefs.font_scale || 3) - 1));
     wbGeneral.link = LINK_NAMES[prefs.link_open] || '智能打开';
     wbGeneral.file = FILE_NAMES[prefs.file_open] || '已设置 1 类';
     wbGeneral.lock = LOCK_NAMES[prefs.lock_run] || '关闭';
@@ -86,12 +86,24 @@
     applyVisualPreferences();
   }
 
+  // 字体大小六档全局生效：根元素 zoom 同比缩放侧栏、设置与对话，
+  // 对话不再单独乘一遍（否则第 5、6 档会被平方放大）。
+  // 用根元素而不是 body：body zoom 会让 100dvh 的主区和 fixed 弹窗
+  // 按倍数溢出视口，根 zoom 则是浏览器整页缩放语义、布局视口同步收缩。
+  // 第 3 档为 1（后端默认档），对话有效字号与旧的对话区缩放逐档一致。
+  function applyFontScale(step) {
+    const clamped = Math.max(1, Math.min(6, Number(step) || 3));
+    const scale = [0.87,0.94,1,1.07,1.16,1.29][clamped - 1];
+    document.documentElement.dataset.fontStep = String(clamped);
+    document.documentElement.style.setProperty('--font-scale', String(scale));
+    document.documentElement.style.zoom = String(scale);
+    return clamped;
+  }
+
   function applyVisualPreferences() {
     if (typeof applyTheme === 'function') applyTheme();
     if (typeof applyAccent === 'function') applyAccent();
-    const scale = [0.87, 0.94, 1, 1.07, 1.16, 1.29][Math.max(0, Math.min(5, (prefs.font_scale || 2) - 1))];
-    document.documentElement.style.setProperty('--yanban-chat-scale', String(scale));
-    document.documentElement.dataset.fontStep = String(prefs.font_scale || 2);
+    applyFontScale(prefs.font_scale);
     window.__yanbanFlow = {
       welcome: !!prefs.flow_welcome,
       fileDiff: !!prefs.flow_file_diff,
@@ -209,7 +221,14 @@
 
   async function loadPreferences() {
     prefs = await invoke('preferences_get');
-    if (!wails) applyPrefsToWb();
+    if (!wails) { applyPrefsToWb(); return; }
+    // Wails 的 preferences 只含 appearance/font_scale，不能走 applyPrefsToWb
+    // （会把其余设置冲成默认值）；但字号必须在启动时就全局生效，
+    // 滑杆位置也要跟已存档位对齐。
+    if (prefs) {
+      if (typeof wbGeneral !== 'undefined') wbGeneral.fontStep = Math.max(0, Math.min(5, (prefs.font_scale || 3) - 1));
+      applyFontScale(prefs.font_scale);
+    }
   }
 
   /* ---------- generic settings persistence ---------- */
@@ -283,7 +302,19 @@
 
   function persistFontStep() {
     if (typeof wbGeneral === 'undefined') return;
-    persistPref((draft) => { draft.font_scale = Math.max(1, Math.min(6, (wbGeneral.fontStep || 0) + 1)); }, true).then(() => setStatus('字体大小已保存')).catch(() => {});
+    const step = Math.max(1, Math.min(6, (wbGeneral.fontStep || 0) + 1));
+    applyFontScale(step);
+    if (wails) {
+      // Wails 没有 preferences_set 命令，走与外观设置页相同的保存接口，
+      // 并保留当前主题，避免只改字号把 appearance 冲掉。
+      const appearance = (prefs && prefs.appearance) || 'system';
+      fetch('/migration/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appearance, font_scale: step }) })
+        .then((reply) => { if (!reply.ok) throw new Error('HTTP ' + reply.status); return reply.json(); })
+        .then((saved) => { prefs = Object.assign({}, prefs, saved); setStatus('字体大小已保存'); })
+        .catch((error) => toast('字体大小保存失败：' + String(error && error.message ? error.message : error)));
+      return;
+    }
+    persistPref((draft) => { draft.font_scale = step; }, true).then(() => setStatus('字体大小已保存')).catch(() => {});
   }
   document.addEventListener('pointerup', (event) => {
     if (event.target.closest('#wbFontSlider') || event.target.closest('#settingsMain .wb-slider')) setTimeout(persistFontStep, 0);
@@ -294,20 +325,33 @@
 
   /* ---------- account page ---------- */
   window.smAccountHtml = function () {
-    const nickname = prefs ? (prefs.nickname || '') : '';
+    // 登录态以 Go 后端会话为准（微信扫码/账号密码共用），本地 prefs
+    // 昵称只作未登录时的兜底显示，不冒充已登录。
+    const session = window.__t12 && window.__t12.getSession ? window.__t12.getSession() : null;
+    const nickname = session ? (session.nickname || '') : (prefs ? (prefs.nickname || '') : '');
     const email = prefs ? (prefs.email || '') : '';
+    const avatar = session && session.avatar
+      ? '<img src="' + session.avatar + '" alt="头像" style="width:100%;height:100%;object-fit:cover">'
+      : '研';
     return '<div class="sm-section"><h3>个人资料</h3>' +
-      smRow('照片', '', '<span class="avatar" style="display:inline-flex;width:40px;height:40px;border-radius:9px;background:var(--input);align-items:center;justify-content:center;margin-right:8px">研</span>' +
-        '<button class="sm-btn btn btn-secondary" data-toast="登录功能接入后可用">更换照片</button>') +
-      smRow('昵称', '', '<input class="sm-input" id="accountNickname" maxlength="60" value="' + escHtml(nickname) + '" placeholder="未设置" aria-label="昵称">') +
+      smRow('照片', session ? '与小程序共用同一份头像，保存后同步云端。' : '登录后可设置头像，并与小程序同步。',
+        '<span class="avatar" style="display:inline-flex;width:40px;height:40px;border-radius:9px;background:var(--input);align-items:center;justify-content:center;margin-right:8px;overflow:hidden">' + avatar + '</span>' +
+        '<button class="sm-btn btn btn-secondary" id="accountAvatarBtn">更换照片</button>' +
+        '<input id="accountAvatarFile" type="file" accept="image/png,image/jpeg" hidden>') +
+      smRow('昵称', session ? '保存后同步云端，桌面与小程序一致。' : '登录后可设置昵称，并与小程序同步。',
+        '<input class="sm-input" id="accountNickname" maxlength="60" value="' + escHtml(nickname) + '" placeholder="未设置" aria-label="昵称">') +
       smRow('电子邮件', '', '<input class="sm-input" id="accountEmail" type="email" maxlength="120" value="' + escHtml(email) + '" placeholder="未设置" aria-label="电子邮件">') +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">绑定的账号</div><div class="wb-card">' +
       '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定</div></div>' +
-      '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-toast="登录功能接入后可用">更换</button></div></div>' +
-      '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">未绑定</div></div>' +
-      '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-toast="登录功能接入后可用">解绑</button>' +
-      '<button class="wb-btn-outline btn btn-secondary" data-toast="登录功能接入后可用">更换</button></div></div>' +
+      '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-toast="手机号绑定即将推出">更换</button></div></div>' +
+      '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">' +
+      (session ? '已登录' + (nickname ? '：' + escHtml(nickname) : '') : '未登录') + '</div></div>' +
+      '<div class="wb-ctrl">' +
+      (session
+        ? '<button class="wb-btn-outline btn btn-secondary" id="accountLogoutBtn">退出登录</button>'
+        : '<button class="wb-btn-outline btn btn-secondary" id="accountLoginBtn">微信扫码登录</button>') +
+      '</div></div>' +
       '</div></div>';
   };
 
@@ -438,9 +482,21 @@
   }
 
   /* ---------- agent page ---------- */
+  // ECC 内置规则开关：默认开启（与后端缺字段默认开一致），真实状态
+  // 以 /migration/preferences 为准，initAgentUI 里回填并绑定保存。
+  function eccSwitchHtml(field, label) {
+    return '<button class="wb-switch on" role="switch" aria-checked="true" aria-label="' + label + '" data-ecc-field="' + field + '"></button>';
+  }
   window.smAgentHtml = function () {
     const icons = AGENT_APP_ICONS.map((entry) => '<span class="agent-app-ico" title="' + entry[0] + '" role="img" aria-label="' + entry[0] + '">' + entry[1] + '</span>').join('');
     return '<div class="wb-pers agent-page">' +
+      '<div class="agent-cap"><span>ECC 内置规则</span><span class="agent-beta">自动生效</span></div>' +
+      '<div class="wb-card">' +
+      wbRowHtml('安全审查', '内置常驻，不用召唤：涉及密钥、输入校验、注入、授权与敏感数据时，智能体先按安全清单自查再交付。', eccSwitchHtml('ecc_security_review', 'ECC 安全审查')) +
+      wbRowHtml('持续学习', '内置常驻，不用召唤：从任务中提炼可复用经验（instinct），按项目/全局分开沉淀，被纠正就下调。', eccSwitchHtml('ecc_continuous_learning', 'ECC 持续学习')) +
+      wbRowHtml('研究优先', '内置常驻，不用召唤：动手前先查本仓库、包注册表、技能/MCP 与开源实现，有现成的先采用或扩展。', eccSwitchHtml('ecc_research_first', 'ECC 研究优先')) +
+      '<div class="agent-installed">来源：ECC（MrChen0210/ECC fork，MIT）安全审查 / 持续学习 / 研究优先规则，已内置为系统规则，每次任务自动注入；关掉哪条，哪条就不再注入。</div>' +
+      '</div>' +
       '<div class="wb-card">' + wbRowHtml('智能体团队管理', '开启后，复杂任务会自动拆给多个智能体协作完成。专家团任务不受此设置影响。（自动编排依赖 6.1，本任务仅保存开关）', wbSelectHtml('agentTeam', ['开启','关闭'])) + '</div>' +
       '<div class="wb-card">' + wbRowHtml('经济模式', '开启后在模型选择时优先低价通道，并把默认模型切到实际可用的低价模型。', wbSwitchHtml('agentEconomy', '经济模式')) + '</div>' +
       '<div class="wb-card">' + wbRowHtml('Agent全应用搜索', '统一搜索本地知识库、资料库与已连接连接器（如腾讯文档）的资料内容，汇总相关信息并标注来源。 <span class="agent-learn" data-agent-learn role="button" tabindex="0">了解更多</span>', wbSelectHtml('agentSearch', ['开启','关闭'])) + '<div class="agent-apps">' + icons + '</div></div>' +
@@ -505,7 +561,43 @@
       learn.onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showLearn(); } };
     }
     rerenderBlocked();
+    bindECCSwitches(root);
   };
+
+  // ECC 开关真落盘：读当前 preferences 后整包 PUT（保留外观/字号与其余
+  // 两条开关），失败回滚界面并报错，不假装已保存。
+  function bindECCSwitches(root) {
+    const switches = $$('[data-ecc-field]', root);
+    if (!switches.length) return;
+    const paint = (sw, on) => { sw.classList.toggle('on', !!on); sw.setAttribute('aria-checked', on ? 'true' : 'false'); };
+    fetch('/migration/preferences', { cache: 'no-store' })
+      .then((reply) => { if (!reply.ok) throw new Error('HTTP ' + reply.status); return reply.json(); })
+      .then((saved) => {
+        prefs = Object.assign({}, prefs, saved);
+        switches.forEach((sw) => paint(sw, saved[sw.dataset.eccField] !== false));
+      })
+      .catch((error) => toast('ECC 规则状态读取失败：' + String(error && error.message ? error.message : error)));
+    switches.forEach((sw) => {
+      sw.onclick = async () => {
+        const field = sw.dataset.eccField;
+        const next = !sw.classList.contains('on');
+        paint(sw, next);
+        try {
+          const current = await (await fetch('/migration/preferences', { cache: 'no-store' })).json();
+          const body = Object.assign({}, current, { [field]: next });
+          const reply = await fetch('/migration/preferences', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+          });
+          if (!reply.ok) throw new Error('HTTP ' + reply.status);
+          prefs = Object.assign({}, prefs, await reply.json());
+          toast(next ? '已开启，下一条任务起自动生效' : '已关闭，下一条任务起不再注入');
+        } catch (error) {
+          paint(sw, !next);
+          toast('保存失败，已恢复原设置：' + String(error && error.message ? error.message : error));
+        }
+      };
+    });
+  }
 
   /* ---------- data management ---------- */
   window.smDataHtml = function () {
@@ -805,7 +897,9 @@
   }
   window.__task6Queue = queue;
 
-  tauri.event.listen('yanban://task/state', (event) => {
+  // Wails 下没有 Tauri 事件通道；不守卫会在这里抛错，后面的 boot
+  // （含字号启动应用）就永远跑不到。
+  if (tauri && tauri.event) tauri.event.listen('yanban://task/state', (event) => {
     const payload = event && event.payload;
     if (!payload || !['done','failed','interrupted','cancelled'].includes(payload.state)) return;
     if (!queue.length) return;
@@ -835,7 +929,6 @@
   /* ---------- boot ---------- */
   const style = document.createElement('style');
   style.textContent = `
-    .msg-user,.msg-asst{font-size:calc(15.5px * var(--yanban-chat-scale,1))!important}
     .msg-reasoning{margin:0 0 6px;font-size:12px;color:var(--sub)}
     .msg-reasoning summary{cursor:pointer;color:var(--sub)}
     .msg-reasoning>div{white-space:pre-wrap;margin-top:4px;max-height:180px;overflow:auto}
