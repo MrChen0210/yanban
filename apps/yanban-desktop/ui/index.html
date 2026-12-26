@@ -2438,7 +2438,6 @@ html[data-theme="dark"] .collab-time{background:rgba(255,255,255,.14)}
      </div>
     </div>
     <div class="asst-code" id="asstGuideCodeBox">
-     <img id="asstGuideQrImg" alt="助理扫码连接二维码" width="168" height="168">
      <span class="asst-code-val" hidden id="asstGuideCodeVal"></span>
      <span class="asst-code-meta" hidden id="asstGuideCodeMeta"></span>
      <button class="wb-btn-outline btn btn-secondary" id="asstGuideCopyBtn">复制接入提示词</button>
@@ -5620,7 +5619,7 @@ var ASST_AGENTS=[
 var ASST_PERMS=[
  ['view','查看状态和任务'],['dispatch','新建派发任务'],['model','选择智能体和模型'],
  ['tools','调用专家、技能与连接器'],['library','读写资料库'],['schedule','设定时任务']];
-var ASST_QR_TTL_MS=120000;
+var ASST_QR_TTL_MS=Number.MAX_SAFE_INTEGER;/* 助理连接不限制时间，长期有效直到撤销 */
 var asstState={code:'',instruction:'',remoteUrl:'',qr:'',link:'',qrAt:0,expiresAt:0,timer:null,pollTimer:null,data:null,status:null,selectedId:'',selectedName:'',
  connected:{muse:false,dot:false,xiaodou:false,custom:false},
  perms:{view:true,dispatch:true,model:true,tools:true,library:true,schedule:true}};
@@ -5729,7 +5728,7 @@ function smAssistantHtml(){
     '<button class="asst-btn-primary btn btn-primary" id="asstAllowBtn">允许连接</button>'+
     '<button class="wb-btn-outline btn btn-secondary" id="asstRejectBtn">拒绝</button></div>'+
    '<div class="asst-code" id="asstCodeBox">'+
-    '<img id="asstQrImg" alt="助理扫码连接二维码" width="168" height="168">'+
+    
     '<span class="asst-code-val" hidden id="asstCodeVal"></span>'+
     '<span class="asst-code-meta" hidden id="asstCodeMeta"></span>'+
     '<button class="wb-btn-outline btn btn-secondary" id="asstCopyBtn">复制接入提示词</button>'+
@@ -6175,9 +6174,9 @@ if(approvalBox){
    var leftMs=ASST_QR_TTL_MS-(Date.now()-asstState.qrAt);
    var leftSec=Math.max(0,Math.ceil(leftMs/1000));
    meta.textContent=approval?'助理已发起连接，等待你在上方点「允许连接」':'云端远程 MCP · 把接入提示词发给 '+(asstState.selectedName||'助理')+' · 连接一直有效';
-   meta.dataset.countdown=String(leftSec);
+   
    if(copyBtn)copyBtn.disabled=false;
-   if(genBtn)genBtn.textContent='刷新二维码';
+   if(genBtn)genBtn.textContent='重新生成连接';
  }
  var regenBusy=false,pollTick=0;
  async function regenQr(){
@@ -6240,7 +6239,7 @@ renderCode();
     genBtn.disabled=true;
     try{
      await regenQr();startTimer();
-     setPageStatus('云端远程 MCP：已为「'+(asstState.selectedName||'助理')+'」生成远程 MCP URL；连接器认证选 No authentication（无需认证），扫码或回连后点「允许连接」生效。');
+     setPageStatus('云端远程 MCP：已为「'+(asstState.selectedName||'助理')+'」生成远程 MCP URL；连接器认证选 No authentication（无需认证），回连后点「允许连接」生效。');
      await refresh(false);
     }finally{genBtn.disabled=false}
    };
@@ -6257,7 +6256,7 @@ renderCode();
     try{await invokeAsst('pairing_clear',{unbind:false});}catch(e){}
        asstState.code='';asstState.qr='';asstState.link='';asstState.instruction='';asstState.remoteUrl='';asstState.relayMode='';
      clearInterval(asstState.timer);asstState.timer=null;
-    renderCode();setPageStatus('已取消扫码连接，当前生效助理不变。');
+    renderCode();setPageStatus('已取消连接，当前生效助理不变。');
     await refresh(false);
    };
    if(allowBtn)allowBtn.onclick=async function(){
@@ -6297,7 +6296,7 @@ renderCode();
      }
     }else{
      var r=await invokeAsst('assistant_connect',{id:id,assistant:asstState.selectedName||null});
-     if(r.invite){asstState.code=r.invite.code;asstState.instruction=r.invite.instruction||'';asstState.remoteUrl=r.invite.remote_url||'';asstState.qr=r.invite.qr||'';asstState.link=r.invite.connect_link||'';asstState.expiresAt=r.invite.expires_ms;asstState.qrAt=Date.now();renderCode();startTimer();setPageStatus((r.invite.remote_url?'已为「'+(asstState.selectedName||item.name||id)+'」生成远程 MCP URL（可在「复制接入提示词」中获取）；连接器认证选 No authentication，云端助理粘到连接器后调用 pair，':'请用「'+(asstState.selectedName||item.name||id)+'」扫码连接，')+'研伴界面点「允许连接」生效。');}
+     if(r.invite){asstState.code=r.invite.code;asstState.instruction=r.invite.instruction||'';asstState.remoteUrl=r.invite.remote_url||'';asstState.qr=r.invite.qr||'';asstState.link=r.invite.connect_link||'';asstState.expiresAt=r.invite.expires_ms;asstState.qrAt=Date.now();renderCode();startTimer();setPageStatus((r.invite.remote_url?'已为「'+(asstState.selectedName||item.name||id)+'」生成远程 MCP URL（可在「复制接入提示词」中获取）；连接器认证选 No authentication，云端助理粘到连接器后调用 pair，':'把接入提示词发给「'+(asstState.selectedName||item.name||id)+'」，')+'研伴界面点「允许连接」生效。');}
      await refresh(false);
     }
    }catch(e){toast(String(e))}
@@ -6359,7 +6358,7 @@ var status=root.querySelector('#asstCustomStatus');
      var assistantSelect=root.querySelector('#asstAssistantSelect');
      if(assistantSelect){assistantSelect.innerHTML=asstOptionsHtml();assistantSelect.value=name;}
      await regenQr();startTimer();
-     setPageStatus('「'+name+'」已保存并连接。用它扫码或复制接入提示词发给它，回连后点「允许连接」生效。');
+     setPageStatus('「'+name+'」已保存并连接。复制接入提示词发给它，回连后点「允许连接」生效。');
      await refresh(false);
    }catch(e){status.textContent=String(e);}
    finally{save.disabled=false}
@@ -7263,9 +7262,9 @@ function asstGuideRenderCode(){
  if(codeVal)codeVal.textContent=asstState.code||'';
  var leftSec=Math.max(0,Math.ceil((ASST_QR_TTL_MS-(Date.now()-asstState.qrAt))/1000));
  meta.textContent=approval?'助理已发起连接，等待你在上方点「允许连接」':'云端远程 MCP · 把接入提示词发给 '+asstGuideCurrentName()+' · 连接一直有效';
- meta.dataset.countdown=String(leftSec);
+ 
  if(copyBtn)copyBtn.disabled=false;
- if(genBtn)genBtn.textContent='刷新二维码';
+ if(genBtn)genBtn.textContent='重新生成连接';
 }
 var asstGuideRegenBusy=false;
 async function asstGuideRegen(){

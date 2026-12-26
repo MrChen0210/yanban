@@ -3,7 +3,12 @@
 //   - 卸载程序（装入为 Uninstall.exe）：--uninstall
 //   - 受限更新服务（计划任务激活）：--update-service
 //
-// 退出码：0 成功；2 陌生目录拦截；3 需要管理员确认/待确认；1 其他失败。
+// 退出码：0 成功；2 陌生目录拦截；3 需要管理员确认/待确认；
+// 4 研伴正在运行且未能自动关闭（手动退出后重试）；1 其他失败。
+// 本核心从不返回 -1：向导若显示代码 -1，说明核心进程被外部终止
+// （如杀软拦截未签名程序），不是核心正常报错；NSIS ExecWait 启动失败时
+// 退出码变量为空并置错误标志，向导单独处理。失败原因见日志文件
+// %TEMP%\yanban-install.log 与同目录 yanban-install-error.txt。
 package main
 
 import (
@@ -35,6 +40,11 @@ func run(args []string) int {
 		if hasEmbeddedPayload() {
 			return runEmbeddedSetup()
 		}
+		// 双击 Uninstall.exe：直接走卸载（带确认弹窗），不能无声退出。
+		if self, err := os.Executable(); err == nil &&
+			strings.EqualFold(filepath.Base(self), UninstallerExe) {
+			return cmdUninstall(nil)
+		}
 		usage()
 		return 1
 	}
@@ -65,7 +75,8 @@ func usage() {
   plan    --payload <exe> --version <x.y.z> [--scope all-users|current-user] [--target <目录>] [--json]
   install --payload <exe> --version <x.y.z> [--scope ...] [--target <目录>]
           [--desktop=true] [--start=true] [--register-update-task] [--json]
-          目标已有研伴时自动覆盖升级（保留数据）；陌生非空目录拦截。
+          [--log-file <路径>] 目标已有研伴时自动覆盖升级（保留数据，先自动
+          关闭运行中的研伴）；陌生非空目录拦截。日志默认在 TEMP 目录 yanban-install.log。
   uninstall --target <目录> [--delete-data] [--json]
           默认保留项目/设置数据并明示路径；--delete-data 才删。
   update-apply --pending <json> [--pubkey <hex>] [--json]
@@ -98,6 +109,8 @@ func exitFor(err error) int {
 		return 2
 	case errors.Is(err, ErrNeedsAdmin):
 		return 3
+	case errors.Is(err, ErrAppRunning):
+		return 4
 	default:
 		return 1
 	}
@@ -113,6 +126,8 @@ type installFlags struct {
 	registerTask                    bool
 	taskName                        string
 	noSelf                          bool
+	keepRunning                     bool
+	logFile                         string
 	jsonOut                         bool
 	extra                           multiFlag
 }
@@ -142,6 +157,8 @@ func parseInstallFlags(args []string) (installFlags, error) {
 	fs.BoolVar(&f.registerTask, "register-update-task", false, "注册受限更新服务（仅所有用户档，需管理员）")
 	fs.StringVar(&f.taskName, "update-task-name", "", "更新任务名覆盖（测试）")
 	fs.BoolVar(&f.noSelf, "no-self", false, "不把自身装为 Uninstall.exe")
+	fs.BoolVar(&f.keepRunning, "keep-running", false, "不自动关闭运行中的研伴（测试）")
+	fs.StringVar(&f.logFile, "log-file", "", "安装日志路径（空则 %TEMP%\\yanban-install.log）")
 	fs.BoolVar(&f.jsonOut, "json", false, "JSON 输出")
 	fs.Var(&f.extra, "extra-file", "额外程序文件 src=相对路径，可重复")
 	if err := fs.Parse(args); err != nil {
@@ -161,7 +178,7 @@ func (f installFlags) options() (InstallOptions, error) {
 		DesktopDir: f.desktopDir, StartDir: f.startDir,
 		NoRegistry:     f.noRegistry || runtime.GOOS != "windows",
 		RegistrySuffix: f.registrySuffix, RegisterUpdateTask: f.registerTask,
-		UpdateTaskName: f.taskName,
+		UpdateTaskName: f.taskName, KeepRunning: f.keepRunning, LogPath: f.logFile,
 	}
 	if f.dataDir != "" {
 		o.DataDirs = []string{f.dataDir}
@@ -233,7 +250,7 @@ func cmdPlan(args []string) int {
 	return 0
 }
 
-func cmdInstall(args []string) int {
+func cmdInstall(args []string) (code int) {
 	f, err := parseInstallFlags(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -244,11 +261,28 @@ func cmdInstall(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	res, err := NewInstaller().Install(o)
+	// 全程日志（1.3.17）：进程被杀/崩溃时已写日志不丢，向导弹窗给日志路径。
+	logger := openInstallLog(f.logFile)
+	defer logger.close()
+	logger.clearSummary()
+	logger.logf("==== 安装核心启动：install %s", strings.Join(args, " "))
+	defer func() {
+		if r := recover(); r != nil {
+			logger.fail(fmt.Errorf("安装核心内部错误：%v", r))
+			fmt.Fprintln(os.Stderr, "安装未完成：内部错误，详见日志 "+logger.path)
+			code = 1
+		}
+	}()
+	inst := NewInstaller()
+	inst.Logf = logger.logf
+	res, err := inst.Install(o)
 	if err != nil {
+		logger.fail(err)
 		fmt.Fprintln(os.Stderr, "安装未完成："+err.Error())
+		fmt.Fprintln(os.Stderr, "日志："+logger.path)
 		return exitFor(err)
 	}
+	logger.clearSummary()
 	emit(f.jsonOut, res, func() {
 		if res.Action == "upgrade" {
 			fmt.Printf("覆盖升级完成：%s -> %s（%s）\n", res.PreviousVersion, res.Version, res.Target)
@@ -277,7 +311,11 @@ func cmdUninstall(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	_ = silent
+	interactive := !*silent && !*jsonOut
+	if interactive && !platformConfirmUninstall() {
+		fmt.Println("已取消卸载，什么都没有删除。")
+		return 0
+	}
 	if *target == "" {
 		// 作为 Uninstall.exe 运行时，安装目录即自身所在目录。
 		if self, err := os.Executable(); err == nil {
@@ -292,10 +330,27 @@ func cmdUninstall(args []string) int {
 	if *dataDir != "" {
 		o.DataDirs = []string{*dataDir}
 	}
-	res, err := NewInstaller().Uninstall(o)
+	logger := openInstallLog("")
+	defer logger.close()
+	logger.logf("==== 安装核心启动：uninstall %s", strings.Join(args, " "))
+	inst := NewInstaller()
+	inst.Logf = logger.logf
+	res, err := inst.Uninstall(o)
 	if err != nil {
+		logger.fail(err)
 		fmt.Fprintln(os.Stderr, "卸载未完成："+err.Error())
+		if interactive {
+			platformNotify("卸载研伴", "卸载未完成："+err.Error()+"\n\n日志："+logger.path)
+		}
 		return exitFor(err)
+	}
+	if interactive {
+		msg := "研伴已卸载。"
+		if len(res.KeptData) > 0 {
+			msg += "\n\n项目和设置数据已保留在：\n" + strings.Join(res.KeptData, "\n") +
+				"\n重新安装研伴后可继续使用。"
+		}
+		platformNotify("卸载研伴", msg)
 	}
 	emit(*jsonOut, res, func() {
 		fmt.Printf("卸载完成：已删除程序文件 %d 个、快捷方式 %d 个\n", len(res.RemovedFiles), len(res.RemovedLinks))

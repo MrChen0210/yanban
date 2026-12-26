@@ -44,7 +44,7 @@ func (c *roomPairController) invite(ctx context.Context, name string) (string, s
 	token := base64.RawURLEncoding.EncodeToString(roomRandom(32))
 	hash := sha256.Sum256([]byte(token))
 	id := "assistant-" + hex.EncodeToString(roomRandom(16))
-	b := roomPairBinding{id, name, hex.EncodeToString(hash[:]), hex.EncodeToString(roomRandom(16)), c.now().Add(2 * time.Minute)}
+	b := roomPairBinding{id, name, hex.EncodeToString(hash[:]), hex.EncodeToString(roomRandom(16)), c.now().AddDate(100, 0, 0) /* 助理连接不限制时间：长期有效，直到主人撤销 */}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for key, old := range c.routes {

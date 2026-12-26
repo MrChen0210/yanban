@@ -140,6 +140,24 @@ func TestStrangerNonEmptyDirBlockedNothingWritten(t *testing.T) {
 	}
 }
 
+func TestReinstallAfterUninstallLeftoverAllowed(t *testing.T) {
+	// 卸载保留数据 + Uninstall.exe 自删未完成时重装同一目录：必须放行
+	// （1.3.17 完整用户路径验收真逮到曾被误判陌生目录）。
+	root := t.TempDir()
+	target := filepath.Join(root, "Yanban")
+	writeFile(t, filepath.Join(target, "data", "keep.txt"), "keep")
+	writeFile(t, filepath.Join(target, UninstallerExe), "old-uninstaller")
+	if cls := ClassifyTarget(target); cls.Kind != TargetFresh {
+		t.Fatalf("卸载残留目录应放行全新安装：%+v", cls)
+	}
+	if _, err := testInstaller().Install(testOptions(t, target, "1.3.17", "x")); err != nil {
+		t.Fatalf("卸载后重装失败：%v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(target, "data", "keep.txt")); string(got) != "keep" {
+		t.Fatal("保留数据丢失")
+	}
+}
+
 func TestLegacyInstallDetectedAndUpgraded(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "Yanban")
@@ -505,5 +523,68 @@ func TestPendingWithUTF8BOMAccepted(t *testing.T) {
 	}
 	if _, err := os.Stat(resultPath); err != nil {
 		t.Fatal("result 未写回")
+	}
+}
+
+// 1.3.17：快捷方式失败不回滚整个安装（程序装好 + 明说警告）。
+func TestShortcutFailureDoesNotRollbackInstall(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "Yanban")
+	in := testInstaller()
+	in.MakeShortcut = func(string, string, string) error { return errors.New("快捷方式被策略拦截（模拟）") }
+	res, err := in.Install(testOptions(t, target, "1.3.17", "payload"))
+	if err != nil {
+		t.Fatalf("快捷方式失败不应让安装失败：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(target, MainExe)); err != nil {
+		t.Fatalf("主程序应已装好：%v", err)
+	}
+	joined := strings.Join(res.Notes, "\n")
+	if !strings.Contains(joined, "快捷方式失败") {
+		t.Fatalf("应明说快捷方式警告：%v", res.Notes)
+	}
+}
+
+// 1.3.17：运行中研伴关不掉 -> ErrAppRunning（退出码 4），旧版原样保留。
+func TestCloseRunningFailureBlocksUpgrade(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "Yanban")
+	in := testInstaller()
+	if _, err := in.Install(testOptions(t, target, "1.3.16", "old")); err != nil {
+		t.Fatal(err)
+	}
+	in.CloseRunning = func(string) ([]string, error) {
+		return nil, errors.New("进程未能关闭（模拟）")
+	}
+	_, err := in.Install(testOptions(t, target, "1.3.17", "new"))
+	if !errors.Is(err, ErrAppRunning) {
+		t.Fatalf("应返回 ErrAppRunning，实际 %v", err)
+	}
+	if exitFor(err) != 4 {
+		t.Fatalf("ErrAppRunning 退出码应为 4，实际 %d", exitFor(err))
+	}
+	raw, _ := os.ReadFile(filepath.Join(target, MainExe))
+	if string(raw) != "old" {
+		t.Fatalf("关不掉时旧版应原样保留，实际 %q", raw)
+	}
+}
+
+// 1.3.17：上次失败残留的 .yanban-backup-*/.yanban-staging-* 在重试时清理。
+func TestStaleStagingBackupCleanedOnRetry(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "Yanban")
+	in := testInstaller()
+	if _, err := in.Install(testOptions(t, target, "1.3.16", "old")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(target, ".yanban-backup-abc", MainExe), "leftover")
+	writeFile(t, filepath.Join(target, ".yanban-staging-abc", MainExe), "leftover")
+	if _, err := in.Install(testOptions(t, target, "1.3.17", "new")); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{".yanban-backup-abc", ".yanban-staging-abc"} {
+		if _, err := os.Stat(filepath.Join(target, d)); !os.IsNotExist(err) {
+			t.Fatalf("残留目录 %s 应被清理", d)
+		}
 	}
 }

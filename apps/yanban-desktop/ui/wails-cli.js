@@ -1,19 +1,72 @@
 (() => {
- const by=id=>document.getElementById(id), button=by('probeCli');
- let busy=false;
- function row(text){const el=document.createElement('li');el.textContent=text;return el;}
- async function refresh(){
-  if(busy)return;
-  busy=true;button.disabled=true;by('cliNotice').textContent='';
-  try{
-   const req=await fetch('/migration/cli',{cache:'no-store'});if(!req.ok)throw Error();
-   const all=await req.json(), found=all.filter(x=>x.detected);
-   const not=all.filter(x=>!x.detected);
-   by('localCLI').replaceChildren(...(found.length?found.map(x=>row(x.name+' \u00b7 \u5df2\u68c0\u6d4b\uff0c\u767b\u5f55\u548c\u6267\u884c\u672a\u9a8c\u8bc1')):[row('\u672a\u68c0\u6d4b\u5230\u672c\u673a CLI\uff1b\u88c5\u597d\u4e0b\u9762\u4efb\u4e00\u4e2a\u5e76\u767b\u5f55\u540e\uff0c\u70b9\u300c\u91cd\u65b0\u68c0\u6d4b\u300d')]));
-   by('supportedCLI').replaceChildren(...(not.length?not.map(x=>row(x.name+' \u00b7 \u672a\u68c0\u6d4b\u5230')):[row('\u6e05\u5355\u4e2d\u7684 CLI \u5747\u5df2\u68c0\u6d4b')]));
-  }catch{by('cliNotice').textContent='\u6682\u65f6\u65e0\u6cd5\u68c0\u6d4b\uff0c\u53ef\u91cd\u8bd5\u3002';}
-  finally{busy=false;button.disabled=false;}
+ const by = id => document.getElementById(id);
+ const button = by('probeCli'), notice = by('cliNotice');
+ let busy = false;
+ function row(cli, actionLabel, action) {
+  const el = document.createElement('li');
+  const label = document.createElement('span');
+  label.textContent = cli.detected
+   ? cli.name + ' · 已检测到（登录后可用）'
+   : cli.name + ' · 未安装';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = actionLabel;
+  btn.dataset.cliAction = action;
+  btn.dataset.cliId = cli.id;
+  btn.disabled = busy;
+  el.append(label, document.createTextNode(' '), btn);
+  return el;
  }
- button.onclick=refresh;refresh();
+ function render(all) {
+  const found = all.filter(x => x.detected);
+  const not = all.filter(x => !x.detected);
+  by('localCLI').replaceChildren(...(found.length
+   ? found.map(x => row(x, '登录 ' + x.name, 'login'))
+   : [Object.assign(document.createElement('li'), { textContent: '本机还没有检测到 CLI，从下面选一个点「安装」即可自动安装。' })]));
+  by('supportedCLI').replaceChildren(...(not.length
+   ? not.map(x => row(x, '安装 ' + x.name, 'install'))
+   : [Object.assign(document.createElement('li'), { textContent: '支持的 CLI 都已安装。' })]));
+ }
+ async function refresh() {
+  const req = await fetch('/migration/cli', { cache: 'no-store' });
+  if (!req.ok) throw Error();
+  render(await req.json());
+ }
+ async function act(action, id, btn) {
+  if (busy) return;
+  busy = true;
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = action === 'install' ? '正在自动安装，请稍候…' : '正在打开登录窗口…';
+  notice.textContent = action === 'install'
+   ? '正在自动安装（官方渠道），网络慢时可能要几分钟，请不要关闭研伴。'
+   : '';
+  try {
+   const req = await fetch('/migration/cli/' + action, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+   });
+   const data = await req.json().catch(() => ({}));
+   notice.textContent = data.message || (req.ok ? '完成。' : '操作失败，请重试。');
+   await refresh().catch(() => {});
+  } catch {
+   notice.textContent = '操作失败：无法连接本机服务，请重试。';
+   btn.textContent = old;
+  } finally {
+   busy = false;
+   document.querySelectorAll('[data-cli-action]').forEach(b => { b.disabled = false; });
+  }
+ }
+ document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-cli-action]');
+  if (btn) act(btn.dataset.cliAction, btn.dataset.cliId, btn);
+ });
+ button.onclick = async () => {
+  if (busy) return;
+  busy = true; button.disabled = true; notice.textContent = '';
+  try { await refresh(); }
+  catch { notice.textContent = '暂时无法检测，可重试。'; }
+  finally { busy = false; button.disabled = false; }
+ };
+ refresh().catch(() => { notice.textContent = '暂时无法检测，可重试。'; });
 })();
-

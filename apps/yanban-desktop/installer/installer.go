@@ -224,12 +224,18 @@ func ClassifyTarget(dir string) Classification {
 	}
 	// 只剩保留数据目录（卸载时保留数据、之后重装同一目录）：放行全新安装，
 	// 数据原样保留。只往里加程序文件、不删任何东西，无覆盖陌生文件之虞。
+	// 卸载后残留的 Uninstall.exe（自删排队未完成）同样放行并被新版替换——
+	// 1.3.17 验收真机路径逮到：卸载→重装同目录曾被误判陌生目录拦截。
 	onlyPreserved := true
 	for _, e := range entries {
-		if !e.IsDir() || !isPreservedRel(e.Name()) {
-			onlyPreserved = false
-			break
+		if e.IsDir() && isPreservedRel(e.Name()) {
+			continue
 		}
+		if !e.IsDir() && strings.EqualFold(e.Name(), UninstallerExe) {
+			continue
+		}
+		onlyPreserved = false
+		break
 	}
 	if onlyPreserved {
 		return Classification{
@@ -278,6 +284,11 @@ type InstallOptions struct {
 	// RegisterUpdateTask 首次授权时注册受限更新计划任务（仅所有用户档）。
 	RegisterUpdateTask bool
 	UpdateTaskName     string // 覆盖任务名（隔离测试用）
+	// KeepRunning 跳过「关闭目标目录里运行中的研伴」（默认自动关闭后继续；
+	// 1.3.16 运行中覆盖装会残留 .yanban-backup-* 且旧进程继续跑）。
+	KeepRunning bool
+	// LogPath 安装日志路径（空则 %TEMP%\yanban-install.log），仅记录/明示用。
+	LogPath string
 }
 
 type Plan struct {
@@ -317,6 +328,11 @@ type Installer struct {
 	DeleteRegistry func(scope Scope, suffix string) error
 	RegisterTask   func(name, target string) error
 	DeleteTask     func(name string) error
+	// CloseRunning 关闭目标目录里运行中的研伴进程（先 WM_CLOSE 优雅退出，
+	// 超时再终止），返回已关闭进程描述；关不掉返回错误（退出码 4）。
+	CloseRunning func(target string) ([]string, error)
+	// Logf 安装全程日志（cmd 层接文件日志）；nil 时静默。
+	Logf func(format string, args ...any)
 	// FailHook 测试注入：非 nil 且返回错误时在对应阶段中止（验回滚）。
 	FailHook func(stage string) error
 	Now      func() time.Time
@@ -327,7 +343,13 @@ func NewInstaller() *Installer {
 		FreeSpace: platformFreeSpace, IsAdmin: platformIsAdmin,
 		MakeShortcut: platformMakeShortcut, WriteRegistry: platformWriteRegistry,
 		DeleteRegistry: platformDeleteRegistry, RegisterTask: platformRegisterTask,
-		DeleteTask: platformDeleteTask, Now: time.Now,
+		DeleteTask: platformDeleteTask, CloseRunning: platformCloseRunning, Now: time.Now,
+	}
+}
+
+func (in *Installer) logf(format string, args ...any) {
+	if in.Logf != nil {
+		in.Logf(format, args...)
 	}
 }
 
@@ -345,6 +367,8 @@ var (
 	ErrNeedsAdmin = errors.New("需要管理员确认")
 	// ErrNoSpace 可用空间不足。
 	ErrNoSpace = errors.New("可用空间不足")
+	// ErrAppRunning 研伴正在运行且未能自动关闭（退出码 4）：请手动退出后重试。
+	ErrAppRunning = errors.New("研伴正在运行且未能自动关闭")
 )
 
 func (o InstallOptions) payloadFiles() []PayloadFile {
@@ -458,6 +482,35 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 	}
 
 	upgrade := plan.Action == "upgrade"
+	in.logf("安装开始：版本 %s，范围 %s，目标 %s，判定 %s（现有版本 %q）",
+		o.Version, o.Scope, o.Target, plan.Action, plan.Classification.ExistingVersion)
+
+	// 覆盖升级前先关闭目标目录里运行中的研伴（项目/设置保留，优雅退出优先）。
+	// 1.3.16 不关：改名替换虽能成功，但旧进程继续运行、备份目录残留删不掉，
+	// 真机上还可能因文件占用在后续步骤失败且无日志可查。
+	if !o.KeepRunning && in.CloseRunning != nil {
+		closed, err := in.CloseRunning(o.Target)
+		for _, c := range closed {
+			in.logf("已关闭运行中的研伴进程：%s", c)
+		}
+		if err != nil {
+			return InstallResult{}, fmt.Errorf("%w：%v。请先完全退出研伴（包括托盘图标），再点「重试」；项目和设置不会丢失。", ErrAppRunning, err)
+		}
+	}
+	// 清理上次失败/被杀残留的暂存与备份目录，避免重试时越积越多。
+	if entries, err := os.ReadDir(o.Target); err == nil {
+		for _, e := range entries {
+			if e.IsDir() && (strings.HasPrefix(e.Name(), ".yanban-staging-") || strings.HasPrefix(e.Name(), ".yanban-backup-")) {
+				stale := filepath.Join(o.Target, e.Name())
+				if err := os.RemoveAll(stale); err != nil {
+					in.logf("警告：残留目录 %s 未能清理：%v", stale, err)
+				} else {
+					in.logf("已清理上次残留目录：%s", stale)
+				}
+			}
+		}
+	}
+
 	prevManifest, _ := readManifest(o.Target)
 	createdTarget := false
 	if _, err := os.Stat(o.Target); errors.Is(err, os.ErrNotExist) {
@@ -471,7 +524,13 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 	stamp := strconv.FormatInt(in.Now().UnixNano(), 36)
 	staging := filepath.Join(o.Target, ".yanban-staging-"+stamp)
 	backup := filepath.Join(o.Target, ".yanban-backup-"+stamp)
-	cleanup := func() { _ = os.RemoveAll(staging); _ = os.RemoveAll(backup) }
+	cleanup := func() {
+		for _, d := range []string{staging, backup} {
+			if err := os.RemoveAll(d); err != nil {
+				in.logf("警告：清理 %s 失败（下次安装会自动清理）：%v", d, err)
+			}
+		}
+	}
 	defer cleanup()
 
 	files := o.payloadFiles()
@@ -487,6 +546,7 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 		}
 		staged = append(staged, ManifestFile{Path: f.Rel, SHA256: sum, Size: size})
 	}
+	in.logf("新文件已暂存并校验哈希：%d 个", len(staged))
 	if err := in.fail("staged"); err != nil {
 		if createdTarget {
 			_ = os.RemoveAll(o.Target)
@@ -574,6 +634,7 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 			}
 		}
 	}
+	in.logf("新文件已就位（旧文件备份于 %s）", backup)
 	if err := in.fail("placed"); err != nil {
 		rollback()
 		return InstallResult{}, fmt.Errorf("安装中断，已回滚到旧版本：%w", err)
@@ -584,31 +645,35 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 	if upgrade && prevManifest.Product != "" {
 		desktop, start = prevManifest.Desktop, prevManifest.Start
 	}
+	// 快捷方式失败不回滚整个安装（1.3.17）：程序已装好时因快捷方式被
+	// 策略/杀软拦下就整包回滚，正是真机失败面之一；明说警告即可。
 	var shortcuts []string
+	var shortcutWarnings []string
 	mainExe := filepath.Join(o.Target, MainExe)
+	makeLink := func(dir, label string) {
+		link := filepath.Join(dir, ProductName+shortcutExt())
+		if err := in.MakeShortcut(link, mainExe, o.Target); err != nil {
+			in.logf("警告：创建%s快捷方式失败（程序已装好，可从安装目录启动）：%v", label, err)
+			shortcutWarnings = append(shortcutWarnings,
+				fmt.Sprintf("警告：创建%s快捷方式失败（程序已装好，可从 %s 启动）：%v", label, mainExe, err))
+			return
+		}
+		in.logf("快捷方式已创建：%s", link)
+		shortcuts = append(shortcuts, link)
+	}
 	if desktop {
 		dir := o.DesktopDir
 		if dir == "" {
 			dir = defaultDesktopDir(o.Scope)
 		}
-		link := filepath.Join(dir, ProductName+shortcutExt())
-		if err := in.MakeShortcut(link, mainExe, o.Target); err != nil {
-			rollback()
-			return InstallResult{}, fmt.Errorf("创建桌面快捷方式失败，已回滚：%w", err)
-		}
-		shortcuts = append(shortcuts, link)
+		makeLink(dir, "桌面")
 	}
 	if start {
 		dir := o.StartDir
 		if dir == "" {
 			dir = defaultStartDir(o.Scope)
 		}
-		link := filepath.Join(dir, ProductName+shortcutExt())
-		if err := in.MakeShortcut(link, mainExe, o.Target); err != nil {
-			rollback()
-			return InstallResult{}, fmt.Errorf("创建开始菜单快捷方式失败，已回滚：%w", err)
-		}
-		shortcuts = append(shortcuts, link)
+		makeLink(dir, "开始菜单")
 	}
 
 	// 5) 写清单（最后写：清单版本号变了才算升级完成）。
@@ -637,6 +702,7 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 	for _, f := range staged {
 		result.InstalledFiles = append(result.InstalledFiles, f.Path)
 	}
+	result.Notes = append(result.Notes, shortcutWarnings...)
 	result.Preserved = preservedEntries(o.Target, newRels)
 	if len(result.Preserved) > 0 {
 		result.Notes = append(result.Notes, "已保留原有内容："+strings.Join(result.Preserved, "、"))
@@ -652,20 +718,25 @@ func (in *Installer) Install(o InstallOptions) (InstallResult, error) {
 			sizeKB += f.Size / 1024
 		}
 		if err := in.WriteRegistry(o.Scope, o.registrySuffix(), o.Target, o.Version, sizeKB); err != nil {
+			in.logf("警告：写入卸载注册表失败：%v", err)
 			result.Notes = append(result.Notes, "警告：写入 Windows 卸载注册表失败（程序已装好，可用安装目录里的 Uninstall.exe 卸载）："+err.Error())
 		} else {
 			result.RegistryWritten = true
+			in.logf("卸载注册表已写入（%s）", o.registrySuffix())
 		}
 	}
 	if o.RegisterUpdateTask {
 		if o.Scope != ScopeAllUsers {
 			result.Notes = append(result.Notes, "仅为我安装不需要更新服务：更新直接写自己的目录，不弹管理员确认")
 		} else if err := in.RegisterTask(o.taskName(), o.Target); err != nil {
+			in.logf("警告：注册受限更新服务失败：%v", err)
 			result.Notes = append(result.Notes, "警告：注册受限更新服务失败，今后更新将提示管理员确认（不静默失败）："+err.Error())
 		} else {
 			result.UpdateTask = o.taskName()
+			in.logf("受限更新服务计划任务已注册：%s", o.taskName())
 		}
 	}
+	in.logf("安装完成：%s -> %s（%s）", plan.Classification.ExistingVersion, o.Version, o.Target)
 	return result, nil
 }
 
@@ -799,6 +870,16 @@ func (in *Installer) Uninstall(o UninstallOptions) (UninstallResult, error) {
 	cls := ClassifyTarget(o.Target)
 	if cls.Kind != TargetExisting {
 		return UninstallResult{}, fmt.Errorf("目标目录不是研伴安装目录，不卸载：%s", cls.Reason)
+	}
+	// 卸载前同样先关闭运行中的研伴，避免删主程序失败。
+	if in.CloseRunning != nil {
+		closed, err := in.CloseRunning(o.Target)
+		for _, c := range closed {
+			in.logf("卸载前已关闭运行中的研伴进程：%s", c)
+		}
+		if err != nil {
+			return UninstallResult{}, fmt.Errorf("%w：%v。请先完全退出研伴再卸载。", ErrAppRunning, err)
+		}
 	}
 	manifest, _ := readManifest(o.Target)
 	scope := o.Scope

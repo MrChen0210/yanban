@@ -52,3 +52,9 @@ func platformAuthenticode(packagePath string) (string, string, error) {
 	return "", "", errNotWindows
 }
 func platformQueueSelfRemoval(path string) error { return os.Remove(path) }
+
+// 非 Windows 无图形弹窗：确认默认通过、提示走标准输出（cmdUninstall 已打印）。
+func platformConfirmUninstall() bool          { return true }
+func platformNotify(title, text string)       {}
+
+func platformCloseRunning(target string) ([]string, error) { return nil, nil }

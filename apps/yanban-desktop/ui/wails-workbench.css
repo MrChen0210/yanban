@@ -1,75 +1,117 @@
-/* Applied only to the Go/Wails desktop pages. */
+/* 研伴设计系统（Claude + Alma 视觉，Kite 动效）：
+   纯白主区 + 淡蓝侧栏 #EEF3FA，近黑主按钮 #171717，细边框、少大面积纯色，
+   浅蓝只用于选中与必要强调。所有子页共用，按钮/字号/间距/图标成套。 */
 html[data-yb-page] {
  color-scheme:light;
- --yb-paper:#faf9f6;--yb-rail:#eeefee;--yb-panel:#fffefa;
- --yb-line:#d8d9d6;--yb-text:#27292c;--yb-muted:#575d64;
- --yb-accent:#294e70;--yb-mark:#e1ebf5;--yb-strong:#263747;
- --yb-strong-ink:#fff;--yb-focus:#4e7799;--yb-rail-size:180px;
- --yb-round:3px;--yb-speed:155ms;
+ --yb-paper:#ffffff;--yb-rail:#eef3fa;--yb-panel:#ffffff;--yb-panel-soft:#f7f9fc;
+ --yb-line:#e3e8f0;--yb-line-strong:#ccd6e4;--yb-text:#1a1d23;--yb-muted:#5d6675;
+ --yb-accent:#2f5d8a;--yb-mark:#dce9f7;--yb-strong:#171717;--yb-strong-ink:#fafafa;
+ --yb-focus:#4e7799;--yb-rail-size:208px;--yb-round:10px;--yb-round-s:8px;--yb-speed:155ms;
+ --yb-shadow:0 1px 2px rgba(23,32,48,.05),0 4px 16px rgba(23,32,48,.05);
 }
 html[data-yb-page][data-theme="dark"] {
- color-scheme:dark;--yb-paper:#20211f;--yb-rail:#191b1c;--yb-panel:#272927;
- --yb-line:#444847;--yb-text:#efefeb;--yb-muted:#b4b8bb;
- --yb-accent:#afc9e2;--yb-mark:#263746;--yb-strong:#b4cce4;
- --yb-strong-ink:#141b21;--yb-focus:#94b9d7;
+ color-scheme:dark;--yb-paper:#1c1e22;--yb-rail:#171a20;--yb-panel:#23262c;--yb-panel-soft:#20232a;
+ --yb-line:#333842;--yb-line-strong:#454c59;--yb-text:#eceef2;--yb-muted:#a7aeb9;
+ --yb-accent:#a9c8e8;--yb-mark:#27364a;--yb-strong:#fafafa;--yb-strong-ink:#171717;
+ --yb-focus:#94b9d7;--yb-shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
 }
+/* ---- 侧栏 ---- */
 #yb-nav[aria-label] {
  position:fixed;inset:0 auto 0 0;width:var(--yb-rail-size);box-sizing:border-box;
- z-index:8;display:flex;flex-direction:column;gap:2px;padding:0 13px 18px;
+ z-index:8;display:flex;flex-direction:column;gap:2px;padding:0 12px 16px;
  border-right:1px solid var(--yb-line);background:var(--yb-rail);color:var(--yb-text);
- font:14px/1.3 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+ font:14px/1.35 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
  view-transition-name:yb-sidebar;
 }
-.yb-brand {font-size:20px;font-weight:650;letter-spacing:.08em;padding:22px 8px 21px;margin:0 0 6px;border-bottom:1px solid var(--yb-line)}
-.yb-destination {display:block;text-decoration:none;white-space:nowrap;color:var(--yb-muted);
- padding:9px 10px;border:1px solid transparent;border-left:2px solid transparent;border-radius:0}
+.yb-brand {display:flex;align-items:center;gap:10px;font-size:19px;font-weight:650;letter-spacing:.06em;padding:20px 10px 16px;margin:0 0 8px;border-bottom:1px solid var(--yb-line)}
+.yb-brand svg {flex:none}
+.yb-destination {display:flex;align-items:center;gap:10px;text-decoration:none;white-space:nowrap;color:var(--yb-muted);
+ padding:9px 12px;border-radius:var(--yb-round-s);font-size:14px;transition:background var(--yb-speed),color var(--yb-speed)}
+.yb-destination svg {flex:none;opacity:.75}
 .yb-destination:hover {background:var(--yb-panel);color:var(--yb-text)}
-.yb-destination[aria-current="page"] {background:var(--yb-mark);color:var(--yb-accent);border-left-color:var(--yb-accent);font-weight:600}
-.yb-footer {margin-top:auto;padding:10px 8px 0;border-top:1px solid var(--yb-line);color:var(--yb-muted);font-size:11px;letter-spacing:.04em}
+.yb-destination[aria-current="page"] {background:var(--yb-mark);color:var(--yb-accent);font-weight:600}
+.yb-destination[aria-current="page"] svg {opacity:1}
+.yb-footer {margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--yb-line);color:var(--yb-muted);font-size:11.5px;letter-spacing:.04em}
 html[data-yb-page] :focus-visible {outline:2px solid var(--yb-focus);outline-offset:2px}
+/* ---- 主区 ---- */
 html[data-yb-page]:not([data-yb-page="projects"]) body {
  margin:0;padding:0 0 0 var(--yb-rail-size);max-width:none;box-sizing:border-box;
  background:var(--yb-paper);color:var(--yb-text);min-height:100dvh;
- font:15px/1.55 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+ font:15px/1.6 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
 }
-.yb-content {box-sizing:border-box;width:min(100%,820px);margin:0 auto;padding:26px clamp(19px,4vw,48px) 48px;view-transition-name:yb-main}
-.yb-content h1,.yb-content h2 {color:var(--yb-text);font-weight:620;line-height:1.24}
-.yb-content h1 {font-size:29px;letter-spacing:-.017em;margin:6px 0 16px}
-.yb-content h2 {font-size:17px;margin-top:22px}
-.yb-content a {color:var(--yb-accent)}
+.yb-content {box-sizing:border-box;width:min(100%,860px);margin:0 auto;padding:34px clamp(22px,4vw,52px) 56px;view-transition-name:yb-main}
+.yb-content h1 {font-size:28px;font-weight:650;letter-spacing:-.01em;line-height:1.25;margin:4px 0 10px;color:var(--yb-text)}
+.yb-content h2 {font-size:16.5px;font-weight:650;line-height:1.35;margin:30px 0 12px;padding-top:22px;border-top:1px solid var(--yb-line);color:var(--yb-text)}
+.yb-content h2:first-of-type {border-top:0;padding-top:0}
+.yb-content h3 {font-size:15px;font-weight:650;margin:20px 0 8px}
+.yb-content p {color:var(--yb-muted);margin:8px 0}
+.yb-content a {color:var(--yb-accent);text-decoration:none}
+.yb-content a:hover {text-decoration:underline}
+.yb-content header {border-bottom:1px solid var(--yb-line);padding:0 0 14px;margin-bottom:20px}
+.yb-content header h1 {margin:4px 0 0}
+.yb-content small,.yb-content output {color:var(--yb-muted);font-size:13px}
+/* ---- 控件成套 ---- */
 .yb-content :is(select,input,textarea){max-width:100%;box-sizing:border-box}
-.yb-content .toolbar > *{min-width:0}
-.yb-content header {border-bottom:1px solid var(--yb-line);padding:0 0 12px;margin-bottom:17px}
-.yb-content header h1 {flex-basis:100%;margin:6px 0 0}
-.yb-content :is(input:not([type="range"]),textarea,select,button,fieldset) {
- border:1px solid var(--yb-line);border-radius:var(--yb-round);box-shadow:none;
- background:var(--yb-panel);color:var(--yb-text);font-family:inherit;
-}
-.yb-content :is(button,select,input:not([type="range"])) {min-height:32px}
-.yb-content :is(button,select):hover:not(:disabled) {border-color:var(--yb-focus)}
-.yb-content button:disabled {opacity:.56}
+.yb-content :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),textarea,select) {
+ border:1px solid var(--yb-line-strong);border-radius:var(--yb-round-s);background:var(--yb-panel);
+ color:var(--yb-text);font:inherit;font-size:14.5px;padding:9px 12px;min-height:40px;
+ transition:border-color var(--yb-speed),box-shadow var(--yb-speed)}
+.yb-content :is(input,textarea,select):focus {border-color:var(--yb-focus);box-shadow:0 0 0 3px var(--yb-mark);outline:none}
+.yb-content textarea {min-height:88px;resize:vertical}
+.yb-content input[type="range"] {accent-color:var(--yb-accent)}
+.yb-content :is(input[type="checkbox"],input[type="radio"]) {accent-color:var(--yb-strong);width:16px;height:16px;vertical-align:-3px}
+.yb-content button {
+ border:1px solid var(--yb-line-strong);border-radius:var(--yb-round-s);background:var(--yb-panel);
+ color:var(--yb-text);font:inherit;font-size:14px;font-weight:550;padding:8px 16px;min-height:38px;
+ cursor:pointer;transition:background var(--yb-speed),border-color var(--yb-speed),transform var(--yb-speed)}
+.yb-content button:hover:not(:disabled) {background:var(--yb-panel-soft);border-color:var(--yb-focus)}
+.yb-content button:active:not(:disabled) {transform:translateY(1px)}
+.yb-content button:disabled {opacity:.5;cursor:not-allowed}
 .yb-content :is(#send,#save,#taskSubmit,#roomSend) {background:var(--yb-strong);color:var(--yb-strong-ink);border-color:transparent}
-.yb-content article {background:transparent;color:var(--yb-text);border:0;border-bottom:1px solid var(--yb-line);box-shadow:none;border-radius:0;padding:12px 0;margin:0}
-.yb-content article strong {color:var(--yb-muted);font-size:12px;letter-spacing:.015em}
-html[data-yb-page="chat"] #messages article p {font:16px/1.68 Georgia,"Noto Serif SC","Songti SC","Microsoft YaHei UI",serif}
+.yb-content :is(#send,#save,#taskSubmit,#roomSend):hover:not(:disabled) {background:var(--yb-strong);opacity:.88}
+.yb-content fieldset {border:1px solid var(--yb-line);border-radius:var(--yb-round);background:var(--yb-panel-soft);padding:16px 18px;margin:14px 0}
+.yb-content legend {font-weight:650;font-size:14px;padding:0 6px}
+.yb-content label {font-size:14px;color:var(--yb-text)}
+.yb-content form {display:grid;gap:14px}
+.yb-content .toolbar > *{min-width:0}
+/* ---- 列表/卡片 ---- */
+.yb-content ul {list-style:none;margin:10px 0;padding:0;display:grid;gap:8px}
+.yb-content li {border:1px solid var(--yb-line);border-radius:var(--yb-round);background:var(--yb-panel);
+ padding:14px 16px;box-shadow:var(--yb-shadow);font-size:14.5px;line-height:1.55}
+.yb-content li > div {color:var(--yb-muted);margin:6px 0}
+.yb-content li > button {margin:8px 8px 0 0}
+.yb-content :is(#localCLI,#supportedCLI) li {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.yb-content :is(#localCLI,#supportedCLI) li > span:first-child {flex:1;min-width:180px}
+.yb-content :is(#localCLI,#supportedCLI) li > button {margin:0}
+.yb-content article {background:var(--yb-panel);color:var(--yb-text);border:1px solid var(--yb-line);
+ border-radius:var(--yb-round);box-shadow:var(--yb-shadow);padding:16px 18px;margin:10px 0}
+.yb-content article strong {color:var(--yb-muted);font-size:12.5px;letter-spacing:.02em}
+/* ---- 页签（插件 专家/技能/连接器、专家/专家团） ---- */
+.yb-content [role="tablist"],.yb-content .tabs {display:flex;gap:4px;border-bottom:1px solid var(--yb-line);margin:6px 0 18px;padding:0}
+.yb-content [role="tab"] {border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;
+ padding:9px 16px;min-height:40px;color:var(--yb-muted);font-weight:550}
+.yb-content [role="tab"]:hover:not(:disabled) {background:var(--yb-panel-soft);color:var(--yb-text)}
+.yb-content [role="tab"][aria-selected="true"] {color:var(--yb-accent);border-bottom-color:var(--yb-accent);background:var(--yb-mark);border-radius:var(--yb-round-s) var(--yb-round-s) 0 0}
+/* ---- 表格 ---- */
+.yb-content table {width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
+.yb-content :is(th,td) {text-align:left;padding:10px 12px;border-bottom:1px solid var(--yb-line)}
+.yb-content th {color:var(--yb-muted);font-weight:600;font-size:13px;background:var(--yb-panel-soft)}
+/* ---- 对话 ---- */
+html[data-yb-page="chat"] #messages article p {font:16px/1.7 Georgia,"Noto Serif SC","Songti SC","Microsoft YaHei UI",serif;margin:6px 0}
 html[data-yb-page="chat"] #messages {margin-block:22px}
-html[data-yb-page="chat"] #modeNote {color:var(--yb-muted);font-size:12px}
-html[data-yb-page="chat"] form {border-top:1px solid var(--yb-line);padding-top:16px}
+html[data-yb-page="chat"] #modeNote {color:var(--yb-muted);font-size:12.5px}
+html[data-yb-page="chat"] form {border-top:1px solid var(--yb-line);padding-top:18px}
+/* ---- 项目页与侧栏衔接 ---- */
 html[data-yb-page="projects"] {--main:var(--yb-paper);--card:var(--yb-panel);--ink:var(--yb-text);--border:var(--yb-line);--border-strong:var(--yb-focus)}
 html[data-yb-page="projects"] .app {padding-inline-start:var(--yb-rail-size);box-sizing:border-box;view-transition-name:yb-main}
 html[data-yb-page="projects"] .yb-preview-links {display:none}
-html[data-yb-page="projects"] #projectsPage .proj-grid {gap:0;border-top:1px solid var(--yb-line);grid-template-columns:minmax(0,1fr)}
-html[data-yb-page="projects"] #projectsPage .proj-card {border:0;border-bottom:1px solid var(--yb-line);border-radius:0;box-shadow:none;background:transparent}
-html[data-yb-page="projects"] #projectsPage .proj-card:hover {background:var(--yb-mark)}
-html[data-yb-page="projects"] :is(#projectsPage,#projOverlay,#confirmOverlay) :is(button,input,textarea,select,.proj-dialog,.confirm-box){border-radius:var(--yb-round);box-shadow:none}
 html[data-yb-page="projects"] #projNewBtn{background:var(--yb-strong);color:var(--yb-strong-ink)}
 html[data-yb-page] [hidden] {display:none!important}
 @media(max-width:650px) {
  html[data-yb-page] {--yb-rail-size:0px}
  #yb-nav[aria-label] {position:relative;inset:auto;flex-direction:row;width:100%;gap:0;padding:4px 8px;align-items:center;overflow:auto;border-right:0;border-bottom:1px solid var(--yb-line)}
  .yb-brand {margin:0;padding:5px 10px;border:0;font-size:16px;white-space:nowrap}
- .yb-destination {padding:6px 8px;border-left:0;border-bottom:2px solid transparent}
- .yb-destination[aria-current="page"] {border-left:0;border-bottom-color:var(--yb-accent)}
+ .yb-destination {padding:6px 8px}
  .yb-footer {display:none}
  html[data-yb-page="projects"] .app {height:calc(100dvh - 43px)}
 }
@@ -91,4 +133,3 @@ html[data-yb-page] [hidden] {display:none!important}
 @media(prefers-reduced-motion:reduce) {
  html[data-yb-page] *,html[data-yb-page] *::before,html[data-yb-page] *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
-
