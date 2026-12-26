@@ -13,3 +13,6 @@
 **/skill-library-v1/
 **/muse-v1/
 **/local-experts/
+
+# Go 正式安装包内嵌载荷（构建时写入，不入仓）
+/apps/yanban-desktop/installer/payload.bin

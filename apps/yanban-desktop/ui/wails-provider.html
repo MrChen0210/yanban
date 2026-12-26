@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN" data-yb-page="provider"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>&#30740;&#20276; &#27169;&#22411;&#35774;&#32622;</title>
+<style>
+:root{color-scheme:light dark}body{font:16px system-ui;margin:28px auto;padding:0 18px;max-width:660px}form,label,fieldset{display:grid;gap:8px}form{gap:16px}input,button,select{font:inherit;padding:8px}output{display:block;min-height:26px}fieldset[hidden],label[hidden],button[hidden]{display:none}
+</style><link rel="stylesheet" href="./wails-workbench.css"><script src="./wails-workbench.js" defer></script>
+<header><a href="./index.html?runtime=wails">&#39033;&#30446;</a> | <a href="./wails-chat.html">&#20250;&#35805;&#39044;&#35272;</a> | <a href="./wails-magpie.html">Magpie</a></header>
+<h1>&#27169;&#22411;&#35774;&#32622;</h1>
+<p>填好服务商和 API Key 后点「保存」。保存和「获取模型」不发消息；「检测连接」会发一条短消息测试，可能产生少量费用。按钮灰着是因为必填项还没填完。</p>
+<section aria-label="CLI"><h2>&#26412;&#26426; CLI</h2><ul id="localCLI"></ul><h2>&#25903;&#25345;&#30340; CLI</h2><ul id="supportedCLI"></ul><button id="probeCli" type="button">&#37325;&#26032;&#26816;&#27979;</button><output id="cliNotice" aria-live="polite"></output></section><h2>&#39044;&#35774;&#21378;&#21830; / &#33258;&#23450;&#20041;</h2><script src="./wails-cli.js" defer></script><div id="providerIconBox"><span id="iconFallback" aria-hidden="true">AI</span> <img id="providerIcon" width="24" height="24" alt="&#21378;&#21830;&#22270;&#26631;" hidden> <button type="button" id="getProviderIcon">&#33719;&#21462;&#22270;&#26631;</button> <small id="iconFeedback" aria-live="polite"></small></div><script src="./wails-provider-icon.js" defer></script><form autocomplete="off">
+<label>&#26381;&#21153;&#21830;<select id="vendor"><option value="">&#33258;&#23450;&#20041;</option><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option><option value="openrouter">OpenRouter</option></select></label>
+<label id="endpointField">接口地址（HTTPS）<input id="endpoint" type="url" placeholder="https://api.example.com/v1/chat/completions" required maxlength="2048"></label>
+<label>API Key<input id="key" type="password" autocomplete="new-password" maxlength="4096"></label>
+<label id="modelField">&#27169;&#22411; ID<input id="model" required maxlength="200"></label>
+<button type="button" id="providerAdvanced" hidden aria-expanded="false">&#26356;&#22810;&#35774;&#32622;</button><fieldset id="picker" hidden><legend>&#27169;&#22411;&#21015;&#34920;</legend><label>&#25628;&#32034;<input id="filter" type="search"></label>
+<label>&#28857;&#36873;&#27169;&#22411;<select id="options" size="5"></select></label>
+<small id="count"></small></fieldset>
+<div><button id="save" disabled>&#20445;&#23384;</button> <button id="list" type="button" disabled>&#33719;&#21462;&#27169;&#22411;</button> <button id="test" type="button" disabled>&#26816;&#27979;&#36830;&#25509;</button></div>
+<output id="feedback" aria-live="polite"></output>
+</form>
+<script src="./wails-provider.js"></script></html>

@@ -4,8 +4,8 @@
 (() => {
   'use strict';
   const tauri = window.__TAURI__;
-  if (!tauri || !tauri.core) return;
-  const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
+  const wails = !tauri?.core && window.__yanbanWails;   if (!tauri?.core && !wails) return;
+  const invoke = (cmd, args) => wails ? wails.invoke(cmd, args) : tauri.core.invoke(cmd, args);
   const $ = (selector, root) => (root || document).querySelector(selector);
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
   const toast = (message) => { if (typeof window.toast === 'function') window.toast(String(message)); };
@@ -209,7 +209,7 @@
 
   async function loadPreferences() {
     prefs = await invoke('preferences_get');
-    applyPrefsToWb();
+    if (!wails) applyPrefsToWb();
   }
 
   /* ---------- generic settings persistence ---------- */
@@ -603,7 +603,7 @@
 
   /* ---------- project page ---------- */
   async function refreshProjects() {
-    const [projects, snapshot] = await Promise.all([invoke('project_list'), invoke('session_state')]);
+    const [projects, snapshot] = await Promise.all([invoke('project_list'), wails ? Promise.resolve(null) : invoke('session_state')]);
     realProjects = projects.filter((project) => project.id !== 'default-project');
     taskSnapshot = snapshot;
   }
@@ -623,7 +623,7 @@
     if (!realProjects.length) {
       body.innerHTML = '<div class="proj-empty"><span class="proj-illus">' + PROJ_ILLUS + '</span>' +
         '<h2>想要创建项目吗？</h2>' +
-        '<p>在一个空间内上传素材、设置自定义指令并整理会话。</p>' +
+        (wails ? '<p>创建项目并配置描述与项目指令。</p>' : '<p>在一个空间内上传素材、设置自定义指令并整理会话。</p>') +
         '<button class="proj-empty-btn btn btn-primary" data-proj-new>新建项目</button></div>';
       return;
     }
@@ -636,24 +636,24 @@
       const open = projState.openId === project.id;
       const sessionHtml = open ? '<div class="task6-proj-detail">' +
         '<div class="task6-proj-instructions"><strong>项目指令</strong><p>' + escHtml(project.instructions || '未设置自定义指令') + '</p></div>' +
-        '<div class="task6-proj-session-head"><strong>项目会话（' + sessions.length + '）</strong><button class="wb-btn-outline btn btn-secondary" data-proj-new-chat="' + project.id + '">在项目中新建会话</button></div>' +
-        (sessions.length ? sessions.map((task) => '<button class="task6-proj-session" data-proj-task="' + task.id + '" data-proj-task-title="' + escHtml(task.title) + '"><span>' + escHtml(task.title) + '</span><small>' + escHtml(task.state_label || task.state) + '</small></button>').join('') : '<div class="task6-proj-empty">暂无会话，点击右上角开始或在最近列表「添加到项目」。</div>') +
+        (wails ? '' : '<div class="task6-proj-session-head"><strong>项目会话（' + sessions.length + '）</strong><button class="wb-btn-outline btn btn-secondary" data-proj-new-chat="' + project.id + '">在项目中新建会话</button></div>' +
+        (sessions.length ? sessions.map((task) => '<button class="task6-proj-session" data-proj-task="' + task.id + '" data-proj-task-title="' + escHtml(task.title) + '"><span>' + escHtml(task.title) + '</span><small>' + escHtml(task.state_label || task.state) + '</small></button>').join('') : '<div class="task6-proj-empty">暂无会话，点击右上角开始或在最近列表「添加到项目」。</div>')) +
         '</div>' : '';
       return '<article class="proj-card' + (open ? ' open' : '') + '" data-proj-card="' + project.id + '" tabindex="0">' +
         '<button class="proj-more' + (projState.menuId === project.id ? ' open' : '') + '" data-proj-more="' + project.id + '" title="更多选项" aria-label="「' + escHtml(project.name) + '」的更多选项" aria-haspopup="menu" aria-expanded="' + (projState.menuId === project.id ? 'true' : 'false') + '">' + ICONS.dots + '</button>' +
         '<div class="proj-menu' + (projState.menuId === project.id ? ' open' : '') + '" role="menu">' +
-        '<button data-proj-roles="' + project.id + '" role="menuitem">项目分工</button>' +
+        (wails ? '' : '<button data-proj-roles="' + project.id + '" role="menuitem">项目分工</button>') +
         '<button data-proj-rename="' + project.id + '" role="menuitem">重命名</button>' +
         '<button class="danger" data-proj-delete="' + project.id + '" role="menuitem">删除</button></div>' +
         '<div class="proj-card-top"><span class="proj-folder">' + ICONS.folder + '</span><h3>' + escHtml(project.name) + '</h3></div>' +
         '<p class="proj-desc">' + escHtml(project.description || '暂无描述') + '</p>' +
-        '<div class="proj-meta">更新于 ' + projectDate(project.updated_at_ms) + ' · ' + sessions.length + ' 个会话</div>' + sessionHtml + '</article>';
+        '<div class="proj-meta">更新于 ' + projectDate(project.updated_at_ms) + (wails ? '' : ' · ' + sessions.length + ' 个会话') + '</div>' + sessionHtml + '</article>';
     }).join('') + '</div>';
   };
 
   window.openProjects = async function () {
     setActiveNav('projects');
-    try { await refreshProjects(); } catch (error) { toast(String(error)); }
+    try { await refreshProjects(); } catch (error) { toast(String(error)); if (wails) { showView("projects"); $("#projBody").textContent = String(error); return; } }
     renderProjects();
     showView('projects');
     $('#scroll').scrollTop = 0;
@@ -869,7 +869,7 @@
   (async () => {
     try {
       await loadPreferences();
-      if (typeof window.selectSettings === 'function') window.selectSettings(window.smCurrent || 'general');
+      if (!wails && typeof window.selectSettings === 'function') window.selectSettings(window.smCurrent || 'general');
     } catch (error) {
       toast('读取设置失败：' + String(error));
     }

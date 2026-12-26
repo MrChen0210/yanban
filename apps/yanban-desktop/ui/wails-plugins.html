@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN" data-yb-page="plugins">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>插件 · 研伴</title>
+<link rel="stylesheet" href="./wails-workbench.css">
+<link rel="stylesheet" href="./wails-plugins.css">
+<script src="./wails-workbench.js" defer></script>
+<script src="./wails-plugins.js" defer></script>
+<script src="./wails-skills-search.js" defer></script><script src="./wails-skills-install.js" defer></script><script src="./wails-plugins-data.js" defer></script></head>
+<body>
+<h1>插件</h1>
+<div class="yb-plugin-tabs" role="tablist" aria-label="插件分类">
+<button type="button" role="tab" id="plug-experts" aria-controls="panel-experts" aria-selected="true">专家</button>
+<button type="button" role="tab" id="plug-skills" aria-controls="panel-skills" aria-selected="false" tabindex="-1">技能</button>
+<button type="button" role="tab" id="plug-links" aria-controls="panel-links" aria-selected="false" tabindex="-1">连接器</button>
+</div>
+<section id="panel-experts" role="tabpanel" aria-labelledby="plug-experts">
+<div class="yb-plugin-tabs is-sub" role="tablist" aria-label="专家分类">
+<button type="button" role="tab" id="expert-one" aria-controls="panel-one" aria-selected="true">专家</button>
+<button type="button" role="tab" id="expert-team" aria-controls="panel-team" aria-selected="false" tabindex="-1">专家团</button>
+</div>
+<section id="panel-one" role="tabpanel" aria-labelledby="expert-one" tabindex="0">
+<form id="expertSearch" role="search"><label>搜索专家 <input id="expertQuery" type="search" placeholder="名称、分类或交付物"></label><button type="submit">搜索</button></form>
+<p id="expertStatus" role="status"></p>
+<ul id="expertList"></ul>
+</section>
+<section id="panel-team" role="tabpanel" aria-labelledby="expert-team" tabindex="0" hidden>
+<ul id="teamList"></ul>
+</section>
+</section>
+<section id="panel-skills" role="tabpanel" aria-labelledby="plug-skills" tabindex="0" class="yb-plugin-empty" hidden>
+<h2>已安装技能</h2><p id="installedSkillStatus" role="status">正在读取…</p><ul id="installedSkillList"></ul><h2>发现技能</h2><p>搜索时只有搜索词会发送给 skills.sh。目前只支持公开仓库的纯文本技能，带脚本的技能不能安装。</p> <form id="skillSearch" class="yb-skill-search" role="search" aria-label="在线技能目录"> <label for="skillQuery">技能关键词</label> <div><input id="skillQuery" name="q" type="search" placeholder="例如：论文、数据分析" maxlength="100" required><button type="submit">搜索</button></div> </form> <p id="skillStatus" role="status"></p><ul id="skillResults" class="yb-skill-results"></ul>
+</section>
+<section id="panel-links" role="tabpanel" aria-labelledby="plug-links" tabindex="0" hidden>
+<p>点「配置」填写连接信息，能授权的点「去授权」直达授权页。密钥只保存已设置状态，不回显明文。</p>
+<p id="connectorStatus" role="status"></p>
+<ul id="connectorList"></ul>
+</section>
+<dialog id="skillInstallDialog" aria-labelledby="skillInstallTitle" style="max-width:min(660px,90vw)"><h2 id="skillInstallTitle">确认安装文本技能</h2><p>先查看内容。只保存文本，不运行脚本或安装依赖。</p><p id="skillInstallStatus" role="status"></p><pre id="skillInstallText" style="max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre><button id="skillInstallClose" type="button">关闭</button> <button id="skillInstallConfirm" type="button" disabled>确认安装</button></dialog></body>
+</html>

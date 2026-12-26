@@ -1821,7 +1821,7 @@ html[data-theme="dark"] .collab-time{background:rgba(255,255,255,.14)}
 .collab-send.disabled:active{transform:none}
 </style>
 <link rel="stylesheet" href="buttons.css">
-</head>
+<link rel="stylesheet" href="./wails-workbench.css"></head>
 <body>
 <div class="app">
  <!-- ===== sidebar ===== -->
@@ -7401,10 +7401,13 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 <script src="models-ui.js"></script>
 <script src="custom-provider-ui.js"></script>
 <script src="usage-panel.js"></script>
+<script src="wails-projects.js"></script><script src="./wails-workbench.js" defer></script>
 <script src="task6-bridge.js?v=20261221t23b"></script>
 <script src="task7-bridge.js?v=20261221t19"></script>
 <script src="task8-bridge.js"></script>
 <script src="knowledge-bridge.js"></script>
+<script src="knowledge-go.js"></script>
+<script>document.addEventListener('click',e=>{const t=e.target.closest('button,a,[role="button"]');if(t&&t.textContent.trim()==='知识库'&&window.YanbanKnowledgeGo)setTimeout(()=>window.YanbanKnowledgeGo.show(),50);});</script>
 <script src="task11-bridge.js?v=20261221t23b"></script>
 <script src="task12-bridge.js?v=20261219c"></script>
 <script src="browser-panel.js?v=20261221t19"></script>

@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN" data-yb-page="magpie"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Magpie</title>
+<style>
+:root{color-scheme:light dark}body{font:16px system-ui;margin:24px auto;padding:0 18px;max-width:740px}form,label{display:grid;gap:8px}form{gap:12px}input,button,select{font:inherit;padding:7px}article{border:1px solid #7892ac;border-radius:10px;margin:10px 0;padding:10px 14px}h2{margin:4px 0}p{margin:8px 0}label[hidden]{display:none}
+</style><link rel="stylesheet" href="./wails-workbench.css"><script src="./wails-workbench.js" defer></script>
+<a href="./wails-provider.html">&#36820;&#22238;&#27169;&#22411;&#35774;&#32622;</a>
+<h1>Magpie &#39069;&#24230;</h1>
+<form autocomplete="off">
+<label>&#36830;&#25509;&#26041;&#24335;<select id="mode"><option value="local">&#26412;&#26426; Magpie &#40;127.0.0.1:3425&#41;</option><option value="remote">&#36828;&#31243; Magpie</option></select></label>
+<label id="address" hidden>HTTPS URL<input id="endpoint" type="url" placeholder="https://magpie.example.com/v1" maxlength="2048"></label>
+<label>&#32593;&#20851; API Key &#65288;&#20165;&#26412;&#27425;&#20351;&#29992;&#65289;<input id="key" type="password" autocomplete="new-password" maxlength="4096"></label>
+<div><button id="read">读取额度</button> <button id="refresh" type="button">重新读取</button></div>
+</form>
+<p id="status" role="status"></p><section id="result" aria-live="polite"></section>
+<script>
+(() => {
+ const el=id=>document.getElementById(id);
+ const [mode,endpoint,key,read,refresh,status,result]=['mode','endpoint','key','read','refresh','status','result'].map(el);
+ let pending=false;
+ const tag=(kind,words)=>{const v=document.createElement(kind);v.textContent=words;return v};
+ const date=value=>{const d=new Date(value); return value&&!isNaN(+d)&&d.getFullYear()>1900?d.toLocaleString():''};
+ const clear=()=>{key.value='';result.replaceChildren();status.textContent=''};
+ mode.onchange=()=>{el('address').hidden=mode.value==='local';clear()};
+ endpoint.addEventListener('input',clear);
+ key.addEventListener('input',()=>{result.replaceChildren();status.textContent=''});
+ function draw(r){
+  result.replaceChildren();
+  if(r.scope==='key_only'){
+   result.append(tag('p','\u5f53\u524d Key \u65e0\u6743\u67e5\u770b\u8fd9\u4e9b\u8d26\u53f7\uff0c\u4ec5\u663e\u793a\u5b83\u81ea\u5df1\u7684\u9650\u989d\u3002'));
+   for(const b of r.KeyBudgets || []){
+    const parts=[b.Period,Number.isFinite(b.TokensLeft)?'剩余 '+b.TokensLeft+' Token':'',Number.isFinite(b.CostLeft)?'剩余 USD '+b.CostLeft:'',date(b.Reset)].filter(Boolean);
+    if(parts.length)result.append(tag('p',parts.join(' · ')));
+   }
+   if(!(r.KeyBudgets||[]).length)result.append(tag('p',r.key_limited===false?'\u672a\u8bbe\u7f6e Key \u9650\u989d':'\u6ca1\u6709\u8fd4\u56de\u53ef\u663e\u793a\u7684 Key \u9650\u989d'));
+   return;
+  }
+  if(!r.cards.length){result.append(tag('p','\u6682\u65e0\u8d26\u53f7\u989d\u5ea6\u4fe1\u606f'));return}
+  for(const c of r.cards){
+   const card=tag('article','');card.append(tag('h2',[c.name||c.provider||'Magpie',c.alias||c.user,c.plan].filter(Boolean).join(' · ')));
+   if(date(c.asOf))card.append(tag('p','\u6570\u636e\u65f6\u95f4\uff1a'+date(c.asOf)));
+   if(c.balance)card.append(tag('p','\u4f59\u989d\uff1a'+c.balance));
+   for(const w of c.windows){
+    const numbers=w.unlimited?'\u4e0d\u9650\u989d':Number.isFinite(w.used)?'\u5269\u4f59 '+Math.round(100-w.used)+'%':w.display||w.text||'\u672a\u63d0\u4f9b\u5269\u4f59\u91cf';
+    card.append(tag('p',[w.name,w.pool?'\u5171\u7528 '+w.pool:'',numbers,date(w.resetsAt)?'\u91cd\u7f6e '+date(w.resetsAt):''].filter(Boolean).join(' · ')));
+   }
+   result.append(card);
+  }
+ }
+ async function action(force){
+  if(pending || mode.value==='remote' && (!endpoint.value || !endpoint.reportValidity()))return;
+  pending=true; for(const v of [mode,endpoint,key,read,refresh])v.disabled=true;
+  result.replaceChildren();status.textContent='\u6b63\u5728\u8bfb\u53d6\u2026';
+  try{
+   const resp=await fetch('/migration/magpie-quota',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:mode.value,endpoint:endpoint.value,key:key.value,refresh:force})});
+   if(!resp.ok)throw Error((await resp.text()).trim());
+   const r=await resp.json();draw(r);
+   status.textContent=force?'\u5237\u65b0\u8bf7\u6c42\u5df2\u5b8c\u6210':'\u4ee5\u4e0b\u662f Magpie \u5df2\u6709\u7684\u989d\u5ea6\u6570\u636e';
+  }catch(e){status.textContent='\u8bfb\u53d6\u5931\u8d25\uff1a'+e.message}
+  finally{pending=false;for(const v of [mode,endpoint,key,read,refresh])v.disabled=false}
+ }
+ document.querySelector('form').onsubmit=e=>{e.preventDefault();action(false)};
+ refresh.onclick=()=>action(true);
+})();
+</script></html>

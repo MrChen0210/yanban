@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN" data-yb-page="artifacts">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>产物 · 研伴</title>
+<link rel="stylesheet" href="./wails-workbench.css">
+<style>form label{display:block;margin:10px 0}form input,form textarea,form select{display:block;margin-top:4px;min-width:min(420px,90%)}form input[type=checkbox]{display:inline;min-width:0}li{margin:14px 0}li button{margin-right:6px}</style>
+<script src="./wails-workbench.js" defer></script>
+<script src="./wails-artifacts.js" defer></script>
+</head>
+<body>
+<h1>产物</h1>
+<p>产物来自以前的对话，在这里搜索、收藏和查看版本。删除后进回收站，保留 30 天。</p>
+<form id="artSearch" role="search">
+<label>搜索 <input id="artQuery" type="search" placeholder="标题或正文关键词"></label>
+<label><input id="artFavOnly" type="checkbox"> 只看收藏</label>
+<label><input id="artTrash" type="checkbox"> 回收站</label>
+<button type="submit">搜索</button>
+</form>
+<p id="artStatus" role="status"></p>
+<ul id="artList"></ul>
+<section id="artPreview" hidden>
+<h2 id="artPreviewTitle"></h2>
+<p id="artPreviewMeta"></p>
+<label>版本 <select id="artVersion"></select></label>
+<pre id="artPreviewBody" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+</section>
+</body>
+</html>

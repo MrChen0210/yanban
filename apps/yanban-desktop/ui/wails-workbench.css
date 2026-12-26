@@ -1,0 +1,94 @@
+/* Applied only to the Go/Wails desktop pages. */
+html[data-yb-page] {
+ color-scheme:light;
+ --yb-paper:#faf9f6;--yb-rail:#eeefee;--yb-panel:#fffefa;
+ --yb-line:#d8d9d6;--yb-text:#27292c;--yb-muted:#575d64;
+ --yb-accent:#294e70;--yb-mark:#e1ebf5;--yb-strong:#263747;
+ --yb-strong-ink:#fff;--yb-focus:#4e7799;--yb-rail-size:180px;
+ --yb-round:3px;--yb-speed:155ms;
+}
+html[data-yb-page][data-theme="dark"] {
+ color-scheme:dark;--yb-paper:#20211f;--yb-rail:#191b1c;--yb-panel:#272927;
+ --yb-line:#444847;--yb-text:#efefeb;--yb-muted:#b4b8bb;
+ --yb-accent:#afc9e2;--yb-mark:#263746;--yb-strong:#b4cce4;
+ --yb-strong-ink:#141b21;--yb-focus:#94b9d7;
+}
+#yb-nav[aria-label] {
+ position:fixed;inset:0 auto 0 0;width:var(--yb-rail-size);box-sizing:border-box;
+ z-index:8;display:flex;flex-direction:column;gap:2px;padding:0 13px 18px;
+ border-right:1px solid var(--yb-line);background:var(--yb-rail);color:var(--yb-text);
+ font:14px/1.3 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+ view-transition-name:yb-sidebar;
+}
+.yb-brand {font-size:20px;font-weight:650;letter-spacing:.08em;padding:22px 8px 21px;margin:0 0 6px;border-bottom:1px solid var(--yb-line)}
+.yb-destination {display:block;text-decoration:none;white-space:nowrap;color:var(--yb-muted);
+ padding:9px 10px;border:1px solid transparent;border-left:2px solid transparent;border-radius:0}
+.yb-destination:hover {background:var(--yb-panel);color:var(--yb-text)}
+.yb-destination[aria-current="page"] {background:var(--yb-mark);color:var(--yb-accent);border-left-color:var(--yb-accent);font-weight:600}
+.yb-footer {margin-top:auto;padding:10px 8px 0;border-top:1px solid var(--yb-line);color:var(--yb-muted);font-size:11px;letter-spacing:.04em}
+html[data-yb-page] :focus-visible {outline:2px solid var(--yb-focus);outline-offset:2px}
+html[data-yb-page]:not([data-yb-page="projects"]) body {
+ margin:0;padding:0 0 0 var(--yb-rail-size);max-width:none;box-sizing:border-box;
+ background:var(--yb-paper);color:var(--yb-text);min-height:100dvh;
+ font:15px/1.55 "Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;
+}
+.yb-content {box-sizing:border-box;width:min(100%,820px);margin:0 auto;padding:26px clamp(19px,4vw,48px) 48px;view-transition-name:yb-main}
+.yb-content h1,.yb-content h2 {color:var(--yb-text);font-weight:620;line-height:1.24}
+.yb-content h1 {font-size:29px;letter-spacing:-.017em;margin:6px 0 16px}
+.yb-content h2 {font-size:17px;margin-top:22px}
+.yb-content a {color:var(--yb-accent)}
+.yb-content :is(select,input,textarea){max-width:100%;box-sizing:border-box}
+.yb-content .toolbar > *{min-width:0}
+.yb-content header {border-bottom:1px solid var(--yb-line);padding:0 0 12px;margin-bottom:17px}
+.yb-content header h1 {flex-basis:100%;margin:6px 0 0}
+.yb-content :is(input:not([type="range"]),textarea,select,button,fieldset) {
+ border:1px solid var(--yb-line);border-radius:var(--yb-round);box-shadow:none;
+ background:var(--yb-panel);color:var(--yb-text);font-family:inherit;
+}
+.yb-content :is(button,select,input:not([type="range"])) {min-height:32px}
+.yb-content :is(button,select):hover:not(:disabled) {border-color:var(--yb-focus)}
+.yb-content button:disabled {opacity:.56}
+.yb-content :is(#send,#save,#taskSubmit,#roomSend) {background:var(--yb-strong);color:var(--yb-strong-ink);border-color:transparent}
+.yb-content article {background:transparent;color:var(--yb-text);border:0;border-bottom:1px solid var(--yb-line);box-shadow:none;border-radius:0;padding:12px 0;margin:0}
+.yb-content article strong {color:var(--yb-muted);font-size:12px;letter-spacing:.015em}
+html[data-yb-page="chat"] #messages article p {font:16px/1.68 Georgia,"Noto Serif SC","Songti SC","Microsoft YaHei UI",serif}
+html[data-yb-page="chat"] #messages {margin-block:22px}
+html[data-yb-page="chat"] #modeNote {color:var(--yb-muted);font-size:12px}
+html[data-yb-page="chat"] form {border-top:1px solid var(--yb-line);padding-top:16px}
+html[data-yb-page="projects"] {--main:var(--yb-paper);--card:var(--yb-panel);--ink:var(--yb-text);--border:var(--yb-line);--border-strong:var(--yb-focus)}
+html[data-yb-page="projects"] .app {padding-inline-start:var(--yb-rail-size);box-sizing:border-box;view-transition-name:yb-main}
+html[data-yb-page="projects"] .yb-preview-links {display:none}
+html[data-yb-page="projects"] #projectsPage .proj-grid {gap:0;border-top:1px solid var(--yb-line);grid-template-columns:minmax(0,1fr)}
+html[data-yb-page="projects"] #projectsPage .proj-card {border:0;border-bottom:1px solid var(--yb-line);border-radius:0;box-shadow:none;background:transparent}
+html[data-yb-page="projects"] #projectsPage .proj-card:hover {background:var(--yb-mark)}
+html[data-yb-page="projects"] :is(#projectsPage,#projOverlay,#confirmOverlay) :is(button,input,textarea,select,.proj-dialog,.confirm-box){border-radius:var(--yb-round);box-shadow:none}
+html[data-yb-page="projects"] #projNewBtn{background:var(--yb-strong);color:var(--yb-strong-ink)}
+html[data-yb-page] [hidden] {display:none!important}
+@media(max-width:650px) {
+ html[data-yb-page] {--yb-rail-size:0px}
+ #yb-nav[aria-label] {position:relative;inset:auto;flex-direction:row;width:100%;gap:0;padding:4px 8px;align-items:center;overflow:auto;border-right:0;border-bottom:1px solid var(--yb-line)}
+ .yb-brand {margin:0;padding:5px 10px;border:0;font-size:16px;white-space:nowrap}
+ .yb-destination {padding:6px 8px;border-left:0;border-bottom:2px solid transparent}
+ .yb-destination[aria-current="page"] {border-left:0;border-bottom-color:var(--yb-accent)}
+ .yb-footer {display:none}
+ html[data-yb-page="projects"] .app {height:calc(100dvh - 43px)}
+}
+@keyframes yb-enter {from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@keyframes yb-exit {from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:no-preference) {
+ @view-transition {navigation:auto}
+ ::view-transition-old(root) {animation:none;display:none}
+ ::view-transition-new(root) {animation:none}
+ ::view-transition-group(yb-main) {animation-duration:155ms}
+ ::view-transition-old(yb-main) {animation:90ms ease-out both yb-exit}
+ ::view-transition-new(yb-main) {animation:155ms cubic-bezier(.2,.7,.25,1) both yb-enter}
+ ::view-transition-group(yb-sidebar),::view-transition-old(yb-sidebar),::view-transition-new(yb-sidebar) {animation-duration:1ms}
+ html[data-yb-page="projects"] :is(#projOverlay.open,#confirmOverlay.open) > :first-child {animation:155ms cubic-bezier(.2,.7,.25,1) both yb-enter}
+ @supports not selector(::view-transition-group(root)) {
+  .yb-content,html[data-yb-page="projects"] .app {animation:155ms cubic-bezier(.2,.7,.25,1) both yb-enter}
+ }
+}
+@media(prefers-reduced-motion:reduce) {
+ html[data-yb-page] *,html[data-yb-page] *::before,html[data-yb-page] *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN" data-yb-page="chat"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>对话 · 研伴</title>
+<style>
+:root{color-scheme:light dark}body{font:16px system-ui;margin:24px auto;padding:0 18px;max-width:800px}
+header,.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+button,select,textarea{font:inherit;padding:6px}textarea{width:100%;box-sizing:border-box;margin:10px 0}
+article{border:1px solid #7892ac;border-radius:10px;padding:10px 14px;margin:8px 0}
+article p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+output{margin-inline-start:8px}
+</style><link rel="stylesheet" href="./wails-workbench.css"><script src="./wails-workbench.js" defer></script>
+<header><a href="./index.html?runtime=wails">&#39033;&#30446;</a> | <a href="./wails-provider.html">&#27169;&#22411;&#35774;&#32622;</a><h1>对话</h1></header>
+<p id="modeNote">还没配置真实模型时只能用离线模拟（不连网、不计费，回复是示例）。<a href="./wails-provider.html">去模型设置添加模型</a></p>
+<div class="toolbar"><button id="newChat" type="button">&#26032;&#24314;&#20250;&#35805;</button>
+<label>&#21382;&#21490; <select id="history"><option value="">&#26242;&#26080;&#20250;&#35805;</option></select></label>
+<button id="delete" disabled>&#21024;&#38500;&#20250;&#35805;</button></div>
+<div id="messages" role="log" aria-live="polite"></div>
+<form><label>&#27169;&#22411; <select id="model"><option value="fixture">&#31163;&#32447;&#27169;&#25311;</option></select></label><br><label for="draft">&#28040;&#24687;</label><textarea id="draft" rows="3" disabled placeholder="在这里输入消息"></textarea>
+<div aria-label="任务技能"><button id="chatSkillsRefresh" type="button">查看已安装技能</button> <select id="chatSkillPicker" aria-label="选择已安装技能" disabled><option value="">尚未读取技能</option></select> <button id="chatSkillAttach" type="button">用于本次任务</button></div><label for="chatFile">&#28155;&#21152;&#25991;&#26412;&#38468;&#20214;</label><input id="chatFile" type="file" multiple accept=".txt,.md,.csv,.json,.log,.docx"><ul id="chatFiles" aria-live="polite"></ul><button id="send" disabled>&#21457;&#36865;</button><button id="stopReply" type="button" hidden>&#20572;&#27490;</button><output id="status" aria-live="polite"></output></form>
+<script src="./wails-chat.js"></script></html>

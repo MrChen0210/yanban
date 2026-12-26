@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN" data-yb-page="usage">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>使用情况 · 研伴</title>
+<link rel="stylesheet" href="./wails-workbench.css">
+<script src="./wails-workbench.js" defer></script>
+<script src="./wails-usage.js" defer></script>
+</head>
+<body>
+<h1>使用情况</h1>
+<p>只统计本机真实调用记录，没有数据就显示为零，不估算。</p>
+<label>范围
+<select id="usageDays">
+<option value="7">最近 7 天</option>
+<option value="30" selected>最近 30 天</option>
+<option value="90">最近 90 天</option>
+</select></label>
+<p id="usageStatus" role="status"></p>
+<section id="usageKpi"></section>
+<h2>按天</h2>
+<ul id="usageByDay"></ul>
+<h2>按模型</h2>
+<ul id="usageByModel"></ul>
+<h2>按通道</h2>
+<ul id="usageByChannel"></ul>
+<h2>隐私脱敏</h2>
+<p>发送前强制开启，不能关闭：手机号、身份证、邮箱、密钥等先在本机换成占位符，回复回来再还原。原值只留在本机内存。</p>
+<label>试一试 <textarea id="redactInput" rows="3" style="display:block;width:100%;box-sizing:border-box" placeholder="粘贴一段含手机号或邮箱的文字"></textarea></label>
+<button id="redactRun" type="button">脱敏预览</button>
+<pre id="redactOutput" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+</body>
+</html>
