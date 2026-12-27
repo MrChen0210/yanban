@@ -666,6 +666,7 @@ html[data-theme="dark"] .ctrl.perm.perm-full{color:#ff9f0a}
 .ah-map-row .ah-map-role{flex:0 0 110px;min-width:0}
 .ah-map-row select{flex:1;min-width:0;border:1px solid var(--border);border-radius:8px!important;padding:5px 8px;font-size:12px;background:var(--card);color:var(--ink)}
 .ah-bot-fields{min-width:0}
+.ah-bot-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .ah-bot-fields label{min-width:0}
 .ah-bot-fields input,.ah-bot-fields select,.ah-bot-fields textarea{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
 .ah-map-row.ah-map-bad select{border-color:#d70015}
