@@ -476,6 +476,9 @@ func (s *connectorStore) executeToolRaw(ctx context.Context, id, tool string, ar
 	if e != nil {
 		return nil, e
 	}
+	if view.Authorized && !view.Enabled {
+		return map[string]any{"status": "blocked_by_policy", "executed": false, "authorized": true, "connector_id": id, "tool": tool, "reason": "connector_disabled", "error_code": "connector_disabled", "next_step": "请先启用该连接器"}, nil
+	}
 	if !view.Authorized {
 		return s.toolPendingResponse(ctx, id, tool, def, st, "", "", ""), nil
 	}

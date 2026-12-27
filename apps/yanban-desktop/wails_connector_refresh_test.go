@@ -90,6 +90,7 @@ func TestOAuthTencentDocsRefreshOnExpiredAnd401(t *testing.T) {
 	}); e != nil {
 		t.Fatalf("seed oauth secrets: %v", e)
 	}
+	enableFixtureConnector(t, s, "tencent-docs")
 	w := connectorCall(t, s, `{"action":"call_tool","id":"tencent-docs","tool":"list_docs"}`)
 	if w.Code != 200 {
 		t.Fatalf("expired refresh call: %d %s", w.Code, w.Body)
@@ -229,6 +230,7 @@ func TestOAuthRefreshFailureAndNoRefreshTokenPaths(t *testing.T) {
 		t.Fatalf("seed: %v", e)
 	}
 	// 路径 A：refresh 失败 → pending_authorization + next_step，不调用工具、不覆盖旧凭据、不泄漏密钥。
+	enableFixtureConnector(t, s, "tencent-docs")
 	w := connectorCall(t, s, `{"action":"call_tool","id":"tencent-docs","tool":"list_docs"}`)
 	if w.Code != 200 {
 		t.Fatalf("refresh fail response: %d %s", w.Code, w.Body)
@@ -305,6 +307,7 @@ func TestOAuthRefreshFailureAndNoRefreshTokenPaths(t *testing.T) {
 		t.Fatalf("manual configure: %d %s", w.Code, w.Body)
 	}
 	toolCalls = 0
+	enableFixtureConnector(t, manual, "tencent-docs")
 	w = connectorCall(t, manual, `{"action":"call_tool","id":"tencent-docs","tool":"list_docs"}`)
 	resp = refreshTestBody(t, w)
 	if resp["status"] != "failed" || resp["reason"] != "tencent_docs_api_error" || toolCalls != 1 {
@@ -356,12 +359,12 @@ func TestOAuthGitHubRefresh401Success(t *testing.T) {
 	}))
 	defer srv.Close()
 	s := &connectorStore{
-		path:          filepath.Join(t.TempDir(), "connectors-state.json"),
-		getenv:        func(string) string { return "" },
-		httpClient:    srv.Client(),
-		githubAPIBase: srv.URL,
+		path:           filepath.Join(t.TempDir(), "connectors-state.json"),
+		getenv:         func(string) string { return "" },
+		httpClient:     srv.Client(),
+		githubAPIBase:  srv.URL,
 		githubTokenURL: srv.URL + "/github/token",
-		now:           func() time.Time { return now },
+		now:            func() time.Time { return now },
 	}
 	if w := connectorCall(t, s, `{"action":"configure","id":"github","values":{"client_id":"`+clientID+`","client_secret":"`+clientSec+`"}}`); w.Code != 200 {
 		t.Fatalf("configure github: %d %s", w.Code, w.Body)
@@ -371,6 +374,7 @@ func TestOAuthGitHubRefresh401Success(t *testing.T) {
 	}); e != nil {
 		t.Fatalf("seed github oauth: %v", e)
 	}
+	enableFixtureConnector(t, s, "github")
 	w := connectorCall(t, s, `{"action":"call_tool","id":"github","tool":"get_user"}`)
 	if w.Code != 200 {
 		t.Fatalf("github call_tool: %d %s", w.Code, w.Body)

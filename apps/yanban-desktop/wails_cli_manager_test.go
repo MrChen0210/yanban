@@ -188,12 +188,12 @@ func TestCLIProbeLoginKeyBackfillAndChatWithFixtures(t *testing.T) {
 		var v map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &v)
 		finalState, _ = v["state"].(string)
-		if finalState == "logged_in" || finalState == "failed" {
+		if finalState == "succeeded" || finalState == "failed" {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if finalState != "logged_in" {
+	if finalState != "succeeded" {
 		t.Fatalf("antigravity login state = %q", finalState)
 	}
 	refresh := httptest.NewRecorder()

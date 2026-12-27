@@ -41,6 +41,7 @@ func main() {
 	store := &preferences{path: filepath.Join(dir, "preferences.json")}
 	onboarding := &onboardingStore{path: filepath.Join(dir, "onboarding.json")}
 	projectStore := &projects{path: filepath.Join(dir, "projects.json")}
+	projectRoles := &projectRoleService{}
 	chat := newChatStore(filepath.Join(dir, "conversations.json"))
 	provider := newProviderSettings(filepath.Join(dir, "model-config.dpapi"))
 	chat.provider = provider
@@ -68,6 +69,7 @@ func main() {
 		log.Print("Room pairing storage unavailable")
 	}
 	desktopQR := newMiniQRDesktop(filepath.Join(dir, "wechat-session.dpapi"))
+	desktopQR.mobileSync = newMobileSyncService(dir, desktopQR)
 	schedule := &scheduleStore{path: filepath.Join(dir, "scheduled-tasks.json")}
 	artifacts := &artifactStore{path: filepath.Join(dir, "artifacts.json")}
 	experts := &expertStore{prefs: store, path: filepath.Join(dir, "experts-state.json")}
@@ -77,6 +79,12 @@ func main() {
 	knowledge := &knowledgeStore{path: filepath.Join(dir, "knowledge.json")}
 	skills := &skillInstallStore{root: filepath.Join(dir, "installed-skills")}
 	ecosystem := newEcosystemService(dir, experts, connectors, knowledge, skills)
+	chat.ecosystem = ecosystem
+	projectRoles.store = newProjectRoleStore(dir)
+	projectRoles.hub = hub
+	projectRoles.chat = chat
+	projectRoles.eco = ecosystem
+	projectRoles.usage = usage
 	// BATCH16: 全局权限偏好与审批/控制装配（任务级权限优先于全局）。
 	ecosystem.prefs = store
 	connectors.prefs = store
@@ -85,6 +93,7 @@ func main() {
 	ecosystem.artifacts = artifacts
 	ecosystem.delegation.hub = hub
 	ecosystem.delegation.usage = usage
+	projectStore.bots = newProjectBots(dir, ecosystem, desktopQR.accountKey)
 	if pairing != nil {
 		pairing.ecosystem = ecosystem
 		if pairing.windows != nil {
@@ -143,7 +152,7 @@ func main() {
 		if pairing != nil {
 			next = pairing.desktopPair(pairing.tasks.desktop(next))
 		}
-		return browserSvc.middleware(localMCPServer.desktop(onboarding.middleware(room.desktop(magpiePreview(store.middleware(projectStore.middleware(provider.middleware(chat.middleware(next)))))))))
+		return projectRoles.middleware(browserSvc.middleware(localMCPServer.desktop(onboarding.middleware(room.desktop(magpiePreview(store.middleware(projectStore.middleware(provider.middleware(chat.middleware(next))))))))))
 	}}})
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "研伴", URL: "/index.html?runtime=wails", Width: 1000, Height: 700})
 	applyWindowIcon(win)

@@ -168,16 +168,16 @@ type magpieEffortWire struct {
 }
 
 type magpieModelWire struct {
-	ID                       string              `json:"id"`
-	Name                     string              `json:"name"`
-	DisplayName              string              `json:"display_name"`
-	MagpieLabel              string              `json:"magpie_label"`
-	OwnedBy                  string              `json:"owned_by"`
-	Reasoning                bool                `json:"reasoning"`
-	ReasoningLevels          []json.RawMessage   `json:"reasoning_levels"`
-	SupportedReasoningLevels []json.RawMessage   `json:"supported_reasoning_levels"`
-	DefaultReasoningLevel    string              `json:"default_reasoning_level"`
-	ReasoningDescriptions    map[string]string   `json:"reasoning_descriptions"`
+	ID                       string            `json:"id"`
+	Name                     string            `json:"name"`
+	DisplayName              string            `json:"display_name"`
+	MagpieLabel              string            `json:"magpie_label"`
+	OwnedBy                  string            `json:"owned_by"`
+	Reasoning                bool              `json:"reasoning"`
+	ReasoningLevels          []json.RawMessage `json:"reasoning_levels"`
+	SupportedReasoningLevels []json.RawMessage `json:"supported_reasoning_levels"`
+	DefaultReasoningLevel    string            `json:"default_reasoning_level"`
+	ReasoningDescriptions    map[string]string `json:"reasoning_descriptions"`
 }
 
 func parseMagpieModelEffortList(raws []json.RawMessage) (levels []string, defaultID string, descs map[string]string) {
@@ -456,15 +456,29 @@ func (g *magpieGateway) resolve(ctx context.Context, modelID string) (chatModel,
 		}
 	}
 	return &compatibleModel{
-		endpoint:     strings.TrimRight(st.BaseURL, "/") + "/chat/completions",
-		key:          key,
-		name:         modelID,
-		client:       newMagpieHTTPClient(st.BaseURL),
+		endpoint:      strings.TrimRight(st.BaseURL, "/") + "/chat/completions",
+		key:           key,
+		name:          modelID,
+		client:        newMagpieHTTPClient(st.BaseURL),
 		effortProfile: "magpie",
-		effortCaps:   caps,
+		effortCaps:    caps,
 	}, nil
 }
 
+// 单次探测不复用持久化密钥，也不影响默认网关缓存。
+func explicitMagpieProbe(endpoint, key string) (*magpieGateway, error) {
+	base := strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	if !validMagpieBase(base) {
+		return nil, errors.New("invalid endpoint")
+	}
+	if u, _ := url.Parse(base); u.Path == "" {
+		base += "/v1"
+	}
+	probe := newMagpieGateway()
+	probe.key = func() string { return key }
+	probe.candidates = func() []magpieCandidate { return []magpieCandidate{{Base: base}} }
+	return probe, nil
+}
 func (g *magpieGateway) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/migration/magpie" {
@@ -486,16 +500,29 @@ func (g *magpieGateway) middleware(next http.Handler) http.Handler {
 			return
 		}
 		var q struct {
-			Action string `json:"action"`
+			Action   string `json:"action"`
+			Endpoint string `json:"endpoint"`
+			Key      string `json:"key"`
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		d.DisallowUnknownFields()
-		if d.Decode(&q) != nil {
+		if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
 			http.Error(w, "invalid request", 400)
 			return
 		}
 		switch q.Action {
 		case "status", "probe", "catalog", "models":
+			if q.Endpoint != "" || q.Key != "" {
+				probe, err := explicitMagpieProbe(q.Endpoint, q.Key)
+				if err != nil {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(400)
+					emitChat(w, magpieStatus{Models: []magpieModel{}, Error: err.Error()})
+					return
+				}
+				emitChat(w, probe.probe(r.Context()))
+				return
+			}
 			emitChat(w, g.status(r.Context(), true))
 		default:
 			http.Error(w, "unknown action", 400)

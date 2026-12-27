@@ -55,7 +55,7 @@ type collabSettings struct {
 }
 
 func defaultCollabSettings() collabSettings {
-	return collabSettings{DefaultRoute: routeLast, RelayLimit: defaultRelayLimit}
+	return collabSettings{DefaultRoute: routeAll, RelayLimit: defaultRelayLimit}
 }
 
 // roomTurn is one member's current work round: who was woken, by which
@@ -109,9 +109,12 @@ func (r *roomMessages) loadState() (collabState, error) {
 		st.Turns = map[string]roomTurn{}
 	}
 	if st.Settings.DefaultRoute == "" {
-		st.Settings.DefaultRoute = routeLast
+		st.Settings.DefaultRoute = routeAll
 	}
-	if st.Settings.RelayLimit <= 0 {
+	if st.Settings.DefaultRoute != routeAll {
+		st.Settings.DefaultRoute = routeAll
+	}
+	if st.Settings.RelayLimit != defaultRelayLimit {
 		st.Settings.RelayLimit = defaultRelayLimit
 	}
 	return st, nil
@@ -196,11 +199,17 @@ func (r *roomMessages) resolveMentions(names []string, sender string) ([]string,
 		}
 		found := ""
 		for _, id := range r.roster() {
-			if strings.EqualFold(r.nameOf(id), name) {
+			if id == name || strings.EqualFold(r.nameOf(id), name) {
 				if found != "" {
 					return nil, errors.New("ambiguous room recipient: " + name)
 				}
 				found = id
+			}
+		}
+		if found == "" && r.member != nil {
+			// 直接传成员 ID 时（r.memberIDs 未配置或成员排序中）也可精确解析。
+			if _, ok := r.identity(roomActor{ID: name}); ok && name != sender {
+				found = name
 			}
 		}
 		if found == "" {
@@ -342,6 +351,15 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 			return roomMessage{}, errors.New("unknown room recipient")
 		}
 	}
+	mentions := append([]string{}, in.Mentions...)
+	if in.MentionAll {
+		mentions = []string{"所有人"}
+	}
+	recipients, err := r.resolveMentions(mentions, actor.ID)
+	if err != nil {
+		return roomMessage{}, err
+	}
+	mentions = append([]string(nil), recipients...)
 	if in.To == actor.ID {
 		return roomMessage{}, errors.New("cannot address yourself")
 	}
@@ -356,30 +374,26 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 	if e != nil {
 		return roomMessage{}, e
 	}
+	if e = privacyCheckText(body); e != nil {
+		return roomMessage{}, e
+	}
 	for _, v := range all {
 		if v.Message.Sender == actor.ID && v.Operation == in.Operation {
-			if v.Message.Text != body || v.Message.To != in.To || v.Message.ReplyTo != in.ReplyTo ||
-				!sameStrings(v.Message.Mentions, in.Mentions) {
+			existingMentions := roomMessageRecipientIDs(v.Message)
+			if len(existingMentions) == 0 && len(mentions) == 0 {
+				existingMentions = nil
+			}
+			if v.Message.Text != body || !sameStrings(existingMentions, mentions) || v.Message.ReplyTo != in.ReplyTo ||
+				!sameStrings(v.Message.Mentions, mentions) {
 				return roomMessage{}, errors.New("message ID already used")
 			}
 			return v.Message, nil
 		}
 	}
-	var replyAuthor string
 	if in.ReplyTo > 0 {
 		if in.ReplyTo > uint64(len(all)) {
 			return roomMessage{}, errors.New("reply target not found")
 		}
-		replyAuthor = all[in.ReplyTo-1].Message.Sender
-	}
-
-	mentions := append([]string{}, in.Mentions...)
-	if in.MentionAll {
-		mentions = append(mentions, "所有人")
-	}
-	recipients, e := r.resolveMentions(mentions, actor.ID)
-	if e != nil {
-		return roomMessage{}, e
 	}
 
 	m := roomMessage{
@@ -399,28 +413,8 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 	case actor.Owner && in.Legacy && in.To == "":
 		recipients = r.roster() // legacy owner broadcast wakes everyone
 	case actor.Owner && !in.Legacy:
-		if len(recipients) == 0 && replyAuthor != "" && replyAuthor != r.owner {
-			recipients = []string{replyAuthor} // reply wakes only its author
-		}
 		if len(recipients) == 0 {
-			switch st.Settings.DefaultRoute {
-			case routeAll, routeSequential:
-				recipients = r.roster()
-			case routeSpecified:
-				if _, yes := r.identity(roomActor{ID: st.Settings.SpecifiedID}); !yes {
-					return roomMessage{}, errors.New("指定的默认助理已不在小房间，请在协作窗口重新选择")
-				}
-				recipients = []string{st.Settings.SpecifiedID}
-			default: // routeLast
-				if last := lastAssistantSpeaker(all, r.owner); last != "" {
-					if _, yes := r.identity(roomActor{ID: last}); yes {
-						recipients = []string{last}
-					}
-				}
-				if len(recipients) == 0 {
-					recipients = r.roster()
-				}
-			}
+			recipients = r.roster()
 		}
 		if in.Mode == "review" && len(recipients) < 2 {
 			return roomMessage{}, errors.New("评审流请 @ 两位助理：先执行者、后验收者")
@@ -428,15 +422,9 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 		if (in.Mode == "relay" || in.Mode == "commander") && len(recipients) == 0 {
 			return roomMessage{}, errors.New("请先 @ 一位助理")
 		}
-	case !actor.Owner:
-		if len(recipients) == 0 && in.To == "" && replyAuthor != "" && replyAuthor != actor.ID && replyAuthor != r.owner {
-			recipients = []string{replyAuthor}
-		}
 	}
 
-	sequential := in.Mode == "review" || in.Mode == "sequential" ||
-		(actor.Owner && !in.Legacy && len(mentions) == 0 && in.ReplyTo == 0 &&
-			st.Settings.DefaultRoute == routeSequential)
+	sequential := in.Mode == "review" || in.Mode == "sequential"
 	if in.Mode == "relay" || in.Mode == "commander" {
 		if len(recipients) > 1 {
 			sequential = in.Mode == "relay" // relay: rest queue in order
@@ -462,6 +450,11 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 		m.Pending = append([]string{}, recipients[1:]...)
 	} else {
 		m.Recipients = recipients
+	}
+	if len(m.Mentions) == 1 && m.Kind == "" {
+		m.To = m.Mentions[0]
+	} else if len(m.Mentions) == 0 && m.Kind == "" {
+		m.To = ""
 	}
 
 	// Interjection merging: an owner message to a member who is already
@@ -510,20 +503,33 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 			if all[i].Message.Sender == r.owner && all[i].Message.Kind == "" {
 				break
 			}
-			if all[i].Message.Kind == "system" && strings.Contains(all[i].Message.Text, "接力已达上限") {
+			if (all[i].Message.Kind == "stop" || all[i].Message.Kind == "system") && strings.Contains(all[i].Message.Text, "接力已达上限") {
 				already = true
 				break
 			}
 		}
 		if !already {
-			all = r.appendEvent(all, "system",
+			all = r.appendEvent(all, "stop",
 				fmt.Sprintf("助理接力已达上限（%d 轮），已自动停止接力，等主人发话后再继续。", st.Settings.RelayLimit),
 				nil, m.Seq)
+		}
+		if r.gate != nil {
+			stopped := true
+			if _, e = r.gate.set(&stopped, "", nil); e != nil {
+				return roomMessage{}, e
+			}
+			for id, t := range st.Turns {
+				if t.State == "working" {
+					t.State, t.Note = "stopped", "接力已达上限自动停止"
+					st.Turns[id] = t
+				}
+			}
 		}
 	}
 	if e = r.save(all); e != nil {
 		return roomMessage{}, e
 	}
+	r.markRoomLocalChangeLocked()
 	if e = r.saveState(st); e != nil {
 		return roomMessage{}, e
 	}
@@ -605,7 +611,7 @@ func (r *roomMessages) editMessage(actor roomActor, seq uint64, text string, men
 		recipients = orig.Recipients
 	}
 	orig.Text = body
-	orig.Mentions = mentions
+	orig.Mentions = append([]string(nil), recipients...)
 	orig.Edited = true
 	updated := *orig
 	st, e := r.loadState()
@@ -631,29 +637,15 @@ func (r *roomMessages) setSettings(actor roomActor, in collabSettings) (collabSe
 	if !actor.Owner {
 		return collabSettings{}, errors.New("owner only")
 	}
-	switch in.DefaultRoute {
-	case routeLast, routeAll, routeSequential, routeSpecified:
-	default:
-		return collabSettings{}, errors.New("unknown default route")
-	}
-	if in.RelayLimit < 1 || in.RelayLimit > maxRelayLimit {
-		return collabSettings{}, fmt.Errorf("接力轮数上限须在 1–%d 之间", maxRelayLimit)
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st, e := r.loadState()
 	if e != nil {
 		return collabSettings{}, e
 	}
-	if in.DefaultRoute == routeSpecified {
-		ids, e2 := r.resolveMentions([]string{in.SpecifiedName}, r.owner)
-		if e2 != nil || len(ids) != 1 {
-			return collabSettings{}, errors.New("请指定一位已接入的助理")
-		}
-		in.SpecifiedID = ids[0]
-		in.SpecifiedName = r.nameOf(ids[0])
-	}
-	st.Settings = in
+	// ClawChat 定版：删除「无 @ 默认路由」与「接力上限」设置项。
+	// 仅保留默认全体可见与固定 relay_limit；旧客户端携带 last / 自定义上限一律不持久化。
+	st.Settings = defaultCollabSettings()
 	if e = r.saveState(st); e != nil {
 		return collabSettings{}, e
 	}

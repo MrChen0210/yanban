@@ -218,8 +218,8 @@ func TestBatch13RoomMentionsAutoProfileAndStopAll(t *testing.T) {
 		t.Fatalf("list failed: %d", rec.Code)
 	}
 	var listOut struct {
-		Messages []roomMessageView    `json:"messages"`
-		Members  []roomMemberProfile  `json:"members"`
+		Messages []roomMessageView   `json:"messages"`
+		Members  []roomMemberProfile `json:"members"`
 	}
 	if e := json.Unmarshal(rec.Body.Bytes(), &listOut); e != nil || len(listOut.Messages) == 0 {
 		t.Fatalf("list decode: %v %s", e, rec.Body.String())
@@ -236,7 +236,7 @@ func TestBatch13RoomMentionsAutoProfileAndStopAll(t *testing.T) {
 	if !foundProfile {
 		t.Fatalf("members missing auto avatar profile: %+v", listOut.Members)
 	}
-	// room-pair overview 成员对象带自动头像字段，且不返回 mode/default_route。
+	// room-pair overview 成员对象带自动头像字段，顶层忽略旧路由，嵌套协作设置仍可读。
 	pairReq := httptest.NewRequest("POST", "/migration/room-pair", strings.NewReader(`{"action":"overview","mode":"parallel","default_route":"relay"}`))
 	pairReq.Header.Set("Content-Type", "application/json")
 	pairRec := httptest.NewRecorder()
@@ -246,6 +246,9 @@ func TestBatch13RoomMentionsAutoProfileAndStopAll(t *testing.T) {
 	}
 	var overview struct {
 		Members []publicRoomPair `json:"members"`
+		Collab  struct {
+			Settings collabSettings `json:"settings"`
+		} `json:"collab"`
 	}
 	if e := json.Unmarshal(pairRec.Body.Bytes(), &overview); e != nil || len(overview.Members) != 3 {
 		t.Fatalf("overview decode: %v %s", e, pairRec.Body.String())
@@ -255,7 +258,8 @@ func TestBatch13RoomMentionsAutoProfileAndStopAll(t *testing.T) {
 			t.Fatalf("overview member profile incomplete: %+v", m)
 		}
 	}
-	if strings.Contains(pairRec.Body.String(), `"mode"`) || strings.Contains(pairRec.Body.String(), `"default_route"`) {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(pairRec.Body.Bytes(), &top) != nil || top["mode"] != nil || top["default_route"] != nil || overview.Collab.Settings.DefaultRoute != routeAll || overview.Collab.Settings.RelayLimit == 0 {
 		t.Fatalf("overview leaked legacy route fields: %s", pairRec.Body.String())
 	}
 
@@ -373,7 +377,7 @@ func TestBatch13RoomMentionsAutoProfileAndStopAll(t *testing.T) {
 	}
 }
 
-func (m roomMessage) MentionsCompat() []string { return m.Mentions }
+func (m roomMessage) MentionsCompat() []string   { return m.Mentions }
 func (m roomMessage) MentionIDsCompat() []string { return m.Mentions }
 
 func batch13PageHasText(p roomPage, text string) bool {

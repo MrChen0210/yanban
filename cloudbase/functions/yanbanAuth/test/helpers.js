@@ -24,9 +24,9 @@ function createMemoryStore() {
     async msyncUpsert(docs) {
       for (const doc of docs) msyncs.set(doc._id, { ...doc });
     },
-    async msyncPull(userId, kinds, sinceMs) {
+    async msyncPull(userId, kinds, sinceMs, includeDeleted) {
       return Array.from(msyncs.values())
-        .filter((doc) => doc.user_id === userId && doc.kind === 'msync' && doc.deleted !== true)
+        .filter((doc) => doc.user_id === userId && doc.kind === 'msync' && (includeDeleted || doc.deleted !== true))
         .filter((doc) => !kinds || !kinds.length || kinds.includes(doc.sync_kind))
         .filter((doc) => !(Number(sinceMs) > 0) || Number(doc.updated_at_ms) > Number(sinceMs))
         .sort((a, b) => Number(b.updated_at_ms) - Number(a.updated_at_ms))
@@ -35,7 +35,8 @@ function createMemoryStore() {
           kind: doc.sync_kind,
           sync_id: doc.sync_id,
           payload: doc.payload,
-          updated_at_ms: Number(doc.updated_at_ms) || 0
+          updated_at_ms: Number(doc.updated_at_ms) || 0,
+          ...(includeDeleted ? { deleted: doc.deleted === true } : {})
         }));
     },
     async saveTask(doc) {

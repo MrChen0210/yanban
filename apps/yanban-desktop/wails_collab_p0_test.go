@@ -5,6 +5,7 @@ package main
 // wails_collab_p0.go header and THIRD_PARTY_NOTICES.md.
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,7 +35,7 @@ func p0Send(t *testing.T, r *roomMessages, a roomActor, in roomSendInput) roomMe
 	return m
 }
 
-func TestCollabP0DefaultRouteLastSpeaker(t *testing.T) {
+func TestCollabP0DefaultRouteAll(t *testing.T) {
 	r, owner, muse, dot := p0Room(t)
 	// Nobody has spoken: no-@ wakes everyone.
 	m := p0Send(t, r, owner, roomSendInput{Operation: "o1", Text: "合了发"})
@@ -42,10 +43,10 @@ func TestCollabP0DefaultRouteLastSpeaker(t *testing.T) {
 		t.Fatalf("first no-@ should wake all, got %v", m.Recipients)
 	}
 	p0Send(t, r, muse, roomSendInput{Operation: "m1", Text: "Muse 回复"})
-	// Now no-@ continues with Muse only — the anti-misfire rule.
+	// 无 @ 始终广播，上一位发言者不改变默认路由。
 	m = p0Send(t, r, owner, roomSendInput{Operation: "o2", Text: "继续"})
-	if len(m.Recipients) != 1 || m.Recipients[0] != muse.ID {
-		t.Fatalf("no-@ should continue with last speaker Muse, got %v", m.Recipients)
+	if len(m.Recipients) != 2 {
+		t.Fatalf("no-@ should wake all, got %v", m.Recipients)
 	}
 	// @所有人 wakes everyone again; explicit @ wakes only that member.
 	m = p0Send(t, r, owner, roomSendInput{Operation: "o3", Text: "@所有人 对一下", MentionAll: true})
@@ -59,13 +60,22 @@ func TestCollabP0DefaultRouteLastSpeaker(t *testing.T) {
 	if _, e := r.sendRich(owner, roomSendInput{Operation: "o5", Text: "@不存在 在吗", Mentions: []string{"不存在"}}); e == nil {
 		t.Fatal("unknown mention silently accepted")
 	}
-	// Specified default route.
-	if _, e := r.setSettings(owner, collabSettings{DefaultRoute: routeSpecified, SpecifiedName: "Dot", RelayLimit: 6}); e != nil {
+	if len(m.Mentions) != 1 || m.Mentions[0] != dot.ID {
+		t.Fatalf("not stored as ID: %+v", m)
+	}
+	for _, actor := range []roomActor{dot, muse} {
+		page, err := r.page(actor, m.Seq-1)
+		if err != nil || (len(page.Messages) > 0) != (actor.ID == dot.ID) {
+			t.Fatalf("wrong recipient after reload: %+v %v", page, err)
+		}
+	}
+	// set_settings 不能恢复已删除的路由/上限设置。
+	if _, e := r.setSettings(owner, collabSettings{DefaultRoute: routeSpecified, SpecifiedName: "Dot", RelayLimit: 2}); e != nil {
 		t.Fatal(e)
 	}
 	m = p0Send(t, r, owner, roomSendInput{Operation: "o6", Text: "没点名"})
-	if len(m.Recipients) != 1 || m.Recipients[0] != dot.ID {
-		t.Fatalf("specified route should wake Dot, got %v", m.Recipients)
+	if len(m.Recipients) != 2 {
+		t.Fatalf("no-@ should stay broadcast after set_settings, got %v", m.Recipients)
 	}
 }
 
@@ -108,16 +118,19 @@ func TestCollabP0SequentialAndReviewAdvance(t *testing.T) {
 
 func TestCollabP0RelayCapAndPass(t *testing.T) {
 	r, owner, muse, dot := p0Room(t)
-	if _, e := r.setSettings(owner, collabSettings{DefaultRoute: routeLast, RelayLimit: 2}); e != nil {
-		t.Fatal(e)
+	p0Send(t, r, owner, roomSendInput{Operation: "o1", Text: "@Muse @Dot 开始", Mentions: []string{"Muse", "Dot"}})
+	var lastRelay roomMessage
+	for i := 0; i < defaultRelayLimit; i++ {
+		sender, target := muse, "Dot"
+		if i%2 == 1 {
+			sender, target = dot, "Muse"
+		}
+		lastRelay = p0Send(t, r, sender, roomSendInput{Operation: fmt.Sprintf("relay-%d", i), Text: "@" + target + " 接力", Mentions: []string{target}})
+		if len(lastRelay.Recipients) != 1 || lastRelay.RelayRound != i+1 {
+			t.Fatalf("relay round %d should wake target: %+v", i+1, lastRelay)
+		}
 	}
-	p0Send(t, r, owner, roomSendInput{Operation: "o1", Text: "@Muse 开始", Mentions: []string{"Muse"}})
-	a := p0Send(t, r, muse, roomSendInput{Operation: "m1", Text: "@Dot 接力1", Mentions: []string{"Dot"}})
-	b := p0Send(t, r, dot, roomSendInput{Operation: "d1", Text: "@Muse 接力2", Mentions: []string{"Muse"}})
-	if len(a.Recipients) != 1 || len(b.Recipients) != 1 {
-		t.Fatal("relay within cap should wake")
-	}
-	c := p0Send(t, r, muse, roomSendInput{Operation: "m2", Text: "@Dot 接力3", Mentions: []string{"Dot"}})
+	c := p0Send(t, r, muse, roomSendInput{Operation: "m-over-cap", Text: "@Dot 接力超限", Mentions: []string{"Dot"}})
 	if len(c.Recipients) != 0 {
 		t.Fatalf("relay over cap must wake nobody, got %v", c.Recipients)
 	}
@@ -127,12 +140,18 @@ func TestCollabP0RelayCapAndPass(t *testing.T) {
 	}
 	notices := 0
 	for _, msg := range msgs {
-		if msg.Kind == "system" && strings.Contains(msg.Text, "接力已达上限") {
+		if msg.Kind == "stop" && strings.Contains(msg.Text, "接力已达上限") {
 			notices++
 		}
 	}
 	if notices != 1 {
 		t.Fatalf("expected one relay-cap notice, got %d", notices)
+	}
+	if !r.gate.state().Stopped {
+		t.Fatal("relay cap should close global gate")
+	}
+	if e := r.resumeMember(owner, "", true); e != nil {
+		t.Fatal(e)
 	}
 	// Owner speaking resets the relay.
 	p0Send(t, r, owner, roomSendInput{Operation: "o2", Text: "@Muse 再来", Mentions: []string{"Muse"}})
@@ -162,10 +181,10 @@ func TestCollabP0RelayCapAndPass(t *testing.T) {
 func TestCollabP0ReplyInterjectProcessEdit(t *testing.T) {
 	r, owner, muse, dot := p0Room(t)
 	first := p0Send(t, r, muse, roomSendInput{Operation: "m1", Text: "Muse 的结论"})
-	// Reply without @ wakes only the original author.
+	// reply_to 仅记录引用，无 @ 时收件人仍是默认全体。
 	m := p0Send(t, r, owner, roomSendInput{Operation: "o1", Text: "展开说说", ReplyTo: first.Seq})
-	if len(m.Recipients) != 1 || m.Recipients[0] != muse.ID {
-		t.Fatalf("reply should wake author only, got %v", m.Recipients)
+	if len(m.Recipients) != 2 || m.ReplyTo != 1 {
+		t.Fatalf("reply_to must not change recipients, got %+v", m)
 	}
 	// Owner interjects while Muse works: merged into the same turn.
 	m2 := p0Send(t, r, owner, roomSendInput{Operation: "o2", Text: "@Muse 顺便带上数据", Mentions: []string{"Muse"}})

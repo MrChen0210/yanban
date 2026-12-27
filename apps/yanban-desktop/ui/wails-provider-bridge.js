@@ -276,6 +276,17 @@
         const channels = await modelCatalog();
         return { channels: channels.map((c) => ({ id: c.key, name: c.name, icon: c.icon, enabled: true, status: 'available', models: c.models.map((m) => ({ model_id: m.id, display_name: m.name, chat_id: m.chatId || '', thinking_levels: m.efforts })) })) };
       }
+      case 'model_registry': {
+        const channels = await modelCatalog();
+        return {
+          checked_at_ms: Date.now(),
+          channels: channels.map((c) => ({
+            id: c.key, name: c.name, icon: c.icon, enabled: c.enabled !== false,
+            status: c.status || 'Available',
+            models: c.models.map((m) => ({ id: m.chatId || m.id, model_id: m.id, chat_id: m.chatId || m.id, name: m.name })),
+          })),
+        };
+      }
       case 'model_select': {
         const prefs = store.get('preferences', {});
         prefs.default_channel = args.provider || ''; prefs.default_model = args.modelId || '';
@@ -383,6 +394,17 @@
       }
       case 'custom_provider_fetch_icon': return { icon: '', source: 'tile', message: '未获取到图标，已用首字母字砖' };
       case 'custom_provider_balance_preview': throw new Error('余额查询尚未接通');
+      case 'project_role_list':
+        return req('/migration/project-roles', { command: 'project_role_list', project_id: args.projectId || '' });
+      case 'project_role_set':
+        return req('/migration/project-roles', {
+          command: 'project_role_set', project_id: args.projectId || '', role: args.role || '',
+          provider: args.provider || '', model_id: args.modelId || '', expert_id: args.expertId || '',
+        });
+      case 'project_role_delete':
+        return req('/migration/project-roles', { command: 'project_role_delete', project_id: args.projectId || '', role: args.role || '' });
+      case 'project_role_dispatch':
+        return req('/migration/project-roles', { command: 'project_role_dispatch', project_id: args.projectId || '', role: args.role || '', task: args.task || '' });
       default:
         throw new Error('「' + cmd + '」尚未迁移到 Go 版');
     }

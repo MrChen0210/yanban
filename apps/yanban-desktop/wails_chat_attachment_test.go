@@ -47,7 +47,7 @@ func TestChatAttachmentFailureCannotSendTextOnly(t *testing.T) {
 		t.Fatalf("failed attachment led to send: %d %d", v.Code, f.attempts)
 	}
 	q.Attachments = []chatAttachment{{"notes.txt", "unique local text"}}
-	if v := request(q); v.Code != 200 || f.attempts != 1 || !strings.Contains(f.got[0].Content, "unique local text") {
+	if v := request(q); v.Code != 200 || f.attempts != 1 || len(f.got) == 0 || f.got[len(f.got)-1].Role != "user" || !strings.Contains(f.got[len(f.got)-1].Content, "unique local text") {
 		t.Fatalf("valid file not bound: %d", v.Code)
 	}
 	all, e := s.read()
@@ -56,7 +56,7 @@ func TestChatAttachmentFailureCannotSendTextOnly(t *testing.T) {
 	}
 	q.Attachments = nil
 	q.Text = "Follow up"
-	if v := request(q); v.Code != 200 || !strings.Contains(f.got[0].Content, "unique local text") {
+	if v := request(q); v.Code != 200 || len(f.got)<3 || f.got[len(f.got)-3].Role!="user" || !strings.Contains(f.got[len(f.got)-3].Content, "unique local text") {
 		t.Fatal("follow-up lost attachment")
 	}
 	q.Attachments = []chatAttachment{{"notes.txt", "\x00"}}

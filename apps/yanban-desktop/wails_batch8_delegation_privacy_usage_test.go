@@ -325,6 +325,7 @@ func TestBatch8PrivacyAllOutboundPaths(t *testing.T) {
 		t.Fatalf("configure tencent-docs: %d %s", w.Code, w.Body)
 	}
 	args, _ := jsonMarshal(map[string]any{"title": "报告" + phone, "type": "doc"})
+	enableFixtureConnector(t, cs, "tencent-docs")
 	resp, e := cs.executeTool(context.Background(), "tencent-docs", "create_doc", args)
 	if e != nil || resp["status"] != "executed" {
 		t.Fatalf("connector execute: %+v %v", resp, e)

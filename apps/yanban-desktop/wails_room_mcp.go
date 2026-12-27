@@ -41,6 +41,7 @@ type roomWire struct {
 	Edited     bool         `json:"edited,omitempty"`
 	MergedInto uint64       `json:"merged_into,omitempty"`
 	RelayRound int          `json:"relay_round,omitempty"`
+	Hidden     bool         `json:"hidden,omitempty"`
 	Process    *roomProcess `json:"process,omitempty"`
 }
 
@@ -117,7 +118,7 @@ func (a roomMCP) wire(m roomMessage) roomWire {
 		Text:       m.Text,
 		Recipients: m.Recipients, Pending: m.Pending, Mode: m.Mode,
 		ReplyTo: m.ReplyTo, RefSeq: m.RefSeq, Kind: m.Kind, Edited: m.Edited,
-		MergedInto: m.MergedInto, RelayRound: m.RelayRound, Process: m.Process,
+		MergedInto: m.MergedInto, RelayRound: m.RelayRound, Hidden: m.Hidden, Process: m.Process,
 	}
 }
 
@@ -157,6 +158,7 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 			Strategy        string `json:"strategy"`
 			ReplyToOriginal bool   `json:"reply_to_original"`
 			ContinueLast    bool   `json:"continue_last"`
+			ReplyTo         uint64 `json:"reply_to"`
 		}
 		if e := roomArgs(raw, &in); e != nil {
 			return nil, e
@@ -164,15 +166,38 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 		if utf8.RuneCountInString(strings.TrimSpace(in.Text)) > 4000 {
 			return nil, errors.New("message too long")
 		}
-		mentionIDs, e := resolveRoomMentionTokens(a.room, a.memberIDs, in.Mentions)
-		if e != nil {
-			return nil, e
-		}
 		op := in.Operation
 		if op == "" {
 			op = request
 		}
-		m, e := a.room.sendMentions(actor, op, mentionIDs, in.Text)
+		var mentionsForRich []string
+		for _, rawM := range in.Mentions {
+			key := roomMentionKey(rawM)
+			if strings.EqualFold(key, "所有人") || strings.EqualFold(key, "全体") || strings.EqualFold(key, "all") {
+				mentionsForRich = append(mentionsForRich, "所有人")
+			}
+		}
+		mentionIDs, e := resolveRoomMentionTokens(a.room, a.memberIDs, in.Mentions)
+		if e != nil {
+			return nil, e
+		}
+		ownerOnlyMention := len(mentionIDs) > 0
+		for _, id := range mentionIDs {
+			if id == actor.ID {
+				return nil, errors.New("cannot address yourself")
+			}
+			if id != a.room.owner {
+				ownerOnlyMention = false
+				mentionsForRich = append(mentionsForRich, id)
+			}
+		}
+		if ownerOnlyMention {
+			mentionsForRich = append(mentionsForRich, a.room.owner)
+		}
+		m, e := a.room.sendRich(actor, roomSendInput{
+			Operation: op, Text: in.Text, Mentions: mentionsForRich,
+			ReplyTo: in.ReplyTo,
+		})
 		if e != nil {
 			return nil, e
 		}

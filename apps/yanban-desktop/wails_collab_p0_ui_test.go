@@ -22,14 +22,13 @@ func TestCollabP0UIContract(t *testing.T) {
 	for _, want := range []string{
 		`id="collabInput" contenteditable="true"`, // @ tag editor, not a textarea
 		`id="collabRecipient"`,                    // who this message goes to, above the box
-		`id="collabRoute"`, `value="last"`, `value="sequential"`, `value="specified"`,
-		`id="collabRelayLimit"`, `id="collabStopAll"`, `id="collabTurns"`,
+		"发给所有人", `id="collabStopAll"`, `id="collabTurns"`,
 		"collabMentionNode", "data-collab-mention", // whole tags, click tag to @ again
 		"collabComposerMentions", "mention_all", "reply_to",
 		"data-collab-reply", "data-collab-edit", "data-collab-jump",
 		"collabProcessHtml", "已合并进当前轮",
 		"让它接着做", "换新会话重来", "可能卡住了",
-		"接着上一位", "@所有人",
+		"@所有人",
 		"Lenka0605/ClawChat", "PolyForm Noncommercial",
 	} {
 		if !strings.Contains(string(index), want) {

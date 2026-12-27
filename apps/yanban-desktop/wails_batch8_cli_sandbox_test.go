@@ -54,6 +54,8 @@ func TestBatch8CLIHiddenFlagAuditAndIsolationStates(t *testing.T) {
 	// 每个点必须在同一处或相邻 6 行内调用 hideConsole / hiddenCommand，或显式设置
 	// HideWindow/CREATE_NO_WINDOW；非 Windows 实现的 platform_other / cli_other 除外。
 	allowedFiles := map[string]bool{
+		"wails_voice_call.go": true, "wails_voice_pack_local.go": true, // PowerShell、GPU 探测及语音包命令均调用 hideConsole
+		"wails_rea.go":         true, // 探测和 MCP 两处均调用 hideConsole
 		"wails_cli_windows.go": true, "wails_control.go": true, "wails_voice.go": true,
 		"wails_tts_tencent.go":          true, // BATCH15: nvidia-smi GPU 检测（hideConsole 隐藏窗口）
 		"wails_exec_sandbox.go":         true,

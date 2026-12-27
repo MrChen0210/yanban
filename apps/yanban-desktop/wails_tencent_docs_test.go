@@ -77,6 +77,7 @@ func TestTencentDocsBusinessToolsMockTLS(t *testing.T) {
 	if w = connectorCall(t, s, `{"action":"configure","id":"tencent-docs","values":{"app_id":"app-9","open_id":"open-9","access_token":"`+token+`"}}`); w.Code != 200 {
 		t.Fatalf("configure: %d %s", w.Code, w.Body)
 	}
+	enableFixtureConnector(t, s, "tencent-docs")
 	if c := connectorFind(t, connectorList(t, s), "tencent-docs"); !c.Authorized || c.AuthorizationStatus != "authorized" || len(c.Tools) != 6 {
 		t.Fatalf("td configured view: %+v", c)
 	}

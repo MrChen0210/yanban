@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -336,14 +337,17 @@ func (h *modelHub) middleware(next http.Handler) http.Handler {
 			return
 		}
 		refresh := r.URL.Query().Get("refresh") == "1"
+		endpoint, key := r.URL.Query().Get("endpoint"), r.URL.Query().Get("key")
 		if r.Method == "POST" {
 			var q struct {
-				Action  string `json:"action"`
-				Refresh bool   `json:"refresh"`
+				Action   string `json:"action"`
+				Refresh  bool   `json:"refresh"`
+				Endpoint string `json:"endpoint"`
+				Key      string `json:"key"`
 			}
 			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 			d.DisallowUnknownFields()
-			if d.Decode(&q) != nil {
+			if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
 				http.Error(w, "invalid request", 400)
 				return
 			}
@@ -356,9 +360,19 @@ func (h *modelHub) middleware(next http.Handler) http.Handler {
 				return
 			}
 			refresh = refresh || q.Refresh
+			endpoint, key = q.Endpoint, q.Key
 		} else if r.Method != "GET" {
 			w.Header().Set("Allow", "GET, POST")
 			http.Error(w, "method not allowed", 405)
+			return
+		}
+		if endpoint != "" || key != "" {
+			probe, err := explicitMagpieProbe(endpoint, key)
+			if err != nil {
+				writeJSONError(w, 400, "invalid_endpoint", err.Error())
+				return
+			}
+			emitChat(w, newModelHub(h.legacy, h.presets, probe, h.cli).catalog(r.Context(), true))
 			return
 		}
 		emitChat(w, h.catalog(r.Context(), refresh))

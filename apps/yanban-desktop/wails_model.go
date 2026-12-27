@@ -18,10 +18,10 @@ type compatibleModel struct {
 	endpoint, key, name string
 	reasoningEffort     string
 	// BATCH16: 思考等级厂商协议档位（custom/preset:<id>/magpie）与本次请求已映射字段（克隆实例私有）。
-	effortProfile      string
-	effortCaps         *effortProfile
+	effortProfile       string
+	effortCaps          *effortProfile
 	requestEffortFields map[string]any
-	client             *http.Client
+	client              *http.Client
 	usageMu             sync.Mutex
 	lastInputTokens     int64
 	lastOutputTokens    int64
@@ -100,6 +100,7 @@ func configuredModel() (*compatibleModel, error) {
 	}
 	return newCompatibleModel(endpoint, key, name)
 }
+
 // effectiveEffortFields 返回本次请求应写入 JSON body 的厂商思考参数字段。
 func (m *compatibleModel) effectiveEffortFields() map[string]any {
 	if m == nil {
@@ -162,15 +163,15 @@ func (m *compatibleModel) reply(ctx context.Context, msg []chatMessage) (string,
 			Message chatMessage `json:"message"`
 		} `json:"choices"`
 		Usage *struct {
-			PromptTokens     int64 `json:"prompt_tokens"`
-			CompletionTokens int64 `json:"completion_tokens"`
+			PromptTokens     *int64 `json:"prompt_tokens"`
+			CompletionTokens *int64 `json:"completion_tokens"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(b, &result) != nil || len(result.Choices) == 0 {
 		return "", errors.New("missing model reply")
 	}
-	if result.Usage != nil && result.Usage.PromptTokens >= 0 && result.Usage.CompletionTokens >= 0 {
-		m.setUsage(result.Usage.PromptTokens, result.Usage.CompletionTokens)
+	if result.Usage != nil && result.Usage.PromptTokens != nil && result.Usage.CompletionTokens != nil && *result.Usage.PromptTokens >= 0 && *result.Usage.CompletionTokens >= 0 {
+		m.setUsage(*result.Usage.PromptTokens, *result.Usage.CompletionTokens)
 	}
 	first := result.Choices[0].Message
 	if first.Role != "assistant" || strings.TrimSpace(first.Content) == "" || len(first.Content) > 16384 {

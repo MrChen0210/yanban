@@ -284,6 +284,15 @@ func (p *preferences) middleware(next http.Handler) http.Handler {
 				// 旧前端只提交外观/字号时保留已持久化的权限档，避免静默重置为 allow_all。
 				v.Permission = old.Permission
 			}
+			if v.ECCSecurity == nil {
+				v.ECCSecurity = old.ECCSecurity
+			}
+			if v.ECCLearning == nil {
+				v.ECCLearning = old.ECCLearning
+			}
+			if v.ECCResearch == nil {
+				v.ECCResearch = old.ECCResearch
+			}
 			e = p.write(v)
 		default:
 			w.Header().Set("Allow", "GET, PUT")

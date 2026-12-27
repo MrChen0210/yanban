@@ -1284,6 +1284,30 @@ func (s *ecosystemService) actionRunSandboxTask(raw json.RawMessage) (any, bool,
 	if e := s.decode(raw, &in); e != nil {
 		return nil, true, e
 	}
+	if in.SkillID != "" || strings.EqualFold(strings.TrimSpace(in.Kind), "skill") {
+		id := pickID(in.SkillID, in.ID)
+		s.mu.Lock()
+		st, err := s.loadStateLocked()
+		s.mu.Unlock()
+		if err != nil {
+			return nil, true, err
+		}
+		if len(st.SkillPolicy.Disabled) > 0 && s.skills != nil {
+			items, err := s.skills.list()
+			if err != nil {
+				return nil, true, err
+			}
+			for _, item := range items {
+				if item.Key == id {
+					id = item.ID
+					break
+				}
+			}
+			if hasString(st.SkillPolicy.Disabled, id) {
+				return map[string]any{"executed": false, "next_step": "请先启用该技能"}, true, errWith("skill_disabled", "技能已停用")
+			}
+		}
+	}
 	r := s.sandboxRunnerValue()
 	rec, e := r.start(in)
 	if e != nil {
