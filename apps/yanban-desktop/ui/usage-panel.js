@@ -316,46 +316,144 @@
       by_day: Array.isArray(src.by_day) ? src.by_day : [],
     };
   }
-  async function refreshWails() {
-    const days = (WAILS_RANGES.find((item) => item[0] === range) || WAILS_RANGES[0])[2];
-    let summary = null; let error = '';
-    try {
-      const reply = await fetch('/migration/usage', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'summary', days }), cache: 'no-store',
-      });
-      if (!reply.ok) throw new Error('HTTP ' + reply.status);
-      summary = normalizeUsageSummary(await reply.json());
-    } catch (e) { error = String(e && e.message || e); }
-    const rows = (items) => (items && items.length)
-      ? items.map((b) => '<div class="usage-acct"><span>' + esc(b.name || '未标注') + '</span><span>' +
-          fmt(b.requests) + ' 次 · ' + fmt(b.total_tokens) + ' Token</span></div>').join('')
-      : '<div class="usage-q-meta">暂无记录</div>';
-    panel.innerHTML =
-      '<div class="usage-head"><div><div class="usage-title">模型用量</div>' +
-      '<div class="usage-updated">本机调用记录 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + ' 读取</div></div>' +
-      '<button class="usage-refresh" id="usageRefresh" aria-label="刷新用量" title="刷新"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>' +
-      '<div class="usage-controls"><div class="usage-seg" role="group" aria-label="时间范围">' +
+  let wailsState = null;
+  const fmtPct = (n) => (Math.round(n * 10) / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+  const stampOrRaw = (v) => {
+    if (!v) return '';
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return String(v);
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+  async function fetchWailsJson(path, body) {
+    const r = await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), cache: 'no-store',
+    });
+    const text = await r.text();
+    let data = null; try { data = JSON.parse(text); } catch (e) { /* text error */ }
+    if (!r.ok) {
+      const detail = (data && (data.error || data.message || data.reason)) || String(text || '').trim().slice(0, 160);
+      throw new Error('HTTP ' + r.status + (detail ? ' · ' + detail : ''));
+    }
+    return data;
+  }
+  function renderWailsQuotaCard(card) {
+    const wins = Array.isArray(card.windows) ? card.windows : [];
+    return '<div class="wq-card">' +
+      '<div class="wq-head"><b>' + esc(card.name || card.provider || '额度账户') + '</b>' +
+      (card.plan ? '<span class="wq-plan">' + esc(card.plan) + '</span>' : '') + '</div>' +
+      (card.balance ? '<div class="wq-sub">余额：<b>' + esc(card.balance) + '</b></div>' : '') +
+      (wins.length ? wins.map((w) => {
+        const hasUsed = typeof w.used === 'number' && Number.isFinite(w.used);
+        if (w.unlimited) {
+          return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-tag">不限量</span></div>' +
+            (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '') + '</div>';
+        }
+        if (!hasUsed) {
+          return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-tag muted">余量未提供</span></div>' +
+            (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '<div class="wq-sub">来源未报告百分比，不画进度条</div>') + '</div>';
+        }
+        const used = Math.max(0, Math.min(100, w.used));
+        const remain = Math.max(0, Math.min(100, 100 - used));
+        const level = used >= 90 ? 'hot' : used >= 75 ? 'warn' : '';
+        return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-pct ' + level + '">剩余 ' + fmtPct(remain) + '%</span></div>' +
+          '<div class="wq-bar"><i class="' + level + '" style="width:' + used.toFixed(1) + '%"></i></div>' +
+          '<div class="wq-sub">已用 ' + fmtPct(used) + '%' +
+          (w.resetsAt ? ' · 重置 ' + esc(stampOrRaw(w.resetsAt)) : '') + '</div>' +
+          (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '') + '</div>';
+      }).join('') : '<div class="wq-sub">该来源未返回额度窗口</div>') +
+      (card.asOf ? '<div class="wq-asof">额度更新于 ' + esc(stampOrRaw(card.asOf)) + '</div>' : '') +
+      '</div>';
+  }
+  function renderWailsPanel() {
+    const st = wailsState || { summary: null, sumErr: '', quota: null, quotaErr: '', loading: false };
+    const item = WAILS_RANGES.find((x) => x[0] === range) || WAILS_RANGES[0];
+    const s = st.summary;
+    const unknownReq = s ? (s.unknown_requests || 0) : 0;
+    const noTokens = s && s.usage_available === false;
+    const rangeText = s && s.from_ms
+      ? ('自 ' + new Date(s.from_ms).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) + ' 起')
+      : (item[0] === 'all' ? '全部时间累计' : '按本机自然日统计（' + item[1] + '）');
+    const bucketRows = (items) => (items && items.length)
+      ? items.slice(0, 6).map((b) => '<div class="wu-row"><span title="' + esc(b.name) + '">' + esc(b.name || '未标注') + '</span><span>' +
+          fmt(b.requests) + ' 次 · ' + (s && s.usage_available === false ? 'Token 未返回' : fmt(b.total_tokens) + ' Token') + '</span></div>').join('')
+      : '<div class="wq-sub" style="padding:6px 0">该周期暂无记录</div>';
+    let html = '<div class="usage-head"><div><div class="usage-title">模型用量</div>' +
+      '<div class="usage-updated">' + (st.loading ? '正在刷新…' : '读取于 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false })) + '</div></div>' +
+      '<button class="usage-refresh" id="usageRefresh" type="button" aria-label="刷新用量" title="重新读取账本与额度"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>' +
+      '<div class="usage-controls"><div class="usage-seg" role="group" aria-label="统计周期">' +
       WAILS_RANGES.map(([key, label]) => '<button type="button" data-usage-range="' + key + '" class="' + (range === key ? 'on' : '') + '" aria-pressed="' + (range === key) + '">' + label + '</button>').join('') +
-      '</div></div>' +
-      (error
-        ? '<section class="usage-card"><div class="usage-q-meta">用量读取失败：' + esc(error) + '。点右上角刷新重试。</div></section>'
-        : '<section class="usage-card"><div class="usage-kpis">' +
-          '<div class="usage-kpi"><b>' + fmt(summary.total_tokens) + '</b><span>Token</span><small>输入 ' + fmt(summary.input_tokens) + ' · 输出 ' + fmt(summary.output_tokens) + '</small></div>' +
-          '<div class="usage-kpi"><b>' + fmt(summary.total_requests) + '</b><span>调用</span><small>成功 ' + fmt(summary.success_requests) + ' · 失败 ' + fmt(summary.failed_requests) + '</small></div>' +
-          '<div class="usage-kpi"><b>' + fmt(summary.avg_duration_ms) + ' ms</b><span>平均耗时</span></div>' +
-          '</div>' +
-          (summary.total_requests ? '' : '<div class="usage-q-meta" style="margin-top:10px">这段时间还没有调用记录。经研伴发起的模型调用会记在这里。</div>') +
-          '</section>' +
-          '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-name">按模型</span></div>' + rows(summary.by_model) + '</section>' +
-          '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-name">按通道</span></div>' + rows(summary.by_channel) + '</section>') +
-      '<div class="usage-foot">数据来自本机用量记录；额度/余额接口未接通时不编造百分比。</div>';
+      '</div></div>';
+    html += '<section class="usage-card wu-card">' +
+      '<div class="wu-sec-title">本机调用账本<span>' + esc(item[1]) + ' · ' + esc(rangeText) + '</span></div>' +
+      (st.sumErr
+        ? '<div class="wu-err">调用账本读取失败：' + esc(st.sumErr) + '<br><small>未连接桌面核心时无法读取真实账本，不把失败当作 0 用量。</small></div>'
+        : (s ? '<div class="usage-kpis wu-kpis">' +
+          '<div class="usage-kpi"><b>' + (noTokens ? '未返回' : fmt(s.total_tokens)) + '</b><span>Token</span><small>输入 ' + (noTokens ? '—' : fmt(s.input_tokens)) + ' · 输出 ' + (noTokens ? '—' : fmt(s.output_tokens)) + '</small></div>' +
+          '<div class="usage-kpi"><b>' + fmt(s.total_requests) + '</b><span>调用次数</span><small>成功 ' + fmt(s.success_requests) + ' · 失败 ' + fmt(s.failed_requests) + '</small></div>' +
+          '<div class="usage-kpi"><b>' + fmt(s.avg_duration_ms) + '</b><span>平均耗时 (ms)</span><small>' + (unknownReq ? unknownReq + ' 次未返回 Token' : '单位：次 / Token') + '</small></div>' +
+          '</div>' + (s.total_requests === 0 ? '<div class="wq-sub" style="margin-top:8px">该周期还没有调用记录，0 为本机账本真实计数。</div>' : '')
+          : '<div class="wq-sub">读取中…</div>')) +
+      '</section>';
+    if (s && !st.sumErr && s.total_requests > 0) {
+      html += '<section class="usage-card wu-card"><div class="wu-sec-title">按模型（Token / 次）</div>' + bucketRows(s.by_model) + '</section>';
+      if ((s.by_channel || []).length) html += '<section class="usage-card wu-card"><div class="wu-sec-title">按通道（Token / 次）</div>' + bucketRows(s.by_channel) + '</section>';
+    }
+    html += '<section class="usage-card wu-card"><div class="wu-sec-title">额度与余量<span>Magpie 本地网关 · 单位 %</span></div>';
+    if (st.quotaErr) {
+      html += '<div class="wu-err">额度余量读取失败：' + esc(st.quotaErr) +
+        '<br><button type="button" class="wq-retry" id="wqRetry">重试额度查询</button></div>';
+    } else if (st.quota) {
+      const cards = Array.isArray(st.quota.cards) ? st.quota.cards : [];
+      html += cards.length
+        ? '<div class="wq-grid">' + cards.map(renderWailsQuotaCard).join('') + '</div>'
+        : '<div class="wq-sub" style="padding:6px 0">Magpie 已响应，但当前没有配置可用额度账户（非 0 余量，是未返回账户卡）。</div>';
+    } else {
+      html += '<div class="wq-sub" style="padding:6px 0">正在查询 Magpie 额度…</div>';
+    }
+    html += '</section><div class="usage-foot">Token 与调用次数来自本机 usage 账本；余量来自 Magpie 额度窗口（已用 % 换算为剩余 %）。来源未报告时显示「未提供 / 未返回」，不编造 0。</div>';
+    panel.innerHTML = html;
+    panel.classList.add('wails-usage');
     panel.removeAttribute('aria-busy');
     const refresh = panel.querySelector('#usageRefresh');
-    if (refresh) refresh.onclick = (event) => { event.stopPropagation(); refreshWails(); };
-    panel.querySelectorAll('[data-usage-range]').forEach((item) => {
-      item.onclick = (event) => { event.stopPropagation(); range = item.dataset.usageRange; refreshWails(); };
+    if (refresh) refresh.onclick = (event) => { event.stopPropagation(); refreshWails(true); };
+    const retry = panel.querySelector('#wqRetry');
+    if (retry) retry.onclick = (event) => { event.stopPropagation(); refreshWailsQuota(true); };
+    panel.querySelectorAll('[data-usage-range]').forEach((btn) => {
+      btn.onclick = (event) => { event.stopPropagation(); range = btn.dataset.usageRange; refreshWailsSummary(); };
     });
+  }
+  async function refreshWailsSummary() {
+    const days = (WAILS_RANGES.find((item) => item[0] === range) || WAILS_RANGES[0])[2];
+    try {
+      const raw = await fetchWailsJson('/migration/usage', { action: 'summary', days });
+      const sum = normalizeUsageSummary(raw);
+      sum.unknown_requests = Number(raw && raw.unknown_requests) || 0;
+      if (raw && raw.usage_available === false) sum.usage_available = false;
+      if (raw && raw.from_ms) sum.from_ms = raw.from_ms;
+      wailsState = Object.assign(wailsState || {}, { summary: sum, sumErr: '' });
+    } catch (e) {
+      wailsState = Object.assign(wailsState || {}, { summary: null, sumErr: String(e && e.message || e) });
+    }
+    renderWailsPanel();
+  }
+  async function refreshWailsQuota(force) {
+    wailsState = Object.assign(wailsState || {}, { quotaErr: '' });
+    try {
+      const raw = await fetchWailsJson('/migration/magpie-quota', { mode: 'local', refresh: Boolean(force) });
+      wailsState.quota = raw || { cards: [] }; wailsState.quotaErr = '';
+    } catch (e) {
+      wailsState.quota = null;
+      wailsState.quotaErr = String(e && e.message || e);
+    }
+    renderWailsPanel();
+  }
+  async function refreshWails(force) {
+    wailsState = Object.assign(wailsState || {}, { loading: true });
+    renderWailsPanel();
+    await Promise.all([refreshWailsSummary(), refreshWailsQuota(force)]);
+    if (wailsState) wailsState.loading = false;
+    renderWailsPanel();
   }
 
   function closePanel() {
@@ -379,7 +477,7 @@
     panel.removeAttribute('aria-hidden');
     button.classList.add('open');
     button.setAttribute('aria-expanded', 'true');
-    if (wails) { await refreshWails(); timer = setInterval(() => { if (open) refreshWails(); }, 60_000); return; }
+    if (wails) { await refreshWails(false); timer = setInterval(() => { if (open) refreshWails(false); }, 60_000); return; }
     try {
       data = await invoke('usage_snapshot');
       await loadHistory();

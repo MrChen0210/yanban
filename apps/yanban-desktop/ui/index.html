@@ -695,11 +695,22 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
 .prov-logo.prov-logo-ico{background:transparent;color:var(--ink)}
 /* 玻璃面弹窗（模型） */
 .mpop{position:absolute;right:0;bottom:calc(100% + 4px);background:var(--pop);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:8px;box-shadow:0 16px 40px -18px rgba(0,0,0,.55);z-index:55;color:var(--ink)}
-/* 模型弹窗：464 = 左轨 44 + 模型列 252 + 思考列 168（模型列 = 思考列 1.5 倍），上部 346 + 页脚 44 */
-.mpop{width:min(464px,calc(100vw - 24px));height:min(390px,calc(100dvh - 32px));display:none;flex-direction:column;transform-origin:82% 100%;transition:width .15s cubic-bezier(.4,0,.2,1)}
-/* 选中模型没有思考等级时整列不显示，弹窗收窄为左轨 44 + 模型列 252 */
-.mpop.no-effort{width:min(296px,calc(100vw - 24px))}
-.mpop.no-effort .ecol{display:none}
+/* 模型弹窗：上方 左轨 + 模型列表，思考强度固定在弹窗底部横区 */
+.mpop{width:min(320px,calc(100vw - 24px));height:min(430px,calc(100dvh - 32px));display:none;flex-direction:column;border-radius:18px;transform-origin:50% 100%;transition:width .15s cubic-bezier(.4,0,.2,1)}
+.mpop.no-effort{width:min(320px,calc(100vw - 24px))}
+.mpop.no-effort .effort-bottom,.mpop.no-effort .ecol{display:none!important}
+.effort-bottom{flex:0 0 auto;border-top:1px solid var(--border);background:var(--card);padding:12px 14px 12px;border-radius:0 0 18px 18px}
+.effort-bottom .elist{flex:0 0 auto;padding:0;overflow:visible}
+.effort-bottom .effort-slider-wrap{padding:0}
+.effort-bottom .effort-slider-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:13px;color:var(--sub)}
+.effort-bottom .effort-slider-head b{font-size:13px;font-weight:600;color:var(--ink)}
+.effort-bottom .effort-ticks{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--ph);line-height:1.3}
+.effort-bottom .effort-ticks span.on{color:var(--accent,#0E6B5C);font-weight:600}
+.effort-track-wrap{position:relative}
+.effort-dots{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:space-between;pointer-events:none;padding:0 11px;box-sizing:border-box}
+.effort-dots i{width:3px;height:3px;border-radius:50%;background:rgba(255,255,255,.72)}
+.mpop .effort-slider{height:22px;border-radius:999px;background:linear-gradient(90deg,#34c759,#10b981) left/var(--effort-pct,50%) 100% no-repeat,#e5e7eb}
+.mpop .effort-slider.max-tier{background:linear-gradient(90deg,#22c55e,#06b6d4 50%,#3b82f6)}
 .mpop.open{display:flex;animation:mpopIn .15s cubic-bezier(.4,0,.2,1)}
 .mpop.closing{display:flex;animation:mpopOut .15s cubic-bezier(.4,0,.2,1) forwards}
 @keyframes mpopIn{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
@@ -748,6 +759,8 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
 .erow .erow-check{width:14px;height:14px;flex:0 0 14px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
 /* 页脚 44px */
 .mfoot{height:44px;flex:0 0 44px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px}
+.mfoot[hidden]{display:none!important}
+.effort-bottom[hidden]{display:none!important}
 .speed-seg{display:inline-flex;background:var(--seg);border-radius:8px;padding:2px}
 .speed-seg[hidden]{display:none}
 .speed-seg button{height:24px;padding:0 10px;border-radius:6px;font-size:12px;color:var(--sub);display:inline-flex;align-items:center;gap:4px;transition:none}
@@ -3335,7 +3348,9 @@ function openSkillCreateModal(){
   if(!body){toast('请填写做法步骤');$('#skBody').focus();return}
   var btn=this;btn.disabled=true;btn.textContent='创建中…';
   try{
-   await invokeAsst('skill_create',{name:name,description:desc,when_to_use:$('#skWhen').value.trim(),body:body,scope:$('#skScope').value,disable_model_invocation:!$('#skAuto').checked,user_invocable:$('#skManual').checked});
+   await invokeAsst('skill_create',{name:name,description:desc,body:body,scope:$('#skScope').value});
+   await invokeAsst('set_skill_enabled',{skill_id:name,auto_match:$('#skAuto').checked,enabled:$('#skManual').checked}).catch(function(){});
+   if(typeof window.__reloadSkillLibrary==='function')await window.__reloadSkillLibrary();
    closePlugModal();renderPlugins();
    toast('技能「'+name+'」已创建，输入 /'+name+' 即可调用');
   }catch(err){
@@ -3370,6 +3385,7 @@ function plugPickFile(accept,multiple,directory,onPick){
  input.click();
 }
 async function plugBytes(file){return Array.from(new Uint8Array(await file.arrayBuffer()))}
+function plugBase64(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s)}
 function plugFormModal(title,desc,fields,saveLabel,onSave){
  plugModalState={kind:'plug-form',name:title,connecting:false};
  var fld='width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border,#e4e4e7);border-radius:0;font-size:14px;background:var(--surface,#fff);color:inherit';
@@ -3433,7 +3449,7 @@ function plugAddAction(name){
   plugPickFile('.zip,.md',false,false,async function(files){
    var f=files[0];
    if(f.size>16*1024*1024){toast('文件超过 16 MiB');return}
-   try{await invokeAsst('install_skill_file',{filename:f.name,bytes:await plugBytes(f)});renderPlugins();toast('技能已安装：'+f.name)}
+   try{await invokeAsst('install_skill_file',{filename:f.name,bytes:plugBase64(await f.arrayBuffer())});if(typeof window.__reloadSkillLibrary==='function')await window.__reloadSkillLibrary();renderPlugins();toast('技能已安装：'+f.name)}
    catch(err){toast('安装失败：'+String(err&&err.message||err))}
   });return;
  }
@@ -3442,8 +3458,8 @@ function plugAddAction(name){
    if(!files.some(function(f){return /(^|\/)SKILL\.md$/i.test(f.webkitRelativePath||f.name)})){toast('文件夹内需包含根 SKILL.md');return}
    try{
     var payload=[],total=0;
-    for(var i=0;i<files.length;i++){var f=files[i];if(f.size>2*1024*1024)throw new Error('单文件超过 2 MiB：'+f.name);total+=f.size;if(total>16*1024*1024)throw new Error('文件夹超过 16 MiB');payload.push({path:(f.webkitRelativePath||f.name).replace(/\\/g,'/'),bytes:await plugBytes(f)})}
-    await invokeAsst('install_skill_folder',{files:payload});renderPlugins();toast('技能已从文件夹安装');
+    for(var i=0;i<files.length;i++){var f=files[i];if(f.size>2*1024*1024)throw new Error('单文件超过 2 MiB：'+f.name);total+=f.size;if(total>16*1024*1024)throw new Error('文件夹超过 16 MiB');payload.push({path:(f.webkitRelativePath||f.name).replace(/\\/g,'/'),bytes:plugBase64(await f.arrayBuffer())})}
+    await invokeAsst('install_skill_folder',{files:payload});if(typeof window.__reloadSkillLibrary==='function')await window.__reloadSkillLibrary();renderPlugins();toast('技能已从文件夹安装');
    }catch(err){toast('安装失败：'+String(err&&err.message||err))}
   });return;
  }
@@ -3454,6 +3470,7 @@ function plugAddAction(name){
   ],'克隆并安装',async function(v){
    if(!/^https:\/\//.test(v.url))throw new Error('请填 https:// 开头的仓库地址');
    await invokeAsst('install_skill_git',{url:v.url,subdirectory:v.subdir});
+   if(typeof window.__reloadSkillLibrary==='function')await window.__reloadSkillLibrary();
    toast('技能已从 Git 安装');
   });return;
  }
@@ -3465,6 +3482,7 @@ function plugAddAction(name){
   ],'添加连接器',async function(v){
    if(!v.name||!/^https?:\/\//.test(v.url))throw new Error('名称和 http(s) 服务地址都要填');
    await invokeAsst('connector_create',{name:v.name,url:v.url,api_key:v.key});
+   if(typeof window.__reloadConnectors==='function')await window.__reloadConnectors();
    toast('连接器「'+v.name+'」已添加');
   });return;
  }
@@ -3921,9 +3939,11 @@ function chipInstruction(chips){
  var picked=(chips||[]).filter(function(c){return c&&(c.kind==='expert'||c.kind==='skill')&&c.name});
  if(!picked.length)return '';
  var lines=picked.map(function(c){
-  return '- '+(c.kind==='expert'?'专家':'技能')+'「'+c.name+'」'+(c.desc?'：'+c.desc:'');
+  var s='- '+(c.kind==='expert'?'专家':'技能')+'「'+c.name+'」'+(c.desc?'：'+c.desc:'');
+  if(c.persona)s+='\n角色完整设定：\n'+c.persona;
+  return s;
  });
- return '【研伴说明：用户为本次消息选择了以下专家/技能。后端暂无专家/技能专用字段，此说明随消息一同发送，请按所选角色与技能要求处理下面的请求。】\n'+lines.join('\n')+'\n\n';
+ return '【研伴专家/技能调用指令：请严格代入下列角色设定与技能要求完成用户请求，不要忽略角色身份。】\n'+lines.join('\n')+'\n\n';
 }
 function loadRecentConversations(){
  if(!isWailsRuntime())return;
@@ -4045,7 +4065,7 @@ function buildComposer(wrap,onSend){
   '<div class="plus-menu" role="menu"></div></span>'+
   '<span class="perm-wrap"><button type="button" class="ctrl perm" aria-haspopup="menu" aria-expanded="false" aria-label="权限模式"><span class="permico"></span><span class="permlabel"></span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="perm-menu" role="menu" aria-label="权限模式"></div></span>'+
   '<input type="file" multiple hidden><input type="file" webkitdirectory hidden>'+
-  '<div class="spacer"></div><div class="voice-group"><button title="语音输入" aria-label="语音输入">'+ICONS.mic+'</button></div>'+
+  '<span class="model-wrap" style="position:relative;display:inline-flex"></span><div class="spacer"></div><div class="voice-group"><button title="语音输入" aria-label="语音输入">'+ICONS.mic+'</button></div>'+
   '<span class="send-wrap"><button class="send-btn voice-state" aria-label="语音对话" title="语音对话">'+ICONS.voiceBars+'</button>'+
   '<span class="send-tip" role="tooltip">Enter 发送，Shift+Enter 换行</span></span></div></div>';
  var ta=wrap.querySelector('textarea'),send=wrap.querySelector('.send-btn');
@@ -4110,7 +4130,13 @@ function buildComposer(wrap,onSend){
  }
  function toggleSelect(name,iconKey,kind,desc){
   if(selected[name]){removeChip(name);toast('已取消选择「'+name+'」')}
-  else{selected[name]={kind:kind||'',desc:desc||''};addChip(name,iconKey);refreshChecks()}
+  else{
+   var meta={};
+   if(kind==='skill'){var sk=(window.__YANBAN_SKILLS__||[]).filter(function(s){return s.name===name||s.id===name})[0];if(sk)meta.skill_id=sk.id;}
+   if(kind==='expert'){var ex=(window.__YANBAN_EXPERTS__||[]).filter(function(e){return e.name===name||e.id===name})[0];if(ex){meta.expert_id=ex.id;meta.persona=ex.persona||'';}}
+   selected[name]={kind:kind||'',desc:desc||'',expert_id:meta.expert_id||'',skill_id:meta.skill_id||'',persona:meta.persona||''};
+   addChip(name,iconKey);refreshChecks()
+  }
  }
 
  PLUS_GROUPS.forEach(function(g){
@@ -4332,7 +4358,7 @@ function buildComposer(wrap,onSend){
   var ok=false;
   var chips=Object.keys(selected).map(function(name){
    var sel=selected[name]||{};
-   return {name:name,kind:sel.kind||'',desc:sel.desc||''};
+   return {name:name,kind:sel.kind||'',desc:sel.desc||'',expert_id:sel.expert_id||'',skill_id:sel.skill_id||'',persona:sel.persona||''};
   }).filter(function(c){return c.kind==='expert'||c.kind==='skill'});
   try{ok=(await onSend(composed.text,chips))!==false}catch(err){ok=false}
   submitting=false;
@@ -4357,9 +4383,11 @@ function buildComposer(wrap,onSend){
   chipRow.classList.toggle('on',chipRow.children.length>0);selected={};refreshChecks();
  }
  send.onclick=function(){if(!ta.value.trim()&&!(window.__t20Refs&&window.__t20Refs.length)){if(window.__yanbanVoice)window.__yanbanVoice.openCall();else toast('语音通话尚未就绪，请打字发送');return;}submit();};
- ta._addChip=function(label,iconKey,kind,desc){
+ ta._addChip=function(label,iconKey,kind,desc,meta){
   if(!selected[label]){
-   selected[label]={kind:kind||(iconKey==='wand'?'skill':'expert'),desc:desc||''};
+   var m=meta||{};
+   selected[label]={kind:typeof kind==='string'?kind:(iconKey==='wand'?'skill':'expert'),desc:desc||'',
+    expert_id:m.expert_id||'',skill_id:m.skill_id||'',persona:m.persona||''};
    addChip(label,iconKey||'robot');refreshChecks();
   }
  };
@@ -4388,24 +4416,75 @@ var EFFORT_LEVELS=[
  {id:'xhigh',en:'Extra High',zh:'极高'},{id:'max',en:'Max',zh:'最大'}
 ];
 function effortLevelById(id){return EFFORT_LEVELS.filter(function(lv){return lv.id===id})[0]||null}
-/* 选中模型实际传来的思考等级（按传来顺序原样返回，认不出的 id 也照写） */
-function modelEfforts(providerKey,modelName){
- var p=provByKeyT3(providerKey);if(!p)return [];
- var m=p.models.filter(function(x){return x.name===modelName||x.id===modelName||x.id===state.modelId})[0];
- if(!m||!m.efforts||!m.efforts.length)return EFFORT_LEVELS.filter(function(lv){return ['low','medium','high','xhigh','max'].indexOf(lv.id)>=0});
- return m.efforts.map(function(id){
-  return effortLevelById(id)||{id:id,en:id,zh:id};
- });
+var EFFORT_ALIAS={extra_high:'xhigh','extra-high':'xhigh',x_high:'xhigh','x-high':'xhigh',ultra:'max',off:'none'};
+function safeText(v){return v==null?'':(typeof v==='string'?v:(typeof v==='number'?String(v):''))}
+function canonEffortId(raw){
+ var id=safeText(raw).trim().toLowerCase().replace(/\s+/g,'_');
+ if(!id||id==='auto'||id==='default')return '';
+ if(EFFORT_ALIAS[id])id=EFFORT_ALIAS[id];
+ return id;
 }
-/* 当前等级不在该模型档位内时，回落到最接近的可用档（等距取较高一档）；
-   模型没有思考等级时清空；从无等级模型切回时以中等为基准找最近档 */
+/* 规范化后端 efforts 对象数组（也兼容字符串数组），id/value 用于传参，zh/label 用于显示，绝不把对象拼进 DOM */
+function normalizeEffortItem(raw){
+ if(raw==null)return null;
+ var obj=typeof raw==='object'?raw:{value:raw,id:raw};
+ var id=canonEffortId(obj.id||obj.value||obj.key||obj.level);
+ var value=canonEffortId(obj.value||obj.id||obj.key||obj.level);
+ if(!id&&!value)return null;
+ if(!value)value=id;
+ if(!id)id=value;
+ var zh=safeText(obj.zh||obj.label||obj.name).trim()||((effortLevelById(id)||{}).zh)||id;
+ var en=safeText(obj.en||obj.label).trim()||((effortLevelById(id)||{}).en)||id;
+ return {id:id,value:value,zh:zh,en:en,label:zh,description:safeText(obj.description),default:!!obj.default};
+}
+function currentCatalogModel(providerKey,modelName){
+ var p=provByKeyT3(providerKey);
+ if(!p)p=T3_PROVIDERS.filter(function(x){return x.key===providerKey||x.key==='magpie'&&String(providerKey).indexOf('magpie:')===0})[0];
+ if(!p)return null;
+ return (p.models||[]).filter(function(x){
+  return x.name===modelName||x.id===modelName||x.id===state.modelId||x.name===state.modelId;
+ })[0]||null;
+}
+function modelSupportsEffort(providerKey,modelName){
+ var m=currentCatalogModel(providerKey,modelName);
+ if(!m)return false;
+ if(m.effortSupported===false||m.effort_supported===false)return false;
+ if(Array.isArray(m.efforts))return m.efforts.length>0;
+ return false;
+}
+/* 选中模型实际传来的思考等级；effort_supported=false 或无档位时不展示，不编造档位 */
+function modelEfforts(providerKey,modelName){
+ if(!modelSupportsEffort(providerKey,modelName))return [];
+ var m=currentCatalogModel(providerKey,modelName);
+ var out=[],seen={};
+ (m.efforts||[]).forEach(function(raw){
+  var lv=normalizeEffortItem(raw);
+  if(lv&&!seen[lv.id]){seen[lv.id]=true;out.push(lv)}
+ });
+ return out;
+}
+function effortLevelValue(lv){return lv&&typeof lv==='object'?(lv.value||lv.id||''):(canonEffortId(lv)||'')}
+function currentEffortId(){return canonEffortId(state.effort)}
+function effortDisplayZh(){
+ var levels=modelEfforts(state.provider,state.model);
+ var id=currentEffortId();
+ var hit=levels.filter(function(lv){return lv.id===id})[0];
+ return hit?hit.zh:'';
+}
+/* 当前等级不在该模型档位内时，优先用后端 default，再回落到最接近的可用档 */
 function normalizeEffort(){
  var levels=modelEfforts(state.provider,state.model);
  if(!levels.length){state.effort='';return levels}
- if(levels.some(function(lv){return lv.zh===state.effort}))return levels;
- var curIdx=-1;
- EFFORT_LEVELS.forEach(function(lv,i){if(lv.zh===state.effort)curIdx=i});
- if(curIdx<0)curIdx=EFFORT_LEVELS.map(function(lv){return lv.id}).indexOf('medium');
+ if(levels.some(function(lv){return lv.id===state.effort})){state.effort=levels.filter(function(lv){return lv.id===state.effort})[0].id;return levels}
+ var byZh=levels.filter(function(lv){return lv.zh===state.effort})[0];
+ if(byZh){state.effort=byZh.id;return levels}
+ var def=levels.filter(function(lv){return lv.default})[0];
+ var m=currentCatalogModel(state.provider,state.model);
+ var defRaw=canonEffortId(m&&(m.defaultEffort||m.default_effort));
+ var byDef=def||levels.filter(function(lv){return lv.id===defRaw})[0];
+ if(byDef){state.effort=byDef.id;return levels}
+ var curIdx=EFFORT_LEVELS.map(function(lv){return lv.id}).indexOf(canonEffortId(state.effort));
+ if(curIdx<0)curIdx=3;
  var best=null,bestDist=Infinity,bestIdx=-1;
  levels.forEach(function(lv){
   var idx=EFFORT_LEVELS.map(function(x){return x.id}).indexOf(lv.id);
@@ -4413,7 +4492,7 @@ function normalizeEffort(){
   var dist=Math.abs(idx-curIdx);
   if(dist<bestDist||(dist===bestDist&&idx>bestIdx)){best=lv;bestDist=dist;bestIdx=idx}
  });
- state.effort=best.zh;
+ state.effort=best.id;
  return levels;
 }
 /* 权限开关已删（主人定 2026-12-26）：界面不再显示权限状态。 */
@@ -4489,20 +4568,20 @@ function buildControls(el){
  mpop.innerHTML=
   '<div class="mpop-top">'+
    '<div class="mrail"><span class="rail-ind" aria-hidden="true"></span></div>'+
-   '<div class="mcol">'+
+   '<div class="mcol" style="flex:1 1 auto;width:auto">'+
     '<label class="msearch">'+T3_ICONS.search(16)+
      '<input type="text" placeholder="搜索模型…" aria-label="搜索模型" autocomplete="off"></label>'+
     '<div class="mlist" role="listbox" aria-label="模型列表"></div>'+
    '</div>'+
-   '<div class="ecol">'+
-    '<div class="ehead"><span class="etitle">思考强度</span><span class="emodel"></span></div>'+
-    '<div class="elist"></div>'+
-   '</div>'+
+  '</div>'+
+  '<div class="effort-bottom">'+
+   '<div class="elist"></div>'+
   '</div>'+
   '<div class="mfoot">'+
    '<span class="speed-seg" role="group" aria-label="速度">'+
     '<button data-speed="Standard">Standard</button><button data-speed="Fast"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>Fast</button></span>'+
   '</div>';
+ if(!mpop.querySelector('.mfoot').children.length||!mpop.querySelector('.speed-seg'))mpop.querySelector('.mfoot').hidden=true;
  el.appendChild(mpop);
 
  var row={el:el,mpop:mpop,
@@ -4510,7 +4589,7 @@ function buildControls(el){
   provIco:el.querySelector('.prov-ico'),mname:el.querySelector('.mname'),meffort:el.querySelector('.meffort'),
   rail:mpop.querySelector('.mrail'),railInd:mpop.querySelector('.rail-ind'),
   searchInput:mpop.querySelector('.msearch input'),mlist:mpop.querySelector('.mlist'),
-  emodel:mpop.querySelector('.emodel'),elist:mpop.querySelector('.elist'),
+  emodel:null,elist:mpop.querySelector('.elist'),effortBottom:mpop.querySelector('.effort-bottom'),
   speedSeg:mpop.querySelector('.speed-seg'),
   browse:browseKeyOf(state.provider),query:'',hl:0,visible:[],closeTimer:null};
  controlRows.push(row);
@@ -4676,7 +4755,7 @@ function renderModelList(row){
   notice.appendChild(goSet);
   row.mlist.appendChild(notice);
  }
- if(!row.visible.length){
+  if(!row.visible.length){
   var empty=document.createElement('div');empty.className='mempty';
   var anyAvailable=T3_PROVIDERS.some(function(p){return p.enabled&&p.status==='Available'&&p.models.length});
   empty.textContent=!anyAvailable&&!row.query?'还没有接通模型':(row.browse==='fav'&&!row.query?'暂无收藏模型，点模型右侧星标收藏':(offProv?'暂无可用模型':'没有匹配的模型'));
@@ -4736,30 +4815,74 @@ function selectModel(row,it){
 function renderEffort(row){
  var levels=modelEfforts(state.provider,state.model);
  row.mpop.classList.toggle('no-effort',!levels.length);
- row.emodel.textContent=state.effort;
+ if(row.effortBottom)row.effortBottom.hidden=!levels.length;
  row.elist.innerHTML='';
  if(!levels.length)return;
- var idx=Math.max(0,levels.map(function(l){return l.zh}).indexOf(state.effort));
+ var idx=Math.max(0,levels.map(function(l){return l.id}).indexOf(state.effort));
+ if(levels.length===1){
+  var single=document.createElement('div');
+  single.className='effort-single-only';
+  single.style.cssText='display:flex;align-items:center;justify-content:space-between;padding:2px 0;font-size:13px;color:var(--sub)';
+  single.innerHTML='<span>思考强度</span><b style="color:var(--ink)"></b>';
+  single.querySelector('b').textContent=levels[0].zh;
+  row.elist.appendChild(single);
+  return;
+ }
  var wrap=document.createElement('div');wrap.className='effort-slider-wrap';
  wrap.innerHTML='<div class="effort-slider-head"><span>思考强度</span><b class="effort-cur"></b></div>'+
-  '<input class="effort-slider" type="range" min="0" step="1" aria-label="思考强度">'+
+  '<div class="effort-track-wrap"><input class="effort-slider" type="range" min="0" step="1" aria-label="思考强度">'+
+  '<span class="effort-dots" aria-hidden="true"></span></div>'+
   '<div class="effort-ticks"></div>';
  var cur=wrap.querySelector('.effort-cur'),slider=wrap.querySelector('.effort-slider'),ticks=wrap.querySelector('.effort-ticks');
- slider.max=String(levels.length-1);slider.value=String(idx);
+ slider.max=String(Math.max(0,levels.length-1));slider.value=String(idx);
  cur.textContent=levels[idx].zh;
- levels.forEach(function(lv,i){var t=document.createElement('span');t.textContent=lv.zh;t.className=i===idx?'on':'';ticks.appendChild(t)});
+ slider.setAttribute('aria-valuetext',cur.textContent);
+ slider.style.setProperty('--effort-pct',(levels.length>1?(idx/(levels.length-1))*100:100)+'%');
+ slider.classList.toggle('max-tier',idx===levels.length-1);
+ var dots=wrap.querySelector('.effort-dots');
+ for(var di=0;di<Math.min(levels.length,7);di++)dots.appendChild(document.createElement('i'));
+ levels.forEach(function(lv,i){
+  var t=document.createElement('span');t.textContent=lv.zh;t.className=i===idx?'on':'';
+  t.style.flex='1';t.style.textAlign=i===0?'left':(i===levels.length-1?'right':'center');
+  t.title=lv.description||lv.zh;
+  t.onclick=function(){apply(i,true);slider.focus()};
+  ticks.appendChild(t);
+ });
  function apply(i,fire){
   var lv=levels[i];if(!lv)return;
-  state.effort=lv.zh;localStorage.setItem('yb-effort',lv.zh);
-  cur.textContent=lv.zh;row.emodel.textContent=lv.zh;
+  state.effort=lv.id;try{localStorage.setItem('yb-effort',lv.id)}catch(e){}
+  slider.value=String(i);
+  cur.textContent=lv.zh;slider.setAttribute('aria-valuetext',lv.zh);
+  slider.style.setProperty('--effort-pct',(levels.length>1?(i/(levels.length-1))*100:100)+'%');
+  slider.classList.toggle('max-tier',i===levels.length-1);
   ticks.querySelectorAll('span').forEach(function(t,j){t.classList.toggle('on',j===i)});
-  if(fire){syncControls();if(typeof window.effortChanged==='function')window.effortChanged(lv.id)}
+  if(fire){syncControls();persistEffortSelection(lv);if(typeof window.effortChanged==='function')window.effortChanged(lv.id)}
  }
  slider.addEventListener('input',function(){apply(Number(slider.value),false)});
  slider.addEventListener('change',function(){apply(Number(slider.value),true)});
  wrap.addEventListener('click',function(e){e.stopPropagation()});
  row.elist.appendChild(wrap);
 }
+function persistEffortSelection(lv){
+ if(!lv)return;
+ var id=lv.id||lv.value,provider=state.provider,modelId=state.modelId||state.model;
+ try{
+  ['yanban-preferences','preferences'].forEach(function(key){
+   var old=JSON.parse(localStorage.getItem(key)||'{}');
+   old.default_channel=provider;old.default_model=modelId;old.default_effort=id;
+   localStorage.setItem(key,JSON.stringify(old));
+  });
+ }catch(e){}
+ if(typeof chatModelIdFor==='function'&&chatModelIdFor(provider,state.model,state.modelId)==='compatible'){
+  fetch('/migration/provider',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({action:'save',reasoning_effort:lv.value||lv.id})}).catch(function(){});
+ }
+}
+window.effortChanged=function(levelId){
+ var id=canonEffortId(levelId);if(id)state.effort=id;
+ var lv=modelEfforts(state.provider,state.model).filter(function(x){return x.id===id})[0];
+ if(lv)persistEffortSelection(lv);
+};
 
 /* ----- 同步触发器与弹窗内容 ----- */
 /* 权限四档（ZCode 式，入口在输入框左下加号旁）：
@@ -4791,15 +4914,27 @@ document.addEventListener('click',function(e){
  if(!(e.target.closest&&e.target.closest('.perm-menu')))closePermMenus();
 });
 document.addEventListener('keydown',function(e){if(e.key==='Escape')closePermMenus()});
+document.addEventListener('keydown',function(e){
+ if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&String(e.key||'').toLowerCase()==='t'){
+  var levels=modelEfforts(state.provider,state.model);
+  if(levels.length<2||document.activeElement&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)&&document.activeElement.type!=='range')return;
+  e.preventDefault();
+  var cur=levels.map(function(l){return l.id}).indexOf(state.effort);
+  var next=levels[(cur+1)%levels.length];
+  state.effort=next.id;try{localStorage.setItem('yb-effort',next.id)}catch(_e){}
+  syncControls();persistEffortSelection(next);
+ }
+});
 function syncControls(){syncPerm();
  normalizeEffort(); /* 选中等级不在该模型档位内时先回落到最接近的可用档 */
  var p=provByKeyT3(state.provider)||T3_PROVIDERS[1];
  controlRows.forEach(function(r){
   r.provIco.innerHTML=modelIconHtml(p,state.model);
   r.mname.textContent=state.model;
-  r.meffort.textContent=state.effort;
-  r.meffort.hidden=!state.effort;
-  r.modelBtn.setAttribute('aria-label','模型：'+state.model+(state.effort?'，思考强度 '+state.effort:''));
+  var effZh=effortDisplayZh();
+  r.meffort.textContent=effZh;
+  r.meffort.hidden=!effZh;
+  r.modelBtn.setAttribute('aria-label','模型：'+state.model+(effZh?'，思考强度 '+effZh:''));
   var noModel=!state.provider||!state.modelId;
   r.modelBtn.classList.toggle('no-model',noModel);
   r.modelBtn.setAttribute('aria-haspopup',noModel?'false':'dialog');
@@ -4808,6 +4943,8 @@ function syncControls(){syncPerm();
   var fastOk=modelSupportsFast(state.provider,state.model);
   if(!fastOk&&state.speed==='Fast')state.speed='Standard';
   r.speedSeg.hidden=!fastOk;
+  var foot=r.mpop.querySelector('.mfoot');
+  if(foot)foot.hidden=!fastOk;
   r.speedSeg.setAttribute('aria-hidden',fastOk?'false':'true');
   r.speedSeg.querySelectorAll('button').forEach(function(b){
    var on=b.dataset.speed===state.speed;
@@ -4819,6 +4956,7 @@ function syncControls(){syncPerm();
 
 /* ----- 开关（模型 150ms 动画） ----- */
 function openModelPop(row){
+ dismissOnboardingOverlays();
  closePlusMenus();
  controlRows.forEach(function(r){if(r!==row)closeModelPop(r,true)});
  clearTimeout(row.closeTimer);
@@ -4833,7 +4971,7 @@ function openModelPop(row){
  if(idx>=0)setHl(row,idx);
  /* 上方空间不足时收窄高度，不顶出视口 */
  var avail=row.el.getBoundingClientRect().top-12;
- row.mpop.style.height=Math.min(390,Math.max(240,avail))+'px';
+ row.mpop.style.height=Math.min(500,Math.max(320,avail))+'px';
  row.mpop.classList.add('open');
  row.modelBtn.classList.add('open');
  row.modelBtn.setAttribute('aria-expanded','true');
@@ -4918,8 +5056,13 @@ function modelPopKeys(row,e){
   }
  }
 }
-buildControls($('#homeControls'));
-buildControls($('#dockControls'));
+function mountModelControl(id){
+ var bar=document.querySelector('#'+id+' .model-wrap');
+ if(!bar){buildControls(document.getElementById(id));return}
+ var holder=document.createElement('div');bar.appendChild(holder);buildControls(holder);
+}
+mountModelControl('homeComposerWrap');
+mountModelControl('dockComposerWrap');
 
 /* ---------- chat ---------- */
 function addUser(text){
@@ -4928,7 +5071,7 @@ function addUser(text){
 function addAssistant(text){
  var d=document.createElement('div');d.className='msg-asst';
  d.innerHTML='<div class="who"><span class="who-ico">'+modelIconHtml({key:state.provider},state.model)+'</span><span class="who-name"></span></div><div class="body"></div>';
- d.querySelector('.who-name').textContent=state.model+(state.effort?' · '+state.effort:'');
+ d.querySelector('.who-name').textContent=state.model+(effortDisplayZh()?' · '+effortDisplayZh():'');
  d.querySelector('.body').textContent=text;
  $('#chat').appendChild(d);return d;
 }
@@ -4972,8 +5115,19 @@ async function sendMessage(text,chips){
    var conv=await chatApi('create');
    window.__yanbanConvId=conv.id;
   }
+  var permObj=permMode(),sendBody={action:'stream',id:window.__yanbanConvId,model:chatModel,text:sendText,permission:permObj.backend,permission_mode:permObj.backend};
+  if(currentEffortId())sendBody.reasoning_effort=currentEffortId();
+  var exChip=(chips||[]).filter(function(c){return c&&c.kind==='expert'&&c.expert_id})[0];
+  var skIds=(chips||[]).filter(function(c){return c&&c.kind==='skill'&&c.skill_id}).map(function(c){return c.skill_id});
+  if(exChip&&!window.__yanbanTeamChatId){
+   sendBody.expert_id=exChip.expert_id;
+   var exSkills=(window.__yanbanActiveExpert&&window.__yanbanActiveExpert.id===exChip.expert_id&&window.__yanbanActiveExpert.skills)||[];
+   skIds=skIds.concat(exSkills);
+  }
+  if(window.__yanbanTeamChatId)sendBody.expert_team_id=window.__yanbanTeamChatId;
+  if(skIds.length)sendBody.skill_ids=Array.from(new Set(skIds));
   var response=await fetch('/migration/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({action:'stream',id:window.__yanbanConvId,model:chatModel,text:sendText}),cache:'no-store'});
+   body:JSON.stringify(sendBody),cache:'no-store'});
   if(!response.ok||!response.body)throw new Error('无法打开回复流（HTTP '+response.status+'）');
   var reader=response.body.getReader(),decoder=new TextDecoder(),buf='',acc='',final=null,streamError='';
   var consume=function(line){
@@ -7415,11 +7569,17 @@ var loginOverlay=$('#loginOverlay'),loginMode='pwd',loginAgreed=false;
 function closeLogin(){
  loginOverlay.classList.remove('open');
 }
-function closeLoginAndGuide(){
+function dismissOnboardingOverlays(mark){
  closeLogin();
- if(window.__t12&&window.__t12.markOnboarding)window.__t12.markOnboarding('login').catch(function(){});
- openAsstGuide();
+ if(typeof closeAsstGuide==='function')closeAsstGuide();
+ if(typeof closeSetupWizard==='function')closeSetupWizard();
+ try{sessionStorage.setItem('ybGuideDismissed','1')}catch(e){}
+ if(mark&&window.__t12){
+  if(window.__t12.markOnboarding)window.__t12.markOnboarding('login').catch(function(){});
+  if(window.__t12.skipOnboarding){window.__t12.skipOnboarding('assistant').catch(function(){});window.__t12.skipOnboarding('model').catch(function(){});}
+ }
 }
+function closeLoginAndGuide(){dismissOnboardingOverlays(true)}
 $('#loginClose').onclick=closeLoginAndGuide;
 loginOverlay.addEventListener('click',function(e){if(e.target===loginOverlay)closeLoginAndGuide()});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&loginOverlay.classList.contains('open'))closeLoginAndGuide()});
@@ -7696,6 +7856,8 @@ function setupClearTimers(){
  setupDlTimers={};
 }
 function openSetupWizard(){
+ try{if(sessionStorage.getItem('ybGuideDismissed')==='1')return}catch(e){}
+ if(document.querySelector('.mpop.open'))return;
  setupClearTimers();
  setupView='detecting';setupAuthKey=null;
  setupOverlay.classList.add('open');
@@ -7919,6 +8081,8 @@ function asstGuideStartCodeTimer(){
  },500);
 }
 function openAsstGuide(){
+ try{if(sessionStorage.getItem('ybGuideDismissed')==='1')return}catch(e){}
+ if(document.querySelector('.mpop.open'))return;
  asstGuideModeHint();
  refreshAsstGuide();
  asstGuideRenderCode();
@@ -8002,11 +8166,12 @@ var _gic=$('#asstGuideCopyInstructBtn');if(_gic)_gic.onclick=function(){
  asstGuideCopyText(asstPromptInstruction(),'已复制提示词，发给助理就行','复制失败，请重试');
 };
 $('#asstGuideClose').onclick=asstGuideToSetup;
-$('#asstGuideSkip').onclick=asstGuideToSetup;
+$('#asstGuideClose').onclick=function(){dismissOnboardingOverlays(true)};
+$('#asstGuideSkip').onclick=function(){dismissOnboardingOverlays(true)};
 $('#asstGuideNext').onclick=asstGuideToSetup;
-asstGuideOverlay.addEventListener('click',function(e){if(e.target===asstGuideOverlay)asstGuideToSetup()});
+asstGuideOverlay.addEventListener('click',function(e){if(e.target===asstGuideOverlay)dismissOnboardingOverlays(true)});
 document.addEventListener('keydown',function(e){
- if(e.key==='Escape'&&asstGuideOverlay.classList.contains('open'))asstGuideToSetup();
+ if(e.key==='Escape'&&asstGuideOverlay.classList.contains('open'))dismissOnboardingOverlays(true);
 });
 if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 
@@ -8046,12 +8211,14 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 <link rel="stylesheet" href="connectors.css">
 <script src="connectors.js"></script>
 <script src="skills-repo.js"></script>
+<script src="experts-repo.js"></script>
 <link rel="stylesheet" href="mobile.css">
 <link rel="stylesheet" href="alma-square.css">
 <link rel="stylesheet" href="polish.css">
 <script src="help-tips.js"></script>
 <script src="ctx-ring.js"></script>
 <script src="orchestration.js"></script>
+<script src="assistant-hub.js"></script>
 <script>
 /* ZCode 布局层：时段问候语、快捷芯片填入、无边框窗口钮（后端待接 Frameless） */
 (function(){

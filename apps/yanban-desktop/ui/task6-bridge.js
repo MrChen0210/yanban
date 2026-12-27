@@ -870,7 +870,7 @@
   /* ---------- chat flow behaviors ---------- */
   const baseSend = window.sendMessage;
   if (typeof baseSend === 'function') {
-    window.sendMessage = async function (text) {
+    window.sendMessage = async function (text, chips) {
       const flow = window.__yanbanFlow || {};
       let snapshot = null;
       try { snapshot = await invoke('session_state'); } catch (error) { /* send below reports */ }
@@ -886,7 +886,7 @@
         try { await invoke('cancel_task', { taskId: current.id }); } catch (error) { toast(String(error)); return false; }
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      return baseSend(text);
+      return baseSend(text, chips);
     };
   }
 
