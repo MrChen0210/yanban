@@ -23,6 +23,7 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 type conversation struct {
+	chatSelection
 	Attachments map[int][]chatAttachment `json:"attachments,omitempty"`
 	ID          string                   `json:"id"`
 	Title       string                   `json:"title"`
@@ -43,16 +44,17 @@ type chatModel interface {
 }
 
 type chatStore struct {
-	prefs    *preferences // ECC 常驻规则开关来源；nil = 全部默认开启
-	provider *providerSettings
-	hub      *modelHub
-	memory   *sharedMemory
-	usage    *usageStore
-	path     string
-	models   map[string]chatModel
-	mu       sync.Mutex
-	busy     map[string]bool
-	active   map[string]*chatFlight
+	ecosystem *ecosystemService
+	prefs     *preferences // ECC 常驻规则开关来源；nil = 全部默认开启
+	provider  *providerSettings
+	hub       *modelHub
+	memory    *sharedMemory
+	usage     *usageStore
+	path      string
+	models    map[string]chatModel
+	mu        sync.Mutex
+	busy      map[string]bool
+	active    map[string]*chatFlight
 	// BATCH7/9: 聊天流式断线重连缓冲（每会话保留最近一次流的有界事件日志）
 	streamMu                   sync.Mutex
 	streamLogs                 map[string]*chatStreamLog
@@ -69,6 +71,7 @@ type chatStore struct {
 	now                        func() time.Time
 }
 type chatRequest struct {
+	chatSelection
 	Attachments []chatAttachment `json:"attachments,omitempty"`
 	Action      string           `json:"action"`
 	ID          string           `json:"id"`
@@ -194,6 +197,12 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 			http.Error(w, "invalid request", 400)
 			return
 		}
+		if q.Action == "create" && !q.chatSelection.empty() {
+			if _, err := s.selectionContext(q.chatSelection, ""); err != nil {
+				writeJSONError(w, 400, "invalid_chat_selection", err.Error())
+				return
+			}
+		}
 		// BATCH16: 思考等级与权限档入参校验（人话结构化错误，非法值不进入上游）。
 		if rawEffort := requestEffortFromChat(q); rawEffort != "" {
 			if _, ok := normalizeEffortRequest(rawEffort); !ok {
@@ -255,6 +264,32 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 				http.Error(w, "conversation not found", 404)
 				return
 			}
+			selection := q.chatSelection
+			if selection.empty() {
+				selection = all[idx].chatSelection
+			}
+			if !selection.empty() {
+				s.mu.Unlock()
+				contextText, err := s.selectionContext(selection, q.Text)
+				if err != nil {
+					writeJSONError(w, 400, "invalid_chat_selection", err.Error())
+					return
+				}
+				q.SystemContext = contextText
+				s.mu.Lock()
+				all, e = s.read()
+				if e != nil {
+					s.mu.Unlock()
+					http.Error(w, "conversation storage unavailable", 500)
+					return
+				}
+				idx = findConversation(all, q.ID)
+				if idx < 0 {
+					s.mu.Unlock()
+					http.Error(w, "conversation not found", 404)
+					return
+				}
+			}
 			if q.Action == "stream" {
 				s.streamChat(w, r, q, all[idx])
 			} else {
@@ -279,7 +314,7 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 			}
 			emitChat(w, all[idx])
 		case "create":
-			c, e := s.createLocked(all)
+			c, e := s.createSelectedLocked(all, q.chatSelection)
 			if e != nil {
 				http.Error(w, e.Error(), 409)
 				return
@@ -317,6 +352,9 @@ var (
 
 // createLocked assumes s.mu is held and all is the current snapshot.
 func (s *chatStore) createLocked(all []conversation) (conversation, error) {
+	return s.createSelectedLocked(all, chatSelection{})
+}
+func (s *chatStore) createSelectedLocked(all []conversation, selection chatSelection) (conversation, error) {
 	if len(all) >= 80 {
 		return conversation{}, errors.New("conversation limit reached")
 	}
@@ -324,7 +362,7 @@ func (s *chatStore) createLocked(all []conversation) (conversation, error) {
 	if _, err := rand.Read(raw); err != nil {
 		return conversation{}, errors.New("could not assign id")
 	}
-	c := conversation{ID: hex.EncodeToString(raw), Title: "New conversation", Messages: []chatMessage{}}
+	c := conversation{chatSelection: selection, ID: hex.EncodeToString(raw), Title: "New conversation", Messages: []chatMessage{}}
 	if e := s.write(append([]conversation{c}, all...)); e != nil {
 		return conversation{}, errors.New("could not save conversation")
 	}

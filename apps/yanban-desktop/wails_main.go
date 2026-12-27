@@ -77,6 +77,7 @@ func main() {
 	knowledge := &knowledgeStore{path: filepath.Join(dir, "knowledge.json")}
 	skills := &skillInstallStore{root: filepath.Join(dir, "installed-skills")}
 	ecosystem := newEcosystemService(dir, experts, connectors, knowledge, skills)
+chat.ecosystem=ecosystem
 	// BATCH16: 全局权限偏好与审批/控制装配（任务级权限优先于全局）。
 	ecosystem.prefs = store
 	connectors.prefs = store
