@@ -53,6 +53,11 @@ type roomMessageView struct {
 	Text          string   `json:"text"`
 	Created       string   `json:"created"`
 	TSMS          int64    `json:"ts_ms"`
+	Kind          string   `json:"kind,omitempty"`
+	Hidden        bool     `json:"hidden,omitempty"`
+	ReplyTo       uint64   `json:"reply_to,omitempty"`
+	MergedInto    uint64   `json:"merged_into,omitempty"`
+	RelayRound    int      `json:"relay_round,omitempty"`
 }
 
 var roomAutoNames = []string{"松风", "青禾", "知远", "明理", "若水", "星桥", "景行", "听雨", "云帆", "清和", "嘉木", "思齐"}
@@ -299,6 +304,7 @@ func (r *roomMessages) messageView(m roomMessage) roomMessageView {
 		To: toLabel, ToNames: names, ToIDs: ids,
 		Mentions: names, MentionIDs: ids,
 		Text: m.Text, Created: m.Created.Format("2006-01-02T15:04:05.000Z07:00"), TSMS: m.Created.UnixMilli(),
+		Kind: m.Kind, Hidden: m.Hidden, ReplyTo: m.ReplyTo, MergedInto: m.MergedInto, RelayRound: m.RelayRound,
 	}
 }
 

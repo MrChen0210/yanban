@@ -673,20 +673,22 @@ func (r *roomMessages) desktop(next http.Handler) http.Handler {
 			}
 			emitChat(w, r.pageView(x))
 		case "send":
-			// BATCH13 新规则：收件人只由 mentions 决定。mentions 为空 = 全体可见；
-			// 非空 = 只发给被 @ 的成员。旧 to/mode/default_route 一律忽略，不能覆盖新规则。
+			// 统一走 sendRich：mentions 为空 = 全体可见；mentions 非空 = 只发给被 @ 的成员。
+			// to/default_route 不参与路由；mode 仅在明确给出合法协作模式时传入（默认 parallel 语义）。
 			if in.MentionAll {
-				in.Mentions = nil // @全体 = 不定向，与 BATCH13 空 mentions 全体可见一致
+				in.Mentions = []string{"所有人"}
 			}
-			mentionIDs, re := r.resolveMentionTokens(in.Mentions)
-			if re != nil {
-				http.Error(w, re.Error(), 409)
-				return
-			}
-			x, e := r.sendMentionsReply(actor, in.Operation, mentionIDs, in.Text, in.ReplyTo)
+			x, e := r.sendRich(actor, roomSendInput{
+				Operation: in.Operation, Text: in.Text, Mentions: in.Mentions,
+				MentionAll: in.MentionAll, ReplyTo: in.ReplyTo,
+			})
 			if e != nil {
 				if errors.Is(e, errPrivacyRedactionFailed) {
 					roomSyncFail(w, http.StatusBadRequest, "privacy_redaction_failed", "privacy_redaction_failed", false, e, r.roomSyncStatus())
+					return
+				}
+				if strings.Contains(e.Error(), "unknown room recipient") || strings.Contains(e.Error(), "ambiguous room recipient") {
+					http.Error(w, e.Error(), http.StatusConflict)
 					return
 				}
 				http.Error(w, e.Error(), 409)
