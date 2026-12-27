@@ -3,8 +3,11 @@
 (() => {
   'use strict';
   const tauri = window.__TAURI__;
-  if (!tauri || !tauri.core || !tauri.core.invoke) return;
-  const invoke = tauri.core.invoke;
+  const isWails = !tauri && new URLSearchParams(location.search).get('runtime') === 'wails';
+  if ((!tauri || !tauri.core || !tauri.core.invoke) && !isWails) return;
+  const invoke = (tauri && tauri.core && tauri.core.invoke)
+    ? (cmd, args) => tauri.core.invoke(cmd, args)
+    : (cmd, args) => window.__yanbanInvoke(cmd, args);
   const esc = window.escHtml || ((t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   const fmtTime = (ms) => { if (!ms) return '—'; try { return new Date(ms).toLocaleString('zh-CN', { hour12: false }); } catch (_) { return String(ms); } };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };

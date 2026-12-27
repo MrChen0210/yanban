@@ -264,11 +264,13 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 				http.Error(w, "conversation not found", 404)
 				return
 			}
-			selection := q.chatSelection
-			if selection.empty() {
-				selection = all[idx].chatSelection
+			selection, persistSel, selErr := s.resolveSendSelection(all[idx].chatSelection, q.chatSelection)
+			if selErr != nil {
+				s.mu.Unlock()
+				writeJSONError(w, 400, "invalid_chat_selection", selErr.Error())
+				return
 			}
-			if !selection.empty() {
+			if s.ecosystem != nil || !selection.empty() {
 				s.mu.Unlock()
 				contextText, err := s.selectionContext(selection, q.Text)
 				if err != nil {
@@ -287,6 +289,21 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 				if idx < 0 {
 					s.mu.Unlock()
 					http.Error(w, "conversation not found", 404)
+					return
+				}
+				if persistSel {
+					all[idx].chatSelection = q.chatSelection
+					if writeErr := s.write(all); writeErr != nil {
+						s.mu.Unlock()
+						http.Error(w, "conversation storage unavailable", 500)
+						return
+					}
+				}
+			} else if persistSel {
+				all[idx].chatSelection = q.chatSelection
+				if writeErr := s.write(all); writeErr != nil {
+					s.mu.Unlock()
+					http.Error(w, "conversation storage unavailable", 500)
 					return
 				}
 			}
