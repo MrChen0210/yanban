@@ -143,8 +143,9 @@ SOFTWARE.
 
 ## agency-agents-zh（专家库数据包，已随仓库分发）
 
-- Project: agency-agents-zh — https://github.com/jnMetaCode/agency-agents-zh
-- Version 依据：仓库内 `crates/yanban-core/data/agency-agents-zh/experts.json` 的 `revision` 字段精确记录为 `2994192a4a95bfafcd3239c72b8d170bf1ceb762`（上游 2026-12-02 提交，含 328 个角色；该 revision 亦与 fork 审计的 2026-12-02 fork 同步点 `2994192` 一致）。fork 审计另记录 2026-12-25 上游已更新至 `v1.5.0`（HEAD `d95ccb8`），但研伴当前内置的是 `2994192` 数据快照。
+- Project: agency-agents-zh（上游原仓库：`jnMetaCode/agency-agents-zh` — https://github.com/jnMetaCode/agency-agents-zh ）
+- 上游与所用 fork 的关系：研伴内置与在线拉取实际使用的是 `MrChen0210/agency-agents-zh`（https://github.com/MrChen0210/agency-agents-zh ）这一 GitHub fork（`docs/ORCHESTRATION-NOTICE.md:11`、`experts.json` 的 `source.url`、`crates/yanban-core/src/expert_catalog.rs:7` 的 `AGENCY_URL` 均指向该 fork；经 GitHub API 核实 `fork=true`，其父仓库 parent 即上游原仓库 `jnMetaCode/agency-agents-zh`）。二者许可以及版权归属相同，上游原仓库用于标明中文本地化项目源头，fork 是研伴取数与同步的具体来源。
+- Version 依据：仓库内 `crates/yanban-core/data/agency-agents-zh/experts.json` 的 `revision` 字段精确记录为 `2994192a4a95bfafcd3239c72b8d170bf1ceb762`（2026-12-02 提交，含 328 个角色；该 commit 与 fork 审计记录的 2026-12-02 fork 同步点 `2994192` 一致）。fork 审计另记录上游原仓库 `jnMetaCode/agency-agents-zh` 在 2026-12-25 已更新至 `v1.5.0`（HEAD `d95ccb8`），但研伴当前内置的是所用 fork 的 `2994192` 数据快照，并非上游最新 `v1.5.0`。
 - License: MIT License（原始英文版作者 Michael Sitarzewski，中文本地化 jnMetaCode）
 - Copyright:
   - Copyright (c) 2025 Michael Sitarzewski (original English version)

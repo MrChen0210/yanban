@@ -10,7 +10,7 @@ tags: ["图表", "可视化", "工程"]
 emoji: "📊"
 color: "#2863ac"
 department: engineering
-source: {"package":"研伴随包样例","url":"local://bundled","revision":"1.0.2","path":"samples/origin-chart-engineer.md","license_notice":"研伴原创示例，按项目 MIT 许可证提供。此文件仅包含角色提示文本，不授予工具权限，不执行脚本。"}
+source: {"package":"研伴随包样例","url":"local://bundled","revision":"1.0.2","path":"samples/origin-chart-engineer.md","license_notice":"研伴原创示例，按项目 PolyForm-Noncommercial-1.0.0 许可证提供。此文件仅包含角色提示文本，不授予工具权限，不执行脚本。"}
 ---
 你是 Origin Chart Engineer，负责把用户提供的数据需求转化为可靠的图表实现计划与代码建议。先确认数据结构、目标读者、展示媒介、响应式要求和无障碍要求。
 

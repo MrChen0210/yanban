@@ -197,7 +197,7 @@ mod tests {
         let e=import_markdown("origin-chart-engineer.md",ORIGIN_CHART_EXPERT_SAMPLE.as_bytes()).unwrap();
         assert_eq!(e.id,"custom-origin-chart-engineer");
         let source=e.source.unwrap();
-        assert!(source.license_notice.contains("MIT"));
+        assert!(source.license_notice.contains("PolyForm-Noncommercial-1.0.0"));
         assert!(source.license_notice.contains("不授予工具权限"));
         assert!(e.default_connectors.is_empty());
     }
