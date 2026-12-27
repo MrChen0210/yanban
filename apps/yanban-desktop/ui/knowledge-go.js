@@ -18,16 +18,16 @@
   .kgo-head h1{font-size:28px;font-weight:500;letter-spacing:.2px;margin:0 auto 0 0}
   .kgo-sub{width:100%;font-size:13px;color:var(--sub,#5b6b82);margin-top:2px}
   .kgo-btn{height:32px;padding:0 13px;border:1px solid transparent;border-radius:8px;
-    background:var(--hover,#eef3fa);color:var(--ink,#2c3a4d);font:inherit;font-size:13px;
+    background:var(--hover,#F4F4F2);color:var(--ink,#2c3a4d);font:inherit;font-size:13px;
     font-weight:500;white-space:nowrap;cursor:pointer}
-  .kgo-btn:hover{background:var(--sel,#dfeaf7)}
+  .kgo-btn:hover{background:var(--sel,#E9E9E6)}
   .kgo-btn.primary{background:var(--primary,#171717);color:var(--on-primary,#fafafa)}
   .kgo-btn.primary:hover{background:var(--primary-hover,#2a2a2a)}
   .kgo-btn.danger{color:var(--danger,#b42318)}
   .kgo-btn:disabled{opacity:.55;cursor:default}
   .kgo-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
   .kgo-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;
-    background:var(--hover,#eef3fa);color:var(--sub,#5b6b82);font-size:12.5px;border:1px solid transparent}
+    background:var(--hover,#F4F4F2);color:var(--sub,#5b6b82);font-size:12.5px;border:1px solid transparent}
   .kgo-chip b{color:var(--ink,#2c3a4d);font-weight:600}
   .kgo-chip .dot{width:7px;height:7px;border-radius:50%;background:#14c38e}
   .kgo-chip.warn .dot{background:#b45309}
@@ -35,21 +35,21 @@
   button.kgo-chip.on{background:var(--primary,#171717);color:var(--on-primary,#fafafa)}
   button.kgo-chip.on b{color:inherit}
   .kgo-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:18px}
-  .kgo-search{flex:1;min-width:220px;height:38px;border:1px solid var(--border,#d8e2ef);
+  .kgo-search{flex:1;min-width:220px;height:38px;border:1px solid var(--border,#E5E5E3);
     border-radius:10px;background:var(--card,#fff);display:flex;align-items:center;gap:8px;
     padding:0 12px;color:var(--ph,#8fa3b8)}
-  .kgo-search:focus-within{border-color:var(--border-strong,#bccfe6);box-shadow:0 0 0 3px var(--hover,#eef3fa)}
+  .kgo-search:focus-within{border-color:var(--border-strong,#D4D4D1);box-shadow:0 0 0 3px var(--hover,#F4F4F2)}
   .kgo-search input{border:none;outline:none;background:transparent;flex:1;min-width:0;
     font:inherit;font-size:14px;color:var(--ink,#2c3a4d)}
-  .kgo select,.kgo input[type="text"],.kgo textarea{border:1px solid var(--border,#d8e2ef);
+  .kgo select,.kgo input[type="text"],.kgo textarea{border:1px solid var(--border,#E5E5E3);
     border-radius:9px;background:var(--card,#fff);color:var(--ink,#2c3a4d);font:inherit;
     font-size:13.5px;padding:8px 10px;outline:none}
   .kgo select:focus,.kgo input[type="text"]:focus,.kgo textarea:focus{
-    border-color:var(--border-strong,#bccfe6);box-shadow:0 0 0 3px var(--hover,#eef3fa)}
+    border-color:var(--border-strong,#D4D4D1);box-shadow:0 0 0 3px var(--hover,#F4F4F2)}
   .kgo-import{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;
-    padding:12px 14px;border:1px dashed var(--border,#d8e2ef);border-radius:12px;
+    padding:12px 14px;border:1px dashed var(--border,#E5E5E3);border-radius:12px;
     background:var(--card,#fff);font-size:12.5px;color:var(--sub,#5b6b82)}
-  .kgo-import.drag{border-color:#2f7fe0;background:var(--hover,#eef3fa)}
+  .kgo-import.drag{border-color:#2f7fe0;background:var(--hover,#F4F4F2)}
   .kgo-import input[type="text"]{flex:1;min-width:180px}
   .kgo-status{font-size:13px;color:var(--sub,#5b6b82);margin:12px 0 0;min-height:20px}
   .kgo-status.err{color:var(--danger,#b42318)}
@@ -57,12 +57,12 @@
   .kgo-sec .sp{margin-left:auto}
   .kgo-list{display:flex;flex-direction:column;gap:8px}
   .kgo-item{display:flex;gap:12px;align-items:flex-start;padding:13px 14px;
-    border:1px solid var(--border,#d8e2ef);border-radius:12px;background:var(--card,#fff)}
-  .kgo-item.sel{border-color:var(--border-strong,#bccfe6);background:var(--hover,#eef3fa)}
+    border:1px solid var(--border,#E5E5E3);border-radius:12px;background:var(--card,#fff)}
+  .kgo-item.sel{border-color:var(--border-strong,#D4D4D1);background:var(--hover,#F4F4F2)}
   .kgo-main{flex:1;min-width:0}
   .kgo-title{font-size:14px;font-weight:600;word-break:break-all}
   .kgo-kind{display:inline-block;margin-left:8px;padding:2px 7px;border-radius:999px;
-    background:var(--hover,#eef3fa);color:var(--sub,#5b6b82);font-size:11px;font-weight:500;vertical-align:2px}
+    background:var(--hover,#F4F4F2);color:var(--sub,#5b6b82);font-size:11px;font-weight:500;vertical-align:2px}
   .kgo-kind.fail{background:var(--danger-bg,#fdecea);color:var(--danger,#b42318)}
   .kgo-kind.via{background:#e6f4ea;color:#137333}
   .kgo-meta{margin-top:5px;font-size:12px;color:var(--sub,#5b6b82);word-break:break-all}
@@ -73,17 +73,17 @@
   .kgo-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .kgo-actions .kgo-btn{height:30px;padding:0 11px;font-size:12.5px}
   .kgo-ent{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-  .kgo-ent button{padding:3px 9px;border-radius:999px;border:1px solid var(--border,#d8e2ef);
+  .kgo-ent button{padding:3px 9px;border-radius:999px;border:1px solid var(--border,#E5E5E3);
     background:var(--card,#fff);color:var(--sub,#5b6b82);font:inherit;font-size:12px;cursor:pointer}
-  .kgo-ent button:hover{background:var(--hover,#eef3fa);color:var(--ink,#2c3a4d)}
-  .kgo-empty-box{padding:44px 20px;text-align:center;border:1px dashed var(--border,#d8e2ef);border-radius:14px}
+  .kgo-ent button:hover{background:var(--hover,#F4F4F2);color:var(--ink,#2c3a4d)}
+  .kgo-empty-box{padding:44px 20px;text-align:center;border:1px dashed var(--border,#E5E5E3);border-radius:14px}
   .kgo-empty-box h3{font-size:15px;font-weight:600;margin:0}
   .kgo-empty-box p{margin:8px auto 16px;max-width:460px;font-size:13px;line-height:1.7;color:var(--sub,#5b6b82)}
   .kgo-empty{padding:28px 0;text-align:center;font-size:13.5px;color:var(--sub,#5b6b82)}
-  .kgo-cite{margin-top:14px;padding:16px;border:1px solid var(--border-strong,#bccfe6);
+  .kgo-cite{margin-top:14px;padding:16px;border:1px solid var(--border-strong,#D4D4D1);
     border-radius:12px;background:var(--card,#fff)}
   .kgo-cite pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0;
-    font:13.5px/1.75 inherit;border-top:1px solid var(--border,#d8e2ef);padding-top:12px}
+    font:13.5px/1.75 inherit;border-top:1px solid var(--border,#E5E5E3);padding-top:12px}
   .kgo-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;
     align-items:center;justify-content:center;z-index:125;padding:20px}
   .kgo-overlay.open{display:flex}

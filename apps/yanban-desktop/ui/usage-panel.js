@@ -194,6 +194,7 @@
       '<button type="button" class="usage-refresh" id="usage-upload-now" style="width:auto;padding:0 10px;margin-top:8px">立即上行</button></section>';
     html += '<div class="usage-foot">Magpie 卡读取 Magpie /v1/magpie/quotas 与 /v1/magpie/usage；CLI 卡读取 CLI 自身会话记录；自定义供应商读取各自余额接口。接口未报告的数字显示「暂无数据」。</div>';
     panel.innerHTML = html;
+    panel.removeAttribute('aria-busy');
     fillUploadStatus();
     const refresh = panel.querySelector('#usageRefresh');
     if (refresh) refresh.onclick = (event) => { event.stopPropagation(); refreshData(); };
@@ -270,6 +271,51 @@
 
 
   const WAILS_RANGES = [['today', '今天', 1], ['7d', '7 天', 7], ['30d', '30 天', 30], ['all', '全部', 0]];
+  // 用量返回两种形状都稳：POST {action:'summary',days} 的汇总形
+  // {total_tokens,total_requests,by_model:[{name,...}]} 与 GET
+  // /migration/usage 可能的包裹/别名字段/对象映射/事件数组形，
+  // 统一归一后再渲染，缺字段显示 0/暂无记录，不编造。
+  function normalizeUsageSummary(raw) {
+    const num = (...vals) => { for (const v of vals) { const n = Number(v); if (v != null && Number.isFinite(n)) return n; } return 0; };
+    const rows = (value) => {
+      const list = Array.isArray(value) ? value
+        : value && typeof value === 'object' ? Object.entries(value).map(([name, v]) => ({ name, ...(v || {}) })) : [];
+      return list.map((b) => ({
+        name: String((b && (b.name || b.model || b.channel || b.id || b.key)) || '未标注'),
+        requests: num(b && b.requests, b && b.count, b && b.request_count),
+        total_tokens: num(b && b.total_tokens, b && b.tokens, b && b.total),
+      })).filter((b) => b.requests || b.total_tokens);
+    };
+    let src = raw && typeof raw === 'object' ? (raw.summary || raw.data || raw.result || raw) : {};
+    if (Array.isArray(raw)) { // 事件数组形：逐条聚合
+      src = { total_requests: raw.length, by_model: {}, by_channel: {} };
+      for (const e of raw) {
+        const tokens = num(e && e.total_tokens, e && e.tokens, num(e && e.input_tokens) + num(e && e.output_tokens));
+        src.total_tokens = num(src.total_tokens) + tokens;
+        src.input_tokens = num(src.input_tokens) + num(e && e.input_tokens);
+        src.output_tokens = num(src.output_tokens) + num(e && e.output_tokens);
+        if (e && (e.success === false || e.failed || e.error)) src.failed_requests = num(src.failed_requests) + 1;
+        for (const [field, key] of [['by_model', e && (e.model || e.model_id)], ['by_channel', e && (e.channel || e.channel_id)]]) {
+          const name = String(key || '未标注');
+          const bucket = src[field][name] || (src[field][name] = { requests: 0, total_tokens: 0 });
+          bucket.requests += 1; bucket.total_tokens += tokens;
+        }
+      }
+      src.success_requests = src.total_requests - num(src.failed_requests);
+    }
+    return {
+      total_tokens: num(src.total_tokens, src.tokens, num(src.input_tokens) + num(src.output_tokens)),
+      input_tokens: num(src.input_tokens, src.prompt_tokens),
+      output_tokens: num(src.output_tokens, src.completion_tokens),
+      total_requests: num(src.total_requests, src.requests, src.request_count, src.total_calls, num(src.success_requests) + num(src.failed_requests)),
+      success_requests: num(src.success_requests, src.successful_requests, src.success),
+      failed_requests: num(src.failed_requests, src.failure_requests, src.failed, src.errors),
+      avg_duration_ms: Math.round(num(src.avg_duration_ms, src.average_duration_ms, src.avg_ms, src.mean_duration_ms)),
+      by_model: rows(src.by_model || src.models),
+      by_channel: rows(src.by_channel || src.channels),
+      by_day: Array.isArray(src.by_day) ? src.by_day : [],
+    };
+  }
   async function refreshWails() {
     const days = (WAILS_RANGES.find((item) => item[0] === range) || WAILS_RANGES[0])[2];
     let summary = null; let error = '';
@@ -279,7 +325,7 @@
         body: JSON.stringify({ action: 'summary', days }), cache: 'no-store',
       });
       if (!reply.ok) throw new Error('HTTP ' + reply.status);
-      summary = await reply.json();
+      summary = normalizeUsageSummary(await reply.json());
     } catch (e) { error = String(e && e.message || e); }
     const rows = (items) => (items && items.length)
       ? items.map((b) => '<div class="usage-acct"><span>' + esc(b.name || '未标注') + '</span><span>' +
@@ -304,6 +350,7 @@
           '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-name">按模型</span></div>' + rows(summary.by_model) + '</section>' +
           '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-name">按通道</span></div>' + rows(summary.by_channel) + '</section>') +
       '<div class="usage-foot">数据来自本机用量记录；额度/余额接口未接通时不编造百分比。</div>';
+    panel.removeAttribute('aria-busy');
     const refresh = panel.querySelector('#usageRefresh');
     if (refresh) refresh.onclick = (event) => { event.stopPropagation(); refreshWails(); };
     panel.querySelectorAll('[data-usage-range]').forEach((item) => {
@@ -324,6 +371,10 @@
     event.preventDefault();
     if (open) { closePanel(); return; }
     open = true;
+    panel.setAttribute('aria-busy', 'true');
+    panel.innerHTML = '<div class="usage-head"><div><div class="usage-title">模型用量</div>' +
+      '<div class="usage-updated">正在读取本机调用记录…</div></div></div>' +
+      '<section class="usage-card"><div class="usage-q-meta">读取中，马上显示真实用量；没有记录会如实显示暂无记录。</div></section>';
     panel.classList.add('open');
     panel.removeAttribute('aria-hidden');
     button.classList.add('open');
@@ -339,6 +390,7 @@
     await refreshData();
     timer = setInterval(() => { if (open) refreshData(); }, 60_000);
   }
+  window.closeUsagePanel = closePanel;
   button.addEventListener('click', toggle);
   button.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') toggle(event); });
   document.addEventListener('click', (event) => {

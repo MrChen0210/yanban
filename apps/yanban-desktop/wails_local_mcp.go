@@ -21,8 +21,8 @@ import (
 // the tightenings the research called for:
 //   - default off, owner explicitly enables it in the assistant page;
 //   - token stored only as sha256, shown once on enable/reset;
-//   - no permission tiers (owner decision 2026-12-26): once enabled,
-//     every tool is available; the on/off switch + token are the gate;
+//   - no per-interface permission switches: every listed tool is allowed
+//     (interface permissions are intentionally forced on);
 //   - desensitized whitelist responses only — no credentials, no
 //     pairing URLs, no account keys ever leave through this surface;
 //   - Host header must be loopback, so a web page cannot borrow it.
@@ -30,7 +30,7 @@ type localMCP struct {
 	dir     string
 	room    *roomMessages
 	pairing *roomPairController
-	browser *browserService
+	browser *browserService // 内置浏览器 Space（wails_browser_ego.go）
 	mu      sync.Mutex
 	server  *http.Server
 	port    int
@@ -39,8 +39,11 @@ type localMCP struct {
 type localMCPConfig struct {
 	Enabled  bool   `json:"enabled"`
 	Port     int    `json:"port"`
+	Tier     string `json:"tier"` // kept for old config files; all tools are always allowed
 	TokenSHA string `json:"token_sha256"`
 }
+
+const localMCPAllToolsTier = "all"
 
 func (m *localMCP) configPath() string { return filepath.Join(m.dir, "local-mcp.json") }
 
@@ -53,6 +56,8 @@ func (m *localMCP) loadConfig() localMCPConfig {
 	if cfg.Port < 1024 || cfg.Port > 65535 {
 		cfg.Port = 19733
 	}
+	// 接口权限开关已删除：无论旧配置写的是 read 还是 dispatch，后端一律放行全部工具。
+	cfg.Tier = localMCPAllToolsTier
 	return cfg
 }
 
@@ -61,10 +66,7 @@ func (m *localMCP) saveConfig(cfg localMCPConfig) error {
 	if e != nil {
 		return e
 	}
-	if e = os.MkdirAll(m.dir, 0700); e != nil {
-		return e
-	}
-	return os.WriteFile(m.configPath(), b, 0600)
+	return durableAtomicWrite(m.configPath(), b, 0600)
 }
 
 func (m *localMCP) startLocked(cfg localMCPConfig) error {
@@ -104,7 +106,7 @@ func (m *localMCP) stopLocked() {
 	}
 }
 
-// desktop is the owner's control endpoint (enable/disable/reset).
+// desktop is the owner's control endpoint (enable/disable/tier/reset).
 func (m *localMCP) desktop(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/migration/local-mcp" {
@@ -118,10 +120,8 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 		}
 		var req struct {
 			Action string `json:"action"`
-			// Tier is accepted and ignored: permission tiers were removed
-			// (full access once enabled); old clients may still send it.
-			Tier string `json:"tier"`
-			Port int    `json:"port"`
+			Tier   string `json:"tier"`
+			Port   int    `json:"port"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
@@ -132,7 +132,7 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		cfg := m.loadConfig()
-		out := map[string]any{"enabled": cfg.Enabled, "port": cfg.Port, "running": m.server != nil}
+		out := map[string]any{"enabled": cfg.Enabled, "port": cfg.Port, "tier": cfg.Tier, "running": m.server != nil}
 		switch req.Action {
 		case "status":
 		case "enable", "reset":
@@ -142,6 +142,9 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 					return
 				}
 				cfg.Port = req.Port
+			}
+			if req.Tier == "read" || req.Tier == "dispatch" || req.Tier == localMCPAllToolsTier {
+				cfg.Tier = localMCPAllToolsTier
 			}
 			token := hex.EncodeToString(roomRandom(24))
 			sum := sha256.Sum256([]byte(token))
@@ -158,10 +161,11 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 				http.Error(w, e.Error(), 409)
 				return
 			}
-			out["enabled"], out["running"], out["port"] = true, true, cfg.Port
+			out["enabled"], out["running"], out["port"], out["tier"] = true, true, cfg.Port, cfg.Tier
 			out["token"] = token
 			out["url"] = "http://127.0.0.1:" + itoa(cfg.Port) + "/mcp"
-			out["note"] = "token 只显示这一次，拿到它就能调用本地 MCP，请勿外传"
+			out["note"] = "token 只显示这一次；全部工具均可调用，请勿外传"
+			out["all_tools_allowed"] = true
 		case "disable":
 			cfg.Enabled = false
 			m.stopLocked()
@@ -171,8 +175,15 @@ func (m *localMCP) desktop(next http.Handler) http.Handler {
 			}
 			out["enabled"], out["running"] = false, false
 		case "tier":
-			// Permission tiers removed: full access once enabled.
-			// Kept as a no-op so old clients don't error; returns status.
+			// 接口权限开关已删除：不再按档位拒绝任何工具，旧前端拨动开关也不会报错。
+			cfg.Tier = localMCPAllToolsTier
+			if e := m.saveConfig(cfg); e != nil {
+				http.Error(w, "配置保存失败", 500)
+				return
+			}
+			out["tier"] = cfg.Tier
+			out["all_tools_allowed"] = true
+			out["note"] = "接口权限已全部放开，所有工具均可调用"
 		default:
 			http.Error(w, "unknown action", 400)
 			return

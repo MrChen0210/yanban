@@ -13,7 +13,7 @@ import (
 func TestRedactAllKinds(t *testing.T) {
 	original := "姓名：张三丰，我叫李四。手机13812345678，座机010-87654321，" +
 		"身份证110101199001011234，邮箱zhangsan@example.com，" +
-		"银行卡6222 0212 3456 7890 123，服务器192.168.1.100，" +
+		"银行卡6222 0212 3456 7890 128，服务器192.168.1.100，" +
 		"密钥sk-proj-abcdef1234567890XYZ，请求头 Bearer abcdefgh12345678token，" +
 		"api_key=abcd1234efgh5678，密码：hunter2pass，" +
 		"住址：北京市朝阳区建国路88号3栋501室。QQ：123456789，微信：wxid_abc12345"
@@ -22,7 +22,7 @@ func TestRedactAllKinds(t *testing.T) {
 		t.Fatalf("Redact: %v", e)
 	}
 	secrets := []string{"张三丰", "李四", "13812345678", "010-87654321", "110101199001011234",
-		"zhangsan@example.com", "6222 0212 3456 7890 123", "192.168.1.100",
+		"zhangsan@example.com", "6222 0212 3456 7890 128", "192.168.1.100",
 		"sk-proj-abcdef1234567890XYZ", "abcdefgh12345678token", "abcd1234efgh5678",
 		"hunter2pass", "北京市朝阳区建国路88号3栋501室", "123456789", "wxid_abc12345"}
 	for _, secret := range secrets {

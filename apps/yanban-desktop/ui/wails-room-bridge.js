@@ -19,7 +19,7 @@
     { id: 'muse', name: 'Muse' },
     { id: 'dot', name: 'Dot' },
     { id: 'xiaodou', name: '小豆' },
-    { id: 'custom', name: '自定义助理（MCP）' },
+    { id: 'custom', name: '自定义助理' },
   ];
   const TOOLS = ['pair', 'status', 'list_windows', 'new_window', 'send_instruction',
     'read_result', 'wait_complete', 'collab_message_send', 'collab_message_list',
@@ -137,10 +137,8 @@
     const out = await pair({ action: 'invite', name });
     const instruction = [
       '助理名称：' + name,
-      '远程 MCP URL（专属连接地址，请勿外传）：' + out.url,
-      '先由我把 URL 添加为连接器，不要只把提示词粘进聊天让助理自己联网调用（云端出站会被拦截 403）；Dot/ChatGPT 在网页版 chatgpt.com/plugins 点 + 选 Add custom MCP server，粘贴 URL，认证选 No authentication（无需认证），创建后启用，手机 App 不能添加；',
-      '再调用 pair，assistant 填「' + name + '」，confirm 设为 true；',
-      '等我在研伴界面点「允许连接」后，再次调用 pair 完成配对。',
+      '连接地址（专属，请勿外传）：' + out.url,
+      '接入后等我在研伴界面点「允许连接」，再确认连接成功。',
     ].join('\n');
     return {
       code: String(out.id || '').slice(-8) || '已生成',
@@ -285,7 +283,20 @@
     async cli_login_input(args) { return cliAction('login/input', { kind: args && args.id, text: args && args.text }); },
     async cli_login_cancel(args) { return cliAction('login/cancel', { kind: args && args.id }); },
     async magpie_detect() {
-      return { found: false, message: '本机 Magpie 检测尚未迁移到 Go 版' };
+      // 与模型页同一口径：真读后端 /migration/magpie（零设置探测本机
+      // 网关），可用且有真模型才算检测到，不再写死未检测到。
+      const reply = await fetch('/migration/magpie', { cache: 'no-store' });
+      if (!reply.ok) throw new Error('Magpie 检测失败');
+      const data = await reply.json().catch(() => ({}));
+      const models = Array.isArray(data.models) ? data.models : [];
+      const found = !!data.available && models.length > 0;
+      return {
+        found,
+        base_url: data.base_url || 'http://127.0.0.1:3425',
+        models,
+        accounts: data.accounts || [],
+        message: found ? '本机运行中 · ' + models.length + ' 个模型可用' : (data.error || data.message || ''),
+      };
     },
   };
 
@@ -328,69 +339,3 @@
   document.documentElement.dataset.yanbanRoomBridge = 'ready';
 })();
 
-// 本地 MCP 卡片：注入助理设置页（急停卡下方）。
-// 主人定（2026-12-26）：助理导入对话已删；接口权限开关已删。
-(() => {
-  'use strict';
-  if (window.__TAURI__ || new URLSearchParams(location.search).get('runtime') !== 'wails') return;
-  async function post(path, body) {
-    const reply = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), cache: 'no-store' });
-    const text = await reply.text();
-    let data = null;
-    try { data = JSON.parse(text); } catch (e) { /* plain error */ }
-    if (!reply.ok) throw new Error((data && data.error) || text || ('HTTP ' + reply.status));
-    return data;
-  }
-  const localMCP = (body) => post('/migration/local-mcp', body);
-
-  async function renderLocalMCP(card) {
-    const note = card.querySelector('#localMcpNote');
-    try {
-      const s = await localMCP({ action: 'status' });
-      note.textContent = s.enabled
-        ? '已开启：http://127.0.0.1:' + s.port + '/mcp。token 只在开启/重置时显示一次。'
-        : '未开启。本机 Agent（Claude Code / Codex 等）可经它调用研伴小房间与共享记忆；只听 127.0.0.1，不含任何平台凭据。';
-      card.querySelector('#localMcpToggle').textContent = s.enabled ? '关闭本地 MCP' : '开启本地 MCP';
-    } catch (e) {
-      note.textContent = '本地 MCP 状态读取失败：' + e.message;
-    }
-  }
-
-  function inject() {
-    const gate = document.getElementById('asstGateCard');
-    if (!gate || document.getElementById('localMcpCard')) return;
-    const card = document.createElement('div');
-    card.className = 'wb-card';
-    card.id = 'localMcpCard';
-    card.innerHTML =
-      '<div class="wb-row"><div><div class="wb-label">本地 MCP（本机 Agent 接入）</div>' +
-      '<div class="wb-desc">默认关闭。开启后本机 Agent 可调用研伴状态、小房间、共享记忆与浏览器 Space，急停同样管它。</div></div>' +
-      '<button class="wb-btn-outline btn btn-secondary" id="localMcpToggle">开启本地 MCP</button></div>' +
-      '<div class="asst-note" id="localMcpNote"></div>' +
-      '<input id="localMcpConfig" hidden readonly style="width:100%" aria-label="本地 MCP 配置">';
-    gate.after(card);
-    renderLocalMCP(card);
-
-    card.addEventListener('click', async (event) => {
-      if (event.target.id !== 'localMcpToggle') return;
-      const note = card.querySelector('#localMcpNote');
-      try {
-        const s = await localMCP({ action: 'status' });
-        if (s.enabled) {
-          await localMCP({ action: 'disable' });
-        } else {
-          const out = await localMCP({ action: 'enable' });
-          const cfg = card.querySelector('#localMcpConfig');
-          cfg.hidden = false;
-          cfg.value = JSON.stringify({ mcpServers: { yanban: { type: 'http', url: out.url, headers: { Authorization: 'Bearer ' + out.token } } } });
-          cfg.select();
-        }
-        await renderLocalMCP(card);
-      } catch (e) {
-        note.textContent = String(e && e.message || e);
-      }
-    });
-  }
-  new MutationObserver(inject).observe(document.documentElement, { childList: true, subtree: true });
-  inject();
-})();

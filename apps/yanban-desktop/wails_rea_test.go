@@ -49,11 +49,11 @@ func TestReaBuiltinSkillInstallsAndIsIdempotent(t *testing.T) {
 func TestReaDetectReportsToolsAndHints(t *testing.T) {
 	svc := &reaService{
 		look: func(cmd string) (string, error) {
+			// 须是本机绝对路径：Windows 上 "/fake/bin/node" 不是绝对路径，
+			// detect 会按未检测到处理（真机 LookPath 返回的也是绝对路径）。
 			switch cmd {
-			case "node":
-				return "/fake/bin/node", nil
-			case "npx":
-				return "/fake/bin/npx", nil
+			case "node", "npx":
+				return filepath.Join(os.TempDir(), "yanban-fake-bin", cmd), nil
 			}
 			return "", errors.New("not found")
 		},
@@ -86,7 +86,7 @@ func TestReaDetectReportsToolsAndHints(t *testing.T) {
 		t.Fatalf("hints not actionable: %+v", byID)
 	}
 	raw, _ := json.Marshal(tools)
-	if strings.Contains(string(raw), "/fake/bin") {
+	if strings.Contains(string(raw), "yanban-fake-bin") {
 		t.Fatalf("detect leaked local path: %s", raw)
 	}
 }

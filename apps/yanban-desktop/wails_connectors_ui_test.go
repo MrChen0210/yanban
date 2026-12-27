@@ -85,8 +85,26 @@ func TestConnectorPageSizesAndHonestWiring(t *testing.T) {
 			t.Errorf("connectors.js contains banned fake/legacy %q", banned)
 		}
 	}
-	// 密钥字段在即将推出期间禁用并明说暂不收集。
-	if !strings.Contains(js, "disabled placeholder=\"即将推出，暂不收集\"") {
-		t.Error("connectors.js: secret field must be disabled while coming soon")
+	// 密钥字段：已真接通（available）可填并 DPAPI 保存；即将推出期间禁用
+	// 并明说暂不收集（腾讯文档 OAuth 两项后端放行除外）。留空不改已存
+	// 密钥——collect 必须跳过空密钥，绝不发空串把已存密钥清掉。
+	for _, want := range []string{
+		"disabled placeholder=\"即将推出，暂不收集\"",
+		"c.availability === 'available'",
+		"data-cn-secret",
+		"input.dataset.cnSecret && v === ''",
+		"id=\"cnToggle\"",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("connectors.js missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		"input.dataset.cnSecret && v === ''",
+		"dataset.cnSecret",
+	} {
+		if !strings.Contains(pluginsJS, want) {
+			t.Errorf("wails-plugins-data.js missing %q", want)
+		}
 	}
 }

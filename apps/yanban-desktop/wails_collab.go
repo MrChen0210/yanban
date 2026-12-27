@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -100,25 +99,7 @@ func (l *roomLedger) save(state roomState) error {
 	if len(b) > 8<<20 {
 		return errors.New("collaboration state full")
 	}
-	dir := filepath.Dir(l.path)
-	if e = os.MkdirAll(dir, 0700); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(dir, ".collab-*")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	if _, e = f.Write(b); e == nil {
-		e = f.Sync()
-	}
-	if closeErr := f.Close(); e == nil {
-		e = closeErr
-	}
-	if e != nil {
-		return e
-	}
-	return os.Rename(f.Name(), l.path)
+	return durableAtomicWrite(l.path, b, 0600)
 }
 func (l *roomLedger) apply(actor roomActor, op roomOperation) (roomTask, error) {
 	invalid := errors.New("invalid collaboration request")

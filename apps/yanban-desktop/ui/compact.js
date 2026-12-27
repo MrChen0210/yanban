@@ -103,7 +103,7 @@
   const resize=()=>{toggleDrawer(false);updateSheet();};narrow.addEventListener('change',resize);resize();
   if (/Android/i.test(navigator.userAgent)) {
     const form=document.createElement('form');form.className='settings-card';
-    form.innerHTML='<h2>本机星驰通道</h2><label class="settings-label">模型 ID<input name="model" required maxlength="160" value="gpt-6.3-astra"></label><label class="settings-label">API 密钥<input type="password" name="key" autocomplete="off" required></label><button class="text-button" type="submit">保存到 Android 安全存储</button><p role="status"></p>';
+    form.innerHTML='<h2>本机星驰通道</h2><label class="settings-label">模型 ID<input name="model" required maxlength="160" placeholder="填写模型 ID"></label><label class="settings-label">API 密钥<input type="password" name="key" autocomplete="off" required></label><button class="text-button" type="submit">保存到 Android 安全存储</button><p role="status"></p>';
     const status=form.querySelector('[role=status]');
     form.onsubmit=async event=>{
       event.preventDefault();const key=form.elements.namedItem('key'),button=form.querySelector('button');

@@ -16,6 +16,7 @@ package main
 // 模型未就绪时所有生成接口如实报错并列出缺失文件，绝不返回假音频/假成功。
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -31,6 +32,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // voiceFileSpec 是链路就绪所需的一个文件（相对模型根目录）。
@@ -82,9 +84,14 @@ type voiceFileState struct {
 }
 
 type voiceChainState struct {
-	Ready   bool             `json:"ready"`
-	Files   []voiceFileState `json:"files"`
-	Missing []string         `json:"missing,omitempty"`
+	Pack       string           `json:"pack,omitempty"`
+	Ready      bool             `json:"ready"`
+	State      string           `json:"state,omitempty"`
+	ErrorCode  string           `json:"error_code,omitempty"`
+	NextAction string           `json:"next_action,omitempty"`
+	NextStep   string           `json:"next_step,omitempty"`
+	Files      []voiceFileState `json:"files"`
+	Missing    []string         `json:"missing,omitempty"`
 }
 
 type voiceLicenseState struct {
@@ -97,13 +104,50 @@ type voiceLicenseState struct {
 	DistributionPolicy string `json:"distribution_policy"`
 }
 
+type voiceASRState struct {
+	Supported  bool   `json:"supported"`
+	Ready      bool   `json:"ready"`
+	Runtime    string `json:"runtime,omitempty"`
+	ErrorCode  string `json:"error_code,omitempty"`
+	NextAction string `json:"next_action,omitempty"`
+	NextStep   string `json:"next_step,omitempty"`
+}
+
 type voiceStatus struct {
-	Root     string            `json:"root"`
-	Speaking voiceChainState   `json:"speaking"`
-	Singing  voiceChainState   `json:"singing"`
-	License  voiceLicenseState `json:"license"`
+	Root     string                    `json:"root"`
+	Speaking voiceChainState           `json:"speaking"`
+	Singing  voiceChainState           `json:"singing"`
+	Packs    map[string]voicePackState `json:"packs"`
+	License  voiceLicenseState         `json:"license"`
+	// BATCH15: ASR 真实能力/运行时状态（不把未安装 transcribe.py 说成可用）。
+	ASR voiceASRState `json:"asr"`
 	// ReferenceWAV 是主音色母带的实测解析结果（文件在时才有）。
 	ReferenceWAV *wavInfo `json:"reference_wav,omitempty"`
+}
+
+func (s *voiceService) asrState() voiceASRState {
+	if _, ok := s.runner.(voiceTranscriber); !ok {
+		return voiceASRState{
+			Supported: false, Ready: false, ErrorCode: "asr_not_supported", NextAction: "install_asr_runtime",
+			NextStep: "当前语音运行时不支持 ASR，请安装包含 transcribe.py 的语音运行时",
+		}
+	}
+	if pr, ok := s.runner.(*pythonVoiceRunner); ok {
+		if _, err := os.Stat(filepath.Join(s.root, "transcribe.py")); err != nil {
+			return voiceASRState{
+				Supported: true, Ready: false, Runtime: "python", ErrorCode: "asr_runtime_missing", NextAction: "install_asr_runtime",
+				NextStep: "未找到语音运行时脚本 transcribe.py，请安装包含 ASR 能力的语音运行时/模型包后重试",
+			}
+		}
+		if _, err := pr.pythonExe(s.root); err != nil {
+			return voiceASRState{
+				Supported: true, Ready: false, Runtime: "python", ErrorCode: "asr_python_missing", NextAction: "install_asr_runtime",
+				NextStep: "未找到可用的 Python 运行时，请安装语音运行时依赖后重试",
+			}
+		}
+		return voiceASRState{Supported: true, Ready: true, Runtime: "python:transcribe.py"}
+	}
+	return voiceASRState{Supported: true, Ready: true, Runtime: "injected"}
 }
 
 type wavInfo struct {
@@ -178,18 +222,48 @@ type voiceRunner interface {
 	Sing(ctx context.Context, root, inputWAV, outPath string, pitchShift int) error
 }
 
+// voiceTranscriber 是可选 ASR 能力接口。默认 pythonVoiceRunner 实现它并调用
+// 模型根目录下的 transcribe.py；脚本不存在时如实报错，绝不伪造转写文本。
+type voiceTranscriber interface {
+	Transcribe(ctx context.Context, root, inputWAV, outTextPath string) error
+}
+
 type voiceService struct {
-	mu         sync.Mutex
-	root       string // 模型根目录（用户自行下载放置，不随包分发）
-	runner     voiceRunner
-	bundle     bool // 随包分发开关，默认关且被许可门挡住
-	license    voiceLicenseState
-	call       *voiceCallState // 语音输入/通话（系统语音，见 wails_voice_call.go）
-	packMu     sync.Mutex
-	pack       voicePackState
-	packCancel context.CancelFunc
-	jobMu      sync.Mutex
-	job        *voiceJob
+	mu      sync.Mutex
+	root    string // 模型根目录（用户自行下载放置，不随包分发）
+	runner  voiceRunner
+	bundle  bool // 随包分发开关，默认关且被许可门挡住
+	license voiceLicenseState
+
+	// BATCH9: 语音可选包状态机与调用超时/取消字段（测试可覆盖 specs/callTimeout）。
+	speakingSpecs   []voiceFileSpec
+	singingSpecs    []voiceFileSpec
+	callTimeout     time.Duration
+	packMu          sync.Mutex
+	packLoaded      bool
+	packManifests   map[string]voicePackManifest
+	packManifestErr map[string]string
+	packActive      map[string]*voicePackActive
+	packFailed      map[string]voicePackState
+	httpClient      *http.Client
+	packPhaseHook   func(pack, phase string)
+	// BATCH10: 磁盘空间预检与断点续传测试钩子（默认走真实系统剩余空间/真实 HTTP）。
+	freeSpace func(dir string) (int64, error)
+	// BATCH15: 腾讯云 TTS 配置/账本/GPU 检测状态（密钥 DPAPI 加密落盘，仅内存解密）。
+	// 本地 1.3.24：语音输入/通话状态 + 大肥鱼可选包真下载/任务
+	// （wails_voice_call.go / wails_voice_pack_local.go）。
+	call            *voiceCallState
+	localPackMu     sync.Mutex
+	localPack       voiceLocalPackState
+	localPackCancel context.CancelFunc
+	jobMu           sync.Mutex
+	job             *voiceJob
+	ttsMu           sync.Mutex
+	ttsEndpoint     string
+	ttsHTTPClient   *http.Client
+	ttsNow          func() time.Time
+	gpuOnce         sync.Once
+	gpuCache        voiceGPUInfo
 }
 
 func newVoiceService(root string, runner voiceRunner) *voiceService {
@@ -257,16 +331,39 @@ func (s *voiceService) Status() voiceStatus {
 	s.mu.Unlock()
 	lic := s.license
 	lic.BundleWithInstall = bundle
+	speakingPack := s.packState("speaking")
+	singingPack := s.packState("singing")
+	speaking := s.chainState(s.specsFor("speaking"), voiceOptionalFileFor("speaking"))
+	applyVoicePackChain(&speaking, speakingPack)
+	singing := s.chainState(s.specsFor("singing"), "")
+	applyVoicePackChain(&singing, singingPack)
 	st := voiceStatus{
 		Root:     s.root,
-		Speaking: s.chainState(voiceSpeakingFiles, voiceOptionalSpeakingFile),
-		Singing:  s.chainState(voiceSingingFiles, ""),
-		License:  lic,
+		Speaking: speaking,
+		Singing:  singing,
+		Packs: map[string]voicePackState{
+			"speaking": speakingPack,
+			"singing":  singingPack,
+		},
+		License: lic,
+		ASR:     s.asrState(),
 	}
 	if info, err := parseWAVHeader(filepath.Join(s.root, "reference", "dafeiyu_ref_merged.wav")); err == nil {
 		st.ReferenceWAV = info
 	}
 	return st
+}
+
+func applyVoicePackChain(chain *voiceChainState, pack voicePackState) {
+	chain.Pack = pack.Pack
+	chain.State = pack.State
+	chain.ErrorCode = pack.ErrorCode
+	chain.NextAction = pack.NextAction
+	chain.NextStep = pack.NextStep
+	if pack.State != "" && pack.State != "available" {
+		// Ready 仍以真实文件校验为准，但状态机非 available 时不得冒充就绪。
+		chain.Ready = false
+	}
 }
 
 var errVoiceNotReady = errors.New("voice model not ready")
@@ -282,15 +379,19 @@ func (s *voiceService) Speak(ctx context.Context, text, outPath string) error {
 	}
 	st := s.Status()
 	if !st.Speaking.Ready {
-		return fmt.Errorf("%w (speaking): missing %s（在语音设置里点下载说话可选包）", errVoiceNotReady, strings.Join(st.Speaking.Missing, "; "))
+		base := fmt.Errorf("%w (speaking): missing %s", errVoiceNotReady, strings.Join(st.Speaking.Missing, "; "))
+		return voiceErrorFromPack("speaking", st.Packs["speaking"], base)
 	}
-	if ok, note := s.runtimeReady(); !ok {
-		return fmt.Errorf("%w (runtime): %s", errVoiceNotReady, note)
-	}
-	if err := s.runner.Speak(ctx, s.root, text, outPath); err != nil {
+	err := s.runVoiceCall(ctx, "tts", func(callCtx context.Context) error {
+		return s.runner.Speak(callCtx, s.root, text, outPath)
+	})
+	if err != nil {
 		return err
 	}
-	return verifyOutputWAV(outPath)
+	if err := verifyOutputWAV(outPath); err != nil {
+		return &voiceStateError{Code: "tts_output_invalid", NextAction: "retry", NextStep: "语音推理未产出有效 WAV，请检查模型运行日志后重试", Err: err}
+	}
+	return nil
 }
 
 // Sing 把已有演唱音频做音色转换。没有输入演唱音频一律拒绝——
@@ -310,15 +411,53 @@ func (s *voiceService) Sing(ctx context.Context, inputWAV, outPath string, pitch
 	}
 	st := s.Status()
 	if !st.Singing.Ready {
-		return fmt.Errorf("%w (singing): missing %s（在语音设置里点下载唱歌可选包）", errVoiceNotReady, strings.Join(st.Singing.Missing, "; "))
+		base := fmt.Errorf("%w (singing): missing %s", errVoiceNotReady, strings.Join(st.Singing.Missing, "; "))
+		return voiceErrorFromPack("singing", st.Packs["singing"], base)
 	}
-	if ok, note := s.runtimeReady(); !ok {
-		return fmt.Errorf("%w (runtime): %s", errVoiceNotReady, note)
-	}
-	if err := s.runner.Sing(ctx, s.root, inputWAV, outPath, pitchShift); err != nil {
+	err := s.runVoiceCall(ctx, "sing", func(callCtx context.Context) error {
+		return s.runner.Sing(callCtx, s.root, inputWAV, outPath, pitchShift)
+	})
+	if err != nil {
 		return err
 	}
-	return verifyOutputWAV(outPath)
+	if err := verifyOutputWAV(outPath); err != nil {
+		return &voiceStateError{Code: "sing_output_invalid", NextAction: "retry", NextStep: "唱歌音色转换未产出有效 WAV，请检查模型运行日志后重试", Err: err}
+	}
+	return nil
+}
+
+// Transcribe 是可选 ASR 契约：必须有合法输入 WAV、已安装支持 ASR 的运行时，
+// 超时/取消真正传到 runner；输出必须是有效 UTF-8 非空文本，不伪造转写结果。
+func (s *voiceService) Transcribe(ctx context.Context, inputWAV, outPath string) error {
+	inputWAV = strings.TrimSpace(inputWAV)
+	outPath = strings.TrimSpace(outPath)
+	if inputWAV == "" {
+		return &voiceStateError{Code: "invalid_args", NextAction: "provide_input_wav", NextStep: "请提供待转写的 WAV 音频路径", Err: errors.New("input wav required")}
+	}
+	if _, err := parseWAVHeader(inputWAV); err != nil {
+		return &voiceStateError{Code: "asr_input_invalid", NextAction: "provide_input_wav", NextStep: "输入不是有效 WAV 文件，请重新选择音频", Err: fmt.Errorf("input audio invalid: %w", err)}
+	}
+	if outPath == "" {
+		return &voiceStateError{Code: "invalid_args", NextAction: "provide_out_path", NextStep: "请提供转写文本输出路径", Err: errors.New("output path required")}
+	}
+	tr, ok := s.runner.(voiceTranscriber)
+	if !ok {
+		return &voiceStateError{Code: "asr_not_supported", NextAction: "install_asr_runtime", NextStep: "当前语音运行时不支持 ASR，请安装包含 transcribe.py 的语音运行时", Err: errors.New("voice runtime does not support ASR (transcribe.py not available)")}
+	}
+	if err := s.runVoiceCall(ctx, "asr", func(callCtx context.Context) error {
+		return tr.Transcribe(callCtx, s.root, inputWAV, outPath)
+	}); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		return &voiceStateError{Code: "asr_output_invalid", NextAction: "retry", NextStep: "ASR 未产出转写文本，请检查运行时日志后重试", Err: fmt.Errorf("asr output missing: %w", err)}
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || !utf8.Valid(trimmed) {
+		return &voiceStateError{Code: "asr_output_invalid", NextAction: "retry", NextStep: "ASR 输出为空或不是有效 UTF-8 文本，请检查运行时后重试", Err: errors.New("asr output empty or invalid UTF-8")}
+	}
+	return nil
 }
 
 func verifyOutputWAV(path string) error {
@@ -375,8 +514,7 @@ func (r *pythonVoiceRunner) run(ctx context.Context, root, script string, args .
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, py, append([]string{scriptPath}, args...)...)
-	hideConsole(cmd)
+	cmd := r.newCommand(ctx, py, scriptPath, args...)
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -389,6 +527,12 @@ func (r *pythonVoiceRunner) run(ctx context.Context, root, script string, args .
 	return nil
 }
 
+func (r *pythonVoiceRunner) newCommand(ctx context.Context, py, scriptPath string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, py, append([]string{scriptPath}, args...)...)
+	hideConsole(cmd) // 语音推理为后台子进程，Windows 下不弹黑框
+	return cmd
+}
+
 func (r *pythonVoiceRunner) Speak(ctx context.Context, root, text, outPath string) error {
 	return r.run(ctx, root, "speak.py", "--root", root, "--text", text, "--out", outPath)
 }
@@ -398,23 +542,47 @@ func (r *pythonVoiceRunner) Sing(ctx context.Context, root, inputWAV, outPath st
 		"--out", outPath, "--pitch", fmt.Sprint(pitchShift))
 }
 
+// Transcribe 走模型目录内可选的 transcribe.py；脚本不存在时 run 会如实报错，
+// 不存在“假装识别成功”的路径。
+func (r *pythonVoiceRunner) Transcribe(ctx context.Context, root, inputWAV, outTextPath string) error {
+	if _, err := os.Stat(filepath.Join(root, "transcribe.py")); err != nil {
+		return &voiceStateError{
+			Code: "asr_runtime_missing", NextAction: "install_asr_runtime",
+			NextStep: "未找到语音运行时脚本 transcribe.py，请安装包含 ASR 能力的语音运行时/模型包后重试",
+			Err:      errors.New("ASR runtime not installed: missing transcribe.py"),
+		}
+	}
+	return r.run(ctx, root, "transcribe.py", "--root", root, "--input", inputWAV, "--out", outTextPath)
+}
+
 // ---- HTTP 接口 ----
 
 type voiceRequest struct {
-	// status|speak|sing|set-bundle（大肥鱼离线链路）
-	// call-status|tts|preview|set|stt-start|stt-stop|stt-poll|transcribe|
-	// open-mic-settings|model-download|model-cancel|model-delete（语音输入/通话）
-	Action     string   `json:"action"`
-	Text       string   `json:"text,omitempty"`
-	InputWAV   string   `json:"input_wav,omitempty"`
-	OutPath    string   `json:"out_path,omitempty"`
-	PitchShift int      `json:"pitch_shift,omitempty"`
-	Enabled    *bool    `json:"enabled,omitempty"`
-	Mode       string   `json:"mode,omitempty"`
-	Pack       string   `json:"pack,omitempty"`
-	InputB64   string   `json:"input_base64,omitempty"`
-	Rate       *float64 `json:"rate,omitempty"`
-	VoiceID    *string  `json:"voice_id,omitempty"`
+	Action         string `json:"action"` // status|speak|sing|transcribe|set-bundle|pack_status|pack_download|pack_verify|pack_cancel|tts_status|tts_config|tts_synthesize|tts_stream
+	Text           string `json:"text,omitempty"`
+	InputWAV       string `json:"input_wav,omitempty"`
+	OutPath        string `json:"out_path,omitempty"`
+	PitchShift     int    `json:"pitch_shift,omitempty"`
+	Enabled        *bool  `json:"enabled,omitempty"`
+	Pack           string `json:"pack,omitempty"`
+	ManifestURL    string `json:"manifest_url,omitempty"`
+	ManifestPath   string `json:"manifest_path,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	// BATCH15: 腾讯云 TTS 配置与统一流式接口。
+	Provider         string `json:"provider,omitempty"` // tencent（默认）| dafeiyu
+	SecretID         string `json:"secret_id,omitempty"`
+	SecretKey        string `json:"secret_key,omitempty"`
+	Region           string `json:"region,omitempty"`
+	VoiceType        int    `json:"voice_type,omitempty"`
+	Codec            string `json:"codec,omitempty"`
+	SampleRate       int    `json:"sample_rate,omitempty"`
+	MonthlyCharLimit int    `json:"monthly_char_limit,omitempty"`
+	Clear            bool   `json:"clear,omitempty"`
+	// 本地 1.3.24 语音输入/通话与大肥鱼任务字段。
+	Mode     string   `json:"mode,omitempty"`
+	InputB64 string   `json:"input_base64,omitempty"`
+	Rate     *float64 `json:"rate,omitempty"`
+	VoiceID  *string  `json:"voice_id,omitempty"`
 }
 
 func (s *voiceService) middleware(next http.Handler) http.Handler {
@@ -451,13 +619,29 @@ func (s *voiceService) middleware(next http.Handler) http.Handler {
 			emit(map[string]any{"ok": true, "status": s.Status()})
 		case "speak":
 			if err := s.Speak(r.Context(), q.Text, q.OutPath); err != nil {
-				emit(map[string]any{"ok": false, "error": err.Error(), "status": s.Status()})
+				emit(voiceErrorEnvelope(err, s.Status()))
 				return
 			}
 			emit(map[string]any{"ok": true, "out_path": q.OutPath})
 		case "sing":
 			if err := s.Sing(r.Context(), q.InputWAV, q.OutPath, q.PitchShift); err != nil {
-				emit(map[string]any{"ok": false, "error": err.Error(), "status": s.Status()})
+				emit(voiceErrorEnvelope(err, s.Status()))
+				return
+			}
+			emit(map[string]any{"ok": true, "out_path": q.OutPath})
+		case "transcribe":
+			if q.OutPath == "" {
+				// 本地通话转写：不带 out_path 时走系统语音识别回文本。
+				out, err := s.callTranscribe(r.Context(), q.InputWAV)
+				if err != nil {
+					emit(map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				emit(out)
+				return
+			}
+			if err := s.Transcribe(r.Context(), q.InputWAV, q.OutPath); err != nil {
+				emit(voiceErrorEnvelope(err, s.Status()))
 				return
 			}
 			emit(map[string]any{"ok": true, "out_path": q.OutPath})
@@ -467,10 +651,148 @@ func (s *voiceService) middleware(next http.Handler) http.Handler {
 				return
 			}
 			if err := s.SetBundleWithInstaller(*q.Enabled); err != nil {
-				emit(map[string]any{"ok": false, "error": err.Error(), "status": s.Status()})
+				emit(voiceErrorEnvelope(err, s.Status()))
 				return
 			}
 			emit(map[string]any{"ok": true, "status": s.Status()})
+		case "pack_status":
+			if q.Pack == "" {
+				emit(map[string]any{"ok": true, "packs": s.Status().Packs})
+				return
+			}
+			ps, err := s.PackStatus(q.Pack)
+			if err != nil {
+				emit(voiceErrorEnvelope(err, s.Status()))
+				return
+			}
+			emit(map[string]any{"ok": true, "pack": ps})
+		case "pack_download":
+			ps, err := s.StartPackDownload(q.Pack, q.ManifestURL, q.ManifestPath, time.Duration(q.TimeoutSeconds)*time.Second)
+			if err != nil {
+				emit(voiceErrorEnvelope(err, s.Status()))
+				return
+			}
+			emit(map[string]any{"ok": true, "pack": ps})
+		case "pack_verify":
+			ps, err := s.VerifyPack(q.Pack)
+			if err != nil {
+				emit(voiceErrorEnvelope(err, s.Status()))
+				return
+			}
+			emit(map[string]any{"ok": true, "pack": ps})
+		case "pack_cancel":
+			ps, err := s.CancelPackDownload(q.Pack)
+			if err != nil {
+				emit(voiceErrorEnvelope(err, s.Status()))
+				return
+			}
+			emit(map[string]any{"ok": true, "pack": ps})
+		case "tts_status":
+			emit(map[string]any{"ok": true, "tts": s.TTSStatus()})
+		case "tts_config":
+			isGet := !q.Clear && q.SecretID == "" && q.SecretKey == "" && q.Region == "" && q.VoiceType == 0 && q.Codec == "" && q.SampleRate == 0 && q.MonthlyCharLimit == 0
+			if isGet {
+				emit(map[string]any{"ok": true, "tts": s.TTSStatus()})
+				return
+			}
+			st, err := s.ConfigureTencentTTS(q.SecretID, q.SecretKey, q.Region, q.VoiceType, q.SampleRate, q.MonthlyCharLimit, q.Codec, q.Clear)
+			if err != nil {
+				emit(ttsErrorEnvelope(err))
+				return
+			}
+			msg := "腾讯云 TTS 配置已保存（密钥 DPAPI 加密，不回显）"
+			if q.Clear {
+				msg = "已清除腾讯云 TTS 配置"
+			}
+			emit(map[string]any{"ok": true, "tts": st, "message": msg})
+		case "tts_synthesize":
+			chunks := []ttsChunk{}
+			summary, err := s.StreamSpeech(r.Context(), q.Provider, q.Text, func(c ttsChunk) error {
+				chunks = append(chunks, c)
+				return nil
+			})
+			if err != nil {
+				m := ttsErrorEnvelope(err)
+				m["partial_chunks"] = len(chunks)
+				m["provider"] = summary.Provider
+				emit(m)
+				return
+			}
+			out := map[string]any{
+				"ok": true, "provider": summary.Provider, "chunks": chunks,
+				"chunk_count": summary.Chunks, "chars": summary.Chars, "codec": summary.Codec,
+				"audio_base64": summary.AudioBase64, "elapsed_ms": summary.ElapsedMS,
+				"usage": summary.Usage, "note": summary.Note,
+			}
+			if summary.AudioMS > 0 {
+				out["audio_ms"] = summary.AudioMS
+			}
+			if summary.RealtimeFactor > 0 {
+				out["realtime_factor"] = summary.RealtimeFactor
+			}
+			if summary.Realtime != nil {
+				out["realtime"] = *summary.Realtime
+			}
+			if summary.GPU != nil {
+				out["gpu"] = summary.GPU
+			}
+			emit(out)
+		case "tts_stream":
+			// 通话与朗读共用的分句流式接口：NDJSON 每行一个事件（chunk/done/error），边合成边 flush。
+			w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+			enc := json.NewEncoder(w)
+			writeLine := func(v map[string]any) error {
+				if err := enc.Encode(v); err != nil {
+					return err
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
+				return nil
+			}
+			summary, err := s.StreamSpeech(r.Context(), q.Provider, q.Text, func(c ttsChunk) error {
+				ev := map[string]any{
+					"type": "chunk", "index": c.Index, "text": c.Text, "audio_base64": c.AudioBase64,
+					"codec": c.Codec, "bytes": c.Bytes, "elapsed_ms": c.ElapsedMS, "request_id": c.RequestID,
+				}
+				if c.AudioMS > 0 {
+					ev["audio_ms"] = c.AudioMS
+				}
+				if c.RealtimeFactor > 0 {
+					ev["realtime_factor"] = c.RealtimeFactor
+				}
+				if c.Realtime != nil {
+					ev["realtime"] = *c.Realtime
+				}
+				return writeLine(ev)
+			})
+			if err != nil {
+				m := ttsErrorEnvelope(err)
+				m["type"] = "error"
+				m["partial_chunks"] = summary.Chunks
+				m["provider"] = summary.Provider
+				_ = writeLine(m)
+				return
+			}
+			done := map[string]any{
+				"type": "done", "provider": summary.Provider, "chunks": summary.Chunks, "chars": summary.Chars,
+				"codec": summary.Codec, "elapsed_ms": summary.ElapsedMS, "usage": summary.Usage, "note": summary.Note,
+			}
+			if summary.AudioMS > 0 {
+				done["audio_ms"] = summary.AudioMS
+			}
+			if summary.RealtimeFactor > 0 {
+				done["realtime_factor"] = summary.RealtimeFactor
+			}
+			if summary.Realtime != nil {
+				done["realtime"] = *summary.Realtime
+			}
+			if summary.GPU != nil {
+				done["gpu"] = summary.GPU
+			}
+			_ = writeLine(done)
 		case "call-status":
 			emit(map[string]any{"ok": true, "call": s.callStatus(r.Context())})
 		case "tts":
@@ -508,13 +830,6 @@ func (s *voiceService) middleware(next http.Handler) http.Handler {
 				events = []voiceSTTEvent{}
 			}
 			emit(map[string]any{"ok": true, "events": events, "listening": listening})
-		case "transcribe":
-			out, err := s.callTranscribe(r.Context(), q.InputWAV)
-			if err != nil {
-				emit(map[string]any{"ok": false, "error": err.Error()})
-				return
-			}
-			emit(out)
 		case "open-mic-settings":
 			if err := s.call.driver.openMicSettings(r.Context()); err != nil {
 				emit(map[string]any{"ok": false, "error": err.Error()})

@@ -2,14 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"net/url"
-	"sort"
-	"strings"
-	"unicode"
 )
 
 var (
@@ -18,56 +11,19 @@ var (
 	errModelList     = errors.New("model list unavailable")
 )
 
+// listModels 兼容旧调用：内部走结构化 fetchModelListDetailed，映射回旧哨兵错误。
+// 新入口（预设/自定义模型拉取）应直接调用 fetchModelListDetailed 以获得结构化错误码/上游脱敏信息/下一步。
 func (m *compatibleModel) listModels(ctx context.Context) ([]string, error) {
-	u, e := url.Parse(m.endpoint)
-	if e != nil || u.RawPath != "" || !strings.HasSuffix(u.Path, "/chat/completions") {
-		return nil, errModelListPath
+	ids, fe := fetchModelListDetailed(ctx, m.client, m.endpoint, m.key, m.effortProfile)
+	if fe == nil {
+		return ids, nil
 	}
-	u.Path = strings.TrimSuffix(u.Path, "/chat/completions") + "/models"
-	req, e := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
-	if e != nil {
-		return nil, errModelList
-	}
-	req.Header.Set("Authorization", "Bearer "+m.key)
-	req.Header.Set("Accept", "application/json")
-	res, e := m.client.Do(req)
-	if e != nil {
-		return nil, errModelList
-	}
-	defer res.Body.Close()
-	switch res.StatusCode {
-	case 401, 403:
+	switch fe.Code {
+	case "invalid_api_key":
 		return nil, errModelListAuth
-	case 404, 405:
+	case "models_not_supported", "invalid_base_url":
 		return nil, errModelListPath
-	case 200:
 	default:
 		return nil, errModelList
 	}
-	const maxBytes = 1 << 20
-	b, e := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
-	if e != nil || len(b) > maxBytes {
-		return nil, errModelList
-	}
-	var reply struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(b, &reply) != nil || reply.Data == nil {
-		return nil, errModelList
-	}
-	ids := []string{}
-	seen := map[string]bool{}
-	for _, row := range reply.Data {
-		id := row.ID
-		if id == "" || len(id) > 200 || strings.TrimSpace(id) != id ||
-			strings.IndexFunc(id, unicode.IsControl) >= 0 || seen[id] {
-			continue
-		}
-		seen[id] = true
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids, nil
 }

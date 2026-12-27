@@ -42,7 +42,7 @@
       '<div class="bp-toolbar">' +
         '<button class="bp-tbtn" id="bpBack" aria-label="后退" title="后退"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></svg></button>' +
         '<button class="bp-tbtn" id="bpFwd" aria-label="前进" title="前进"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></button>' +
-        '<form class="bp-addr" id="bpAddrForm"><input id="bpAddr" type="text" placeholder="搜索或输入网址，回车在当前 Space 打开" autocomplete="off" spellcheck="false" aria-label="搜索或输入网址"></form>' +
+        '<form class="bp-addr" id="bpAddrForm"><input id="bpAddr" type="text" placeholder="用 Bing 搜索，或输入网址" autocomplete="off" spellcheck="false" aria-label="用 Bing 搜索，或输入网址"></form>' +
         '<button class="bp-tbtn" id="bpReload" aria-label="刷新" title="刷新"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3.5V8h-4.5"/></svg></button>' +
       '</div>' +
       '<div class="bp-spacebar" id="bpSpaces" role="tablist" aria-label="浏览器 Space"></div>' +
@@ -50,11 +50,14 @@
       '<div class="bp-agent-bar" id="bpAgentBar"><span id="bpAgentText"></span>' +
         '<button id="bpTakeover">接管</button><button id="bpResume" hidden>交还智能体</button><button id="bpStopSpace">停止 Space</button></div>' +
       '<div class="bp-body">' +
+        '<p class="bp-hint">在上方输入关键词用 Bing 搜索，或输入网址回车打开。网页在独立窗口真打开。</p>' +
+        '<details class="bp-agent-details"><summary>智能体操作详情</summary>' +
         '<div class="bp-snap-head"><span>页面 Snapshot（DOM 结构，点 @N 行点击元素）</span><button id="bpSnapBtn">刷新 Snapshot</button></div>' +
         '<div class="bp-fill-row"><input id="bpFillRef" type="text" inputmode="numeric" placeholder="@N" aria-label="元素引用编号">' +
         '<input id="bpFillText" type="text" placeholder="要填入的文字" aria-label="要填入的文字">' +
         '<button id="bpFillBtn">填入</button><button id="bpFillSubmitBtn">填入并回车</button></div>' +
-        '<pre class="bp-snap" id="bpSnap">还没有 Space。点上方「＋ 新建 Space」，网页会在独立窗口真打开；登录一次，所有共享 Space 都带登录态。智能体经本地 MCP（dispatch 档）用同一套 Snapshot 操作。</pre>' +
+        '<pre class="bp-snap" id="bpSnap">还没有打开网页。在上方输入关键词或网址回车即可。</pre>' +
+        '</details>' +
       '</div>' +
     '</div>';
   const app = document.querySelector('.app');
@@ -132,7 +135,7 @@
   async function createSpace(isolated) {
     const url = $('#bpAddr').value.trim();
     const data = await call('create_space', { url, isolated, name: isolated ? '隔离 Space' : '我的 Space' });
-    if (data) { toast(isolated ? '隔离 Space 已打开（已播种登录 cookie）' : 'Space 已打开，网页在独立窗口'); snapshot(); }
+    if (data) { toast(isolated ? '隔离窗口已打开' : '浏览器已打开，网页在独立窗口'); snapshot(); }
   }
 
   async function snapshot() {

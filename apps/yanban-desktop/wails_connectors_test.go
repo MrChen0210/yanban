@@ -60,10 +60,6 @@ func TestConnectorCatalogShape(t *testing.T) {
 		default:
 			t.Fatalf("%s auth_type=%q", want, c.AuthType)
 		}
-		// 没真接通就必须明标即将推出并说明原因，不许含糊成可用。
-		if c.Availability != "coming_soon" || !strings.Contains(c.AvailabilityNote, "即将推出") {
-			t.Fatalf("%s availability=%q note=%q", want, c.Availability, c.AvailabilityNote)
-		}
 		for _, f := range c.Fields {
 			if f.Key == "" || f.Label == "" || f.Type == "" {
 				t.Fatalf("%s bad field %+v", want, f)
@@ -79,52 +75,51 @@ func TestConnectorCatalogShape(t *testing.T) {
 	}
 }
 
-// 即将推出期间：非密钥配置可先存并重启保持；密钥明文拒收（不落盘、
-// 不回显）；启用被拒；旧存档里的「已启用」不许复活成假状态。
-func TestConnectorComingSoonConfigurePersistenceAndSecretRefusal(t *testing.T) {
+func TestConnectorToggleConfigurePersistenceAndSecretMasking(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "connectors-state.json")
 	s := &connectorStore{path: path, getenv: func(string) string { return "" }}
-	secret := "sk-example-secret-wxyz"
+	secret := "sk-live-abcdef1234wxyz"
 
-	// 带密钥的配置整体拒收，且不落盘、不回显明文。
-	w := connectorCall(t, s, `{"action":"configure","id":"tencent-cloudbase","values":{"env_id":"horizontal-louse","secret_key":"`+secret+`"}}`)
-	if w.Code != 409 || !strings.Contains(w.Body.String(), "coming_soon_secret") ||
-		strings.Contains(w.Body.String(), secret) {
-		t.Fatalf("secret configure: %d %s", w.Code, w.Body)
-	}
-	if raw, err := os.ReadFile(path); err == nil && strings.Contains(string(raw), secret) {
-		t.Fatalf("secret leaked on disk: %s", raw)
-	}
-	// 非密钥配置真保存 + 重启保持；必填密钥未收集前 configured=false。
-	w = connectorCall(t, s, `{"action":"configure","id":"tencent-cloudbase","values":{"env_id":"horizontal-louse","region":"ap-shanghai","secret_id":"AKIDexample"}}`)
+	w := connectorCall(t, s, `{"action":"configure","id":"tencent-cloudbase","values":{"env_id":"horizontal-louse","region":"ap-shanghai","secret_id":"AKIDexample","secret_key":"`+secret+`"}}`)
 	if w.Code != 200 {
 		t.Fatalf("configure: %d %s", w.Code, w.Body)
 	}
+	if strings.Contains(w.Body.String(), secret) {
+		t.Fatalf("secret leaked in configure response: %s", w.Body)
+	}
+	var resp struct {
+		Connector connectorView `json:"connector"`
+	}
+	if json.Unmarshal(w.Body.Bytes(), &resp) != nil || !resp.Connector.Configured ||
+		resp.Connector.Values["env_id"] != "horizontal-louse" ||
+		!resp.Connector.Secrets["secret_key"].Set ||
+		resp.Connector.Secrets["secret_key"].Mask != "••••wxyz" {
+		t.Fatalf("bad configure resp %s", w.Body)
+	}
+	// 落盘文件里也不能有明文
+	raw, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(raw), secret) {
+		t.Fatalf("secret leaked on disk: %v %s", err, raw)
+	}
+	// toggle 启用 + 重启保持
+	if w := connectorCall(t, s, `{"action":"toggle","id":"tencent-cloudbase","enabled":true}`); w.Code != 200 {
+		t.Fatalf("toggle: %d %s", w.Code, w.Body)
+	}
 	s2 := &connectorStore{path: path, getenv: s.getenv}
 	c := connectorFind(t, connectorList(t, s2), "tencent-cloudbase")
-	if c.Enabled || c.Configured || c.Values["env_id"] != "horizontal-louse" ||
-		c.Values["region"] != "ap-shanghai" || c.Secrets["secret_key"].Set {
+	if !c.Enabled || !c.Configured || c.Values["region"] != "ap-shanghai" || !c.Secrets["secret_key"].Set {
 		t.Fatalf("after restart %+v", c)
 	}
-	// 即将推出不许启用（哪怕非密钥项已填齐），停用仍幂等允许。
-	if w := connectorCall(t, s2, `{"action":"toggle","id":"tencent-cloudbase","enabled":true}`); w.Code != 409 ||
-		!strings.Contains(w.Body.String(), "coming_soon") {
-		t.Fatalf("coming-soon toggle: %d %s", w.Code, w.Body)
+	// toggle 缺省翻转
+	connectorCall(t, s2, `{"action":"toggle","id":"tencent-cloudbase"}`)
+	if connectorFind(t, connectorList(t, s2), "tencent-cloudbase").Enabled {
+		t.Fatal("toggle flip failed")
 	}
-	if w := connectorCall(t, s2, `{"action":"toggle","id":"tencent-cloudbase","enabled":false}`); w.Code != 200 {
-		t.Fatalf("disable coming-soon: %d %s", w.Code, w.Body)
-	}
-	// 旧版本存档里的 enabled=true 不回显为已启用。
-	legacy := `{"github":{"enabled":true,"values":{"client_id":"Iv1.x"},"secrets":{}}}`
-	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if connectorFind(t, connectorList(t, s2), "github").Enabled {
-		t.Fatal("legacy enabled state resurfaced for coming-soon connector")
-	}
-	// 掩码函数本身：只留尾 4 位，短密钥全掩（真接通后仍用）。
-	if secretMask(secret) != "••••wxyz" || secretMask("abc") != "••••" {
-		t.Fatalf("secretMask broken: %q %q", secretMask(secret), secretMask("abc"))
+	// 清除密钥后 configured 变 false
+	connectorCall(t, s2, `{"action":"configure","id":"tencent-cloudbase","values":{"secret_key":""}}`)
+	c = connectorFind(t, connectorList(t, s2), "tencent-cloudbase")
+	if c.Configured || c.Secrets["secret_key"].Set {
+		t.Fatalf("secret clear failed %+v", c)
 	}
 }
 
@@ -209,7 +204,7 @@ func TestConnectorAuthorizeHonestErrorsAndURL(t *testing.T) {
 func TestConnectorToggleUnconfiguredRejected(t *testing.T) {
 	s := &connectorStore{path: filepath.Join(t.TempDir(), "c.json"), getenv: func(string) string { return "" }}
 	w := connectorCall(t, s, `{"action":"toggle","id":"github","enabled":true}`)
-	if w.Code != 409 || !strings.Contains(w.Body.String(), "coming_soon") {
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "not_configured") {
 		t.Fatalf("unconfigured toggle: %d %s", w.Code, w.Body)
 	}
 	if connectorFind(t, connectorList(t, s), "github").Enabled {
@@ -218,5 +213,40 @@ func TestConnectorToggleUnconfiguredRejected(t *testing.T) {
 	// 停用未配置连接器仍允许（幂等清理）。
 	if w := connectorCall(t, s, `{"action":"toggle","id":"github","enabled":false}`); w.Code != 200 {
 		t.Fatalf("disable unconfigured: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestConnectorDeletePersistsAndReportsPendingAuthorization(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "connectors-state.json")
+	s := &connectorStore{path: path, getenv: func(string) string { return "" }}
+	if w := connectorCall(t, s, `{"action":"configure","id":"tencent-cloudbase","values":{"env_id":"e","region":"ap-shanghai","secret_id":"id","secret_key":"secret-1234"}}`); w.Code != 200 {
+		t.Fatalf("configure: %d %s", w.Code, w.Body)
+	}
+	if w := connectorCall(t, s, `{"action":"toggle","id":"tencent-cloudbase","enabled":true}`); w.Code != 200 {
+		t.Fatalf("toggle: %d %s", w.Code, w.Body)
+	}
+	c := connectorFind(t, connectorList(t, s), "tencent-cloudbase")
+	if !c.Authorized || c.AuthorizationStatus != "authorized" || c.NextStep == "" {
+		t.Fatalf("saved real credentials should authorize token connector: %+v", c)
+	}
+	// 密钥真落盘在独立 DPAPI 文件，状态文件与凭据文件都不含明文
+	if raw, e := os.ReadFile(filepath.Join(filepath.Dir(path), "connector-credentials.dpapi")); e != nil || len(raw) == 0 || strings.Contains(string(raw), "secret-1234") {
+		t.Fatalf("credentials dpapi missing or leaked: %v", e)
+	}
+	if w := connectorCall(t, s, `{"action":"delete","id":"tencent-cloudbase"}`); w.Code != 200 {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	// 删除后凭据也清除
+	if _, e := os.Stat(filepath.Join(filepath.Dir(path), "connector-credentials.dpapi")); !os.IsNotExist(e) {
+		// file may exist with empty map; verify decrypted content has no entry
+		if creds, e := s.readCredentials(); e != nil || len(creds["tencent-cloudbase"]) != 0 {
+			t.Fatalf("deleted connector credentials remain: %v %v", creds, e)
+		}
+	}
+	// 新实例重读 → 状态被真实删除
+	s2 := &connectorStore{path: path, getenv: s.getenv}
+	c = connectorFind(t, connectorList(t, s2), "tencent-cloudbase")
+	if c.Configured || c.Enabled || c.Secrets["secret_key"].Set {
+		t.Fatalf("delete did not persist: %+v", c)
 	}
 }

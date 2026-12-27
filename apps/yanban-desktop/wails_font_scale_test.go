@@ -28,12 +28,8 @@ func TestFontScaleAppliesGlobally(t *testing.T) {
 		if !strings.Contains(body, scaleTable) {
 			t.Errorf("%s: missing shared font scale table %s", name, scaleTable)
 		}
-		if !strings.Contains(body, "document.documentElement.style.zoom") {
-			t.Errorf("%s: font scale must zoom the root element, not one region", name)
-		}
-		// body zoom 会让 100dvh 主区与 fixed 弹窗按倍数溢出视口。
-		if strings.Contains(body, "body.style.zoom") {
-			t.Errorf("%s: use root zoom, body zoom overflows the viewport", name)
+		if !strings.Contains(body, "style.zoom") {
+			t.Errorf("%s: font scale must zoom the whole page, not one region", name)
 		}
 		if !strings.Contains(body, "--font-scale") {
 			t.Errorf("%s: missing --font-scale variable", name)

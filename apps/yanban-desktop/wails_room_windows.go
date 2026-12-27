@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -21,11 +20,21 @@ import (
 // next to the chat data; request_id dedupes retries so a repeated
 // new_window/send_instruction never dispatches twice.
 type assistantWindows struct {
-	chat *chatStore
-	path string
-	mu   sync.Mutex
+	chat      *chatStore
+	ecosystem *ecosystemService
+	path      string
+	mu        sync.Mutex
 	// run executes one send; replaced in tests to avoid goroutine timing.
 	run func(ctx context.Context, q chatRequest)
+	// 专家团运行中的取消函数表（run_id -> context.CancelFunc）
+	teamMu      sync.Mutex
+	teamCancels map[string]context.CancelFunc
+	// BATCH13: 助理窗口在跑任务登记（convID -> 运行信息），供房间「全部停止」真实取消并逐个回报。
+	activeMu   sync.Mutex
+	activeRuns map[string]assistantActiveRun
+	// BATCH6: team-runs.json 损坏隔离恢复标记
+	teamRunsRecovered     bool
+	teamRunsRecoveredFile string
 }
 
 type windowLedger struct {
@@ -59,25 +68,7 @@ func (a *assistantWindows) save(l windowLedger) error {
 	if e != nil {
 		return e
 	}
-	dir := filepath.Dir(a.path)
-	if e = os.MkdirAll(dir, 0700); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(dir, ".windows-*")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	if _, e = f.Write(b); e == nil {
-		e = f.Sync()
-	}
-	if closeErr := f.Close(); e == nil {
-		e = closeErr
-	}
-	if e != nil {
-		return e
-	}
-	return os.Rename(f.Name(), a.path)
+	return durableAtomicWrite(a.path, b, 0600)
 }
 
 // taskIDFor assigns (and persists) the stable integer id for a conversation.
@@ -128,31 +119,35 @@ type windowArgs struct {
 	TimeoutMS      int      `json:"timeout_ms"`
 }
 
-// pickModel resolves the requested channel/model honestly: expert, skill,
-// connector and library selection are not migrated yet, so asking for them
-// is an error instead of silently ignoring the selection.
+// pickModel resolves the requested channel/model honestly. Expert, skill,
+// connector and library selection is prepared separately (prepareDispatch).
 func (a *assistantWindows) pickModel(in windowArgs) (string, error) {
-	if in.ExpertID != "" || len(in.SkillIDs) > 0 || len(in.ConnectorIDs) > 0 || len(in.LibraryItemIDs) > 0 {
-		return "", errors.New("expert/skill/connector/library selection is not available yet in this desktop build")
-	}
 	want := strings.TrimSpace(in.Model)
 	if want == "" {
 		want = strings.TrimSpace(in.ChannelID)
 	}
 	switch want {
 	case "":
-		if a.chat.selectModel("compatible") != nil {
+		if a.chat.selectModel(context.Background(), "compatible") != nil {
 			return "compatible", nil
 		}
-		return "fixture", nil
-	case "fixture", "compatible":
-		if a.chat.selectModel(want) == nil {
+		if a.chat.hub != nil {
+			if ids := a.chat.hub.modelIDs(context.Background()); len(ids) > 0 {
+				return ids[0], nil
+			}
+		}
+		return "", errors.New("model not configured")
+	case "compatible":
+		if a.chat.selectModel(context.Background(), want) == nil {
 			return "", errors.New("requested model channel is not configured")
 		}
 		return want, nil
 	default:
+		if a.chat.selectModel(context.Background(), want) != nil {
+			return want, nil
+		}
 		if a.chat.provider != nil {
-			if cfg, e := a.chat.provider.read(); e == nil && cfg.Model == want && a.chat.selectModel("compatible") != nil {
+			if cfg, e := a.chat.provider.read(); e == nil && cfg.Model == want && a.chat.selectModel(context.Background(), "compatible") != nil {
 				return "compatible", nil
 			}
 		}
@@ -160,16 +155,90 @@ func (a *assistantWindows) pickModel(in windowArgs) (string, error) {
 	}
 }
 
-func (a *assistantWindows) dispatch(convID, prompt, modelID string) {
-	q := chatRequest{Action: "send", ID: convID, Model: modelID, Text: prompt}
+// prepareDispatch resolves the persisted or explicitly supplied ecosystem
+// selection and builds the real expert/skill/library context for the model.
+// Connectors that require external authorization produce pending entries; the
+// caller must return pending_authorization instead of dispatching.
+func (a *assistantWindows) prepareDispatch(in windowArgs, prompt, actor string) (ecosystemSelection, string, map[string]any, []pendingAuthorization, error) {
+	if a.ecosystem == nil {
+		if selectionExplicit(in) {
+			return ecosystemSelection{}, "", nil, nil, errors.New("ecosystem selection is unavailable in this desktop build")
+		}
+		return ecosystemSelection{ExpertID: "general"}, "", map[string]any{"expert": nil, "skills": []string{}, "connectors": []string{}, "library": []string{}}, nil, nil
+	}
+	sel, e := a.ecosystem.resolveExecutionSelection(in)
+	if e != nil {
+		return ecosystemSelection{}, "", nil, nil, e
+	}
+	prep, e := a.ecosystem.prepareExecutionScoped(sel, prompt, actor)
+	if e != nil {
+		return ecosystemSelection{}, "", nil, nil, e
+	}
+	return prep.Selection, prep.SystemContext, prep.Applied, prep.Pending, nil
+}
+
+func pendingAuthorizationResponse(modelID string, sel ecosystemSelection, pending []pendingAuthorization, applied map[string]any) map[string]any {
+	steps := make([]string, 0, len(pending))
+	for _, p := range pending {
+		step := p.Connector + ": " + p.NextStep
+		if p.AuthorizeURL != "" {
+			step += "（授权链接: " + p.AuthorizeURL + "）"
+		}
+		steps = append(steps, step)
+	}
+	return map[string]any{
+		"status": "pending_authorization", "dispatched": false, "model": modelID,
+		"selection": sel, "pending": pending, "next_steps": steps, "context_applied": applied,
+	}
+}
+
+type assistantActiveRun struct {
+	convID  string
+	actor   string
+	taskID  int
+	cancel  context.CancelFunc
+	started time.Time
+}
+
+func (a *assistantWindows) registerActiveRun(convID, actor string, taskID int, cancel context.CancelFunc) {
+	a.activeMu.Lock()
+	defer a.activeMu.Unlock()
+	if a.activeRuns == nil {
+		a.activeRuns = map[string]assistantActiveRun{}
+	}
+	a.activeRuns[convID] = assistantActiveRun{convID: convID, actor: actor, taskID: taskID, cancel: cancel, started: time.Now()}
+}
+
+func (a *assistantWindows) unregisterActiveRun(convID string) {
+	a.activeMu.Lock()
+	defer a.activeMu.Unlock()
+	delete(a.activeRuns, convID)
+}
+
+func (a *assistantWindows) dispatch(convID, prompt, modelID, systemContext string) {
+	a.dispatchFor("", convID, prompt, modelID, systemContext)
+}
+
+func (a *assistantWindows) dispatchFor(actor, convID, prompt, modelID, systemContext string) {
+	q := chatRequest{Action: "send", ID: convID, Model: modelID, Text: prompt, SystemContext: systemContext}
+	ctx, cancel := context.WithCancel(context.Background())
+	taskID := 0
+	if id, e := a.taskIDFor(convID); e == nil {
+		taskID = id
+	}
+	a.registerActiveRun(convID, actor, taskID, cancel)
 	if a.run != nil {
-		a.run(context.Background(), q)
+		defer cancel()
+		defer a.unregisterActiveRun(convID)
+		a.run(ctx, q)
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		_, _ = a.chat.performSend(ctx, q)
+		defer a.unregisterActiveRun(convID)
+		runCtx, runCancel := context.WithTimeout(ctx, 10*time.Minute)
+		defer runCancel()
+		_, _ = a.chat.performSend(runCtx, q)
 	}()
 }
 
@@ -223,6 +292,12 @@ func (a *assistantWindows) windowView(c conversation, busy map[string]bool) (map
 }
 
 func (a *assistantWindows) invoke(tool string, raw json.RawMessage) (any, bool, error) {
+	return a.invokeFor("", tool, raw)
+}
+
+// invokeFor is invoke with the calling assistant name so per-agent skill
+// selections (assistant:<name>) apply to that assistant's window tasks.
+func (a *assistantWindows) invokeFor(actor, tool string, raw json.RawMessage) (any, bool, error) {
 	if a == nil || a.chat == nil {
 		return nil, false, nil
 	}
@@ -283,6 +358,13 @@ func (a *assistantWindows) invoke(tool string, raw json.RawMessage) (any, bool, 
 			}
 			return map[string]any{"task_id": old.TaskID, "status": "accepted", "deduplicated": true}, true, nil
 		}
+		sel, sysContext, applied, pending, e := a.prepareDispatch(in, prompt, actor)
+		if e != nil {
+			return nil, true, e
+		}
+		if len(pending) > 0 {
+			return pendingAuthorizationResponse(modelID, sel, pending, applied), true, nil
+		}
 		c, e := a.chat.createConversation()
 		if e != nil {
 			return nil, true, e
@@ -299,8 +381,9 @@ func (a *assistantWindows) invoke(tool string, raw json.RawMessage) (any, bool, 
 			a.chat.deleteConversation(c.ID)
 			return map[string]any{"task_id": claimed, "status": "accepted", "deduplicated": true}, true, nil
 		}
-		a.dispatch(c.ID, prompt, modelID)
-		return map[string]any{"task_id": taskID, "status": "running", "model": modelID, "simulated": modelID == "fixture"}, true, nil
+		a.dispatchFor(actor, c.ID, prompt, modelID, sysContext)
+		return map[string]any{"task_id": taskID, "status": "running", "model": modelID,
+			"selection": sel, "context_applied": applied}, true, nil
 	case "send_instruction":
 		var in windowArgs
 		if e := roomArgs(raw, &in); e != nil {
@@ -321,6 +404,13 @@ func (a *assistantWindows) invoke(tool string, raw json.RawMessage) (any, bool, 
 		if a.chat.isBusy(convID) {
 			return nil, true, errors.New("window is busy; wait_complete first")
 		}
+		sel, sysContext, applied, pending, e := a.prepareDispatch(in, prompt, actor)
+		if e != nil {
+			return nil, true, e
+		}
+		if len(pending) > 0 {
+			return pendingAuthorizationResponse(modelID, sel, pending, applied), true, nil
+		}
 		claimed, dup, e := a.claimRequest(in.RequestID, prompt, in.TaskID)
 		if e != nil {
 			return nil, true, e
@@ -328,8 +418,9 @@ func (a *assistantWindows) invoke(tool string, raw json.RawMessage) (any, bool, 
 		if dup {
 			return map[string]any{"task_id": claimed, "status": "accepted", "deduplicated": true}, true, nil
 		}
-		a.dispatch(convID, prompt, modelID)
-		return map[string]any{"task_id": in.TaskID, "status": "running", "model": modelID, "simulated": modelID == "fixture"}, true, nil
+		a.dispatchFor(actor, convID, prompt, modelID, sysContext)
+		return map[string]any{"task_id": in.TaskID, "status": "running", "model": modelID,
+			"selection": sel, "context_applied": applied}, true, nil
 	case "read_result", "wait_complete":
 		var in windowArgs
 		if e := roomArgs(raw, &in); e != nil {

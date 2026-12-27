@@ -4,21 +4,31 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"time"
 )
 
-// miniSavedSession 是云端会话在桌面端的落盘形状（DPAPI 加密后存文件）。
-// access_token 只活 2 小时，refresh_token 30 天轮换——两者都必须存，
-// 否则重启/隔天就得重扫。此前只存 access 且 load 时过期即丢弃，
-// 等于登录最多保 2 小时。User 是 publicUser 子集，重启后侧栏
-// 直接显示昵称/头像状态，不必先联网。
+type miniAuthUser struct {
+	ID            string `json:"id,omitempty"`
+	Account       string `json:"account,omitempty"`
+	Nickname      string `json:"nickname,omitempty"`
+	EmailMasked   string `json:"email_masked,omitempty"`
+	EmailVerified bool   `json:"email_verified,omitempty"`
+	PhoneMasked   string `json:"phone_masked,omitempty"`
+	PasswordSet   bool   `json:"password_set,omitempty"`
+	WechatBound   bool   `json:"wechat_bound,omitempty"`
+	AvatarRef     string `json:"avatar_ref,omitempty"`
+	AvatarHash    string `json:"avatar_hash,omitempty"`
+	UpdatedAtMS   int64  `json:"updated_at_ms,omitempty"`
+}
+
 type miniSavedSession struct {
-	Endpoint string      `json:"endpoint,omitempty"`
-	Access   string      `json:"access_token"`
-	Refresh  string      `json:"refresh_token,omitempty"`
-	Expiry   int64       `json:"expires_at_ms"`
-	User     miniProfile `json:"user,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Access   string `json:"access_token"`
+	// Refresh 只活在内存会话里供本次运行续期；disk.save 落盘前剥离，
+	// refresh_token 永不落盘（服务器批次安全契约）。
+	Refresh string        `json:"refresh_token,omitempty"`
+	Expiry  int64         `json:"expires_at_ms"`
+	User    *miniAuthUser `json:"user,omitempty"`
 }
 
 func (s miniSavedSession) valid() bool {
@@ -38,10 +48,11 @@ type miniSessionDisk struct{ path, endpoint string }
 
 func (s *miniSessionDisk) save(raw json.RawMessage) error {
 	rec, err := parseMiniSession(raw)
-	if err != nil {
-		return err
+	if err != nil || rec.Expiry <= time.Now().UnixMilli() {
+		return errors.New("cannot store invalid login")
 	}
 	rec.Endpoint = s.endpoint
+	rec.Refresh = "" // refresh_token 永不落盘
 	plain, err := json.Marshal(rec)
 	if err != nil {
 		return err
@@ -51,27 +62,8 @@ func (s *miniSessionDisk) save(raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	folder := filepath.Dir(s.path)
-	if err = os.MkdirAll(folder, 0700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(folder, ".wx-login-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(sealed); err == nil {
-		err = f.Sync()
-	}
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), s.path)
+	return durableAtomicWrite(s.path, sealed, 0600)
 }
-
 func (s *miniSessionDisk) load() (json.RawMessage, error) {
 	info, err := os.Lstat(s.path)
 	if err != nil {
@@ -90,15 +82,15 @@ func (s *miniSessionDisk) load() (json.RawMessage, error) {
 	}
 	defer clear(plain)
 	var rec miniSavedSession
-	// access 已过期但有 refresh 时仍恢复，桌面端会先刷新再用；
-	// 旧版落盘没有 refresh，过期即视为未登录（与旧行为一致）。
-	if json.Unmarshal(plain, &rec) != nil || rec.Endpoint != s.endpoint || !rec.valid() {
+	if json.Unmarshal(plain, &rec) != nil || rec.Endpoint != s.endpoint || rec.Access == "" || len(rec.Access) > 4096 || rec.Expiry <= time.Now().UnixMilli() {
 		return nil, errors.New("login unavailable")
 	}
+	// rec intentionally keeps only access token, expiry and public user
+	// summary; refresh_token is never persisted on disk.
+	rec.Refresh = ""
 	rec.Endpoint = ""
 	return json.Marshal(rec)
 }
-
 func (s *miniSessionDisk) forget() error {
 	e := os.Remove(s.path)
 	if os.IsNotExist(e) {

@@ -756,13 +756,13 @@ function gotoArtSource(a){
 }
 document.addEventListener('keydown',function(e){
  if(e.key!=='Escape')return;
- if($('#ybSheetOverlay').classList.contains('open'))return;
+ var sheetOv=$('#ybSheetOverlay');if(sheetOv&&sheetOv.classList.contains('open'))return;
  if(document.querySelector('.art-menu.open')){closeArtMenus();return}
  var dirty=$('#artDirtyOverlay');if(dirty&&dirty.classList.contains('open')){dirty.classList.remove('open');return}
  var rootOv=$('#artRootOverlay');if(rootOv){rootOv.remove();return}
- if($('#artShareOverlay').classList.contains('open')){closeArtShare();return}
- if($('#artRenameOverlay').classList.contains('open')){closeArtRename();return}
- if($('#artPanel').classList.contains('open'))guardArtDirty(closeArtifactPanel);
+ var shareOv=$('#artShareOverlay');if(shareOv&&shareOv.classList.contains('open')){closeArtShare();return}
+ var renameOv=$('#artRenameOverlay');if(renameOv&&renameOv.classList.contains('open')){closeArtRename();return}
+ var artPanel=$('#artPanel');if(artPanel&&artPanel.classList.contains('open'))guardArtDirty(closeArtifactPanel);
 });
 /* ----- 产物操作：重命名 / 复制 / 分享 / 下载 / 删除 ----- */
 async function artAction(act,id,contentOverride){

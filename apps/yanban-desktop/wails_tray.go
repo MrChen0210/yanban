@@ -49,7 +49,7 @@ func (t *trayController) remember(behavior string) {
 	prefs["close_behavior"] = behavior
 	out, err := json.MarshalIndent(prefs, "", "  ")
 	if err == nil {
-		_ = os.WriteFile(t.store.path, out, 0600)
+		_ = durableAtomicWrite(t.store.path, out, 0600)
 	}
 }
 

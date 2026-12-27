@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -47,6 +46,9 @@ func readRoomBindings(path string) (*roomBindingFile, error) {
 		if id != record.ID || !roomID.MatchString(id) || id == "desktop-owner" || !validRoomAssistant(record.Name) || !roomHex(record.Hash, 32) || !roomHex(record.Box, 16) {
 			return nil, errors.New("invalid saved pairing")
 		}
+		if len(record.Avatar) > 32768 || len(record.AvatarText) > 16 || len(record.AvatarColor) > 16 || len(record.IconKey) > 32 {
+			return nil, errors.New("invalid saved pairing")
+		}
 		for _, label := range labels {
 			if strings.EqualFold(label, record.Name) {
 				return nil, errors.New("duplicate saved pairing")
@@ -75,25 +77,7 @@ func (s *roomBindingFile) save(binding roomPairBinding, bound bool) error {
 	if e != nil {
 		return e
 	}
-	folder := filepath.Dir(s.path)
-	if e = os.MkdirAll(folder, 0700); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(folder, ".pair-*")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	if _, e = f.Write(protected); e == nil {
-		e = f.Sync()
-	}
-	if closeErr := f.Close(); e == nil {
-		e = closeErr
-	}
-	if e != nil {
-		return e
-	}
-	if e = os.Rename(f.Name(), s.path); e != nil {
+	if e = durableAtomicWrite(s.path, protected, 0600); e != nil {
 		return e
 	}
 	s.entries = next
@@ -114,10 +98,14 @@ func openRoomPairDesktop(w roomRelayPort, room *roomMessages, path string) (*roo
 }
 
 type publicRoomPair struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	State  string `json:"state"`
-	Paused bool   `json:"paused"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Paused      bool   `json:"paused"`
+	Avatar      string `json:"avatar"`
+	AvatarText  string `json:"avatar_text,omitempty"`
+	AvatarColor string `json:"avatar_color,omitempty"`
+	IconKey     string `json:"icon_key"`
 }
 
 func (c *roomPairController) snapshot() []publicRoomPair {
@@ -131,7 +119,13 @@ func (c *roomPairController) snapshot() []publicRoomPair {
 		if state != "bound" && !c.now().Before(x.expires) {
 			state = "expired"
 		}
-		entries = append(entries, publicRoomPair{id, x.name, state, c.gate.state().Paused[id]})
+		b, ok := c.routes[id]
+		if !ok {
+			b = roomPairBinding{ID: id, Name: x.name}
+		}
+		p := b.profile(state, c.gate.state().Paused[id])
+		entries = append(entries, publicRoomPair{ID: id, Name: p.Name, State: state, Paused: p.Paused,
+			Avatar: p.Avatar, AvatarText: p.AvatarText, AvatarColor: p.AvatarColor, IconKey: p.IconKey})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	return entries
@@ -211,6 +205,10 @@ func (c *roomPairController) desktopPair(next http.Handler) http.Handler {
 			Action string `json:"action"`
 			ID     string `json:"id"`
 			Name   string `json:"name"`
+			// BATCH13: 旧模式/路由字段只做兼容接收并忽略；响应不再返回 mode/default_route。
+			Mode         string `json:"mode"`
+			DefaultRoute string `json:"default_route"`
+			Strategy     string `json:"strategy"`
 		}
 		if roomArgs(b, &req) != nil {
 			http.Error(w, "invalid request", 400)
@@ -240,15 +238,28 @@ func (c *roomPairController) desktopPair(next http.Handler) http.Handler {
 			var id, token string
 			id, token, e = c.invite(r.Context(), req.Name)
 			if e == nil {
+				b, _ := c.routes[id]
+				p := b.profile("invite", false)
 				out["id"] = id
+				out["name"] = p.Name
+				out["avatar"] = p.Avatar
+				out["avatar_text"] = p.AvatarText
+				out["avatar_color"] = p.AvatarColor
+				out["icon_key"] = p.IconKey
+				out["member"] = p
 				out["url"] = strings.TrimSuffix(roomRelayDefault, "/yanbanAuth") + "/yanbanMcp/mcp/" + token
 			}
 		case "allow", "deny":
 			e = c.decide(r.Context(), req.ID, req.Action == "allow")
 		case "remove":
 			e = c.remove(r.Context(), req.ID)
-		case "stop", "resume":
-			stopped := req.Action == "stop"
+		case "stop", "stop_all", "stop-all", "stopAll":
+			// BATCH13: 全部停止真停掉房间内所有助理的在跑任务（聊天流式/非流式、助理窗口任务、专家团），
+			// 并返回逐个助理停止结果；同时进入全局应急停止门，阻止新工具调用，直到 resume。
+			out = c.stopAll()
+			out["stopped"] = true
+		case "resume":
+			stopped := false
 			var state roomGateState
 			state, e = c.gate.set(&stopped, "", nil)
 			out["stopped"] = state.Stopped

@@ -317,13 +317,19 @@
     };
     $('#cpFetchModels').onclick = async () => {
       const base = $('#cpBase').value.trim();
-      if (!base) { setStatus('cpModelStatus', '请先填写 Base URL', false); return; }
+      if (!base) {
+        const presetOnly = state && state.mode === 'select' && !state.providerId;
+        setStatus('cpModelStatus', presetOnly ? '请先在上面选择一家厂商' : '请先填写 Base URL', false);
+        const target = presetOnly ? $('#cpPresetSearch') : $('#cpBase');
+        if (target) target.focus();
+        return;
+      }
       setStatus('cpModelStatus', '正在拉取真实模型列表…');
       try {
         const result = await invoke('custom_provider_fetch_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, providerId: state.providerId || null });
         setModelsFromFetched(result.models);
         const selected = (state.models || []).filter((model) => model.checked).length;
-        setStatus('cpModelStatus', result.message + ' · 已勾选 ' + selected + ' 个，保存只存已选', true);
+        setStatus('cpModelStatus', ((result&&result.message)||(selected?'已拉取模型':'没拉到模型：请核对密钥和网络，或手动输入模型 ID')) + ' · 已勾选 ' + selected + ' 个，保存只存已选', !!selected);
       } catch (error) { setStatus('cpModelStatus', String(error), false); }
     };
     $('#cpTestModels').onclick = async () => {
@@ -481,6 +487,29 @@
     overlay.querySelectorAll('[data-cp-context]').forEach((button) => { button.onclick = () => { $('#cpContextWindow').value = button.dataset.cpContext; }; });
     overlay.querySelectorAll('[data-cp-max]').forEach((button) => { button.onclick = () => { $('#cpMaxOutput').value = button.dataset.cpMax; }; });
     $('#cpPresetSearch').oninput = () => renderPresetGrid();
+    $('#cpPresetSearch').onkeydown = (event) => {
+      if (event.key === 'Escape' && event.target.value) {
+        event.preventDefault(); event.stopPropagation();
+        event.target.value = ''; renderPresetGrid(); return;
+      }
+      if (event.key === 'Enter') {
+        const first = $('#cpPresetGrid').querySelector('[data-cp-preset-id]');
+        if (first) { event.preventDefault(); first.click(); }
+      }
+      if (event.key === 'ArrowDown') {
+        const first = $('#cpPresetGrid').querySelector('[data-cp-preset-id]');
+        if (first) { event.preventDefault(); first.focus(); }
+      }
+    };
+    $('#cpPresetGrid').addEventListener('keydown', (event) => {
+      const card = event.target.closest('[data-cp-preset-id]');
+      if (!card || !['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      const cards = Array.from($('#cpPresetGrid').querySelectorAll('[data-cp-preset-id]'));
+      const cols = Math.max(1, Math.round($('#cpPresetGrid').clientWidth / 180));
+      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowDown' ? cols : -cols;
+      const next = cards[cards.indexOf(card) + step];
+      if (next) { event.preventDefault(); next.focus(); }
+    });
     $('#cpPresetGrid').addEventListener('click', (event) => {
       const card = event.target.closest('[data-cp-preset-id]');
       if (!card) return;
@@ -494,6 +523,13 @@
       if (!preset) return;
       $('#cpName').value = preset.name;
       $('#cpBase').value = preset.endpoint;
+      // 换厂商后清掉上一家的模型勾选，避免把旧模型存到新厂商名下
+      state.models = [];
+      state.savedModels = [];
+      state.modelSearch = '';
+      const modelSearch = $('#cpModelSearch'); if (modelSearch) modelSearch.value = '';
+      renderModelList();
+      setStatus('cpModelStatus', '已选「' + preset.name + '」，填 API 密钥后点「获取模型」');
       setProtocol('openai_chat');
       const brandKey = presetBrandKey(preset);
       if (brandKey) setIcon(brandKey);
@@ -511,10 +547,42 @@
       if (!state) return;
       const name = $('#cpName').value.trim();
       const base = $('#cpBase').value.trim();
-      if (!name || !base) { setStatus('cpSaveStatus', '名称与 Base URL 必填', false); return; }
+      const presetOnly = state.mode === 'select' && !state.providerId;
+      if (presetOnly && !($('#cpPreset') && $('#cpPreset').value)) {
+        setStatus('cpSaveStatus', '请先选择一家厂商', false);
+        const search = $('#cpPresetSearch'); if (search) search.focus();
+        return;
+      }
+      if (!name || !base) {
+        setStatus('cpSaveStatus', '名称与 Base URL 必填', false);
+        const target = !name ? $('#cpName') : $('#cpBase');
+        if (target) target.focus();
+        return;
+      }
+      try {
+        const parsed = new URL(base);
+        if (!/^https?:$/.test(parsed.protocol)) throw new Error('bad protocol');
+      } catch (error) {
+        setStatus('cpSaveStatus', 'Base URL 格式不对，请填写 https:// 开头的完整地址', false);
+        if (!presetOnly) $('#cpBase').focus();
+        return;
+      }
+      if (presetOnly && !$('#cpKey').value.trim() && !(state.provider && state.provider.has_key)) {
+        setStatus('cpSaveStatus', '请填写 API 密钥', false);
+        $('#cpKey').focus();
+        return;
+      }
+      if (!(state.models || []).some((model) => model.checked)) {
+        setStatus('cpSaveStatus', '还没有勾选模型：点「获取模型」拉取后勾选，或手动输入模型 ID 加入', false);
+        const fetchBtn = $('#cpFetchModels'); if (fetchBtn) fetchBtn.focus();
+        return;
+      }
       const modelsText = (state.models || []).filter((model) => model.checked).map((model) => model.id).join(', ');
       const input = {
         id: state.provider ? state.provider.id : $('#cpId').value.trim(),
+        // 厂商预设身份随保存带给后端（preset:<id>:<模型> 通道），
+        // 编辑已有连接时沿用它保存过的预设身份。
+        preset_id: ($('#cpPreset') && $('#cpPreset').value) || (state.provider && state.provider.preset_id) || '',
         name,
         protocol: state.protocol,
         endpoint: base,
@@ -574,6 +642,7 @@
     $('#cpBalanceUrl').value = view.balance_url || '';
     $('#cpBalanceMethod').value = view.balance_method || 'GET';
     $('#cpExtraEndpoints').value = view.extra_endpoints || '';
+    if (view.preset_id && $('#cpPreset')) $('#cpPreset').value = view.preset_id;
     $('#cpKey').value = '';
     $('#cpKey').placeholder = view.has_key ? '已保存密钥 ' + (view.key_masked || '') + '（留空保持不变）' : 'sk-…（保存后只存本机凭据库）';
     $('#cpIconUrl').value = '';
@@ -723,7 +792,7 @@
         fill(state.provider);
       } catch (error) { setStatus('cpSaveStatus', String(error), false); }
     }
-    setTimeout(() => $('#cpName').focus(), 30);
+    setTimeout(() => { const target = presetOnly ? $('#cpPresetSearch') : $('#cpName'); if (target) target.focus(); }, 30);
   }
   function close() {
     if (overlay) overlay.classList.remove('show');

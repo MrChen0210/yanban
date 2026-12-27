@@ -19,36 +19,52 @@ def pad4(b):
     return b + b'\x00' * ((-len(b)) % 4)
 def wstring(s):
     return s.encode('utf-16le') + b'\x00\x00'
-def node(key, value, vtype, children=b''):
-    # value: bytes; wValueLength in words if vtype==1 else bytes
-    body = wstring(key)
-    body = pad4(body)
+def _pad_len(n):
+    return (-n) % 4
+def node(key, value, vtype, children=(), offset=0):
+    # VS_VERSIONINFO tree: every structure/value/child starts on a DWORD
+    # boundary counted from the start of the version resource. The old
+    # version padded relative to each node body only, which misaligned
+    # children and made FileVersionInfo return empty publisher fields.
+    kb = wstring(key)
+    head = 6 + len(kb)
+    pad1 = _pad_len(offset + head)
     vlen = len(value) // 2 if vtype == 1 else len(value)
-    body += value
-    body = pad4(body) + children
+    body = kb + b'\x00' * pad1 + value
+    cur = offset + 6 + len(body)
+    child_bytes = b''
+    for child in children:
+        pad = _pad_len(cur)
+        child_bytes += b'\x00' * pad
+        cur += pad
+        cb = node(child[0], child[1], child[2], child[3] if len(child) > 3 else (), cur)
+        child_bytes += cb
+        cur += len(cb)
+    body += child_bytes
     return struct.pack('<HHH', 6 + len(body), vlen, vtype) + body
-def string_entry(k, v):
-    return pad4(node(k, wstring(v), 1))
 vp = [int(x) for x in (version.split('.') + ['0','0','0'])[:4]]
 fixed = struct.pack('<13I', 0xFEEF04BD, 0x00010000,
     (vp[0] << 16) | vp[1], (vp[2] << 16) | vp[3],
     (vp[0] << 16) | vp[1], (vp[2] << 16) | vp[3],
     0x3F, 0, 0x40004, 1, 0, 0, 0)
-strings = b''.join([
-    string_entry('CompanyName', '研伴 Yanban'),
-    string_entry('FileDescription', desc),
-    string_entry('FileVersion', version),
-    string_entry('InternalName', 'yanban'),
-    string_entry('LegalCopyright', 'Copyright 2026 Chen Yang'),
-    string_entry('OriginalFilename', 'yanban-desktop.exe'),
-    string_entry('ProductName', '研伴 Yanban'),
-    string_entry('ProductVersion', version),
+string_entries = [
+    ('CompanyName', wstring('研伴 Yanban'), 1),
+    ('FileDescription', wstring(desc), 1),
+    ('FileVersion', wstring(version), 1),
+    ('InternalName', wstring('yanban'), 1),
+    ('LegalCopyright', wstring('Copyright 2026 Chen Yang'), 1),
+    ('OriginalFilename', wstring('yanban-desktop.exe'), 1),
+    ('ProductName', wstring('研伴 Yanban'), 1),
+    ('ProductVersion', wstring(version), 1),
+]
+version_blob = node('VS_VERSION_INFO', fixed, 0, [
+    ('StringFileInfo', b'', 1, [
+        ('080404b0', b'', 1, string_entries),
+    ]),
+    ('VarFileInfo', b'', 1, [
+        ('Translation', struct.pack('<HH', 0x0804, 1200), 0),
+    ]),
 ])
-str_table = node('080404b0', b'', 1, strings)
-str_file_info = node('StringFileInfo', b'', 1, pad4(str_table))
-var = node('Translation', struct.pack('<HH', 0x0804, 1200), 0)
-var_file_info = node('VarFileInfo', b'', 1, pad4(var))
-version_blob = node('VS_VERSION_INFO', fixed, 0, pad4(str_file_info) + pad4(var_file_info))
 
 ICON, GROUP, VERSION_RT = 3, 14, 16
 # root: 3 type entries (icon, group, version)

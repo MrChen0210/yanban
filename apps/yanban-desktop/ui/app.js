@@ -238,7 +238,7 @@ function renderContext() {
     $('verdict-meta').textContent = `验收方式：${verdict.by} · ${new Date(verdict.at_ms).toLocaleString()}`;
   }
   const channel = current?.channel_id || 'xingchi';
-  const model = current?.model || app?.default_xingchi_model || 'gpt-6.3-astra';
+  const model = current?.model || app?.default_xingchi_model || '未报告模型';
   $('context-channel').textContent = `通道：${window.ModelUI?.registry().channels.find(c=>c.id===channel)?.name||channel} · ${model}`;
   const activeSelection=current?.current_task_id?current:app?.ecosystem?.selection;
   const expertId=activeSelection?.expert_id||'general';
@@ -332,7 +332,7 @@ function renderSession(snapshot, preserveView = false) {
   $('task-title').textContent = snapshot.title || '新任务';
   if (!activePanel()) $('phone-title').textContent = snapshot.title || '研伴';
   const channel = window.ModelUI?.registry().channels.find(c=>c.id===snapshot.channel_id)?.name || snapshot.channel_id;
-  const model = snapshot.model || app?.default_xingchi_model || 'gpt-6.3-astra';
+  const model = snapshot.model || app?.default_xingchi_model || '未报告模型';
   const hm = $('header-model'); hm.replaceChildren();
   const hmMark = window.ModelUI?.mark?.(snapshot.channel_id); if (hmMark) hm.append(hmMark);
   hm.append(document.createTextNode(`${channel} · ${model}${snapshot.reasoning_effort ? ' · '+snapshot.reasoning_effort : ''}${snapshot.pending_model ? ` → ${snapshot.pending_model}（下一轮）` : ''}`));
@@ -951,7 +951,7 @@ function ensureLibraryMention() {
   libraryMention.className = 'library-mention hidden';
   libraryMention.setAttribute('role', 'listbox');
   libraryMention.setAttribute('aria-label', '引用本地资料');
-  Object.assign(libraryMention.style, { position: 'absolute', left: '10px', right: '10px', bottom: '100%', marginBottom: '8px', maxHeight: '240px', overflowY: 'auto', background: '#fff', border: '1px solid #cdd9ee', borderRadius: '12px', boxShadow: '0 10px 30px rgba(30,64,120,.18)', zIndex: '60', padding: '6px' });
+  Object.assign(libraryMention.style, { position: 'absolute', left: '10px', right: '10px', bottom: '100%', marginBottom: '8px', maxHeight: '240px', overflowY: 'auto', background: '#fff', border: '1px solid #cdd9ee', borderRadius: '0', boxShadow: '0 10px 30px rgba(30,64,120,.18)', zIndex: '60', padding: '6px' });
   (composer || document.body).appendChild(libraryMention);
   return libraryMention;
 }
@@ -964,8 +964,8 @@ async function openLibraryMention() {
   if (!items.length) { const e = document.createElement('p'); e.className = 'empty-tasks'; e.style.margin = '8px'; e.textContent = '资料库为空，请先在资料库导入资料'; root.appendChild(e); }
   items.slice(0, 40).forEach(item => {
     const opt = document.createElement('button'); opt.type = 'button'; opt.setAttribute('role', 'option');
-    Object.assign(opt.style, { display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: 'transparent', borderRadius: '8px', cursor: 'pointer' });
-    opt.onmouseenter = () => { opt.style.background = '#eef4ff'; };
+    Object.assign(opt.style, { display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: 'transparent', borderRadius: '0', cursor: 'pointer' });
+    opt.onmouseenter = () => { opt.style.background = '#F0F0EE'; };
     opt.onmouseleave = () => { opt.style.background = 'transparent'; };
     const t = document.createElement('strong'); t.textContent = item.name; t.style.display = 'block';
     const s = document.createElement('small'); s.textContent = (item.category || '未分类') + (item.path ? (' · ' + item.path) : '') + ' · ' + item.project_id;

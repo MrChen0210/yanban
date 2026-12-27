@@ -1,0 +1,314 @@
+/* 全站 Alma 直角细边框层（2026-12-27 主人定）
+   Alma 那种清爽：纯白面、发丝线、浅蓝灰分区、近黑主按钮、阴影收一档。
+   全站直角：弹窗/卡片/输入/按钮/标签/头像/开关/发送钮一律 border-radius:0。
+   功能按研伴自己的，本文件只管外观，最后加载压过各模块旧圆角。
+   模型页单独按 Alma 双栏细化（左栏搜索+分类列表，右栏详情平分区）。 */
+:root{
+  --alma-line:var(--border,#E5E5E3);
+  --alma-line-strong:var(--border-strong,#D4D4D1);
+  --alma-tint:var(--side,#F4F4F2);
+  --alma-card:var(--card,#fff);
+  --alma-ink:var(--ink,#1F1F1F);
+  --alma-shadow:0 12px 36px rgba(15,23,42,.14),0 2px 8px rgba(15,23,42,.05);
+  --alma-shadow-sm:0 4px 16px rgba(15,23,42,.08);
+  --btn-radius:0px;
+}
+html[data-theme="dark"]{
+  --alma-shadow:0 12px 36px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.25);
+  --alma-shadow-sm:0 4px 16px rgba(0,0,0,.35);
+}
+
+/* ---------- 全站直角 ---------- */
+*,*::before,*::after{border-radius:0!important}
+::-webkit-scrollbar-thumb{border-radius:0!important}
+
+/* ---------- 细边框：容器与浮层 ---------- */
+.sidebar{border-right:1px solid var(--alma-line)}
+.topbar{border-bottom:1px solid var(--alma-line)}
+.composer,.collab-composer,.collab-ta-wrap{
+  background:var(--alma-card);border:1px solid var(--alma-line-strong);box-shadow:var(--alma-shadow-sm)}
+.composer:focus-within,.collab-ta-wrap:focus-within{
+  border-color:var(--alma-ink);box-shadow:0 0 0 3px rgba(23,23,23,.07)}
+html[data-theme="dark"] .composer:focus-within,
+html[data-theme="dark"] .collab-ta-wrap:focus-within{box-shadow:0 0 0 3px rgba(250,250,250,.12)}
+.settings-modal,.login-modal,.setup-modal,.cp-modal,.confirm-box,.proj-modal,
+.plug-modal,.prov-modal,.art-modal,.mem-modal,.cl-modal,.kn-modal,.pair-card{
+  border:1px solid var(--alma-line-strong);box-shadow:var(--alma-shadow)}
+.mpop,.plus-menu,.plus-sub,.settings-menu,.usage-panel,.recent-menu,.rm-sub,
+.ctx-panel,.wb-menu,.art-menu,.art-ver-menu,.collab-plus-menu,.bp-pop,.search-box{
+  border:1px solid var(--alma-line);box-shadow:var(--alma-shadow-sm)}
+.wb-card,.prov-card,.plug-item,.cn-item,.proj-card,.art-card,.kn-item,.kn-hit,
+.expert-card,.t11-expert-card,.agent-app,.setup-row,.asst-guide-code,.asst-custom-form{
+  border-color:var(--alma-line);box-shadow:none}
+.plug-item:hover,.cn-item:hover,.proj-card:hover,.art-card:hover,.kn-item:hover{
+  border-color:var(--alma-line-strong);box-shadow:none}
+.msg-user,.collab-bubble{border:1px solid var(--alma-line);box-shadow:none}
+.toast,#toast{border:1px solid var(--alma-line-strong);box-shadow:var(--alma-shadow-sm)}
+
+/* ---------- 输入与选择：白面发丝线，焦点近黑 ---------- */
+input,select,textarea{border-color:var(--alma-line)}
+input:focus,select:focus,textarea:focus{border-color:var(--alma-ink)}
+.sm-input,.wb-pers-input,.wb-textarea,.prov-input,.cp-field input,.cp-field textarea,
+.cp-field select,.cp-preset select,.cp-preset-search input,.asst-field input,
+.asst-field select,.art-modal-input,.orch-input,.orch-goal,.kn-search,.kn-field input,
+.kn-field textarea,.kn-field select,.kgo-field input,.kgo-field select,.prov-default-select{
+  background:var(--alma-card);border:1px solid var(--alma-line-strong);box-shadow:none}
+.sm-input:focus,.wb-pers-input:focus,.wb-textarea:focus,.prov-input:focus,
+.cp-field input:focus,.cp-field textarea:focus,.cp-field select:focus,
+.cp-preset-search input:focus,.asst-field input:focus,.asst-field select:focus,
+.art-modal-input:focus,.orch-input:focus,.orch-goal:focus{
+  border-color:var(--alma-ink);box-shadow:0 0 0 3px rgba(23,23,23,.07);outline:none}
+html[data-theme="dark"] .sm-input:focus,html[data-theme="dark"] .prov-input:focus,
+html[data-theme="dark"] .cp-field input:focus,html[data-theme="dark"] .wb-textarea:focus{
+  box-shadow:0 0 0 3px rgba(250,250,250,.12)}
+.composer textarea,.collab-input,.search-box input{border:none;box-shadow:none;background:transparent}
+.wb-select-btn{border:1px solid var(--alma-line-strong);background:var(--alma-card);box-shadow:none}
+.wb-select.open .wb-select-btn{border-color:var(--alma-ink);box-shadow:0 0 0 3px rgba(23,23,23,.07)}
+
+/* ---------- 按钮：主近黑，次白面发丝线，幽灵悬停浅底 ---------- */
+.btn-secondary,.wb-btn-outline,.prov-btn,.sm-btn,.t11-btn,.kn-btn,.cp-btn,.cp-eye,
+.setup-btn.install,.plug-btn-ghost,.proj-cancel,.close-choice-secondary{
+  background:var(--alma-card);border:1px solid var(--alma-line-strong);color:var(--alma-ink);box-shadow:none}
+.btn-secondary:hover,.wb-btn-outline:hover,.prov-btn:hover,.sm-btn:hover,.t11-btn:hover,
+.kn-btn:hover,.cp-btn:hover,.cp-eye:hover,.setup-btn.install:hover,.plug-btn-ghost:hover{
+  background:var(--hover,#F4F4F2);border-color:var(--alma-line-strong)}
+.btn-ghost:hover,.icon-btn:hover,.setup-skip:hover{background:var(--hover,#F4F4F2)}
+.btn:focus-visible,.prov-btn:focus-visible,.cp-btn:focus-visible,.setup-btn:focus-visible,
+button:focus-visible,a:focus-visible,[role="button"]:focus-visible{
+  outline:none;box-shadow:0 0 0 3px rgba(23,23,23,.16)}
+html[data-theme="dark"] .btn:focus-visible,html[data-theme="dark"] button:focus-visible{
+  box-shadow:0 0 0 3px rgba(250,250,250,.22)}
+.send-btn,.collab-send{box-shadow:none}
+.chip,.plug-pill,.t11-pill,.kn-chip,.kgo-chip,.cp-chips button,.badge,.cl-badge,
+.prov-tag-default,.cp-new-tag,.cp-model-status,.sm-beta,.agent-beta{
+  border:1px solid var(--alma-line);box-shadow:none}
+.plug-seg,.plug-subseg,.t11-plug-seg,.theme-seg,.mag-seg,.usage-seg,.speed-seg,
+.t18-mode-seg,.vs-seg,.pair-tabs,.setup-steps,.art-seg{
+  background:var(--input,#F0F0EF);border:1px solid var(--alma-line);padding:3px}
+.plug-seg button.active,.plug-subseg button.active,.theme-seg button.active,
+.mag-seg button.sel,.usage-seg button.on,.pair-tabs [aria-pressed=true],
+.setup-step.cur{background:var(--alma-card);box-shadow:inset 0 0 0 1px var(--alma-line-strong)}
+
+/* 侧栏与列表选中：浅底 + 左侧近黑细条，不浮起 */
+.nav-item,.recent-item,.sm-item,.prov-row,.wb-opt,.mpop-item{box-shadow:none}
+.nav-item.active,.recent-item.active,.sm-item.active{
+  background:var(--sel,#E9E9E6);box-shadow:inset 2px 0 0 var(--btn-primary,#171717)}
+html[data-theme="dark"] .nav-item.active,html[data-theme="dark"] .sm-item.active{
+  box-shadow:inset 2px 0 0 var(--btn-primary,#fafafa)}
+
+/* 开关/头像/状态点：方轨方钮方头像，与全站直角一致 */
+.wb-switch,.plug-switch,.conn-switch,.art-switch,.kn-switch,.t11-switch{
+  border:1px solid var(--alma-line-strong);box-shadow:none}
+.avatar,.collab-ava,.collab-at-ava,.expert-avatar,.t11-expert-avatar,.gs-brand img,
+.setup-ico,.prov-logo,.cp-preset-ico,.cp-preset-tile,.agent-app-ico,.conn-ico{
+  border:1px solid var(--alma-line);box-shadow:none;overflow:hidden}
+img{box-shadow:none}
+
+/* ================= 模型页（Alma 双栏，功能按研伴） ================= */
+.prov-head h1{font-size:18px;font-weight:650}
+.prov-head-sub{font-size:12.5px;line-height:1.6}
+.prov-card{margin-top:14px;border:1px solid var(--alma-line-strong);background:var(--alma-card);box-shadow:none;overflow:hidden}
+.prov-card .prov-left{background:var(--alma-tint);border-right:1px solid var(--alma-line)}
+.prov-search{padding:12px 12px 6px}
+.prov-search .prov-input{height:34px;background:var(--alma-card)}
+.prov-cat-head{padding:14px 14px 5px;font-size:11px;font-weight:600;letter-spacing:.07em;color:var(--sub,#63768D)}
+.prov-row{margin:0 8px;padding:8px 10px;border:1px solid transparent;border-bottom:1px solid var(--alma-line);gap:10px;background:transparent}
+.prov-row:hover{background:rgba(255,255,255,.65)}
+html[data-theme="dark"] .prov-row:hover{background:var(--hover)}
+.prov-card .prov-row.sel{background:var(--alma-card);border:1px solid var(--alma-line-strong);
+  box-shadow:inset 2px 0 0 var(--btn-primary,#171717)}
+html[data-theme="dark"] .prov-card .prov-row.sel{box-shadow:inset 2px 0 0 var(--btn-primary,#fafafa)}
+.prov-row .prov-logo,.prov-opt .prov-logo{width:32px;height:32px;flex:0 0 32px;background:var(--alma-card)}
+.prov-row-name .nm{font-size:13.5px;font-weight:600}
+.prov-status{font-size:12px;color:var(--sub,#63768D)}
+.prov-custom-actions{background:var(--alma-tint);border-top:1px solid var(--alma-line)}
+.prov-right{background:var(--alma-card);padding:4px 4px 18px}
+.prov-sec-head{padding:16px 18px 12px;border-bottom:1px solid var(--alma-line);gap:12px}
+.prov-sec-head .prov-logo{width:36px;height:36px;flex-basis:36px;background:var(--alma-tint)}
+.prov-sec-title h2{font-size:16px;font-weight:650}
+.prov-status-pill{font-size:11.5px;color:var(--sub,#63768D)}
+.prov-detail-note{padding:10px 18px 4px;font-size:12px;line-height:1.65}
+.prov-action-row,.prov-default-row{margin:12px 18px 0;padding:12px 14px;
+  border:1px solid var(--alma-line);background:var(--alma-tint);box-shadow:none}
+.prov-default-row{background:var(--alma-card)}
+.prov-default-select{height:34px}
+.prov-sub-head{padding:18px 18px 4px;font-size:13.5px;font-weight:650}
+.prov-models-tools{padding:6px 18px 8px}
+.prov-models-tools .prov-input{height:34px}
+.prov-model-list{margin:0 18px;border:1px solid var(--alma-line);background:var(--alma-card);overflow:hidden}
+.prov-model-list .prov-model-row{padding:9px 12px;border-bottom:1px solid var(--alma-line)}
+.prov-model-list .prov-model-row:last-child{border-bottom:0}
+.prov-model-list .prov-model-row:hover{background:var(--hover,#FAFAF9)}
+.prov-default-btn{border:1px solid transparent}
+.prov-default-btn:hover{background:var(--hover,#F4F4F2);border-color:var(--alma-line)}
+.prov-advanced{margin:16px 18px 0;border-top:1px solid var(--alma-line)}
+.prov-opt{border:1px solid var(--alma-line);background:var(--alma-card);box-shadow:none}
+.prov-opt:hover{border-color:var(--alma-line-strong);box-shadow:none}
+.prov-opt.sel{border-color:var(--btn-primary,#171717);box-shadow:inset 0 0 0 1px var(--btn-primary,#171717)}
+
+/* 厂商预设 / 自定义连接弹窗：Alma 卡片网格直角细边 */
+.cp-modal{border:1px solid var(--alma-line-strong)}
+.cp-head{border-bottom:1px solid var(--alma-line);padding:18px 22px 14px}
+.cp-head h2{font-size:18px;font-weight:650}
+.cp-body{padding:16px 22px}
+.cp-foot{border-top:1px solid var(--alma-line);background:var(--alma-card);padding:14px 22px}
+.cp-preset-search input{height:36px}
+.cp-preset-grid{gap:8px}
+.cp-preset-card{padding:10px 12px;border:1px solid var(--alma-line);background:var(--alma-card);box-shadow:none}
+.cp-preset-card:hover{border-color:var(--alma-line-strong);background:var(--hover,#FAFAF9);box-shadow:none}
+.cp-preset-card.sel{border-color:var(--btn-primary,#171717);background:var(--hover,#FAFAFA);
+  box-shadow:inset 0 0 0 1px var(--btn-primary,#171717)}
+.cp-preset-ico,.cp-preset-tile{width:32px;height:32px;background:var(--alma-tint)}
+.cp-preset-check{background:var(--btn-primary,#171717);color:var(--btn-primary-text,#fafafa)}
+.cp-preset-empty{border:1px dashed var(--alma-line-strong);background:var(--alma-tint)}
+.cp-model-list{border:1px solid var(--alma-line);background:var(--alma-card)}
+.cp-model-row{border:1px solid transparent}
+.cp-model-row:hover{background:var(--hover,#FAFAF9)}
+.cp-model-row.sel{background:var(--hover,#F0F0EE);border-color:var(--alma-line-strong)}
+.cp-seg{background:var(--input,#F0F0EF);border:1px solid var(--alma-line)}
+.cp-seg button.sel{background:var(--alma-card);box-shadow:inset 0 0 0 1px var(--alma-line-strong)}
+.cp-advanced{border-top:1px solid var(--alma-line)}
+
+/* 手机：模型双栏上下排仍细边直角 */
+@media (max-width:760px){
+  .prov-card{border-left:none;border-right:none}
+  .prov-card .prov-left{border-right:none;border-bottom:1px solid var(--alma-line)}
+  .prov-action-row,.prov-default-row{margin-left:14px;margin-right:14px}
+  .prov-model-list{margin:0 14px}
+  .prov-sec-head,.prov-sub-head{padding-left:14px;padding-right:14px}
+  .prov-models-tools{padding-left:14px;padding-right:14px}
+  .cp-head,.cp-body,.cp-foot{padding-left:16px;padding-right:16px}
+}
+
+/* 左下角菜单（2026-12-27 主人定）：只有登录/设置，登录过不显示登录；
+   用量与在线更新保持账户行右端原图标，不进菜单；直角细边，手机电脑一致 */
+.settings-menu{width:min(248px,calc(100vw - 16px));padding:6px;background:var(--alma-card)}
+.settings-menu .set-item{height:40px;padding:0 10px;gap:10px;font-size:14px;color:var(--alma-ink)}
+.settings-menu .set-item:hover{background:var(--hover,#F4F4F2)}
+.settings-menu .set-item svg{color:var(--icon,#63768D)}
+.settings-menu .set-item .hint{font-size:12px;color:var(--sub,#63768D)}
+.settings-menu .set-item[hidden]{display:none!important}
+@media (max-width:760px){
+  .settings-menu{width:min(264px,calc(100vw - 16px))}
+  .settings-menu .set-item{min-height:44px}
+  /* 手机藏桌面快捷键提示 */
+  .settings-menu .hint{display:none}
+}
+
+/* ================= 全站协调层（2026-12-27 主人定） =================
+   背景去淡蓝：侧栏/设置左导航/模型左栏/引导微信区一律中性暖灰+纯白主区。
+   光效借 ClawChat 那种暖色微光（只借风格 clean-room，不抄代码，见 THIRD_PARTY_NOTICES）：
+   悬停/选中/焦点带一层克制的暖晕，运行中描边流光；直角细边不变，不做霓虹。 */
+:root{
+  --glow:#D97757; --glow-soft:rgba(217,119,87,.16); --glow-faint:rgba(217,119,87,.08);
+  --alma-tint:#F4F4F2;
+}
+html[data-theme="dark"]{--glow-soft:rgba(217,119,87,.28);--glow-faint:rgba(217,119,87,.14);--alma-tint:#262624}
+html:not([data-theme="dark"]) .sidebar{
+  --side:#F7F7F5;--hover:#EEEEEC;--sel:#E9E9E6;--input:#EEEEEC;
+  --border:#E5E5E3;--border-strong:#D4D4D1;
+  --ink:#1F1F1F;--sub:#6F6F6F;--ph:#9C9C9C;--icon:#3D3D3D;--icon2:#5A5A5A;
+  --primary:#1F1F1F;--blue:#1F1F1F;background:#F7F7F5}
+.sm-side{background:#F7F7F5}
+html[data-theme="dark"] .sm-side{background:var(--side)}
+.prov-card .prov-left,.prov-custom-actions,.cp-preset-empty{background:var(--alma-tint)}
+.login-right{background:#F7F7F5}
+html[data-theme="dark"] .login-right{background:var(--side)}
+
+/* 按钮流转：统一过渡，悬停暖晕、按下收光，键盘焦点暖环 */
+button,.nav-item,.recent-item,.sm-item,.prov-row,.plug-item,.cn-item,.proj-card,.art-card,.kn-item{
+  transition:background-color .16s ease,border-color .16s ease,box-shadow .22s ease,color .16s ease}
+.btn-primary,.login-submit,.send-btn,.collab-send{transition:box-shadow .22s ease,background-color .16s ease,transform .12s ease}
+.btn-primary:hover,.login-submit:hover,.send-btn:hover:not(:disabled),.collab-send:hover:not(:disabled){
+  box-shadow:0 0 0 3px var(--glow-faint),0 6px 18px var(--glow-soft)}
+.btn-primary:active,.login-submit:active,.send-btn:active{transform:translateY(1px);box-shadow:0 0 0 2px var(--glow-faint)}
+.btn-secondary:hover,.wb-btn-outline:hover,.prov-btn:hover,.sm-btn:hover,.cp-btn:hover{
+  border-color:var(--glow);box-shadow:0 0 0 3px var(--glow-faint)}
+.icon-btn:hover,.btn-ghost:hover{box-shadow:inset 0 0 0 1px var(--alma-line),0 0 12px var(--glow-faint)}
+.plug-item:hover,.cn-item:hover,.proj-card:hover,.art-card:hover,.kn-item:hover,.prov-opt:hover,.cp-preset-card:hover{
+  border-color:var(--alma-line-strong);box-shadow:0 4px 18px var(--glow-faint)}
+.nav-item.active,.recent-item.active,.sm-item.active{
+  background:#E9E9E6;box-shadow:inset 2px 0 0 var(--glow),0 0 14px var(--glow-faint)}
+html[data-theme="dark"] .nav-item.active,html[data-theme="dark"] .sm-item.active{background:var(--sel)}
+.prov-card .prov-row.sel{box-shadow:inset 2px 0 0 var(--glow),0 0 14px var(--glow-faint)}
+.composer:focus-within,.collab-ta-wrap:focus-within{
+  border-color:var(--glow);box-shadow:0 0 0 3px var(--glow-faint),0 8px 24px var(--glow-faint)}
+input:focus,select:focus,textarea:focus{border-color:var(--glow)}
+button:focus-visible,a:focus-visible,[role="button"]:focus-visible{
+  outline:none;box-shadow:0 0 0 3px var(--glow-soft)}
+/* 运行中流光改暖色，与全站光效一套 */
+.recent-item.is-running{background:var(--glow-faint);box-shadow:inset 0 0 0 1px var(--glow-soft),0 2px 12px var(--glow-faint)}
+.recent-item.is-running::before{
+  background:conic-gradient(from var(--run-angle),rgba(217,119,87,0) 0deg,#E8A183 55deg,var(--glow) 115deg,#B85C3E 175deg,rgba(217,119,87,.14) 245deg,rgba(217,119,87,0) 360deg)}
+.recent-item.is-running::after{
+  background:linear-gradient(105deg,transparent 32%,rgba(217,119,87,.14) 47%,rgba(255,255,255,.35) 52%,transparent 68%);
+  background-size:220% 100%}
+.run-dot{background:var(--glow)}
+@media (prefers-reduced-motion:reduce){
+  button,.nav-item,.recent-item,.sm-item,.prov-row{transition:none}
+  .btn-primary:active,.send-btn:active{transform:none}
+}
+
+/* 选项旁长说明 -> 小问号圈（主人定）：圈是全站直角的唯一例外，悬停/聚焦/点按出详情 */
+.yb-help{
+  display:inline-flex;align-items:center;justify-content:center;vertical-align:2px;
+  width:16px;height:16px;margin-left:6px;padding:0;flex:0 0 16px;
+  border:1px solid var(--alma-line-strong);border-radius:50%!important;
+  background:var(--alma-card);color:var(--sub,#6F6F6F);
+  font-size:11px;line-height:1;font-weight:600;cursor:help;position:relative}
+.yb-help:hover,.yb-help:focus-visible{
+  color:var(--glow);border-color:var(--glow);box-shadow:0 0 0 3px var(--glow-faint);outline:none}
+.yb-help::after{
+  content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);
+  transform:translate(-50%,3px);width:max-content;max-width:min(280px,72vw);
+  background:var(--tooltip,#1F1F1F);color:var(--on-tooltip,#fff);
+  font-size:12.5px;font-weight:400;line-height:1.55;text-align:left;white-space:normal;
+  padding:8px 11px;border:1px solid var(--alma-line-strong);box-shadow:var(--alma-shadow-sm);
+  opacity:0;visibility:hidden;pointer-events:none;z-index:200;
+  transition:opacity .15s ease,transform .15s ease,visibility .15s}
+.yb-help:hover::after,.yb-help:focus-visible::after,.yb-help:focus::after{
+  opacity:1;visibility:visible;transform:translate(-50%,0)}
+/* 设置行收掉长说明后行高收一档，整页更协调 */
+.wb-row:has(.yb-help),.sm-row:has(.yb-help){align-items:center}
+@media (max-width:760px){
+  .yb-help{width:18px;height:18px;flex-basis:18px}
+  .yb-help::after{max-width:min(240px,78vw)}
+}
+
+/* ================= 前端最后一版定版层（2026-12-27 主人定） =================
+   参考 Alma（直角细边/双栏）+ ClawChat（暖光效）+ WorkBuddy（功能结构）+
+   Claude（纯白主区/对话流）+ Fluid Functionalism（悬停流转）。
+   怪感根因收尾：旧蓝灰文字/蓝强调残留、字号间距各页一套、空状态与
+   「即将推出」太抢眼、链接蓝与暖光打架。本层只统一令牌与节奏，不改功能。 */
+html:not([data-theme="dark"]){
+  --bg:#fff;--card:#fff;--side:#F7F7F5;--hover:#F1F1EF;--sel:#E9E9E6;
+  --input:#F4F4F2;--border:#E5E5E3;--border-strong:#D4D4D1;
+  --ink:#1F1F1F;--sub:#6F6F6F;--ph:#9C9C9C;--icon:#3D3D3D;--icon2:#5A5A5A;
+  --primary:#171717;--blue:#1F1F1F;--accent:#D97757;--run-accent:#D97757;
+  --tooltip:#1F1F1F;--on-tooltip:#fff}
+body{font-size:14px;line-height:1.55;letter-spacing:0}
+h1{font-size:20px;font-weight:650;line-height:1.3}
+h2{font-size:16px;font-weight:650;line-height:1.35}
+h3{font-size:14px;font-weight:600;line-height:1.4}
+a{color:var(--ink);text-decoration-color:var(--glow)}
+a:hover{color:var(--glow)}
+::selection{background:var(--glow-soft)}
+/* 列表节奏统一：行高/内边距一套，选中暖条，悬停浅底 */
+.nav-item,.recent-item,.sm-item,.mpop-item,.wb-opt{min-height:36px}
+.wb-row,.sm-row{padding-top:12px;padding-bottom:12px}
+.wb-label,.sm-label{font-size:14px;font-weight:550}
+.wb-desc,.sm-desc{font-size:12.5px;color:var(--sub)}
+/* 空状态/即将推出：安静，不抢主内容 */
+.cn-soon,.conn-soon,.wb-beta,.sm-beta{color:var(--sub)!important;background:var(--input,#F4F4F2)!important;border:1px solid var(--alma-line);font-weight:500}
+[class*="empty"]{color:var(--sub);font-size:13px}
+/* 禁用态统一 */
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.45;cursor:not-allowed;box-shadow:none!important}
+/* 代码/引用中性暖灰，与主区一套 */
+pre,code{background:var(--input,#F4F4F2);border-color:var(--alma-line)}
+blockquote{border-left:2px solid var(--glow);color:var(--sub)}
+/* 滚动条细直 */
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:#D4D4D1;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+/* 弹窗头尾发丝线，标题一套字号 */
+[class*="modal"] h2,[class*="dialog"] h2{font-size:17px}

@@ -13,6 +13,7 @@ import (
 func TestAssistantWindowsToolsFlow(t *testing.T) {
 	dir := t.TempDir()
 	chat := newChatStore(filepath.Join(dir, "conversations.json"))
+	chat.models["compatible"] = staticChatModel{text: "真实模型回复"}
 	win := &assistantWindows{chat: chat, path: filepath.Join(dir, "assistant-windows.json")}
 	// Synchronous dispatch for deterministic tests.
 	win.run = func(ctx context.Context, q chatRequest) {
@@ -30,7 +31,7 @@ func TestAssistantWindowsToolsFlow(t *testing.T) {
 	}
 	created := call("new_window", `{"prompt":"写一份提纲","request_id":"req-1"}`)
 	taskID, ok := created["task_id"].(int)
-	if !ok || taskID < 1 || created["simulated"] != true {
+	if !ok || taskID < 1 || created["model"] != "compatible" {
 		t.Fatal(created)
 	}
 	// Retry with the same request_id must not dispatch again.
@@ -46,7 +47,7 @@ func TestAssistantWindowsToolsFlow(t *testing.T) {
 		t.Fatal("expert selection silently ignored")
 	}
 	result := call("read_result", `{"task_id":1}`)
-	if result["status"] != "completed" || !strings.Contains(result["result"].(string), "离线模拟") {
+	if result["status"] != "completed" || !strings.Contains(result["result"].(string), "真实模型回复") {
 		t.Fatal(result)
 	}
 	waited := call("wait_complete", `{"task_id":1,"timeout_ms":1000}`)
@@ -134,7 +135,7 @@ func TestSharedMemoryAndCollabStatusDispatch(t *testing.T) {
 	}
 	// Owner desktop send with @name reaches only that assistant.
 	req := httptest.NewRequest("POST", "/migration/collaboration",
-		strings.NewReader(`{"action":"send","operation":"op-1","text":"@Dot 看一下","to":"Dot"}`))
+		strings.NewReader(`{"action":"send","operation":"op-1","text":"@Dot 看一下","mentions":["Dot"]}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	room.desktop(http.NotFoundHandler()).ServeHTTP(rec, req)
@@ -151,7 +152,7 @@ func TestSharedMemoryAndCollabStatusDispatch(t *testing.T) {
 	}
 	// Unknown recipient is an honest error, not a silent broadcast.
 	req = httptest.NewRequest("POST", "/migration/collaboration",
-		strings.NewReader(`{"action":"send","operation":"op-2","text":"hi","to":"Nobody"}`))
+		strings.NewReader(`{"action":"send","operation":"op-2","text":"hi","mentions":["Nobody"]}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec = httptest.NewRecorder()
 	room.desktop(http.NotFoundHandler()).ServeHTTP(rec, req)

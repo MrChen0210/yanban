@@ -110,6 +110,9 @@ type controlService struct {
 	audit      []controlAuditEvent
 	now        func() time.Time
 	confirmTTL time.Duration
+	// BATCH16: 全局权限偏好与审批存储（HTTP 控制入口同样受权限档约束）。
+	prefs     *preferences
+	approvals *miniApprovalStore
 }
 
 func newControlService(driver controlDriver) *controlService {
@@ -435,6 +438,59 @@ func (s *controlService) middleware(next http.Handler) http.Handler {
 		fail := func(err error) {
 			emit(map[string]any{"ok": false, "error": err.Error(), "state": s.Snapshot()})
 		}
+		// BATCH16: 除只读 state、停止 stop、撤销授权、拒绝确认外，其余控制动作受权限档约束：
+		// readonly 直接拒绝（驱动零调用）；ask 挂起审批，批准后才执行。
+		act := strings.ToLower(strings.TrimSpace(q.Action))
+		safeAlways := act == "state" || act == "stop" || (act == "authorize" && q.Enabled != nil && !*q.Enabled) || (act == "confirm" && q.Approve != nil && !*q.Approve)
+		if !safeAlways {
+			mode, source := permAllowAll, "default"
+			if s.prefs != nil {
+				m, err := s.prefs.permissionMode()
+				if err != nil {
+					mode, source = permReadonly, "global_fail_closed"
+				} else if n, ok := normalizePermission(m); ok {
+					mode, source = n, "global"
+				}
+			}
+			if mode == permReadonly {
+				blocked := permissionBlocked("desktop_control:"+act, mode, source, "")
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(blocked)
+				return
+			}
+			if mode == permAsk {
+				if s.approvals == nil {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"ok": false, "status": "blocked_by_policy", "executed": false, "error_code": "approval_store_unavailable",
+						"reason": "approval_store_unavailable", "permission": mode, "permission_source": source,
+						"next_action": "retry", "next_step": "审批存储不可用，桌面控制动作未挂起也未执行；请重启研伴后重试",
+					})
+					return
+				}
+				rawArgs, _ := json.Marshal(q)
+				rec, aerr := s.approvals.CreateFor("ecosystem_action", "desktop", "desktop", "", "desktop_control", rawArgs, mode)
+				if aerr != nil {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusInternalServerError)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"ok": false, "status": "blocked_by_policy", "executed": false, "error_code": "approval_create_failed",
+						"reason": "approval_create_failed", "permission": mode, "permission_source": source,
+						"next_action": "retry", "next_step": "审批挂起失败，桌面控制动作未执行：" + limitRunes(aerr.Error(), 160),
+					})
+					return
+				}
+				emit(map[string]any{
+					"ok": true, "status": "waiting_approval", "executed": false, "approval_id": rec.ID,
+					"expires_at_ms": rec.ExpiresAtMS, "args_summary": rec.ArgsSummary,
+					"permission": mode, "permission_source": source, "next_action": "approve_or_deny",
+					"next_step": "桌面控制动作已挂起等待主人确认；请在 10 分钟内调用 mini_task_approval_decide（approve/deny）；超时自动取消且不执行",
+				})
+				return
+			}
+		}
 		switch q.Action {
 		case "state":
 			emit(map[string]any{"ok": true, "state": s.Snapshot()})
@@ -545,12 +601,17 @@ func encodePowerShell(script string) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-func (d *windowsControlDriver) run(ctx context.Context, script string, env ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+func (d *windowsControlDriver) newCommand(ctx context.Context, script string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, d.exe(), "-NoProfile", "-NonInteractive",
 		"-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShell(script))
 	hideConsole(cmd)
+	return cmd
+}
+
+func (d *windowsControlDriver) run(ctx context.Context, script string, env ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := d.newCommand(ctx, script)
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -583,9 +644,7 @@ func (d *windowsControlDriver) Capture(ctx context.Context) ([]byte, int, int, e
 	// 用 run 的变体拿 stdout 解析尺寸
 	ctx2, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx2, d.exe(), "-NoProfile", "-NonInteractive",
-		"-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShell(controlCaptureScript))
-	hideConsole(cmd)
+	cmd := d.newCommand(ctx2, controlCaptureScript)
 	cmd.Env = append(os.Environ(), "YANBAN_CTL_TMP="+path)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

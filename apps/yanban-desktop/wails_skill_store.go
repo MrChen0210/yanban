@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 )
 
 const maxSkillManifest = 128 << 10
+const maxSkillReceipt = 64 << 10
 
 var skillSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$`)
 var skillCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -28,10 +30,21 @@ type skillIdentity struct {
 type installedSkill struct {
 	skillIdentity
 	ManifestSHA256 string
+	SourceKind     string   `json:"source_kind,omitempty"`
+	SourceLocation string   `json:"source_location,omitempty"`
+	Files          []string `json:"files,omitempty"`
+	Scripts        []string `json:"scripts,omitempty"`
+	ScriptsEnabled bool     `json:"scripts_enabled,omitempty"`
 }
 type skillInstallStore struct {
 	root string
 	mu   sync.Mutex
+	// 技能市场/GitHub 下载依赖（nil/空使用真实网络与默认端点，测试可注入本地 TLS mock）
+	httpClient      *http.Client
+	marketSearchURL string
+	githubAPIBase   string
+	githubRawBase   string
+	getenv          func(string) string
 }
 
 func (s skillIdentity) key() (string, error) {
@@ -102,9 +115,220 @@ func (s *skillInstallStore) install(identity skillIdentity, manifest []byte) (in
 	}
 	return rec, nil
 }
+
+type installedSkillInfo struct {
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Description    string   `json:"description"`
+	Source         string   `json:"source"`
+	Owner          string   `json:"owner"`
+	Repo           string   `json:"repo"`
+	Revision       string   `json:"revision"`
+	Key            string   `json:"key"`
+	SourceKind     string   `json:"source_kind,omitempty"`
+	SourceLocation string   `json:"source_location,omitempty"`
+	Files          []string `json:"files,omitempty"`
+	Scripts        []string `json:"scripts,omitempty"`
+	ScriptsEnabled bool     `json:"scripts_enabled"`
+}
+
+// parseSkillMeta reads the YAML-like frontmatter written by skills.sh/packages.
+func parseSkillMeta(manifest string) (string, string) {
+	text := strings.ReplaceAll(manifest, "\r\n", "\n")
+	if !strings.HasPrefix(text, "---\n") {
+		return "", ""
+	}
+	rest := strings.TrimPrefix(text, "---\n")
+	block, _, ok := strings.Cut(rest, "\n---\n")
+	if !ok {
+		return "", ""
+	}
+	name, desc := "", ""
+	for _, line := range strings.Split(block, "\n") {
+		k, v, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		if len([]rune(v)) > 500 {
+			v = string([]rune(v)[:500])
+		}
+		switch k {
+		case "name":
+			if name == "" {
+				name = v
+			}
+		case "description":
+			if desc == "" {
+				desc = v
+			}
+		}
+	}
+	return name, desc
+}
+
+func (s *skillInstallStore) listLocked() ([]installedSkillInfo, error) {
+	items, e := os.ReadDir(s.root)
+	if errors.Is(e, os.ErrNotExist) {
+		return []installedSkillInfo{}, nil
+	}
+	if e != nil {
+		return nil, e
+	}
+	out := []installedSkillInfo{}
+	for _, d := range items {
+		if !d.IsDir() || len(d.Name()) != 64 {
+			continue
+		}
+		p := filepath.Join(s.root, d.Name(), "receipt.json")
+		info, e := os.Lstat(p)
+		if e != nil || !info.Mode().IsRegular() || info.Size() > maxSkillReceipt {
+			continue
+		}
+		raw, e := os.ReadFile(p)
+		if e != nil {
+			continue
+		}
+		var v installedSkill
+		if json.Unmarshal(raw, &v) != nil {
+			continue
+		}
+		key, e := v.skillIdentity.key()
+		if e != nil || key != d.Name() {
+			continue
+		}
+		body, e := s.loadLocked(v.skillIdentity)
+		if e != nil {
+			continue
+		}
+		name, desc := parseSkillMeta(body)
+		if name == "" {
+			name = v.ID
+		}
+		out = append(out, installedSkillInfo{
+			ID: v.ID, Name: name, Description: desc,
+			Source: v.Owner + "/" + v.Repo, Owner: v.Owner, Repo: v.Repo,
+			Revision: v.Revision, Key: key,
+			SourceKind: v.SourceKind, SourceLocation: v.SourceLocation,
+			Files: append([]string{}, v.Files...), Scripts: append([]string{}, v.Scripts...),
+			ScriptsEnabled: v.ScriptsEnabled,
+		})
+		if len(out) >= 200 {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (s *skillInstallStore) list() ([]installedSkillInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listLocked()
+}
+
+// resolveByID returns the unique installed skill for id and its manifest text.
+func (s *skillInstallStore) resolveByID(id string) (installedSkillInfo, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.listLocked()
+	if err != nil {
+		return installedSkillInfo{}, "", err
+	}
+	var found *installedSkillInfo
+	for i := range rows {
+		if rows[i].ID == id {
+			if found != nil {
+				return installedSkillInfo{}, "", errors.New("skill id is ambiguous across multiple sources")
+			}
+			found = &rows[i]
+		}
+	}
+	if found == nil {
+		return installedSkillInfo{}, "", os.ErrNotExist
+	}
+	body, err := s.loadLocked(skillIdentity{Owner: found.Owner, Repo: found.Repo, ID: found.ID, Revision: found.Revision})
+	if err != nil {
+		return installedSkillInfo{}, "", err
+	}
+	return *found, body, nil
+}
+
+// uninstall removes an installed skill directory after verifying its receipt and
+// manifest digest. Modified skills require force=true; nothing is executed.
+func (s *skillInstallStore) uninstall(id string, force bool) (installedSkillInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items, e := os.ReadDir(s.root)
+	if errors.Is(e, os.ErrNotExist) {
+		return installedSkillInfo{}, os.ErrNotExist
+	}
+	if e != nil {
+		return installedSkillInfo{}, e
+	}
+	var found *installedSkillInfo
+	var foundDir string
+	for _, d := range items {
+		if !d.IsDir() || len(d.Name()) != 64 {
+			continue
+		}
+		dir := filepath.Join(s.root, d.Name())
+		recRaw, e := os.ReadFile(filepath.Join(dir, "receipt.json"))
+		if e != nil || len(recRaw) > maxSkillReceipt {
+			continue
+		}
+		var rec installedSkill
+		if json.Unmarshal(recRaw, &rec) != nil || rec.ID != id {
+			continue
+		}
+		key, ke := rec.skillIdentity.key()
+		if ke != nil || key != d.Name() {
+			continue
+		}
+		if found != nil {
+			return installedSkillInfo{}, errors.New("skill id is ambiguous across multiple sources")
+		}
+		body, be := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+		if be != nil || len(body) > maxSkillManifest {
+			return installedSkillInfo{}, errors.New("installed skill files are unreadable")
+		}
+		if !force && fmt.Sprintf("%x", sha256.Sum256(body)) != rec.ManifestSHA256 {
+			return installedSkillInfo{}, errors.New("installed skill has been modified; pass force=true to delete it")
+		}
+		name, desc := parseSkillMeta(string(body))
+		if name == "" {
+			name = rec.ID
+		}
+		info := installedSkillInfo{
+			ID: rec.ID, Name: name, Description: desc,
+			Source: rec.Owner + "/" + rec.Repo, Owner: rec.Owner, Repo: rec.Repo,
+			Revision: rec.Revision, Key: key,
+			SourceKind: rec.SourceKind, SourceLocation: rec.SourceLocation,
+			Files: append([]string{}, rec.Files...), Scripts: append([]string{}, rec.Scripts...),
+			ScriptsEnabled: rec.ScriptsEnabled,
+		}
+		found, foundDir = &info, dir
+	}
+	if found == nil {
+		return installedSkillInfo{}, os.ErrNotExist
+	}
+	st, e := os.Lstat(foundDir)
+	if e != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		return installedSkillInfo{}, errors.New("invalid installed skill directory")
+	}
+	if err := os.RemoveAll(foundDir); err != nil {
+		return installedSkillInfo{}, err
+	}
+	return *found, nil
+}
+
 func (s *skillInstallStore) load(id skillIdentity) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.loadLocked(id)
+}
+
+func (s *skillInstallStore) loadLocked(id skillIdentity) (string, error) {
 	key, err := id.key()
 	if err != nil {
 		return "", err
@@ -115,7 +339,11 @@ func (s *skillInstallStore) load(id skillIdentity) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		if (name == "" && !info.IsDir()) || (name != "" && (!info.Mode().IsRegular() || info.Size() > maxSkillManifest)) {
+		limit := int64(maxSkillManifest)
+		if name == "receipt.json" {
+			limit = maxSkillReceipt
+		}
+		if (name == "" && !info.IsDir()) || (name != "" && (!info.Mode().IsRegular() || info.Size() > limit)) {
 			return "", errors.New("invalid locally installed skill")
 		}
 	}

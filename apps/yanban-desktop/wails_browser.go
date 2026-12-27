@@ -1,1605 +1,1476 @@
 package main
 
-// 内置浏览器（ego-lite 机制，MIT 上游 citrolabs/ego-lite 与其 Linux/Windows
-// 移植 opencue/agenticbrowser 的公开文档为据，本文件为独立实现，未复制代码）：
-//
-//   - 不靠截图：页面 Snapshot 把 DOM 压成结构化文本，可交互元素带 @N 引用，
-//     AI/模型按 @N（或 role+name、CSS）定位点击/输入。
-//   - 独立 Space：每个 Space 是同一 Chromium 里的独立窗口 + 自有标签集，
-//     多个助理可并行，互不抢标签；主人可随时接管（agent 调用被拒并带
-//     错误码）或停止（关标签、销毁隔离上下文）。
-//   - 共享登录态：默认所有 Space 共用研伴自己的浏览器 profile（主人只需在
-//     任一 Space 里登录一次，cookie/localStorage 实时共享）。隔离模式用
-//     Target.createBrowserContext 建独立 cookie 罐，再把默认罐 cookie
-//     播种进去（agenticbrowser 实测机制）：登录态是创建时的副本，之后互不
-//     回流，localStorage/IndexedDB 不随播种带过去——如实标注，不假装全带。
-//   - 驱动方式：CDP（Chrome DevTools Protocol）连本机 Edge/Chrome，
-//     profile 在研伴状态目录 browser-profile/，不碰主人日常浏览器 profile。
-//     页面在 Space 自己的窗口里真打开；研伴右侧面板负责 Space/标签/
-//     Snapshot/接管停止。Wails 无子 WebView 嵌入 API，故不做假嵌入。
-//
-// 入口：面板走 /migration/browser（主人操作）；AI/助理走本地 MCP
-// yanban_browser_* 工具（本地 MCP 开启后可用，接管期间被拒）。
+// 浏览器文本后端（Bing 搜索 + 页面正文提取，纯标准库 DOM、无截图）：
+//   - browser_search：向 Bing 搜索页发真实 HTTPS 请求，解析 <li class="b_algo">
+//     的标题/链接/摘要；不走截图/DOM 渲染，不伪造结果。
+//   - browser_read_page：抓取 http/https 页面 HTML，用标准库手写 HTML DOM 抽取
+//     title/meta description/正文文本，限长并复用 Redact 脱敏敏感信息；不返回截图。
+//   - 编码：支持 UTF-8 / GBK / GB18030（golang.org/x/text/encoding/simplifiedchinese，
+//     BSD-3-Clause）；charset 优先级 HTTP 头 > <meta charset> > 内容嗅探；转码后含
+//     U+FFFD 替换符则拒绝返回，不把乱码冒充成功。
+//   - SSRF：拒绝云元数据/link-local、内网私有地址、组播/未指定地址；逐跳校验重定向
+//     Location 且最多 5 跳；本机回环仅在 YANBAN_BROWSER_ALLOW_LOCAL=1 时允许；
+//     输入 URL 的 userinfo 继续剥离。
+// 局限：HTML 解析为轻量容错 DOM（非完整 WHATWG 解析器）；不支持 JS 渲染页面、
+// Big5/Shift_JIS/UTF-16 等编码与 PDF/图片；Bing 页面结构变化或验证码拦截时如实报错或返回空结果提示。
 
 import (
-	"bufio"
+	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha1"
 	"encoding/base64"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"sort"
-	"strconv"
+	"regexp"
 	"strings"
-	"sync"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/transform"
 )
 
-// ---------- errors with stable codes (ego 风格 error_code) ----------
-
-type browserError struct{ Code, Msg string }
-
-func (e *browserError) Error() string { return e.Msg + " (" + e.Code + ")" }
-
-func bErr(code, format string, args ...any) error {
-	return &browserError{Code: code, Msg: fmt.Sprintf(format, args...)}
-}
-
-var (
-	errBrowserUnavailable = func(m string) error { return bErr("YB_BROWSER_UNAVAILABLE", "%s", m) }
-	errSpaceNotFound      = func(id string) error { return bErr("YB_BROWSER_SPACE_NOT_FOUND", "Space 不存在：%s", id) }
-	errUserInControl      = func(name string) error {
-		return bErr("YB_BROWSER_USER_IN_CONTROL", "主人已接管 Space「%s」，智能体操作已暂停，交还后才能继续", name)
-	}
-	errSpaceStopped = func(name string) error { return bErr("YB_BROWSER_SPACE_STOPPED", "Space「%s」已停止", name) }
+const (
+	browserMaxHTMLBytes      = 2 << 20
+	browserDefaultMaxChars   = 4000
+	browserMaxCharsLimit     = 20000
+	browserDefaultSearchHits = 8
+	browserMaxSearchHits     = 20
 )
 
-// ---------- minimal WebSocket client (CDP only, stdlib) ----------
-
-type wsConn struct {
-	c  net.Conn
-	br *bufio.Reader
-	mu sync.Mutex
+type browserBackend struct {
+	client  *http.Client
+	bingURL string
+	timeout time.Duration
+	// BATCH11: 状态目录（调用账本落盘用；由 ecosystemService 注入，直接 newBrowserBackend 可为空）。
+	stateDir string
+	// BATCH12: 幂等 GET 有界重试（默认最多 3 次尝试、120ms 起始退避；测试可缩短）。
+	retryMaxAttempts int
+	retryBackoff     time.Duration
+	// BATCH7: DNS 解析-校验-拨号一致性测试接缝；生产默认走 net.DefaultResolver /
+	// net.Dialer，自定义 DialContext 会在每次拨号前重新解析并校验全部 A/AAAA。
+	resolver func(ctx context.Context, host string) ([]net.IPAddr, error)
+	dialer   func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
-func wsDial(rawURL string) (*wsConn, error) {
-	u, e := url.Parse(rawURL)
-	if e != nil || u.Scheme != "ws" {
-		return nil, fmt.Errorf("bad ws url")
+func browserRetryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
 	}
-	host := u.Host
-	if _, _, e := net.SplitHostPort(host); e != nil {
-		host = net.JoinHostPort(host, "80")
-	}
-	conn, e := net.DialTimeout("tcp", host, 5*time.Second)
-	if e != nil {
-		return nil, e
-	}
-	keyB := make([]byte, 16)
-	_, _ = rand.Read(keyB)
-	key := base64.StdEncoding.EncodeToString(keyB)
-	path := u.RequestURI()
-	if path == "" {
-		path = "/"
-	}
-	req := "GET " + path + " HTTP/1.1\r\nHost: " + u.Host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
-	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	if _, e := io.WriteString(conn, req); e != nil {
-		conn.Close()
-		return nil, e
-	}
-	br := bufio.NewReader(conn)
-	status, e := br.ReadString('\n')
-	if e != nil || !strings.Contains(status, "101") {
-		conn.Close()
-		return nil, fmt.Errorf("websocket upgrade failed: %s", strings.TrimSpace(status))
-	}
-	expect := wsAccept(key)
-	ok := false
-	for {
-		line, e := br.ReadString('\n')
-		if e != nil {
-			conn.Close()
-			return nil, e
-		}
-		if strings.HasPrefix(strings.ToLower(line), "sec-websocket-accept:") &&
-			strings.TrimSpace(line[len("sec-websocket-accept:"):]) == expect {
-			ok = true
-		}
-		if line == "\r\n" || line == "\n" {
-			break
-		}
-	}
-	if !ok {
-		conn.Close()
-		return nil, fmt.Errorf("websocket accept mismatch")
-	}
-	_ = conn.SetDeadline(time.Time{})
-	return &wsConn{c: conn, br: br}, nil
+	return false
 }
 
-func wsAccept(key string) string {
-	h := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
-	return base64.StdEncoding.EncodeToString(h[:])
+func browserRetryableTransportErr(ctx context.Context, err error) bool {
+	if err == nil || ctx.Err() != nil {
+		return false
+	}
+	msg := err.Error()
+	// 安全策略拒绝、URL 非法、构造请求失败均不是可重试网络错误。
+	if strings.Contains(msg, "SSRF") || strings.Contains(msg, "重定向") || strings.Contains(msg, "禁止访问") ||
+		strings.Contains(msg, "不合法") || strings.Contains(msg, "不允许") {
+		return false
+	}
+	return true
 }
 
-func (w *wsConn) writeFrame(op byte, payload []byte) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	var hdr []byte
-	hdr = append(hdr, 0x80|op)
-	mask := make([]byte, 4)
-	_, _ = rand.Read(mask)
-	switch n := len(payload); {
-	case n < 126:
-		hdr = append(hdr, 0x80|byte(n))
-	case n < 65536:
-		hdr = append(hdr, 0x80|126, byte(n>>8), byte(n))
-	default:
-		hdr = append(hdr, 0x80|127)
-		var b [8]byte
-		binary.BigEndian.PutUint64(b[:], uint64(n))
-		hdr = append(hdr, b[:]...)
+// doBrowserGET 对幂等 GET 做有界重试：仅网络传输错误或 429/5xx（500/502/503/504）重试，
+// 4xx 业务错误与安全策略拒绝不重试；返回实际发出的 HTTP 尝试次数，供调用账本如实记录 attempts/retries。
+func (b *browserBackend) doBrowserGET(ctx context.Context, client *http.Client, target string, headers map[string]string) (*http.Response, int, error) {
+	maxAttempts := b.retryMaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 3
 	}
-	hdr = append(hdr, mask...)
-	body := make([]byte, len(payload))
-	for i, b := range payload {
-		body[i] = b ^ mask[i%4]
+	if maxAttempts > 5 {
+		maxAttempts = 5
 	}
-	if _, e := w.c.Write(hdr); e != nil {
-		return e
+	backoff := b.retryBackoff
+	if backoff <= 0 {
+		backoff = 120 * time.Millisecond
 	}
-	_, e := w.c.Write(body)
-	return e
-}
-
-func (w *wsConn) readMessage() ([]byte, error) {
-	var out []byte
-	for {
-		h := make([]byte, 2)
-		if _, e := io.ReadFull(w.br, h); e != nil {
-			return nil, e
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return nil, attempt, err
 		}
-		fin := h[0]&0x80 != 0
-		op := h[0] & 0x0f
-		masked := h[1]&0x80 != 0
-		n := uint64(h[1] & 0x7f)
-		switch n {
-		case 126:
-			b := make([]byte, 2)
-			if _, e := io.ReadFull(w.br, b); e != nil {
-				return nil, e
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, doErr := client.Do(req)
+		if doErr == nil && !browserRetryableStatus(resp.StatusCode) {
+			return resp, attempt, nil
+		}
+		if doErr != nil && !browserRetryableTransportErr(ctx, doErr) {
+			return nil, attempt, doErr
+		}
+		lastErr = doErr
+		if attempt == maxAttempts {
+			if doErr == nil {
+				return resp, attempt, nil
 			}
-			n = uint64(binary.BigEndian.Uint16(b))
-		case 127:
-			b := make([]byte, 8)
-			if _, e := io.ReadFull(w.br, b); e != nil {
-				return nil, e
-			}
-			n = binary.BigEndian.Uint64(b)
+			return nil, attempt, doErr
 		}
-		if n > 64<<20 {
-			return nil, fmt.Errorf("ws frame too large")
+		if resp != nil && resp.Body != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+			_ = resp.Body.Close()
 		}
-		var mask [4]byte
-		if masked {
-			if _, e := io.ReadFull(w.br, mask[:]); e != nil {
-				return nil, e
-			}
-		}
-		payload := make([]byte, n)
-		if _, e := io.ReadFull(w.br, payload); e != nil {
-			return nil, e
-		}
-		if masked {
-			for i := range payload {
-				payload[i] ^= mask[i%4]
-			}
-		}
-		switch op {
-		case 9: // ping -> pong
-			_ = w.writeFrame(10, payload)
-			continue
-		case 8:
-			return nil, io.EOF
-		case 1, 2, 0:
-			out = append(out, payload...)
-			if fin {
-				return out, nil
-			}
-		}
-	}
-}
-
-func (w *wsConn) close() { _ = w.c.Close() }
-
-// ---------- CDP client ----------
-
-type cdpClient struct {
-	ws      *wsConn
-	mu      sync.Mutex
-	nextID  int
-	pending map[int]chan cdpReply
-	events  []cdpEvent
-	evMu    sync.Mutex
-	evCond  *sync.Cond
-	closed  bool
-}
-
-type cdpReply struct {
-	result json.RawMessage
-	err    error
-}
-
-type cdpEvent struct {
-	Method    string          `json:"method"`
-	SessionID string          `json:"sessionId"`
-	Params    json.RawMessage `json:"params"`
-}
-
-func newCDPClient(ws *wsConn) *cdpClient {
-	c := &cdpClient{ws: ws, pending: map[int]chan cdpReply{}}
-	c.evCond = sync.NewCond(&c.evMu)
-	go c.readLoop()
-	return c
-}
-
-func (c *cdpClient) readLoop() {
-	for {
-		raw, e := c.ws.readMessage()
-		if e != nil {
-			c.mu.Lock()
-			c.closed = true
-			for id, ch := range c.pending {
-				ch <- cdpReply{err: fmt.Errorf("浏览器连接已断开")}
-				delete(c.pending, id)
-			}
-			c.mu.Unlock()
-			c.evMu.Lock()
-			c.evCond.Broadcast()
-			c.evMu.Unlock()
-			return
-		}
-		var msg struct {
-			ID        int             `json:"id"`
-			SessionID string          `json:"sessionId"`
-			Method    string          `json:"method"`
-			Params    json.RawMessage `json:"params"`
-			Result    json.RawMessage `json:"result"`
-			Error     *struct {
-				Code    int    `json:"code"`
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		if json.Unmarshal(raw, &msg) != nil {
-			continue
-		}
-		if msg.ID != 0 {
-			c.mu.Lock()
-			ch := c.pending[msg.ID]
-			delete(c.pending, msg.ID)
-			c.mu.Unlock()
-			if ch != nil {
-				if msg.Error != nil {
-					ch <- cdpReply{err: fmt.Errorf("%s", msg.Error.Message)}
-				} else {
-					ch <- cdpReply{result: msg.Result}
-				}
-			}
-			continue
-		}
-		if msg.Method != "" {
-			c.evMu.Lock()
-			c.events = append(c.events, cdpEvent{Method: msg.Method, SessionID: msg.SessionID, Params: msg.Params})
-			if len(c.events) > 512 {
-				c.events = c.events[len(c.events)-512:]
-			}
-			c.evCond.Broadcast()
-			c.evMu.Unlock()
-		}
-	}
-}
-
-// call sends one CDP command; sessionID "" = browser level.
-func (c *cdpClient) call(ctx context.Context, sessionID, method string, params any, out any) error {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return errBrowserUnavailable("浏览器未运行或连接已断开")
-	}
-	c.nextID++
-	id := c.nextID
-	ch := make(chan cdpReply, 1)
-	c.pending[id] = ch
-	c.mu.Unlock()
-	payload := map[string]any{"id": id, "method": method}
-	if sessionID != "" {
-		payload["sessionId"] = sessionID
-	}
-	if params != nil {
-		payload["params"] = params
-	}
-	raw, _ := json.Marshal(payload)
-	if e := c.ws.writeFrame(1, raw); e != nil {
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return errBrowserUnavailable("浏览器连接已断开：" + e.Error())
-	}
-	select {
-	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return ctx.Err()
-	case r := <-ch:
-		if r.err != nil {
-			return r.err
-		}
-		if out != nil && len(r.result) > 0 {
-			return json.Unmarshal(r.result, out)
-		}
-		return nil
-	}
-}
-
-// waitEvent waits for a CDP event on a session (e.g. Page.loadEventFired).
-func (c *cdpClient) waitEvent(ctx context.Context, sessionID, method string) bool {
-	deadline, has := ctx.Deadline()
-	for {
-		c.evMu.Lock()
-		for i, ev := range c.events {
-			if ev.Method == method && (sessionID == "" || ev.SessionID == sessionID) {
-				c.events = append(c.events[:i], c.events[i+1:]...)
-				c.evMu.Unlock()
-				return true
-			}
-		}
-		if has && time.Now().After(deadline) {
-			c.evMu.Unlock()
-			return false
-		}
-		done := make(chan struct{})
-		go func() {
-			select {
-			case <-ctx.Done():
-			case <-time.After(200 * time.Millisecond):
-			}
-			c.evMu.Lock()
-			c.evCond.Broadcast()
-			c.evMu.Unlock()
-			close(done)
-		}()
-		c.evCond.Wait()
-		c.evMu.Unlock()
-		<-done
-		if ctx.Err() != nil {
-			return false
-		}
-	}
-}
-
-// ---------- browser service / Spaces ----------
-
-type browserSpace struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Owner       string   `json:"owner"` // agent | user
-	State       string   `json:"state"` // agent | user-control | stopped
-	Isolated    bool     `json:"isolated"`
-	Targets     []string `json:"-"`
-	Active      string   `json:"-"`
-	WindowID    int      `json:"-"`
-	ContextID   string   `json:"-"`
-	CreatedAtMs int64    `json:"created_at_ms"`
-}
-
-type browserTab struct {
-	TargetID string `json:"target_id"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
-	Active   bool   `json:"active"`
-}
-
-type browserService struct {
-	dir     string // state dir; profile = dir/browser-profile
-	mu      sync.Mutex
-	cdp     *cdpClient
-	cmd     *exec.Cmd
-	exe     string
-	spaces  map[string]*browserSpace
-	order   []string
-	session map[string]string // targetID -> sessionID
-	seq     int
-	// test hooks
-	findExe func() (string, error)
-}
-
-func newBrowserService(dir string) *browserService {
-	return &browserService{dir: dir, spaces: map[string]*browserSpace{}, session: map[string]string{}}
-}
-
-func (s *browserService) profileDir() string { return filepath.Join(s.dir, "browser-profile") }
-
-func findBrowserExe() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("YANBAN_BROWSER_EXE")); v != "" {
-		if _, e := os.Stat(v); e == nil {
-			return v, nil
-		}
-		return "", errBrowserUnavailable("YANBAN_BROWSER_EXE 指向的文件不存在：" + v)
-	}
-	var candidates []string
-	if runtime.GOOS == "windows" {
-		for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA")} {
-			if base == "" {
-				continue
-			}
-			candidates = append(candidates,
-				filepath.Join(base, "Microsoft", "Edge", "Application", "msedge.exe"),
-				filepath.Join(base, "Google", "Chrome", "Application", "chrome.exe"),
-			)
-		}
-	} else {
-		candidates = []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"}
-	}
-	for _, c := range candidates {
-		if filepath.IsAbs(c) {
-			if _, e := os.Stat(c); e == nil {
-				return c, nil
-			}
-		} else if p, e := exec.LookPath(c); e == nil {
-			return p, nil
-		}
-	}
-	return "", errBrowserUnavailable("没找到 Edge/Chrome，内置浏览器需要本机装有 Microsoft Edge 或 Google Chrome")
-}
-
-// ensureBrowser connects to (or launches) the shared Chromium.
-func (s *browserService) ensureBrowser(ctx context.Context) (*cdpClient, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cdp != nil && !s.cdp.closed {
-		return s.cdp, nil
-	}
-	s.cdp = nil
-	s.session = map[string]string{}
-	// Reuse a still-running browser from a previous研伴 run (same profile,
-	// login state intact) when its DevTools port answers.
-	if cdp, e := s.connectExisting(); e == nil {
-		s.cdp = cdp
-		return cdp, nil
-	}
-	find := s.findExe
-	if find == nil {
-		find = findBrowserExe
-	}
-	exe, e := find()
-	if e != nil {
-		return nil, e
-	}
-	profile := s.profileDir()
-	if e := os.MkdirAll(profile, 0700); e != nil {
-		return nil, errBrowserUnavailable("浏览器 profile 目录建不了：" + e.Error())
-	}
-	_ = os.Remove(filepath.Join(profile, "DevToolsActivePort"))
-	args := []string{
-		"--remote-debugging-port=0",
-		"--user-data-dir=" + profile,
-		"--no-first-run", "--no-default-browser-check",
-		"--disable-features=Translate,MediaRouter",
-		"about:blank",
-	}
-	if os.Getenv("YANBAN_BROWSER_HEADLESS") == "1" {
-		args = append([]string{"--headless=new", "--disable-gpu"}, args...)
-	}
-	if os.Getenv("YANBAN_BROWSER_NO_SANDBOX") == "1" {
-		args = append([]string{"--no-sandbox", "--disable-dev-shm-usage"}, args...)
-	}
-	cmd := exec.Command(exe, args...)
-	if e := cmd.Start(); e != nil {
-		return nil, errBrowserUnavailable("浏览器启动失败：" + e.Error())
-	}
-	s.cmd, s.exe = cmd, exe
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		if cdp, e := s.connectExisting(); e == nil {
-			s.cdp = cdp
-			return cdp, nil
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
-	return nil, errBrowserUnavailable("浏览器已启动但 DevTools 端口一直没就绪")
-}
-
-func (s *browserService) connectExisting() (*cdpClient, error) {
-	raw, e := os.ReadFile(filepath.Join(s.profileDir(), "DevToolsActivePort"))
-	if e != nil {
-		return nil, e
-	}
-	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) < 2 {
-		return nil, fmt.Errorf("bad DevToolsActivePort")
-	}
-	port, e := strconv.Atoi(strings.TrimSpace(lines[0]))
-	if e != nil {
-		return nil, e
-	}
-	ws, e := wsDial("ws://127.0.0.1:" + strconv.Itoa(port) + strings.TrimSpace(lines[1]))
-	if e != nil {
-		return nil, e
-	}
-	cdp := newCDPClient(ws)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	var ver struct {
-		Product string `json:"product"`
-	}
-	if e := cdp.call(ctx, "", "Browser.getVersion", nil, &ver); e != nil {
-		ws.close()
-		return nil, e
-	}
-	s.exe = ver.Product
-	return cdp, nil
-}
-
-func (s *browserService) space(id string) (*browserSpace, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sp := s.spaces[id]
-	if sp == nil {
-		// allow lookup by name (agent convenience)
-		for _, oid := range s.order {
-			if s.spaces[oid].Name == id && s.spaces[oid].State != "stopped" {
-				sp = s.spaces[oid]
-				break
-			}
-		}
-	}
-	if sp == nil {
-		return nil, errSpaceNotFound(id)
-	}
-	return sp, nil
-}
-
-// guard enforces takeover/stop for agent actors; the owner (panel) passes.
-func guardSpace(sp *browserSpace, actor string) error {
-	if sp.State == "stopped" {
-		return errSpaceStopped(sp.Name)
-	}
-	if actor == "agent" && sp.State == "user-control" {
-		return errUserInControl(sp.Name)
-	}
-	return nil
-}
-
-type cookieParam struct {
-	Name     string  `json:"name"`
-	Value    string  `json:"value"`
-	Domain   string  `json:"domain,omitempty"`
-	Path     string  `json:"path,omitempty"`
-	Secure   bool    `json:"secure,omitempty"`
-	HTTPOnly bool    `json:"httpOnly,omitempty"`
-	SameSite string  `json:"sameSite,omitempty"`
-	Expires  float64 `json:"expires,omitempty"`
-}
-
-// createSpace opens a new Space window. isolated=true seeds a fresh browser
-// context with the shared jar's cookies (copy at creation, no write-back).
-func (s *browserService) createSpace(ctx context.Context, name, rawURL, owner string, isolated bool) (*browserSpace, error) {
-	cdp, e := s.ensureBrowser(ctx)
-	if e != nil {
-		return nil, e
-	}
-	if strings.TrimSpace(name) == "" {
-		s.mu.Lock()
-		s.seq++
-		name = "Space " + strconv.Itoa(s.seq)
-		s.mu.Unlock()
-	}
-	if owner != "user" {
-		owner = "agent"
-	}
-	sp := &browserSpace{Name: name, Owner: owner, State: "agent", Isolated: isolated, CreatedAtMs: time.Now().UnixMilli()}
-	idB := make([]byte, 6)
-	_, _ = rand.Read(idB)
-	sp.ID = "space-" + hex.EncodeToString(idB)
-
-	params := map[string]any{"url": normalizeBrowserURL(rawURL), "newWindow": true}
-	if isolated {
-		var created struct {
-			BrowserContextID string `json:"browserContextId"`
-		}
-		if e := cdp.call(ctx, "", "Target.createBrowserContext", map[string]any{}, &created); e != nil {
-			return nil, errBrowserUnavailable("隔离 Space 创建失败：" + e.Error())
-		}
-		sp.ContextID = created.BrowserContextID
-		// Seed login cookies from the shared jar.
-		var jar struct {
-			Cookies []cookieParam `json:"cookies"`
-		}
-		if e := cdp.call(ctx, "", "Storage.getCookies", map[string]any{}, &jar); e == nil && len(jar.Cookies) > 0 {
-			seed := jar.Cookies
-			for i := range seed {
-				if seed[i].Expires < 0 {
-					seed[i].Expires = 0
-				}
-			}
-			_ = cdp.call(ctx, "", "Storage.setCookies", map[string]any{
-				"browserContextId": sp.ContextID, "cookies": seed,
-			}, nil)
-		}
-		params["browserContextId"] = sp.ContextID
-	}
-	var target struct {
-		TargetID string `json:"targetId"`
-	}
-	if e := cdp.call(ctx, "", "Target.createTarget", params, &target); e != nil {
-		if sp.ContextID != "" {
-			_ = cdp.call(ctx, "", "Target.disposeBrowserContext", map[string]any{"browserContextId": sp.ContextID}, nil)
-		}
-		return nil, errBrowserUnavailable("Space 窗口打开失败：" + e.Error())
-	}
-	sp.Targets = []string{target.TargetID}
-	sp.Active = target.TargetID
-	var win struct {
-		WindowID int `json:"windowId"`
-	}
-	if e := cdp.call(ctx, "", "Browser.getWindowForTarget", map[string]any{"targetId": target.TargetID}, &win); e == nil {
-		sp.WindowID = win.WindowID
-	}
-	s.mu.Lock()
-	s.spaces[sp.ID] = sp
-	s.order = append(s.order, sp.ID)
-	s.mu.Unlock()
-	if rawURL != "" {
-		_ = s.waitLoad(ctx, sp, 15*time.Second)
-	}
-	return sp, nil
-}
-
-func normalizeBrowserURL(raw string) string {
-	v := strings.TrimSpace(raw)
-	if v == "" {
-		return "about:blank"
-	}
-	if strings.HasPrefix(v, "about:") || strings.HasPrefix(v, "data:") {
-		return v
-	}
-	if !strings.Contains(v, "://") {
-		if (strings.Contains(v, ".") || strings.HasPrefix(v, "localhost")) && !strings.Contains(v, " ") {
-			return "https://" + v
-		}
-		return "https://www.bing.com/search?q=" + url.QueryEscape(v)
-	}
-	return v
-}
-
-// attach returns (creating if needed) the flat session for a target.
-func (s *browserService) attach(ctx context.Context, cdp *cdpClient, targetID string) (string, error) {
-	s.mu.Lock()
-	sid := s.session[targetID]
-	s.mu.Unlock()
-	if sid != "" {
-		return sid, nil
-	}
-	var att struct {
-		SessionID string `json:"sessionId"`
-	}
-	if e := cdp.call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": targetID, "flatten": true}, &att); e != nil {
-		return "", e
-	}
-	_ = cdp.call(ctx, att.SessionID, "Page.enable", nil, nil)
-	_ = cdp.call(ctx, att.SessionID, "Runtime.enable", nil, nil)
-	s.mu.Lock()
-	s.session[targetID] = att.SessionID
-	s.mu.Unlock()
-	return att.SessionID, nil
-}
-
-func (s *browserService) activeSession(ctx context.Context, sp *browserSpace) (*cdpClient, string, error) {
-	cdp, e := s.ensureBrowser(ctx)
-	if e != nil {
-		return nil, "", e
-	}
-	if sp.Active == "" {
-		return nil, "", errBrowserUnavailable("Space「" + sp.Name + "」没有打开的标签页")
-	}
-	sid, e := s.attach(ctx, cdp, sp.Active)
-	return cdp, sid, e
-}
-
-// evaluate runs JS in the active tab and returns the JSON value.
-func (s *browserService) evaluate(ctx context.Context, sp *browserSpace, expr string) (json.RawMessage, error) {
-	cdp, sid, e := s.activeSession(ctx, sp)
-	if e != nil {
-		return nil, e
-	}
-	var res struct {
-		Result struct {
-			Value json.RawMessage `json:"value"`
-		} `json:"result"`
-		ExceptionDetails *struct {
-			Text      string `json:"text"`
-			Exception *struct {
-				Description string `json:"description"`
-			} `json:"exception"`
-		} `json:"exceptionDetails"`
-	}
-	e = cdp.call(ctx, sid, "Runtime.evaluate", map[string]any{
-		"expression": expr, "returnByValue": true, "awaitPromise": true,
-	}, &res)
-	if e != nil {
-		return nil, e
-	}
-	if res.ExceptionDetails != nil {
-		msg := res.ExceptionDetails.Text
-		if res.ExceptionDetails.Exception != nil && res.ExceptionDetails.Exception.Description != "" {
-			msg = res.ExceptionDetails.Exception.Description
-		}
-		return nil, bErr("YB_BROWSER_EVAL", "%s", firstLine(msg))
-	}
-	return res.Result.Value, nil
-}
-
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
-}
-
-func (s *browserService) waitLoad(ctx context.Context, sp *browserSpace, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		raw, e := s.evaluate(ctx, sp, "document.readyState")
-		if e == nil && string(raw) == `"complete"` {
-			return nil
-		}
+		timer := time.NewTimer(backoff * time.Duration(attempt))
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(120 * time.Millisecond):
+			timer.Stop()
+			return nil, attempt, ctx.Err()
+		case <-timer.C:
 		}
 	}
-	return nil // slow page: snapshot still works, don't hard-fail
+	return nil, maxAttempts, lastErr
 }
 
-// tabs refreshes target info, prunes closed tabs, adopts page-opened tabs
-// that landed in this Space's window.
-func (s *browserService) tabs(ctx context.Context, sp *browserSpace) []browserTab {
-	cdp, e := s.ensureBrowser(ctx)
-	if e != nil {
-		return nil
+func (b *browserBackend) recordBrowserLedger(tool string, started time.Time, callErr error, attempts int) {
+	if b == nil || b.stateDir == "" {
+		return
 	}
-	var res struct {
-		TargetInfos []struct {
-			TargetID         string `json:"targetId"`
-			Type             string `json:"type"`
-			Title            string `json:"title"`
-			URL              string `json:"url"`
-			BrowserContextID string `json:"browserContextId"`
-		} `json:"targetInfos"`
+	if attempts < 0 {
+		attempts = 0
 	}
-	if e := cdp.call(ctx, "", "Target.getTargets", nil, &res); e != nil {
-		return nil
-	}
-	byID := map[string]int{}
-	for i, t := range res.TargetInfos {
-		byID[t.TargetID] = i
-	}
-	s.mu.Lock()
-	owned := map[string]bool{}
-	for _, sp2 := range s.spaces {
-		for _, t := range sp2.Targets {
-			owned[t] = true
-		}
-	}
-	kept := sp.Targets[:0]
-	for _, t := range sp.Targets {
-		if _, ok := byID[t]; ok {
-			kept = append(kept, t)
+	upstream := attempts > 0
+	code := ""
+	if callErr != nil {
+		var br *browserBadRequestError
+		if errors.As(callErr, &br) {
+			code = "invalid_args"
 		} else {
-			delete(s.session, t)
-		}
-	}
-	sp.Targets = kept
-	s.mu.Unlock()
-	// Adopt unowned page targets in this window / isolated context.
-	for _, t := range res.TargetInfos {
-		if t.Type != "page" || owned[t.TargetID] {
-			continue
-		}
-		adopt := false
-		if sp.Isolated && t.BrowserContextID == sp.ContextID {
-			adopt = true
-		} else if !sp.Isolated && sp.WindowID != 0 {
-			var win struct {
-				WindowID int `json:"windowId"`
-			}
-			if e := cdp.call(ctx, "", "Browser.getWindowForTarget", map[string]any{"targetId": t.TargetID}, &win); e == nil && win.WindowID == sp.WindowID {
-				adopt = true
-			}
-		}
-		if adopt {
-			s.mu.Lock()
-			sp.Targets = append(sp.Targets, t.TargetID)
-			s.mu.Unlock()
-			owned[t.TargetID] = true
-		}
-	}
-	s.mu.Lock()
-	if sp.Active == "" || byID[sp.Active] == 0 && len(sp.Targets) > 0 {
-		found := false
-		for _, t := range sp.Targets {
-			if t == sp.Active {
-				found = true
-			}
-		}
-		if !found && len(sp.Targets) > 0 {
-			sp.Active = sp.Targets[len(sp.Targets)-1]
-		}
-	}
-	targets := append([]string{}, sp.Targets...)
-	active := sp.Active
-	s.mu.Unlock()
-	out := []browserTab{}
-	for _, t := range targets {
-		info := res.TargetInfos[byID[t]]
-		out = append(out, browserTab{TargetID: t, Title: info.Title, URL: info.URL, Active: t == active})
-	}
-	return out
-}
-
-func (s *browserService) listSpaces(ctx context.Context) []map[string]any {
-	s.mu.Lock()
-	ids := append([]string{}, s.order...)
-	s.mu.Unlock()
-	out := []map[string]any{}
-	for _, id := range ids {
-		sp := s.spaces[id]
-		if sp == nil {
-			continue
-		}
-		row := map[string]any{
-			"id": sp.ID, "name": sp.Name, "owner": sp.Owner, "state": sp.State,
-			"isolated": sp.Isolated, "created_at_ms": sp.CreatedAtMs,
-			"login": map[bool]string{true: "隔离罐（创建时播种登录 cookie，之后互不回流）", false: "共享登录态（实时）"}[sp.Isolated],
-		}
-		if sp.State != "stopped" {
-			row["tabs"] = s.tabs(ctx, sp)
-		} else {
-			row["tabs"] = []browserTab{}
-		}
-		out = append(out, row)
-	}
-	return out
-}
-
-func (s *browserService) navigate(ctx context.Context, sp *browserSpace, actor, rawURL string) error {
-	if e := guardSpace(sp, actor); e != nil {
-		return e
-	}
-	cdp, sid, e := s.activeSession(ctx, sp)
-	if e != nil {
-		return e
-	}
-	var res struct {
-		ErrorText string `json:"errorText"`
-	}
-	if e := cdp.call(ctx, sid, "Page.navigate", map[string]any{"url": normalizeBrowserURL(rawURL)}, &res); e != nil {
-		return e
-	}
-	if res.ErrorText != "" && !strings.Contains(res.ErrorText, "ERR_ABORTED") {
-		return bErr("YB_BROWSER_NAVIGATE", "打开失败：%s", res.ErrorText)
-	}
-	return s.waitLoad(ctx, sp, 20*time.Second)
-}
-
-func (s *browserService) newTab(ctx context.Context, sp *browserSpace, actor, rawURL string) error {
-	if e := guardSpace(sp, actor); e != nil {
-		return e
-	}
-	cdp, e := s.ensureBrowser(ctx)
-	if e != nil {
-		return e
-	}
-	params := map[string]any{"url": normalizeBrowserURL(rawURL)}
-	if sp.Isolated {
-		params["browserContextId"] = sp.ContextID
-	}
-	var target struct {
-		TargetID string `json:"targetId"`
-	}
-	if e := cdp.call(ctx, "", "Target.createTarget", params, &target); e != nil {
-		return e
-	}
-	s.mu.Lock()
-	sp.Targets = append(sp.Targets, target.TargetID)
-	sp.Active = target.TargetID
-	s.mu.Unlock()
-	_ = cdp.call(ctx, "", "Target.activateTarget", map[string]any{"targetId": target.TargetID}, nil)
-	if rawURL != "" {
-		_ = s.waitLoad(ctx, sp, 15*time.Second)
-	}
-	return nil
-}
-
-func (s *browserService) selectTab(ctx context.Context, sp *browserSpace, actor, targetID string) error {
-	if e := guardSpace(sp, actor); e != nil {
-		return e
-	}
-	cdp, e := s.ensureBrowser(ctx)
-	if e != nil {
-		return e
-	}
-	s.mu.Lock()
-	found := false
-	for _, t := range sp.Targets {
-		if t == targetID {
-			found = true
-		}
-	}
-	if found {
-		sp.Active = targetID
-	}
-	s.mu.Unlock()
-	if !found {
-		return bErr("YB_BROWSER_TAB_NOT_FOUND", "这个标签不属于 Space「%s」", sp.Name)
-	}
-	return cdp.call(ctx, "", "Target.activateTarget", map[string]any{"targetId": targetID}, nil)
-}
-
-func (s *browserService) closeTab(ctx context.Context, sp *browserSpace, actor, targetID string) error {
-	if e := guardSpace(sp, actor); e != nil {
-		return e
-	}
-	cdp, e := s.ensureBrowser(ctx)
-	if e != nil {
-		return e
-	}
-	s.mu.Lock()
-	kept := sp.Targets[:0]
-	for _, t := range sp.Targets {
-		if t != targetID {
-			kept = append(kept, t)
-		}
-	}
-	sp.Targets = kept
-	delete(s.session, targetID)
-	if sp.Active == targetID {
-		sp.Active = ""
-		if len(kept) > 0 {
-			sp.Active = kept[len(kept)-1]
-		}
-	}
-	s.mu.Unlock()
-	return cdp.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": targetID}, nil)
-}
-
-// takeover: owner grabs the Space; agent calls are rejected until resume.
-func (s *browserService) takeover(ctx context.Context, sp *browserSpace) error {
-	if sp.State == "stopped" {
-		return errSpaceStopped(sp.Name)
-	}
-	s.mu.Lock()
-	sp.State = "user-control"
-	sp.Owner = "user"
-	s.mu.Unlock()
-	if cdp, e := s.ensureBrowser(ctx); e == nil && sp.Active != "" {
-		_ = cdp.call(ctx, "", "Target.activateTarget", map[string]any{"targetId": sp.Active}, nil)
-		if sid, e := s.attach(ctx, cdp, sp.Active); e == nil {
-			_ = cdp.call(ctx, sid, "Page.bringToFront", nil, nil)
-		}
-	}
-	return nil
-}
-
-func (s *browserService) resume(sp *browserSpace) error {
-	if sp.State == "stopped" {
-		return errSpaceStopped(sp.Name)
-	}
-	s.mu.Lock()
-	sp.State = "agent"
-	sp.Owner = "agent"
-	s.mu.Unlock()
-	return nil
-}
-
-// stopSpace closes the Space's tabs and disposes its isolated context.
-func (s *browserService) stopSpace(ctx context.Context, sp *browserSpace) error {
-	s.mu.Lock()
-	targets := append([]string{}, sp.Targets...)
-	sp.State = "stopped"
-	sp.Targets = nil
-	sp.Active = ""
-	for _, t := range targets {
-		delete(s.session, t)
-	}
-	s.mu.Unlock()
-	cdp, e := s.ensureBrowser(ctx)
-	if e != nil {
-		return nil // browser already gone; space is stopped regardless
-	}
-	for _, t := range targets {
-		_ = cdp.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": t}, nil)
-	}
-	if sp.ContextID != "" {
-		_ = cdp.call(ctx, "", "Target.disposeBrowserContext", map[string]any{"browserContextId": sp.ContextID}, nil)
-	}
-	return nil
-}
-
-func (s *browserService) shutdown(ctx context.Context) {
-	s.mu.Lock()
-	cdp := s.cdp
-	s.cdp = nil
-	for _, sp := range s.spaces {
-		sp.State = "stopped"
-		sp.Targets = nil
-		sp.Active = ""
-	}
-	s.session = map[string]string{}
-	s.mu.Unlock()
-	if cdp != nil && !cdp.closed {
-		_ = cdp.call(ctx, "", "Browser.close", nil, nil)
-		cdp.ws.close()
-	}
-}
-
-// ---------- Snapshot ----------
-
-// snapshotJS walks the DOM (incl. open shadow roots and same-origin iframes),
-// assigns @N refs to interactive elements, and returns structured text.
-// Cross-origin iframes are marked, not pierced (no fake content).
-const snapshotJS = `(function(opts){
-  opts = opts || {};
-  var maxLen = opts.maxLength || 12000;
-  var refs = new Map(); var lines = []; var n = 0;
-  function clean(s){ return String(s||'').replace(/\s+/g,' ').trim(); }
-  function visible(el){
-    try{ var r = el.getBoundingClientRect(); if(r.width===0 && r.height===0) return false;
-      var st = getComputedStyle(el); return st.visibility!=='hidden' && st.display!=='none';
-    }catch(e){ return false; }
-  }
-  function roleOf(el){
-    var r = el.getAttribute && el.getAttribute('role'); if(r) return r;
-    var t = el.tagName.toLowerCase();
-    if(t==='a' && el.hasAttribute('href')) return 'link';
-    if(t==='button') return 'button';
-    if(t==='input'){ var ty=(el.type||'text').toLowerCase();
-      if(ty==='checkbox') return 'checkbox'; if(ty==='radio') return 'radio';
-      if(ty==='submit'||ty==='button') return 'button'; return 'textbox'; }
-    if(t==='textarea') return 'textbox';
-    if(t==='select') return 'combobox';
-    if(/^h[1-6]$/.test(t)) return 'heading';
-    if(t==='img') return 'img';
-    if(t==='nav') return 'navigation'; if(t==='main') return 'main';
-    if(t==='form') return 'form'; if(t==='table') return 'table';
-    if(t==='li') return 'listitem'; if(t==='ul'||t==='ol') return 'list';
-    return '';
-  }
-  function nameOf(el){
-    var v = el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt'));
-    if(v) return clean(v);
-    if(el.labels && el.labels.length) return clean(el.labels[0].textContent);
-    if(el.id){ try{ var lab = el.ownerDocument.querySelector('label[for="'+CSS.escape(el.id)+'"]'); if(lab) return clean(lab.textContent); }catch(e){} }
-    var t = clean(el.innerText || el.textContent || '');
-    return t.length > 80 ? t.slice(0,80)+'…' : t;
-  }
-  function interactive(el){
-    var t = el.tagName.toLowerCase();
-    if(['a','button','input','textarea','select'].indexOf(t)>=0) return !(el.disabled);
-    var r = el.getAttribute && el.getAttribute('role');
-    if(r && ['button','link','checkbox','radio','tab','menuitem','option','switch','textbox','combobox'].indexOf(r)>=0) return true;
-    if(el.hasAttribute && el.hasAttribute('onclick')) return true;
-    if(el.isContentEditable) return true;
-    return false;
-  }
-  function walk(root, depth){
-    var kids = root.children ? Array.prototype.slice.call(root.children) : [];
-    for(var i=0;i<kids.length;i++){
-      var el = kids[i]; var tag = el.tagName.toLowerCase();
-      if(['script','style','noscript','svg','path','meta','link','head'].indexOf(tag)>=0) continue;
-      var role = roleOf(el); var isInt = interactive(el);
-      var vis = visible(el);
-      if(vis && (isInt || role==='heading' || role==='img')){
-        var name = nameOf(el); var extra = '';
-        if(tag==='a' && el.href) extra = ' -> ' + el.href;
-        if((tag==='input'||tag==='textarea') && el.value) extra += ' value="' + clean(el.value).slice(0,60) + '"';
-        if(el.checked) extra += ' [checked]';
-        if(isInt){ n++; refs.set(n, el);
-          lines.push(new Array(depth+1).join('  ') + '@' + n + ' ' + (role||tag) + (name ? ' "' + name + '"' : '') + extra);
-        } else if(name){
-          lines.push(new Array(depth+1).join('  ') + (role||tag) + ' "' + name + '"' + extra);
-        }
-      }
-      if(tag==='iframe'){
-        var doc = null; try{ doc = el.contentDocument; }catch(e){}
-        if(doc && doc.body){ lines.push(new Array(depth+1).join('  ') + 'iframe "' + clean(el.title||el.src||'') + '"'); walk(doc.body, depth+1); }
-        else lines.push(new Array(depth+1).join('  ') + 'iframe[cross-origin] "' + clean(el.title||el.src||'') + '"（跨域，Snapshot 不穿透）');
-        continue;
-      }
-      if(el.shadowRoot){ walk(el.shadowRoot, depth+1); }
-      if(el.children && el.children.length && depth < 14) walk(el, depth+1);
-      else if(vis && !isInt && !role){
-        var own = '';
-        for(var j=0;j<el.childNodes.length;j++){ if(el.childNodes[j].nodeType===3) own += el.childNodes[j].textContent; }
-        own = clean(own);
-        if(own.length >= 2) lines.push(new Array(depth+1).join('  ') + 'text "' + (own.length>120?own.slice(0,120)+'…':own) + '"');
-      }
-    }
-  }
-  walk(document.body, 0);
-  window.__ybRefs = refs;
-  var content = lines.join('\n');
-  var truncated = false;
-  if(content.length > maxLen){ content = content.slice(0, maxLen); truncated = true; }
-  return {url: location.href, title: document.title, content: content, refCount: n, truncated: truncated};
-})`
-
-type browserSnapshot struct {
-	URL       string `json:"url"`
-	Title     string `json:"title"`
-	Content   string `json:"content"`
-	RefCount  int    `json:"ref_count"`
-	Truncated bool   `json:"truncated"`
-	SpaceID   string `json:"space_id"`
-	SpaceName string `json:"space_name"`
-}
-
-func (s *browserService) snapshot(ctx context.Context, sp *browserSpace, actor string, maxLength int) (*browserSnapshot, error) {
-	if e := guardSpace(sp, actor); e != nil {
-		return nil, e
-	}
-	if maxLength <= 0 {
-		maxLength = 12000
-	}
-	raw, e := s.evaluate(ctx, sp, snapshotJS+"({maxLength:"+strconv.Itoa(maxLength)+"})")
-	if e != nil {
-		return nil, e
-	}
-	var snap browserSnapshot
-	if e := json.Unmarshal(raw, &snap); e != nil {
-		return nil, e
-	}
-	snap.SpaceID, snap.SpaceName = sp.ID, sp.Name
-	return &snap, nil
-}
-
-// ---------- actions ----------
-
-// locatorJS resolves @N / selector / role+name to an element expression result.
-func locatorExpr(ref int, selector, role, name string) string {
-	switch {
-	case ref > 0:
-		return "(window.__ybRefs && window.__ybRefs.get(" + strconv.Itoa(ref) + "))"
-	case selector != "":
-		b, _ := json.Marshal(selector)
-		return "document.querySelector(" + string(b) + ")"
-	default:
-		rb, _ := json.Marshal(role)
-		nb, _ := json.Marshal(name)
-		return `(function(){var role=` + string(rb) + `,name=` + string(nb) + `;
-		  var els=document.querySelectorAll('a,button,input,textarea,select,[role]');
-		  for(var i=0;i<els.length;i++){var el=els[i];
-		    var r=el.getAttribute('role')||({A:'link',BUTTON:'button',TEXTAREA:'textbox',SELECT:'combobox'}[el.tagName]||(el.tagName==='INPUT'?'textbox':''));
-		    var nm=(el.getAttribute('aria-label')||el.getAttribute('placeholder')||el.innerText||el.value||'').replace(/\s+/g,' ').trim();
-		    if((!role||r===role)&&(!name||nm.indexOf(name)>=0))return el;}
-		  return null;})()`
-	}
-}
-
-type browserAct struct {
-	Kind     string `json:"kind"` // click|fill|type|press|scroll|back|forward|reload|wait_text
-	Ref      int    `json:"ref"`
-	Selector string `json:"selector"`
-	Role     string `json:"role"`
-	Name     string `json:"name"`
-	Text     string `json:"text"`
-	Key      string `json:"key"`
-	Submit   bool   `json:"submit"`
-}
-
-func (s *browserService) act(ctx context.Context, sp *browserSpace, actor string, a browserAct) (map[string]any, error) {
-	if e := guardSpace(sp, actor); e != nil {
-		return nil, e
-	}
-	cdp, sid, e := s.activeSession(ctx, sp)
-	if e != nil {
-		return nil, e
-	}
-	switch a.Kind {
-	case "back", "forward":
-		expr := "history.back()"
-		if a.Kind == "forward" {
-			expr = "history.forward()"
-		}
-		if _, e := s.evaluate(ctx, sp, expr); e != nil {
-			return nil, e
-		}
-		_ = s.waitLoad(ctx, sp, 10*time.Second)
-	case "reload":
-		if e := cdp.call(ctx, sid, "Page.reload", nil, nil); e != nil {
-			return nil, e
-		}
-		_ = s.waitLoad(ctx, sp, 15*time.Second)
-	case "scroll":
-		dy := 600
-		if a.Text == "up" {
-			dy = -600
-		}
-		if _, e := s.evaluate(ctx, sp, "window.scrollBy(0,"+strconv.Itoa(dy)+")"); e != nil {
-			return nil, e
-		}
-	case "press":
-		key := a.Key
-		if key == "" {
-			key = "Enter"
-		}
-		for _, typ := range []string{"keyDown", "keyUp"} {
-			if e := cdp.call(ctx, sid, "Input.dispatchKeyEvent", map[string]any{
-				"type": typ, "key": key, "code": key, "windowsVirtualKeyCode": vkCode(key),
-			}, nil); e != nil {
-				return nil, e
-			}
-		}
-		_ = s.waitLoad(ctx, sp, 8*time.Second)
-	case "wait_text":
-		deadline := time.Now().Add(15 * time.Second)
-		tb, _ := json.Marshal(a.Text)
-		for time.Now().Before(deadline) {
-			raw, e := s.evaluate(ctx, sp, "!!(document.body && document.body.innerText.indexOf("+string(tb)+")>=0)")
-			if e == nil && string(raw) == "true" {
-				return map[string]any{"ok": true, "found": a.Text}, nil
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
-		return nil, bErr("YB_BROWSER_WAIT_TIMEOUT", "等了 15 秒页面里也没出现：%s", a.Text)
-	case "click", "fill", "type":
-		if a.Ref == 0 && a.Selector == "" && a.Role == "" && a.Name == "" {
-			return nil, bErr("YB_BROWSER_NO_LOCATOR", "没给定位：先 snapshot 拿 @N，或给 selector / role+name")
-		}
-		loc := locatorExpr(a.Ref, a.Selector, a.Role, a.Name)
-		if a.Kind == "click" {
-			raw, e := s.evaluate(ctx, sp, `(function(){var el=`+loc+`;
-			  if(!el) return {ok:false,error:'元素不在了，先重新 snapshot'};
-			  el.scrollIntoView({block:'center'});
-			  var r=el.getBoundingClientRect();
-			  return {ok:true,x:r.left+r.width/2,y:r.top+r.height/2,tag:el.tagName.toLowerCase(),
-			    text:(el.innerText||el.value||'').replace(/\s+/g,' ').trim().slice(0,80)};})()`)
-			if e != nil {
-				return nil, e
-			}
-			var hit struct {
-				OK    bool    `json:"ok"`
-				Error string  `json:"error"`
-				X     float64 `json:"x"`
-				Y     float64 `json:"y"`
-				Tag   string  `json:"tag"`
-				Text  string  `json:"text"`
-			}
-			_ = json.Unmarshal(raw, &hit)
-			if !hit.OK {
-				return nil, bErr("YB_BROWSER_NOT_FOUND", "%s", hit.Error)
-			}
-			// Trusted mouse events at the element centre (not a JS .click()).
-			for _, typ := range []string{"mouseMoved", "mousePressed", "mouseReleased"} {
-				params := map[string]any{"type": typ, "x": hit.X, "y": hit.Y}
-				if typ != "mouseMoved" {
-					params["button"] = "left"
-					params["clickCount"] = 1
-				}
-				if e := cdp.call(ctx, sid, "Input.dispatchMouseEvent", params, nil); e != nil {
-					return nil, e
+			_, code = browserHTTPFailureInfo(callErr)
+			if strings.Contains(callErr.Error(), "安全策略拒绝") || strings.Contains(callErr.Error(), "不能为空") || strings.Contains(callErr.Error(), "不合法") {
+				// 预检拒绝发生在发出网络请求之前；若已尝试过上游（attempts>0）仍保留真实次数。
+				if attempts == 0 {
+					upstream = false
 				}
 			}
-			time.Sleep(350 * time.Millisecond)
-			_ = s.waitLoad(ctx, sp, 8*time.Second)
-			return map[string]any{"ok": true, "clicked": hit.Tag, "text": hit.Text}, nil
 		}
-		// fill / type
-		tb, _ := json.Marshal(a.Text)
-		expr := `(function(){var el=` + loc + `;
-		  if(!el) return {ok:false,error:'元素不在了，先重新 snapshot'};
-		  el.scrollIntoView({block:'center'}); el.focus();
-		  var text=` + string(tb) + `;
-		  if(el.isContentEditable){ document.execCommand('selectAll',false,null); document.execCommand('insertText',false,text); }
-		  else if('value' in el){
-		    var proto = el.tagName==='TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-		    var setter = Object.getOwnPropertyDescriptor(proto,'value');
-		    var next = ` + map[bool]string{true: "text", false: "(el.value||'')+text"}[a.Kind == "fill"] + `;
-		    if(setter && setter.set) setter.set.call(el,next); else el.value=next;
-		    el.dispatchEvent(new Event('input',{bubbles:true}));
-		    el.dispatchEvent(new Event('change',{bubbles:true}));
-		  } else return {ok:false,error:'这个元素不能输入'};
-		  return {ok:true,value:('value' in el?el.value:el.innerText)};})()`
-		raw, e := s.evaluate(ctx, sp, expr)
-		if e != nil {
-			return nil, e
-		}
-		var res struct {
-			OK    bool   `json:"ok"`
-			Error string `json:"error"`
-			Value string `json:"value"`
-		}
-		_ = json.Unmarshal(raw, &res)
-		if !res.OK {
-			return nil, bErr("YB_BROWSER_NOT_FOUND", "%s", res.Error)
-		}
-		if a.Submit {
-			if _, e := s.act(ctx, sp, actor, browserAct{Kind: "press", Key: "Enter"}); e != nil {
-				return nil, e
-			}
-		}
-		return map[string]any{"ok": true, "value": res.Value}, nil
-	default:
-		return nil, bErr("YB_BROWSER_BAD_ACTION", "不支持的动作：%s（click/fill/type/press/scroll/back/forward/reload/wait_text）", a.Kind)
 	}
-	raw, _ := s.evaluate(ctx, sp, "({url:location.href,title:document.title})")
-	var page map[string]any
-	_ = json.Unmarshal(raw, &page)
-	page["ok"] = true
-	return page, nil
+	status, final := "success", "success"
+	success := callErr == nil
+	if callErr != nil {
+		status, final = "failed", "failed"
+	}
+	errMsg := ""
+	if callErr != nil {
+		errMsg = callErr.Error()
+	}
+	callLedgerRecord(b.stateDir, "browser", "bing", "", tool, "", status, final, code, errMsg,
+		started, time.Now(), success, upstream, attempts)
 }
 
-func vkCode(key string) int {
-	switch key {
-	case "Enter":
-		return 13
-	case "Tab":
-		return 9
-	case "Escape":
-		return 27
-	case "Backspace":
-		return 8
-	case "ArrowDown":
-		return 40
-	case "ArrowUp":
-		return 38
+func defaultBingURL() string {
+	if v := strings.TrimSpace(os.Getenv("YANBAN_BING_URL")); v != "" {
+		return v
 	}
-	if len(key) == 1 {
-		return int(strings.ToUpper(key)[0])
-	}
-	return 0
+	return "https://www.bing.com/search"
 }
 
-// ---------- HTTP middleware for the panel (owner actor) ----------
-
-func (s *browserService) middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/migration/browser" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		if r.Method != "POST" || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-			http.Error(w, "POST JSON required", 405)
-			return
-		}
-		var req struct {
-			Action   string     `json:"action"`
-			SpaceID  string     `json:"space_id"`
-			Name     string     `json:"name"`
-			URL      string     `json:"url"`
-			Isolated bool       `json:"isolated"`
-			TargetID string     `json:"target_id"`
-			Act      browserAct `json:"act"`
-		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-		if dec.Decode(&req) != nil {
-			http.Error(w, "invalid request", 400)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-		defer cancel()
-		fail := func(e error) {
-			code := ""
-			var be *browserError
-			if errors.As(e, &be) {
-				code = be.Code
-			}
-			w.WriteHeader(400)
-			emitChat(w, map[string]any{"ok": false, "error": e.Error(), "error_code": code})
-		}
-		needSpace := func() (*browserSpace, bool) {
-			sp, e := s.space(req.SpaceID)
-			if e != nil {
-				fail(e)
-				return nil, false
-			}
-			return sp, true
-		}
-		switch req.Action {
-		case "state":
-			running := s.cdp != nil && !s.cdp.closed
-			emitChat(w, map[string]any{"ok": true, "running": running, "browser": s.exe,
-				"profile": s.profileDir(), "spaces": s.listSpaces(ctx)})
-		case "create_space":
-			sp, e := s.createSpace(ctx, req.Name, req.URL, "user", req.Isolated)
-			if e != nil {
-				fail(e)
-				return
-			}
-			emitChat(w, map[string]any{"ok": true, "space_id": sp.ID, "spaces": s.listSpaces(ctx)})
-		case "navigate", "new_tab":
-			sp, ok := needSpace()
-			if !ok {
-				return
-			}
-			var e error
-			if req.Action == "navigate" {
-				e = s.navigate(ctx, sp, "user", req.URL)
-			} else {
-				e = s.newTab(ctx, sp, "user", req.URL)
-			}
-			if e != nil {
-				fail(e)
-				return
-			}
-			emitChat(w, map[string]any{"ok": true, "spaces": s.listSpaces(ctx)})
-		case "select_tab", "close_tab":
-			sp, ok := needSpace()
-			if !ok {
-				return
-			}
-			var e error
-			if req.Action == "select_tab" {
-				e = s.selectTab(ctx, sp, "user", req.TargetID)
-			} else {
-				e = s.closeTab(ctx, sp, "user", req.TargetID)
-			}
-			if e != nil {
-				fail(e)
-				return
-			}
-			emitChat(w, map[string]any{"ok": true, "spaces": s.listSpaces(ctx)})
-		case "snapshot":
-			sp, ok := needSpace()
-			if !ok {
-				return
-			}
-			snap, e := s.snapshot(ctx, sp, "user", 12000)
-			if e != nil {
-				fail(e)
-				return
-			}
-			emitChat(w, map[string]any{"ok": true, "snapshot": snap})
-		case "act":
-			sp, ok := needSpace()
-			if !ok {
-				return
-			}
-			res, e := s.act(ctx, sp, "user", req.Act)
-			if e != nil {
-				fail(e)
-				return
-			}
-			emitChat(w, map[string]any{"ok": true, "result": res, "spaces": s.listSpaces(ctx)})
-		case "takeover", "resume", "stop_space":
-			sp, ok := needSpace()
-			if !ok {
-				return
-			}
-			var e error
-			switch req.Action {
-			case "takeover":
-				e = s.takeover(ctx, sp)
-			case "resume":
-				e = s.resume(sp)
-			case "stop_space":
-				e = s.stopSpace(ctx, sp)
-			}
-			if e != nil {
-				fail(e)
-				return
-			}
-			emitChat(w, map[string]any{"ok": true, "spaces": s.listSpaces(ctx)})
-		case "shutdown":
-			s.shutdown(ctx)
-			emitChat(w, map[string]any{"ok": true, "spaces": s.listSpaces(ctx)})
-		default:
-			http.Error(w, "unknown action", 400)
-		}
-	})
+func newBrowserBackend() *browserBackend {
+	return &browserBackend{
+		client:  &http.Client{Timeout: 15 * time.Second},
+		bingURL: defaultBingURL(),
+		timeout: 15 * time.Second,
+	}
 }
 
-// callTool is the agent (MCP) surface: actor=agent, so takeover blocks it.
-func (s *browserService) callTool(name string, raw json.RawMessage) (any, bool, error) {
-	if !strings.HasPrefix(name, "yanban_browser_") {
-		return nil, false, nil
+func (s *ecosystemService) browserService() *browserBackend {
+	if s.browser != nil {
+		if s.browser.stateDir == "" {
+			s.browser.stateDir = filepath.Dir(s.path)
+		}
+		return s.browser
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	var in struct {
-		SpaceID   string `json:"space_id"`
-		Name      string `json:"name"`
-		URL       string `json:"url"`
-		Isolated  bool   `json:"isolated"`
-		MaxLength int    `json:"max_length"`
-		browserAct
-	}
-	if len(raw) > 0 {
-		if e := roomArgs(raw, &in); e != nil {
-			return nil, true, e
-		}
-	}
-	need := func() (*browserSpace, error) { return s.space(in.SpaceID) }
-	switch name {
-	case "yanban_browser_list_spaces":
-		return map[string]any{"spaces": s.listSpaces(ctx)}, true, nil
-	case "yanban_browser_create_space":
-		sp, e := s.createSpace(ctx, in.Name, in.URL, "agent", in.Isolated)
-		if e != nil {
-			return nil, true, e
-		}
-		return map[string]any{"space_id": sp.ID, "name": sp.Name, "isolated": sp.Isolated,
-			"note": "页面已在 Space 窗口打开；先 yanban_browser_snapshot 拿 @N 再 act"}, true, nil
-	case "yanban_browser_snapshot":
-		sp, e := need()
-		if e != nil {
-			return nil, true, e
-		}
-		snap, e := s.snapshot(ctx, sp, "agent", in.MaxLength)
-		return snap, true, e
-	case "yanban_browser_act":
-		sp, e := need()
-		if e != nil {
-			return nil, true, e
-		}
-		res, e := s.act(ctx, sp, "agent", in.browserAct)
-		return res, true, e
-	case "yanban_browser_navigate":
-		sp, e := need()
-		if e != nil {
-			return nil, true, e
-		}
-		if e := s.navigate(ctx, sp, "agent", in.URL); e != nil {
-			return nil, true, e
-		}
-		snap, e := s.snapshot(ctx, sp, "agent", 4000)
-		return snap, true, e
-	case "yanban_browser_new_tab":
-		sp, e := need()
-		if e != nil {
-			return nil, true, e
-		}
-		if e := s.newTab(ctx, sp, "agent", in.URL); e != nil {
-			return nil, true, e
-		}
-		return map[string]any{"ok": true, "spaces": s.listSpaces(ctx)}, true, nil
-	case "yanban_browser_stop_space":
-		sp, e := need()
-		if e != nil {
-			return nil, true, e
-		}
-		if e := s.stopSpace(ctx, sp); e != nil {
-			return nil, true, e
-		}
-		return map[string]any{"ok": true, "stopped": sp.ID}, true, nil
-	}
-	return nil, true, errors.New("unsupported tool")
-}
-
-// sortedSpaceIDs is a small helper for deterministic tests/reports.
-func (s *browserService) sortedSpaceIDs() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ids := append([]string{}, s.order...)
-	sort.Strings(ids)
-	return ids
+	if s.browser == nil {
+		s.browser = newBrowserBackend()
+	}
+	return s.browser
+}
+
+func (b *browserBackend) httpClient() *http.Client {
+	if b.client != nil {
+		return b.client
+	}
+	return &http.Client{Timeout: 15 * time.Second}
+}
+
+func (b *browserBackend) searchURLValue() string {
+	if v := strings.TrimSpace(b.bingURL); v != "" {
+		return v
+	}
+	return defaultBingURL()
+}
+
+func (b *browserBackend) requestContext(parent context.Context) (context.Context, context.CancelFunc) {
+	timeout := b.timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	return context.WithTimeout(parent, timeout)
+}
+
+type browserBadRequestError struct{ msg string }
+
+func (e *browserBadRequestError) Error() string { return e.msg }
+
+func browserBadRequest(msg string) error { return &browserBadRequestError{msg: msg} }
+
+// ---------------- 轻量 HTML DOM（标准库手写，无第三方依赖） ----------------
+
+type browserHTMLNode struct {
+	tag      string // 小写标签名；#document 根，#text 文本节点
+	attrs    map[string]string
+	text     string
+	children []*browserHTMLNode
+}
+
+func (n *browserHTMLNode) attr(name string) string {
+	if n == nil || n.attrs == nil {
+		return ""
+	}
+	return n.attrs[strings.ToLower(name)]
+}
+
+func (n *browserHTMLNode) hasAttr(name string) bool {
+	if n == nil || n.attrs == nil {
+		_, ok := n.attrs[strings.ToLower(name)]
+		return ok
+	}
+	return false
+}
+
+func (n *browserHTMLNode) hasClass(class string) bool {
+	for _, f := range strings.Fields(n.attr("class")) {
+		if strings.EqualFold(f, class) {
+			return true
+		}
+	}
+	return false
+}
+
+func browserVoidTag(tag string) bool {
+	switch tag {
+	case "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr":
+		return true
+	}
+	return false
+}
+
+func browserRawSkipTag(tag string) bool {
+	switch tag {
+	case "script", "style", "noscript", "template":
+		return true
+	}
+	return false
+}
+
+func browserIsBlockTag(tag string) bool {
+	switch tag {
+	case "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
+		"section", "article", "header", "footer", "nav", "aside", "main", "table",
+		"thead", "tbody", "tr", "td", "th", "pre", "blockquote", "hr", "figure",
+		"figcaption", "form", "fieldset", "dl", "dt", "dd":
+		return true
+	}
+	return false
+}
+
+func browserParseTagInside(inside string) (string, map[string]string) {
+	i := 0
+	for i < len(inside) && (inside[i] == ' ' || inside[i] == '\t' || inside[i] == '\n' || inside[i] == '\r' || inside[i] == '/') {
+		i++
+	}
+	start := i
+	for i < len(inside) && inside[i] != ' ' && inside[i] != '\t' && inside[i] != '\n' && inside[i] != '\r' && inside[i] != '/' && inside[i] != '>' {
+		i++
+	}
+	if start == i {
+		return "", nil
+	}
+	tag := strings.ToLower(inside[start:i])
+	attrs := map[string]string{}
+	for i < len(inside) {
+		for i < len(inside) && (inside[i] == ' ' || inside[i] == '\t' || inside[i] == '\n' || inside[i] == '\r' || inside[i] == '/') {
+			i++
+		}
+		if i >= len(inside) {
+			break
+		}
+		ns := i
+		for i < len(inside) && inside[i] != '=' && inside[i] != ' ' && inside[i] != '\t' && inside[i] != '\n' && inside[i] != '\r' && inside[i] != '/' && inside[i] != '>' {
+			i++
+		}
+		if ns == i {
+			i++
+			continue
+		}
+		name := strings.ToLower(inside[ns:i])
+		for i < len(inside) && (inside[i] == ' ' || inside[i] == '\t' || inside[i] == '\n' || inside[i] == '\r') {
+			i++
+		}
+		val := ""
+		if i < len(inside) && inside[i] == '=' {
+			i++
+			for i < len(inside) && (inside[i] == ' ' || inside[i] == '\t' || inside[i] == '\n' || inside[i] == '\r') {
+				i++
+			}
+			if i < len(inside) && (inside[i] == '"' || inside[i] == '\'') {
+				q := inside[i]
+				i++
+				vs := i
+				for i < len(inside) && inside[i] != q {
+					i++
+				}
+				val = inside[vs:i]
+				if i < len(inside) {
+					i++
+				}
+			} else {
+				vs := i
+				for i < len(inside) && inside[i] != ' ' && inside[i] != '\t' && inside[i] != '\n' && inside[i] != '\r' && inside[i] != '>' {
+					i++
+				}
+				val = inside[vs:i]
+			}
+		}
+		attrs[name] = html.UnescapeString(val)
+	}
+	return tag, attrs
+}
+
+// parseBrowserHTML 容错解析 HTML 为轻量 DOM；跳过 script/style/noscript/template 内容；
+// 限制节点数/嵌套深度，异常 HTML 不 panic。
+func parseBrowserHTML(raw []byte) *browserHTMLNode {
+	s := string(raw)
+	root := &browserHTMLNode{tag: "#document", attrs: map[string]string{}}
+	stack := []*browserHTMLNode{root}
+	nodeCount := 0
+	const maxNodes = 120000
+	const maxDepth = 220
+	addChild := func(parent *browserHTMLNode, n *browserHTMLNode) {
+		if parent == nil || nodeCount >= maxNodes {
+			return
+		}
+		nodeCount++
+		parent.children = append(parent.children, n)
+	}
+	appendText := func(t string) {
+		if t == "" || nodeCount >= maxNodes {
+			return
+		}
+		parent := stack[len(stack)-1]
+		if parent.tag == "#text" || len(parent.children) == 0 || parent.children[len(parent.children)-1].tag != "#text" {
+			addChild(parent, &browserHTMLNode{tag: "#text", text: html.UnescapeString(t)})
+			return
+		}
+		parent.children[len(parent.children)-1].text += html.UnescapeString(t)
+	}
+	i := 0
+	for i < len(s) {
+		lt := strings.IndexByte(s[i:], '<')
+		if lt < 0 {
+			appendText(s[i:])
+			break
+		}
+		lt += i
+		if lt > i {
+			appendText(s[i:lt])
+		}
+		rest := s[lt:]
+		if strings.HasPrefix(rest, "<!--") {
+			end := strings.Index(rest[4:], "-->")
+			if end < 0 {
+				break
+			}
+			i = lt + 4 + end + 3
+			continue
+		}
+		if strings.HasPrefix(rest, "<!") || strings.HasPrefix(rest, "<?") {
+			end := strings.IndexByte(rest, '>')
+			if end < 0 {
+				break
+			}
+			i = lt + end + 1
+			continue
+		}
+		// 找到标签结束 >（忽略引号内的 >）
+		j := lt + 1
+		var quote byte
+		for j < len(s) {
+			c := s[j]
+			if quote != 0 {
+				if c == quote {
+					quote = 0
+				}
+			} else if c == '"' || c == '\'' {
+				quote = c
+			} else if c == '>' {
+				break
+			}
+			j++
+		}
+		if j >= len(s) {
+			appendText(s[lt:])
+			break
+		}
+		inside := strings.TrimSpace(s[lt+1 : j])
+		i = j + 1
+		if inside == "" {
+			continue
+		}
+		if strings.HasPrefix(inside, "/") {
+			name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(inside, "/")))
+			if f := strings.Fields(name); len(f) > 0 {
+				name = f[0]
+			}
+			for k := len(stack) - 1; k > 0; k-- {
+				if stack[k].tag == name {
+					stack = stack[:k]
+					break
+				}
+			}
+			continue
+		}
+		selfClosing := strings.HasSuffix(inside, "/")
+		if selfClosing {
+			inside = strings.TrimSpace(strings.TrimSuffix(inside, "/"))
+		}
+		tag, attrs := browserParseTagInside(inside)
+		if tag == "" {
+			continue
+		}
+		node := &browserHTMLNode{tag: tag, attrs: attrs}
+		parent := stack[len(stack)-1]
+		addChild(parent, node)
+		if browserRawSkipTag(tag) {
+			// 跳过原始文本内容直到对应结束标签。
+			lowerRest := strings.ToLower(s[i:])
+			if idx := strings.Index(lowerRest, "</"+tag); idx >= 0 {
+				after := s[i+idx:]
+				if gt := strings.IndexByte(after, '>'); gt >= 0 {
+					i = i + idx + gt + 1
+				} else {
+					i = len(s)
+				}
+			} else {
+				i = len(s)
+			}
+			continue
+		}
+		if browserVoidTag(tag) || selfClosing {
+			continue
+		}
+		if len(stack) < maxDepth {
+			stack = append(stack, node)
+		}
+	}
+	return root
+}
+
+func browserWalk(n *browserHTMLNode, fn func(*browserHTMLNode) bool) bool {
+	if n == nil {
+		return true
+	}
+	if !fn(n) {
+		return false
+	}
+	for _, c := range n.children {
+		if !browserWalk(c, fn) {
+			return false
+		}
+	}
+	return true
+}
+
+func browserFindFirst(n *browserHTMLNode, pred func(*browserHTMLNode) bool) *browserHTMLNode {
+	var found *browserHTMLNode
+	browserWalk(n, func(cur *browserHTMLNode) bool {
+		if found != nil {
+			return false
+		}
+		if pred(cur) {
+			found = cur
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func browserRawText(n *browserHTMLNode) string {
+	var b strings.Builder
+	var walk func(*browserHTMLNode)
+	walk = func(cur *browserHTMLNode) {
+		if cur == nil {
+			return
+		}
+		if cur.tag == "#text" {
+			b.WriteString(cur.text)
+			return
+		}
+		if browserRawSkipTag(cur.tag) || cur.tag == "svg" || cur.tag == "canvas" || cur.tag == "iframe" {
+			return
+		}
+		if cur.tag == "br" {
+			b.WriteByte('\n')
+			return
+		}
+		block := browserIsBlockTag(cur.tag)
+		if block {
+			b.WriteByte('\n')
+		}
+		for _, c := range cur.children {
+			walk(c)
+		}
+		if block {
+			b.WriteByte('\n')
+		}
+	}
+	walk(n)
+	return b.String()
+}
+
+func browserCollapseSpace(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func browserCleanText(raw string) string {
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	raw = strings.ReplaceAll(raw, "\r", "\n")
+	raw = strings.ReplaceAll(raw, "\t", " ")
+	lines := strings.Split(raw, "\n")
+	out := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		ln = strings.Join(strings.Fields(ln), " ")
+		if ln != "" {
+			out = append(out, ln)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func browserTruncateRunes(s string, max int) (string, bool, int) {
+	if max <= 0 {
+		max = browserDefaultMaxChars
+	}
+	rr := []rune(s)
+	total := len(rr)
+	if total <= max {
+		return s, false, total
+	}
+	if max <= 1 {
+		return string(rr[:max]), true, total
+	}
+	return string(rr[:max-1]) + "…", true, total
+}
+
+type browserSearchHit struct {
+	Title   string `json:"title"`
+	URL     string `json:"url"`
+	Snippet string `json:"snippet"`
+}
+
+type browserSearchResponse struct {
+	OK      bool               `json:"ok"`
+	Engine  string             `json:"engine"`
+	Query   string             `json:"query"`
+	Count   int                `json:"count"`
+	Results []browserSearchHit `json:"results"`
+	Note    string             `json:"note,omitempty"`
+}
+
+type browserPageResponse struct {
+	OK          bool   `json:"ok"`
+	URL         string `json:"url"`
+	FinalURL    string `json:"final_url"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Text        string `json:"text"`
+	Chars       int    `json:"chars"`
+	TotalChars  int    `json:"total_chars"`
+	Truncated   bool   `json:"truncated"`
+	ContentType string `json:"content_type"`
+	Charset     string `json:"charset,omitempty"`
+	Redacted    bool   `json:"redacted"`
+	Warning     string `json:"warning,omitempty"`
+}
+
+func browserDecodeBingRedirect(rawURL string) string {
+	rawURL = strings.TrimSpace(html.UnescapeString(rawURL))
+	u, e := url.Parse(rawURL)
+	if e != nil || u.Scheme == "" {
+		return ""
+	}
+	if strings.HasSuffix(strings.ToLower(u.Hostname()), "bing.com") && u.Path == "/ck/a" {
+		uv := u.Query().Get("u")
+		if strings.HasPrefix(uv, "a1") {
+			enc := uv[2:]
+			for _, dec := range []*base64.Encoding{base64.RawURLEncoding, base64.URLEncoding, base64.RawStdEncoding, base64.StdEncoding} {
+				if b, de := dec.DecodeString(enc); de == nil {
+					if target := strings.TrimSpace(string(b)); strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+						return browserNormalizeLink(target)
+					}
+				}
+			}
+		}
+	}
+	return browserNormalizeLink(rawURL)
+}
+
+func browserNormalizeLink(rawURL string) string {
+	u, e := url.Parse(strings.TrimSpace(html.UnescapeString(rawURL)))
+	if e != nil {
+		return ""
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	if u.Host == "" {
+		return ""
+	}
+	u.User = nil
+	u.Fragment = ""
+	return u.String()
+}
+
+func browserRedactOutput(s string) (string, bool, error) {
+	if !utf8.ValidString(s) || strings.IndexByte(s, 0) >= 0 {
+		return "", false, errors.New("内容包含非法编码或 NUL 字符，已拒绝返回")
+	}
+	if strings.ContainsRune(s, '\uFFFD') {
+		return "", false, errors.New("内容包含乱码替换符 U+FFFD，已拒绝返回")
+	}
+	if chatRedact == nil {
+		return "", false, errors.New("内容脱敏失败，已拒绝返回原文")
+	}
+	masked, mapping, e := chatRedact(s)
+	if e != nil {
+		return "", false, errors.New("内容脱敏失败，已拒绝返回原文")
+	}
+	return masked, len(mapping) > 0, nil
+}
+
+// ---------------- SSRF 防护（初始目标 + 逐跳重定向） ----------------
+
+const browserMaxRedirects = 5
+
+func browserAllowLocalLoopback() bool {
+	return strings.TrimSpace(os.Getenv("YANBAN_BROWSER_ALLOW_LOCAL")) == "1"
+}
+
+func browserCheckDestinationIP(ip net.IP, allowLocal bool) error {
+	if ip == nil {
+		return errors.New("无法识别的 IP 地址")
+	}
+	if v4 := ip.To4(); v4 != nil {
+		// 云元数据/厂商保留地址：即使显式允许本机回环也一律拒绝。
+		meta := [][4]byte{
+			{169, 254, 169, 254}, // AWS/GCP/Azure/阿里云通用元数据
+			{169, 254, 169, 253}, // AWS DNS
+			{169, 254, 169, 123}, // AWS 时间同步
+			{100, 100, 100, 200}, // 阿里云元数据
+			{168, 63, 129, 16},   // Azure WireServer
+		}
+		for _, m := range meta {
+			if v4[0] == m[0] && v4[1] == m[1] && v4[2] == m[2] && v4[3] == m[3] {
+				return errors.New("云元数据地址禁止访问")
+			}
+		}
+		if v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+			return errors.New("CGNAT/云内网保留地址禁止访问")
+		}
+	}
+	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return errors.New("链路本地(localhost/link-local)地址禁止访问")
+	}
+	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
+		return errors.New("未指定/组播地址禁止访问")
+	}
+	if ip.IsLoopback() {
+		if allowLocal {
+			return nil
+		}
+		return errors.New("本机回环地址默认禁止访问；仅当显式设置 YANBAN_BROWSER_ALLOW_LOCAL=1 时允许")
+	}
+	if ip.IsPrivate() {
+		return errors.New("内网/私有地址禁止访问")
+	}
+	return nil
+}
+
+// browserResolveHostIPs 解析主机为 IP 列表；localhost 固定回环，字面 IP 直接返回，
+// 其余走 backend 注入的 resolver 或系统默认解析器（会返回全部 A/AAAA）。
+func (b *browserBackend) browserResolveHostIPs(ctx context.Context, host string) ([]net.IP, error) {
+	host = strings.TrimSpace(host)
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}, nil
+	}
+	if host == "" {
+		return nil, errors.New("目标主机为空")
+	}
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
+		return []net.IP{net.IPv4(127, 0, 0, 1)}, nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var addrs []net.IPAddr
+	var e error
+	if b != nil && b.resolver != nil {
+		addrs, e = b.resolver(rctx, host)
+	} else {
+		addrs, e = net.DefaultResolver.LookupIPAddr(rctx, host)
+	}
+	if e != nil || len(addrs) == 0 {
+		return nil, fmt.Errorf("无法解析目标主机 %q：%v", host, e)
+	}
+	ips := make([]net.IP, 0, len(addrs))
+	for _, a := range addrs {
+		if a.IP != nil {
+			ips = append(ips, a.IP)
+		}
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("目标主机 %q 没有可用 IP 地址", host)
+	}
+	return ips, nil
+}
+
+// browserValidateURLWithResolver 校验并规范化目标 URL，使用解析器解析全部 A/AAAA
+// 并逐个校验；任何一个地址不合法即拒绝整个主机（多 IP 含内网时采用全拒绝策略，
+// 不做“只用公网地址”的降级，避免混合 DNS 应答绕过）。实际拨号还会在 DialContext
+// 内再次解析+校验并只拨验证过的 IP，防止校验与连接之间的 DNS 重绑定（TOCTOU）。
+func browserValidateURLWithResolver(ctx context.Context, rawURL string, allowLocal bool, b *browserBackend) (string, error) {
+	link := browserNormalizeLink(rawURL)
+	if link == "" {
+		return "", browserBadRequest("url 必须是合法的 http/https 地址（不允许其他协议或内嵌凭据）")
+	}
+	u, e := url.Parse(link)
+	if e != nil || u.Hostname() == "" {
+		return "", browserBadRequest("url 主机不合法")
+	}
+	u.User = nil
+	u.Fragment = ""
+	host := u.Hostname()
+	if strings.Contains(host, "%") {
+		return "", fmt.Errorf("目标地址 %q 含 zone 标识，已拒绝", host)
+	}
+	ips, e := b.browserResolveHostIPs(ctx, host)
+	if e != nil {
+		return "", e
+	}
+	for _, ip := range ips {
+		if ce := browserCheckDestinationIP(ip, allowLocal); ce != nil {
+			return "", fmt.Errorf("目标地址 %s 被 SSRF 防护拒绝：%v", ip.String(), ce)
+		}
+	}
+	return link, nil
+}
+
+// browserValidateURL 校验并规范化目标 URL（剥离 userinfo/fragment），解析主机 IP
+// 并执行 SSRF 策略；allowLocal 仅豁免回环地址，云元数据/link-local/内网始终拒绝。
+func browserValidateURL(ctx context.Context, rawURL string, allowLocal bool) (string, error) {
+	return browserValidateURLWithResolver(ctx, rawURL, allowLocal, &browserBackend{})
+}
+
+func (b *browserBackend) validateURL(ctx context.Context, rawURL string, allowLocal bool) (string, error) {
+	return browserValidateURLWithResolver(ctx, rawURL, allowLocal, b)
+}
+
+// pinnedDialContext 返回解析-校验-拨号一致的 DialContext：每次拨号先解析全部
+// A/AAAA 并逐个执行 SSRF 校验（任一个不合规即拒绝，绝不拨号），只连接校验通过的
+// IP 字面量。addr 中的原始主机名不被替换到 HTTP 请求 URL，因此 Host 头、TLS SNI/
+// ServerName 与证书主机名校验仍按原始域名进行。
+func (b *browserBackend) pinnedDialContext(allowLocal bool, baseDial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+	if baseDial == nil {
+		d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+		baseDial = d.DialContext
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, e := net.SplitHostPort(addr)
+		if e != nil {
+			return nil, fmt.Errorf("拨号地址不合法：%v", e)
+		}
+		ips, e := b.browserResolveHostIPs(ctx, host)
+		if e != nil {
+			return nil, e
+		}
+		// 严格全量校验：任一 A/AAAA 命中元数据/link-local/CGNAT/内网/回环（未显式
+		// 允许）即拒绝整个主机，不拨任何地址，避免混合应答/重绑定绕过。
+		for _, ip := range ips {
+			if ce := browserCheckDestinationIP(ip, allowLocal); ce != nil {
+				return nil, fmt.Errorf("目标地址 DNS 解析 %s 被 SSRF 防护拒绝：%v", ip.String(), ce)
+			}
+		}
+		var lastErr error
+		for _, ip := range ips {
+			target := net.JoinHostPort(ip.String(), port)
+			conn, de := baseDial(ctx, network, target)
+			if de == nil {
+				return conn, nil
+			}
+			lastErr = de
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+		}
+		return nil, fmt.Errorf("连接目标 %s 失败：%v", host, lastErr)
+	}
+}
+
+// browserHTTPClientWithPolicy 复制既有 client（保留测试 TLS Transport），挂载
+// 逐跳重定向校验（最多 5 跳，剥离 userinfo，校验目标 IP/协议）和解析-校验-拨号
+// 一致的自定义 DialContext（防 DNS 重绑定）；普通 *http.Transport 会被 Clone 后
+// 包装，原 client/Transport 不被修改。
+func (b *browserBackend) httpClientWithPolicy(allowLocal bool) *http.Client {
+	base := b.httpClient()
+	c := *base
+	baseCheck := base.CheckRedirect
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) > browserMaxRedirects {
+			return fmt.Errorf("重定向次数超过上限（%d 跳），已停止", browserMaxRedirects)
+		}
+		if req == nil || req.URL == nil {
+			return errors.New("重定向目标为空")
+		}
+		req.URL.User = nil
+		link, e := b.validateURL(req.Context(), req.URL.String(), allowLocal)
+		if e != nil {
+			return fmt.Errorf("重定向目标被拒绝：%w", e)
+		}
+		if nu, pe := url.Parse(link); pe == nil {
+			req.URL = nu
+		}
+		if baseCheck != nil {
+			return baseCheck(req, via)
+		}
+		return nil
+	}
+	tr := base.Transport
+	if tr == nil {
+		tr = http.DefaultTransport
+	}
+	if t, ok := tr.(*http.Transport); ok {
+		clone := t.Clone()
+		baseDial := clone.DialContext
+		if b.dialer != nil {
+			baseDial = b.dialer
+		}
+		if baseDial == nil {
+			d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+			baseDial = d.DialContext
+		}
+		clone.DialContext = b.pinnedDialContext(allowLocal, baseDial)
+		c.Transport = clone
+	}
+	return &c
+}
+
+// ---------------- 页面字符集识别与 GBK/GB18030 转码 ----------------
+
+var browserMetaCharsetRe = regexp.MustCompile(`(?is)<meta[^>]*\bcharset\s*=\s*["']?\s*([a-z0-9][a-z0-9_-]*)`)
+
+func browserCharsetFromContentType(ct string) string {
+	if strings.TrimSpace(ct) == "" {
+		return ""
+	}
+	_, params, e := mime.ParseMediaType(ct)
+	if e != nil {
+		// 容错：解析失败时尝试简单匹配 charset=
+		low := strings.ToLower(ct)
+		if i := strings.Index(low, "charset="); i >= 0 {
+			v := strings.TrimSpace(low[i+len("charset="):])
+			if j := strings.IndexAny(v, "; \t\r\n"); j >= 0 {
+				v = v[:j]
+			}
+			return strings.Trim(v, `"'`)
+		}
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(params["charset"]))
+}
+
+func browserSniffMetaCharset(raw []byte) string {
+	head := raw
+	if len(head) > 8192 {
+		head = head[:8192]
+	}
+	m := browserMetaCharsetRe.FindSubmatch(head)
+	if len(m) < 2 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(string(m[1])))
+}
+
+func browserNormalizeCharsetName(cs string) string {
+	low := strings.ToLower(strings.TrimSpace(strings.Trim(cs, `"'`)))
+	switch low {
+	case "utf-8", "utf8", "utf_8", "us-ascii", "ascii":
+		return "UTF-8"
+	case "gbk", "gb2312", "gb_2312", "gb_2312-80", "gb-2312", "x-gbk", "cp936", "windows-936", "ms936":
+		return "GBK"
+	case "gb18030", "gb-18030", "gb_18030":
+		return "GB18030"
+	default:
+		return low
+	}
+}
+
+type browserDecodedBody struct {
+	UTF8    []byte
+	Charset string // UTF-8 / GBK / GB18030
+	Source  string // http_header / meta_charset / content_sniff
+}
+
+// browserDecodeBody 按优先级 HTTP 头 > <meta charset> > 内容嗅探解码页面字节。
+// 转码后若仍含 U+FFFD 替换符直接报错，绝不把乱码当成功返回。
+func browserDecodeBody(raw []byte, contentType string, isHTML bool) (browserDecodedBody, error) {
+	var out browserDecodedBody
+	if bytes.IndexByte(raw, 0) >= 0 {
+		return out, errors.New("页面包含 NUL 字节（疑似二进制），无法作为 HTML/文本解析")
+	}
+	if bytes.HasPrefix(raw, []byte{0xFF, 0xFE}) || bytes.HasPrefix(raw, []byte{0xFE, 0xFF}) {
+		return out, errors.New("页面为 UTF-16 编码，当前浏览器文本后端不支持自动转码")
+	}
+	if bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
+		raw = raw[3:]
+		if utf8.Valid(raw) {
+			return browserDecodedBody{UTF8: raw, Charset: "UTF-8", Source: "utf8_bom"}, nil
+		}
+	}
+	headerCS := browserCharsetFromContentType(contentType)
+	metaCS := ""
+	if isHTML {
+		metaCS = browserSniffMetaCharset(raw)
+	}
+	chosen := headerCS
+	source := "http_header"
+	if chosen == "" && metaCS != "" {
+		chosen = metaCS
+		source = "meta_charset"
+	}
+	if chosen == "" || (source == "http_header" && browserNormalizeCharsetName(chosen) == "UTF-8" && !utf8.Valid(raw) && metaCS != "") {
+		// HTTP 头缺省才回退 meta；若 HTTP 头明确声明 UTF-8 但字节非法，保持严格报错不擅自改写来源。
+		if chosen == "" {
+			if utf8.Valid(raw) {
+				chosen, source = "utf-8", "content_sniff"
+			} else {
+				chosen, source = "gb18030", "content_sniff"
+			}
+		}
+	}
+	norm := browserNormalizeCharsetName(chosen)
+	switch norm {
+	case "UTF-8":
+		if !utf8.Valid(raw) {
+			return out, fmt.Errorf("页面声明为 UTF-8（来源 %s）但内容不是合法 UTF-8 字节", source)
+		}
+		out = browserDecodedBody{UTF8: raw, Charset: "UTF-8", Source: source}
+	case "GBK":
+		dec := simplifiedchinese.GBK.NewDecoder()
+		conv, _, e := transform.Bytes(dec, raw)
+		if e != nil {
+			return out, fmt.Errorf("GBK 页面转码失败（来源 %s）：%v", source, e)
+		}
+		if !utf8.Valid(conv) || bytes.Contains(conv, []byte("\uFFFD")) {
+			return out, fmt.Errorf("GBK 页面转码后包含乱码替换符 U+FFFD（来源 %s），已拒绝返回", source)
+		}
+		out = browserDecodedBody{UTF8: conv, Charset: "GBK", Source: source}
+	case "GB18030":
+		dec := simplifiedchinese.GB18030.NewDecoder()
+		conv, _, e := transform.Bytes(dec, raw)
+		if e != nil {
+			return out, fmt.Errorf("GB18030 页面转码失败（来源 %s）：%v", source, e)
+		}
+		if !utf8.Valid(conv) || bytes.Contains(conv, []byte("\uFFFD")) {
+			return out, fmt.Errorf("GB18030 页面转码后包含乱码替换符 U+FFFD（来源 %s），已拒绝返回", source)
+		}
+		out = browserDecodedBody{UTF8: conv, Charset: "GB18030", Source: source}
+	default:
+		return out, fmt.Errorf("不支持的页面编码 %q（来源 %s，仅支持 UTF-8 / GBK / GB2312 / GB18030）", chosen, source)
+	}
+	return out, nil
+}
+
+func (b *browserBackend) Search(ctx context.Context, query string, limit int) (result browserSearchResponse, err error) {
+	started := time.Now()
+	attempts := 0
+	defer func() { b.recordBrowserLedger("browser_search", started, err, attempts) }()
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return browserSearchResponse{}, browserBadRequest("搜索词 query 不能为空")
+	}
+	if len(query) > 500 || strings.IndexFunc(query, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return browserSearchResponse{}, browserBadRequest("搜索词过长（上限 500 字节）或包含控制字符")
+	}
+	if limit <= 0 {
+		limit = browserDefaultSearchHits
+	}
+	if limit > browserMaxSearchHits {
+		limit = browserMaxSearchHits
+	}
+	base := b.searchURLValue()
+	u, e := url.Parse(base)
+	if e != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return browserSearchResponse{}, errors.New("Bing 搜索地址不合法（请检查 YANBAN_BING_URL 配置）")
+	}
+	u.User = nil
+	qs := u.Query()
+	qs.Set("q", query)
+	if qs.Get("setlang") == "" {
+		qs.Set("setlang", "zh-Hans")
+	}
+	u.RawQuery = qs.Encode()
+	rctx, cancel := b.requestContext(ctx)
+	defer cancel()
+	allowLocal := browserAllowLocalLoopback()
+	target, ve := b.validateURL(rctx, u.String(), allowLocal)
+	if ve != nil {
+		return browserSearchResponse{}, fmt.Errorf("Bing 搜索目标被安全策略拒绝：%w", ve)
+	}
+	headers := map[string]string{
+		"User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36 YanbanBrowserText/1.0",
+		"Accept":          "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+		"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7",
+	}
+	resp, nAttempts, e := b.doBrowserGET(rctx, b.httpClientWithPolicy(allowLocal), target, headers)
+	attempts = nAttempts
+	if e != nil {
+		if rctx.Err() != nil {
+			return browserSearchResponse{}, fmt.Errorf("Bing 搜索请求超时或已取消：%v", rctx.Err())
+		}
+		if strings.Contains(e.Error(), "SSRF") || strings.Contains(e.Error(), "重定向") || strings.Contains(e.Error(), "禁止访问") {
+			return browserSearchResponse{}, fmt.Errorf("Bing 搜索被安全策略拒绝：%v", e)
+		}
+		return browserSearchResponse{}, fmt.Errorf("Bing 搜索网络请求失败：%v", e)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return browserSearchResponse{}, fmt.Errorf("Bing 搜索失败：上游返回 HTTP %d", resp.StatusCode)
+	}
+	body, e := io.ReadAll(io.LimitReader(resp.Body, browserMaxHTMLBytes+1))
+	if e != nil {
+		return browserSearchResponse{}, fmt.Errorf("读取 Bing 响应失败：%v", e)
+	}
+	if len(body) > browserMaxHTMLBytes {
+		return browserSearchResponse{}, errors.New("Bing 响应超过 2MB 上限，已拒绝解析")
+	}
+	decoded, de := browserDecodeBody(body, resp.Header.Get("Content-Type"), true)
+	if de != nil {
+		return browserSearchResponse{}, fmt.Errorf("Bing 返回页面解码失败：%v", de)
+	}
+	lower := strings.ToLower(string(decoded.UTF8))
+	root := parseBrowserHTML(decoded.UTF8)
+	var items []*browserHTMLNode
+	browserWalk(root, func(n *browserHTMLNode) bool {
+		if len(items) >= 64 {
+			return false
+		}
+		if n.tag == "li" && n.hasClass("b_algo") {
+			items = append(items, n)
+		}
+		return true
+	})
+	if len(items) == 0 && (strings.Contains(lower, "b_captcha") || strings.Contains(lower, "captcha")) {
+		return browserSearchResponse{}, errors.New("Bing 搜索被反爬/验证码页面拦截，未获取搜索结果；请稍后重试或更换网络")
+	}
+	out := browserSearchResponse{OK: true, Engine: "bing", Query: query, Results: []browserSearchHit{}}
+	seen := map[string]bool{}
+	for _, li := range items {
+		if len(out.Results) >= limit {
+			break
+		}
+		h2 := browserFindFirst(li, func(n *browserHTMLNode) bool { return n.tag == "h2" })
+		var a *browserHTMLNode
+		if h2 != nil {
+			a = browserFindFirst(h2, func(n *browserHTMLNode) bool { return n.tag == "a" && strings.TrimSpace(n.attr("href")) != "" })
+		}
+		if a == nil {
+			a = browserFindFirst(li, func(n *browserHTMLNode) bool { return n.tag == "a" && strings.TrimSpace(n.attr("href")) != "" })
+		}
+		if a == nil {
+			continue
+		}
+		title := browserCollapseSpace(browserRawText(h2))
+		if title == "" {
+			title = browserCollapseSpace(browserRawText(a))
+		}
+		link := browserDecodeBingRedirect(a.attr("href"))
+		if title == "" || link == "" || seen[link] {
+			continue
+		}
+		seen[link] = true
+		snippetNode := browserFindFirst(li, func(n *browserHTMLNode) bool {
+			return n.tag == "div" && n.hasClass("b_caption")
+		})
+		if snippetNode != nil {
+			snippetNode = browserFindFirst(snippetNode, func(n *browserHTMLNode) bool { return n.tag == "p" })
+		}
+		if snippetNode == nil {
+			snippetNode = browserFindFirst(li, func(n *browserHTMLNode) bool { return n.tag == "p" })
+		}
+		snippet := ""
+		if snippetNode != nil {
+			snippet = browserCollapseSpace(browserRawText(snippetNode))
+			snippet = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(snippet), "阅读更多"))
+		}
+		snippet, _, se := browserRedactOutput(snippet)
+		if se != nil {
+			return browserSearchResponse{}, se
+		}
+		title, _, te := browserRedactOutput(title)
+		if te != nil {
+			return browserSearchResponse{}, te
+		}
+		ts, truncTitle, _ := browserTruncateRunes(title, 200)
+		title = ts
+		_ = truncTitle
+		snippet, _, _ = browserTruncateRunes(snippet, 320)
+		out.Results = append(out.Results, browserSearchHit{Title: title, URL: link, Snippet: snippet})
+	}
+	out.Count = len(out.Results)
+	if out.Count == 0 {
+		out.Note = "Bing 返回页面中未解析到 b_algo 搜索结果（可能确实无结果、页面结构变化或被风控拦截）"
+	}
+	return out, nil
+}
+
+func browserHiddenNode(n *browserHTMLNode) bool {
+	if n == nil {
+		return false
+	}
+	if n.hasAttr("hidden") || strings.EqualFold(strings.TrimSpace(n.attr("aria-hidden")), "true") {
+		return true
+	}
+	style := strings.ToLower(strings.ReplaceAll(n.attr("style"), " ", ""))
+	if strings.Contains(style, "display:none") || strings.Contains(style, "visibility:hidden") {
+		return true
+	}
+	switch n.tag {
+	case "script", "style", "noscript", "template", "svg", "canvas", "iframe", "nav", "footer", "aside", "form", "button", "select", "option", "textarea":
+		return true
+	}
+	cls := strings.ToLower(n.attr("class") + " " + n.attr("id"))
+	for _, bad := range []string{"cookie", "advert", "adsbygoogle", "share-button", "comment-list"} {
+		if strings.Contains(cls, bad) {
+			return true
+		}
+	}
+	return false
+}
+
+func browserVisibleText(n *browserHTMLNode) string {
+	var b strings.Builder
+	var walk func(*browserHTMLNode)
+	walk = func(cur *browserHTMLNode) {
+		if cur == nil || browserHiddenNode(cur) {
+			return
+		}
+		if cur.tag == "#text" {
+			b.WriteString(cur.text)
+			return
+		}
+		if cur.tag == "br" {
+			b.WriteByte('\n')
+			return
+		}
+		block := browserIsBlockTag(cur.tag)
+		if block {
+			b.WriteByte('\n')
+		}
+		for _, c := range cur.children {
+			walk(c)
+		}
+		if block {
+			b.WriteByte('\n')
+		}
+	}
+	walk(n)
+	return browserCleanText(b.String())
+}
+
+func (b *browserBackend) ReadPage(ctx context.Context, rawURL string, maxChars int) (result browserPageResponse, err error) {
+	started := time.Now()
+	attempts := 0
+	defer func() { b.recordBrowserLedger("browser_read_page", started, err, attempts) }()
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" || len(rawURL) > 2048 {
+		return browserPageResponse{}, browserBadRequest("url 必填且长度不超过 2048")
+	}
+	target := browserNormalizeLink(rawURL)
+	if target == "" {
+		return browserPageResponse{}, browserBadRequest("url 必须是合法的 http/https 地址（不允许其他协议或内嵌凭据）")
+	}
+	if maxChars <= 0 {
+		maxChars = browserDefaultMaxChars
+	}
+	if maxChars > browserMaxCharsLimit {
+		maxChars = browserMaxCharsLimit
+	}
+	if maxChars < 200 {
+		maxChars = 200
+	}
+	rctx, cancel := b.requestContext(ctx)
+	defer cancel()
+	allowLocal := browserAllowLocalLoopback()
+	target, ve := b.validateURL(rctx, target, allowLocal)
+	if ve != nil {
+		return browserPageResponse{}, ve
+	}
+	headers := map[string]string{
+		"User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36 YanbanBrowserText/1.0",
+		"Accept":          "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+		"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7",
+	}
+	resp, nAttempts, e := b.doBrowserGET(rctx, b.httpClientWithPolicy(allowLocal), target, headers)
+	attempts = nAttempts
+	if e != nil {
+		if rctx.Err() != nil {
+			return browserPageResponse{}, fmt.Errorf("页面读取超时或已取消：%v", rctx.Err())
+		}
+		if strings.Contains(e.Error(), "SSRF") || strings.Contains(e.Error(), "重定向") || strings.Contains(e.Error(), "禁止访问") {
+			return browserPageResponse{}, fmt.Errorf("页面读取被安全策略拒绝：%v", e)
+		}
+		return browserPageResponse{}, fmt.Errorf("页面读取网络失败：%v", e)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return browserPageResponse{}, fmt.Errorf("页面读取失败：上游返回 HTTP %d", resp.StatusCode)
+	}
+	finalURL := target
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
+	ctypeRaw := resp.Header.Get("Content-Type")
+	mediaType, _, _ := mime.ParseMediaType(ctypeRaw)
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	if mediaType == "" {
+		mediaType = "text/html"
+	}
+	isPlain := mediaType == "text/plain"
+	if !isPlain && mediaType != "text/html" && mediaType != "application/xhtml+xml" {
+		return browserPageResponse{}, fmt.Errorf("页面不是可提取正文的 HTML/纯文本（Content-Type: %s，不支持图片/PDF/二进制）", mediaType)
+	}
+	body, e := io.ReadAll(io.LimitReader(resp.Body, browserMaxHTMLBytes+1))
+	if e != nil {
+		return browserPageResponse{}, fmt.Errorf("读取页面响应失败：%v", e)
+	}
+	if len(body) > browserMaxHTMLBytes {
+		return browserPageResponse{}, errors.New("页面响应超过 2MB 上限，已拒绝解析")
+	}
+	decoded, de := browserDecodeBody(body, ctypeRaw, !isPlain)
+	if de != nil {
+		return browserPageResponse{}, fmt.Errorf("页面编码处理失败：%v", de)
+	}
+	body = decoded.UTF8
+	text := ""
+	title := ""
+	desc := ""
+	warning := ""
+	if isPlain {
+		text = browserCleanText(string(body))
+	} else {
+		root := parseBrowserHTML(body)
+		if tn := browserFindFirst(root, func(n *browserHTMLNode) bool { return n.tag == "title" }); tn != nil {
+			title = browserCollapseSpace(browserRawText(tn))
+		}
+		if meta := browserFindFirst(root, func(n *browserHTMLNode) bool {
+			if n.tag != "meta" {
+				return false
+			}
+			name := strings.ToLower(strings.TrimSpace(n.attr("name")))
+			prop := strings.ToLower(strings.TrimSpace(n.attr("property")))
+			return name == "description" || prop == "og:description"
+		}); meta != nil {
+			desc = browserCollapseSpace(meta.attr("content"))
+		}
+		bodyNode := browserFindFirst(root, func(n *browserHTMLNode) bool { return n.tag == "body" })
+		scope := root
+		if bodyNode != nil {
+			scope = bodyNode
+		}
+		// 优先 article/main 中正文最长的容器。
+		var best *browserHTMLNode
+		bestLen := 0
+		browserWalk(scope, func(n *browserHTMLNode) bool {
+			if n.tag == "article" || n.tag == "main" {
+				if l := len(browserVisibleText(n)); l > bestLen {
+					best, bestLen = n, l
+				}
+			}
+			return true
+		})
+		if best != nil && bestLen >= 80 {
+			text = browserVisibleText(best)
+		} else {
+			text = browserVisibleText(scope)
+		}
+		if text == "" {
+			warning = "页面中没有提取到可见正文（可能为纯脚本渲染页面、空页面或内容被隐藏）"
+		}
+	}
+	title, titleRedacted, e := browserRedactOutput(title)
+	if e != nil {
+		return browserPageResponse{}, e
+	}
+	desc, descRedacted, e := browserRedactOutput(desc)
+	if e != nil {
+		return browserPageResponse{}, e
+	}
+	text, textRedacted, e := browserRedactOutput(text)
+	if e != nil {
+		return browserPageResponse{}, e
+	}
+	limited, truncated, total := browserTruncateRunes(text, maxChars)
+	ms := mediaType
+	resp2 := browserPageResponse{
+		OK: true, URL: target, FinalURL: finalURL,
+		Title: title, Description: desc, Text: limited, Chars: len([]rune(limited)),
+		TotalChars: total, Truncated: truncated, ContentType: ms, Charset: decoded.Charset,
+		Redacted: titleRedacted || descRedacted || textRedacted,
+		Warning:  warning,
+	}
+	return resp2, nil
+}
+
+// ---------------- ecosystem actions & HTTP route ----------------
+
+func browserResponseMap(v any) map[string]any {
+	raw, _ := json.Marshal(v)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	if out == nil {
+		out = map[string]any{}
+	}
+	return out
+}
+
+func (s *ecosystemService) actionBrowserSearch(raw json.RawMessage) (any, bool, error) {
+	var in struct {
+		Query string `json:"query"`
+		Limit int    `json:"limit"`
+	}
+	if e := s.decode(raw, &in); e != nil {
+		return nil, true, e
+	}
+	resp, e := s.browserService().Search(context.Background(), in.Query, in.Limit)
+	if e != nil {
+		return nil, true, e
+	}
+	return browserResponseMap(resp), true, nil
+}
+
+func (s *ecosystemService) actionBrowserReadPage(raw json.RawMessage) (any, bool, error) {
+	var in struct {
+		URL      string `json:"url"`
+		MaxChars int    `json:"max_chars"`
+	}
+	if e := s.decode(raw, &in); e != nil {
+		return nil, true, e
+	}
+	resp, e := s.browserService().ReadPage(context.Background(), in.URL, in.MaxChars)
+	if e != nil {
+		return nil, true, e
+	}
+	return browserResponseMap(resp), true, nil
+}
+
+func browserHTTPFail(w http.ResponseWriter, status int, code, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": code, "error": msg})
+}
+
+func browserHTTPFailureInfo(e error) (int, string) {
+	msg := e.Error()
+	var br *browserBadRequestError
+	if errors.As(e, &br) {
+		return http.StatusBadRequest, "bad_request"
+	}
+	switch {
+	case strings.Contains(msg, "重定向"):
+		return http.StatusForbidden, "redirect_blocked"
+	case strings.Contains(msg, "SSRF") || strings.Contains(msg, "回环") || strings.Contains(msg, "云元数据") || strings.Contains(msg, "内网") || strings.Contains(msg, "禁止访问"):
+		return http.StatusForbidden, "ssrf_blocked"
+	case strings.Contains(msg, "不支持") && strings.Contains(msg, "编码"):
+		return http.StatusBadGateway, "unsupported_charset"
+	case strings.Contains(msg, "编码") || strings.Contains(msg, "UTF-8") || strings.Contains(msg, "U+FFFD"):
+		return http.StatusBadGateway, "encoding_error"
+	case strings.Contains(msg, "不是可提取正文"):
+		return http.StatusBadGateway, "unsupported_content_type"
+	case strings.Contains(msg, "超过 2MB"):
+		return http.StatusBadGateway, "response_too_large"
+	case strings.Contains(msg, "超时") || strings.Contains(msg, "已取消"):
+		return http.StatusGatewayTimeout, "timeout"
+	case strings.Contains(msg, "HTTP "):
+		return http.StatusBadGateway, "upstream_http_error"
+	// BATCH6 结构的边界保持；DNS 解析/重绑定失败归入网络错误或 ssrf_blocked。
+	case strings.Contains(msg, "DNS") && strings.Contains(msg, "SSRF"):
+		return http.StatusForbidden, "ssrf_blocked"
+	case strings.Contains(msg, "无法解析目标主机") || strings.Contains(msg, "DNS"):
+		return http.StatusBadGateway, "network_error"
+	case strings.Contains(msg, "网络"):
+		return http.StatusBadGateway, "network_error"
+	default:
+		return http.StatusBadGateway, "browser_error"
+	}
+}
+
+func (s *ecosystemService) handleBrowserHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		browserHTTPFail(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if media != "application/json" {
+		browserHTTPFail(w, http.StatusUnsupportedMediaType, "expected_json", "expected JSON")
+		return
+	}
+	var in struct {
+		Action   string `json:"action"`
+		Query    string `json:"query"`
+		URL      string `json:"url"`
+		Limit    int    `json:"limit"`
+		MaxChars int    `json:"max_chars"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+		browserHTTPFail(w, http.StatusBadRequest, "invalid_request", "invalid request")
+		return
+	}
+	b := s.browserService()
+	var resp any
+	var e error
+	switch strings.TrimSpace(in.Action) {
+	case "search":
+		resp, e = b.Search(r.Context(), in.Query, in.Limit)
+	case "read_page", "read":
+		resp, e = b.ReadPage(r.Context(), in.URL, in.MaxChars)
+	default:
+		browserHTTPFail(w, http.StatusBadRequest, "unknown_action", "unknown browser action (支持 search / read_page)")
+		return
+	}
+	if e != nil {
+		status, code := browserHTTPFailureInfo(e)
+		browserHTTPFail(w, status, code, privacyRedactForLog(e.Error()))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(resp)
 }

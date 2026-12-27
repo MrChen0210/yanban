@@ -20,7 +20,7 @@ import (
 // 清单完整性：每项有源、大小为正、哈希格式对；两包体积量级如实。
 func TestVoicePackManifestSane(t *testing.T) {
 	seen := map[string]bool{}
-	for _, f := range voicePackManifest {
+	for _, f := range voiceLocalPackManifest {
 		if seen[f.Rel] {
 			t.Fatalf("duplicate manifest entry %s", f.Rel)
 		}
@@ -52,7 +52,7 @@ func TestVoicePackManifestSane(t *testing.T) {
 	// 不许出现"永远下不到所以永远未就绪"的文件。
 	covered := map[string]bool{"speak.py": true, "sing.py": true,
 		"index-tts/indextts/infer_v2.py": true}
-	for _, f := range voicePackManifest {
+	for _, f := range voiceLocalPackManifest {
 		covered[f.Rel] = true
 	}
 	for _, spec := range append(append([]voiceFileSpec{}, voiceSpeakingFiles...), voiceSingingFiles...) {
@@ -80,7 +80,7 @@ func TestVoicePackDownloadResumeAndVerify(t *testing.T) {
 
 	root := t.TempDir()
 	s := newVoiceService(root, &fakeVoiceRunner{})
-	f := voicePackFile{Rel: "singing/test.bin", Pack: voicePackSinging,
+	f := voiceLocalPackFile{Rel: "singing/test.bin", Pack: voicePackSinging,
 		URLs: []string{srv.URL}, Size: int64(len(payload)),
 		SHA256: hex.EncodeToString(sum[:])}
 	dest := filepath.Join(root, "singing", "test.bin")
@@ -124,7 +124,7 @@ func TestVoicePackDownloadHashMismatchRejected(t *testing.T) {
 	defer srv.Close()
 	root := t.TempDir()
 	s := newVoiceService(root, &fakeVoiceRunner{})
-	f := voicePackFile{Rel: "x.bin", URLs: []string{srv.URL},
+	f := voiceLocalPackFile{Rel: "x.bin", URLs: []string{srv.URL},
 		Size: int64(len(payload)), SHA256: strings.Repeat("0", 64)}
 	err := s.downloadPackFile(context.Background(), f, func(int64) {})
 	if err == nil || !strings.Contains(err.Error(), "校验失败") {
@@ -149,7 +149,7 @@ func TestVoicePackGitBlobVerify(t *testing.T) {
 	if err := os.WriteFile(p, payload, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ok, err := verifyPackFile(p, voicePackFile{Size: int64(len(payload)),
+	ok, err := verifyPackFile(p, voiceLocalPackFile{Size: int64(len(payload)),
 		GitBlob: hex.EncodeToString(h.Sum(nil))})
 	if err != nil || !ok {
 		t.Fatalf("git blob verify: ok=%v err=%v", ok, err)
@@ -162,7 +162,7 @@ func TestVoicePackDeleteAndStatus(t *testing.T) {
 	s := newVoiceService(root, &fakeVoiceRunner{})
 	keep := filepath.Join(root, "keep-me.txt")
 	_ = os.WriteFile(keep, []byte("user file"), 0o644)
-	for _, f := range voicePackFiles(voicePackSinging) {
+	for _, f := range voiceLocalPackFiles(voicePackSinging) {
 		writeSizedFile(t, filepath.Join(root, filepath.FromSlash(f.Rel)), 10)
 	}
 	st, err := s.deletePack(voicePackSinging)
@@ -175,7 +175,7 @@ func TestVoicePackDeleteAndStatus(t *testing.T) {
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatal("delete must not touch non-manifest files")
 	}
-	for _, f := range voicePackFiles(voicePackSinging) {
+	for _, f := range voiceLocalPackFiles(voicePackSinging) {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f.Rel))); !os.IsNotExist(err) {
 			t.Fatalf("manifest file not deleted: %s", f.Rel)
 		}
@@ -258,7 +258,7 @@ func TestVoicePackChunkedDownload(t *testing.T) {
 	defer srv.Close()
 	root := t.TempDir()
 	s := newVoiceService(root, &fakeVoiceRunner{})
-	f := voicePackFile{Rel: "big.bin", URLs: []string{srv.URL},
+	f := voiceLocalPackFile{Rel: "big.bin", URLs: []string{srv.URL},
 		Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:])}
 	var progress int64
 	if err := s.downloadPackFile(context.Background(), f, func(n int64) { progress += n }); err != nil {

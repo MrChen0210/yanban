@@ -1,1086 +1,1538 @@
 package main
 
-// 大肥鱼可选包：点击下载，不塞安装包。
+// BATCH9: 语音可选包后端契约（真实状态机 + 大小/SHA256 校验 + 损坏隔离 + 调用超时/取消）。
 //
-// 许可边界（2026-12-26 实查原文）：
-//   - HeXiaoShu520/dafeiyu-voice-model 仓库 MIT，但 README 限定学习/个人
-//     娱乐、禁止未授权商业牟利与冒充真人；说话母带与唱歌权重只在用户点击
-//     后从原仓库下载到本机，不随研伴安装包分发。
-//   - IndexTTS-2 代码与权重受 bilibili Model Use License 约束（月活 1 亿 /
-//     年营收 10 亿门槛另行授权、再分发须传递许可并保留协议文本）；本文件只
-//     在用户点击后从官方源（ModelScope IndexTeam / GitHub index-tts）下载，
-//     LICENSE.txt 一并落盘保留。
-//   - 唱歌辅助权重 contentvec / rmvpe 来自 Applio 官方 HF 仓库（Applio
-//     代码 MIT），同样点击后下载、哈希钉死校验。
-//
-// 两包分开下：说话包约 8.9GB 权重 + 运行时；唱歌包约 0.7GB + 运行时。
-// 运行时（uv + CPython 3.11 + venv + torch）两包共用，装一次。
-// 有 NVIDIA 显卡装 CUDA 版 torch，没有装 CPU 版（说话 CPU 约 RTF 220，
-// 一句话十几分钟，界面明说，不冒充实时）。
+// 状态机：not_downloaded → downloading → verifying → available
+// 任意下载/校验失败或复核不通过 → corrupt（失败文件移入 .voice-quarantine，不启用）。
+// 下载仅支持显式清单（manifest_url 或 manifest_path 或模型目录已有 voice-pack-<pack>.json），
+// 清单必须提供每个文件的 rel/size/sha256/URL；不内置任何下载源，不伪造下载成功或音频。
+// 本批测试只使用小体积 fixture 与本地 mock 上游，不下载约 9GB 真实权重、不验证唱歌。
 
 import (
-	"archive/zip"
 	"context"
-	"crypto/sha1"
-	"crypto/sha256"
-	"embed"
-	_ "embed"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"sort"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
-//go:embed voice_assets/speak.py
-var voiceSpeakPy []byte
-
-//go:embed voice_assets/sing.py
-var voiceSingPy []byte
-
-// RVC v2 推理架构子集（adapted from Applio, MIT，见 APPLIO-LICENSE.txt）。
-//
-//go:embed voice_assets/rvc
-var voiceRVCAssets embed.FS
-
 const (
-	voicePackSpeaking = "speaking"
-	voicePackSinging  = "singing"
-	voicePackAll      = "all"
+	voicePackStateNotDownloaded = "not_downloaded"
+	voicePackStateDownloading   = "downloading"
+	voicePackStateVerifying     = "verifying"
+	voicePackStateAvailable     = "available"
+	voicePackStateCorrupt       = "corrupt"
+
+	voicePackMaxManifestBytes   = 2 << 20  // 2MB
+	voicePackMaxTotalBytes      = 32 << 30 // 32GB 总大小上限
+	voicePackMaxSingleFileBytes = 16 << 30 // 16GB 单文件上限
+	voicePackDefaultDownloadSec = 6 * 3600 // 6 小时
+	voicePackDefaultCallTimeout = 10 * time.Minute
 )
 
-// voicePackFile 是可选包里的一个可下载文件。Size/SHA256/GitBlob 钉死，
-// 下载完校验不过就报错删残片，绝不把坏文件当就绪。
 type voicePackFile struct {
-	Rel     string   `json:"rel"`
-	Pack    string   `json:"pack"`
-	URLs    []string `json:"-"`
-	Size    int64    `json:"size"`
-	SHA256  string   `json:"sha256,omitempty"`
-	GitBlob string   `json:"git_blob,omitempty"`
+	Rel    string `json:"rel"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	URL    string `json:"url,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
-const (
-	msIndexTTS = "https://modelscope.cn/models/IndexTeam/IndexTTS-2/resolve/master/"
-	msBase     = "https://modelscope.cn/models/"
-	hfMirror   = "https://hf-mirror.com/"
-	hfDirect   = "https://huggingface.co/"
-	ghRaw      = "https://raw.githubusercontent.com/HeXiaoShu520/dafeiyu-voice-model/main/"
-	ghProxy    = "https://gh-proxy.com/https://raw.githubusercontent.com/HeXiaoShu520/dafeiyu-voice-model/main/"
-)
-
-// voicePackManifest 全部可下载资产（2026-12-26 逐个实查大小与哈希，
-// 服务器副本 D:\yanban\voice-dafeiyu 就是按这份清单下完校验的）。
-var voicePackManifest = []voicePackFile{
-	// 说话：大肥鱼母带（原仓库）
-	{"reference/dafeiyu_ref_merged.wav", voicePackSpeaking, []string{ghProxy + "speaking_indextts/dafeiyu_ref_merged.wav", ghRaw + "speaking_indextts/dafeiyu_ref_merged.wav"}, 513678, "", "f13254a786c501264c99fe49e44a0ad03335126d"},
-	{"reference/dafeiyu_emo_lively.wav", voicePackSpeaking, []string{ghProxy + "speaking_indextts/dafeiyu_emo_lively.wav", ghRaw + "speaking_indextts/dafeiyu_emo_lively.wav"}, 679724, "", "ce824c44cebb731223609872bb54b6f66cde8c48"},
-	// 说话：IndexTTS-2 官方权重（ModelScope 官方镜像，与 HF 同哈希）
-	{"checkpoints/config.yaml", voicePackSpeaking, []string{msIndexTTS + "config.yaml"}, 2882, "", ""},
-	{"checkpoints/bpe.model", voicePackSpeaking, []string{msIndexTTS + "bpe.model"}, 475997, "b2a5ce8090d32da3642cc4f81fdc996376bc6dd3f4cd5e3d165f71120d9f2bc8", ""},
-	{"checkpoints/LICENSE.txt", voicePackSpeaking, []string{msIndexTTS + "LICENSE.txt"}, 10554, "", ""},
-	{"checkpoints/LICENSE_ZH.txt", voicePackSpeaking, []string{msIndexTTS + "LICENSE_ZH.txt"}, 7336, "", ""},
-	{"checkpoints/feat1.pt", voicePackSpeaking, []string{msIndexTTS + "feat1.pt"}, 57170, "f219cb447d80216ba615666da2ff8d63ac544eee26657f3a7b278692bf7a67c4", ""},
-	{"checkpoints/feat2.pt", voicePackSpeaking, []string{msIndexTTS + "feat2.pt"}, 374866, "9c4292e96dee535aea9a6206e9a0c856dd578dde9212acdb16dd3ada4d12bf80", ""},
-	{"checkpoints/wav2vec2bert_stats.pt", voicePackSpeaking, []string{msIndexTTS + "wav2vec2bert_stats.pt"}, 9343, "c9c176c2b8850ab2e3ba828bbfa969deaf4566ce55db5f2687b8430b87526ad2", ""},
-	{"checkpoints/gpt.pth", voicePackSpeaking, []string{msIndexTTS + "gpt.pth"}, 3484663079, "baaaeb8b56328da81731dc540a85a7dee32eca9da28f174b05757cb651c602a4", ""},
-	{"checkpoints/s2mel.pth", voicePackSpeaking, []string{msIndexTTS + "s2mel.pth"}, 1202198223, "aae1bb12017cbb47e7a5ce537fc82f40b6b1deb71acdb9b8f25686f32714b636", ""},
-	{"checkpoints/qwen0.6bemo4-merge/model.safetensors", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/model.safetensors"}, 1192135096, "11293257a8df593c154a8ecd5fc039f3076de35411e35f06d41b471e136f6641", ""},
-	{"checkpoints/qwen0.6bemo4-merge/tokenizer.json", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/tokenizer.json"}, 11422654, "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4", ""},
-	{"checkpoints/qwen0.6bemo4-merge/vocab.json", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/vocab.json"}, 2776833, "", ""},
-	{"checkpoints/qwen0.6bemo4-merge/merges.txt", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/merges.txt"}, 1671853, "", ""},
-	{"checkpoints/qwen0.6bemo4-merge/config.json", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/config.json"}, 727, "", ""},
-	{"checkpoints/qwen0.6bemo4-merge/generation_config.json", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/generation_config.json"}, 117, "", ""},
-	{"checkpoints/qwen0.6bemo4-merge/tokenizer_config.json", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/tokenizer_config.json"}, 5433, "", ""},
-	{"checkpoints/qwen0.6bemo4-merge/special_tokens_map.json", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/special_tokens_map.json"}, 616, "", ""},
-	{"checkpoints/qwen0.6bemo4-merge/added_tokens.json", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/added_tokens.json"}, 707, "", ""},
-	{"checkpoints/qwen0.6bemo4-merge/chat_template.jinja", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/chat_template.jinja"}, 550, "", ""},
-	{"checkpoints/qwen0.6bemo4-merge/Modelfile", voicePackSpeaking, []string{msIndexTTS + "qwen0.6bemo4-merge/Modelfile"}, 360, "", ""},
-	// 说话：辅助模型（w2v-bert / MaskGCT / CAMPPlus / BigVGAN）
-	{"checkpoints/hf_cache/w2v-bert-2.0/config.json", voicePackSpeaking, []string{msBase + "AI-ModelScope/w2v-bert-2.0/resolve/master/config.json"}, 1874, "", ""},
-	{"checkpoints/hf_cache/w2v-bert-2.0/preprocessor_config.json", voicePackSpeaking, []string{msBase + "AI-ModelScope/w2v-bert-2.0/resolve/master/preprocessor_config.json"}, 275, "", ""},
-	{"checkpoints/hf_cache/w2v-bert-2.0/model.safetensors", voicePackSpeaking, []string{msBase + "AI-ModelScope/w2v-bert-2.0/resolve/master/model.safetensors"}, 2322063736, "eb890c9660ed6e3414b6812e27257b8ce5454365d5490d3ad581ea60b93be043", ""},
-	{"checkpoints/hf_cache/semantic_codec_model.safetensors", voicePackSpeaking, []string{msBase + "amphion/MaskGCT/resolve/master/semantic_codec/model.safetensors"}, 177183712, "ec947271175d8cad75ec37e83aa487e27c97a0f72a303393772da5ffa84bddf2", ""},
-	{"checkpoints/hf_cache/campplus_cn_common.bin", voicePackSpeaking, []string{msBase + "iic/speech_campplus_sv_zh-cn_16k-common/resolve/master/campplus_cn_common.bin"}, 28036335, "3388cf5fd3493c9ac9c69851d8e7a8badcfb4f3dc631020c4961371646d5ada8", ""},
-	{"checkpoints/hf_cache/bigvgan/config.json", voicePackSpeaking, []string{hfMirror + "nvidia/bigvgan_v2_22khz_80band_256x/resolve/main/config.json", hfDirect + "nvidia/bigvgan_v2_22khz_80band_256x/resolve/main/config.json"}, 1405, "", ""},
-	{"checkpoints/hf_cache/bigvgan/bigvgan_generator.pt", voicePackSpeaking, []string{hfMirror + "nvidia/bigvgan_v2_22khz_80band_256x/resolve/main/bigvgan_generator.pt", hfDirect + "nvidia/bigvgan_v2_22khz_80band_256x/resolve/main/bigvgan_generator.pt"}, 449228171, "e95ba25972d3de0628d99cd156e9315a9c018899bf739988959ebe3544080ced", ""},
-	// 唱歌：RVC v2 权重（原仓库）+ contentvec / rmvpe（Applio 官方 HF）
-	{"singing/my_dafeiyu_v8_pure_balanced_50e_2050s.pth", voicePackSinging, []string{ghProxy + "singing_rvc_v2_girl/my_dafeiyu_v8_pure_balanced_50e_2050s.pth", ghRaw + "singing_rvc_v2_girl/my_dafeiyu_v8_pure_balanced_50e_2050s.pth"}, 55182694, "", "bb6150e44ca0fd5da868550423c154d61a697e1d"},
-	{"singing/my_dafeiyu_v8_pure_balanced.index", voicePackSinging, []string{ghProxy + "singing_rvc_v2_girl/my_dafeiyu_v8_pure_balanced.index", ghRaw + "singing_rvc_v2_girl/my_dafeiyu_v8_pure_balanced.index"}, 69497259, "", "9917dff4a5e6a16337b87f5c7e0970f8b6e20f1a"},
-	{"rvc-aux/contentvec/pytorch_model.bin", voicePackSinging, []string{hfMirror + "IAHispano/Applio/resolve/main/Resources/embedders/contentvec/pytorch_model.bin", hfDirect + "IAHispano/Applio/resolve/main/Resources/embedders/contentvec/pytorch_model.bin"}, 378342945, "d8dd400e054ddf4e6be75dab5a2549db748cc99e756a097c496c099f65a4854e", ""},
-	{"rvc-aux/contentvec/config.json", voicePackSinging, []string{hfMirror + "IAHispano/Applio/resolve/main/Resources/embedders/contentvec/config.json", hfDirect + "IAHispano/Applio/resolve/main/Resources/embedders/contentvec/config.json"}, 1388, "", "5186a71b15933aca2d9942db95e1aff02642d1f0"},
-	{"rvc-aux/predictors/rmvpe.pt", voicePackSinging, []string{hfMirror + "IAHispano/Applio/resolve/main/Resources/predictors/rmvpe.pt", hfDirect + "IAHispano/Applio/resolve/main/Resources/predictors/rmvpe.pt"}, 181184272, "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193", ""},
+type voicePackManifest struct {
+	Schema  int             `json:"schema,omitempty"`
+	Pack    string          `json:"pack"`
+	Version string          `json:"version,omitempty"`
+	Files   []voicePackFile `json:"files"`
 }
 
-func voicePackFiles(pack string) []voicePackFile {
-	var out []voicePackFile
-	for _, f := range voicePackManifest {
-		if pack == voicePackAll || f.Pack == pack {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func voicePackTotalBytes(pack string) int64 {
-	var n int64
-	for _, f := range voicePackFiles(pack) {
-		n += f.Size
-	}
-	return n
-}
-
-// voicePackState 是下载/安装进度，前端轮询 model-status 取。
 type voicePackState struct {
-	State      string  `json:"state"` // idle|downloading|installing|ready|error|cancelled
-	Pack       string  `json:"pack,omitempty"`
-	Phase      string  `json:"phase,omitempty"`
-	File       string  `json:"file,omitempty"`
-	DoneBytes  int64   `json:"done_bytes"`
-	TotalBytes int64   `json:"total_bytes"`
-	Percent    float64 `json:"percent"`
-	SpeedBps   int64   `json:"speed_bps"`
-	Error      string  `json:"error,omitempty"`
-	// 两包与运行时的就绪真相（文件齐 + 运行时齐才算能用）。
-	SpeakingReady bool   `json:"speaking_ready"`
-	SingingReady  bool   `json:"singing_ready"`
-	RuntimeReady  bool   `json:"runtime_ready"`
-	RuntimeNote   string `json:"runtime_note,omitempty"`
-	SpeakingBytes int64  `json:"speaking_bytes"`
-	SingingBytes  int64  `json:"singing_bytes"`
-	LicenseNote   string `json:"license_note"`
+	Pack            string           `json:"pack"`
+	State           string           `json:"state"`
+	Ready           bool             `json:"ready"`
+	ErrorCode       string           `json:"error_code,omitempty"`
+	Error           string           `json:"error,omitempty"`
+	NextAction      string           `json:"next_action,omitempty"`
+	NextStep        string           `json:"next_step,omitempty"`
+	DownloadedBytes int64            `json:"downloaded_bytes"`
+	TotalBytes      int64            `json:"total_bytes"`
+	VerifiedFiles   int              `json:"verified_files"`
+	Files           []voiceFileState `json:"files,omitempty"`
+	Missing         []string         `json:"missing,omitempty"`
+	CorruptFiles    []string         `json:"corrupt_files,omitempty"`
+	Quarantined     []string         `json:"quarantined,omitempty"`
+	ManifestVersion string           `json:"manifest_version,omitempty"`
+	ManifestSource  string           `json:"manifest_source,omitempty"`
+	UpdatedAtMS     int64            `json:"updated_at_ms"`
+	// BATCH10: 断点续传与并发契约字段。
+	Resumable    bool   `json:"resumable"`
+	PartialBytes int64  `json:"partial_bytes"`
+	ResumeMode   string `json:"resume_mode,omitempty"` // fresh|range_206|full_200_no_range
+	ResumedBytes int64  `json:"resumed_bytes"`
 }
 
-const voicePackLicenseNote = "点击下载即从原仓库/官方源下载到本机，不随安装包分发；大肥鱼模型限学习与个人娱乐、禁止未授权商业牟利与冒充真人，IndexTTS-2 权重受 bilibili Model Use License 约束"
-
-func (s *voiceService) runtimeReady() (bool, string) {
-	py := filepath.Join(s.root, "venv", "Scripts", "python.exe")
-	if runtime.GOOS != "windows" {
-		py = filepath.Join(s.root, "venv", "bin", "python")
-	}
-	if _, err := os.Stat(py); err != nil {
-		return false, "运行时未安装（下载可选包时一并安装 uv + Python + torch）"
-	}
-	return true, ""
+type voicePackActive struct {
+	Pack            string
+	State           string
+	Manifest        voicePackManifest
+	ManifestURL     string
+	ManifestSource  string
+	DownloadedBytes int64
+	TotalBytes      int64
+	ErrorCode       string
+	Error           string
+	NextAction      string
+	NextStep        string
+	Quarantined     []string
+	StartedAtMS     int64
+	Cancel          context.CancelFunc
+	Done            chan struct{}
+	// BATCH10: 断点续传字段（在 packMu 保护下更新）。
+	Resumable    bool
+	PartialBytes int64
+	ResumeMode   string
+	ResumedBytes int64
 }
 
-func (s *voiceService) packStatus() voicePackState {
-	s.packMu.Lock()
-	st := s.pack
-	s.packMu.Unlock()
-	chain := s.Status()
-	rt, note := s.runtimeReady()
-	st.SpeakingReady = chain.Speaking.Ready && rt
-	st.SingingReady = chain.Singing.Ready && rt
-	st.RuntimeReady = rt
-	st.RuntimeNote = note
-	st.SpeakingBytes = voicePackTotalBytes(voicePackSpeaking)
-	st.SingingBytes = voicePackTotalBytes(voicePackSinging)
-	st.LicenseNote = voicePackLicenseNote
-	if st.State == "" {
-		st.State = "idle"
-	}
-	if st.TotalBytes > 0 {
-		st.Percent = float64(st.DoneBytes) * 100 / float64(st.TotalBytes)
-		if st.Percent > 100 {
-			st.Percent = 100
-		}
+func (a *voicePackActive) snapshot() voicePackState {
+	st := voicePackState{
+		Pack:            a.Pack,
+		State:           a.State,
+		Ready:           a.State == voicePackStateAvailable,
+		ErrorCode:       a.ErrorCode,
+		Error:           a.Error,
+		NextAction:      a.NextAction,
+		NextStep:        a.NextStep,
+		DownloadedBytes: a.DownloadedBytes,
+		TotalBytes:      a.TotalBytes,
+		Quarantined:     append([]string(nil), a.Quarantined...),
+		ManifestVersion: a.Manifest.Version,
+		ManifestSource:  a.ManifestSource,
+		UpdatedAtMS:     time.Now().UnixMilli(),
+		Resumable:       a.Resumable,
+		PartialBytes:    a.PartialBytes,
+		ResumeMode:      a.ResumeMode,
+		ResumedBytes:    a.ResumedBytes,
 	}
 	return st
 }
 
-func (s *voiceService) setPack(fn func(*voicePackState)) {
-	s.packMu.Lock()
-	fn(&s.pack)
-	s.packMu.Unlock()
+// voiceStateError 是语音接口的结构化错误：error_code + next_action + next_step，
+// Unwrap 保留既有 errVoiceNotReady 等哨兵错误兼容。
+type voiceStateError struct {
+	Code       string
+	NextAction string
+	NextStep   string
+	Err        error
 }
 
-// startPackDownload 启动异步下载+安装。已在跑时直接返回当前状态，不重复开。
-func (s *voiceService) startPackDownload(pack string) (voicePackState, error) {
-	if pack == "" {
-		pack = voicePackAll
+func (e *voiceStateError) Error() string {
+	if e.Err != nil {
+		return e.Err.Error()
 	}
-	if pack != voicePackSpeaking && pack != voicePackSinging && pack != voicePackAll {
-		return s.packStatus(), errors.New("可选包只能是 speaking / singing / all")
+	return e.Code
+}
+
+func (e *voiceStateError) Unwrap() error { return e.Err }
+
+func voiceErrorFromPack(pack string, ps voicePackState, base error) error {
+	code := ps.ErrorCode
+	if code == "" {
+		if ps.State == voicePackStateCorrupt {
+			code = "pack_corrupt"
+		} else {
+			code = "pack_not_ready"
+		}
 	}
-	if runtime.GOOS != "windows" {
-		return s.packStatus(), errors.New("大肥鱼可选包当前只支持 Windows（运行时为 Windows 版 Python/torch），当前平台暂不能下载")
+	action := ps.NextAction
+	if action == "" {
+		action = "download_pack"
 	}
-	s.packMu.Lock()
-	if s.pack.State == "downloading" || s.pack.State == "installing" {
-		s.packMu.Unlock()
-		return s.packStatus(), nil
+	step := ps.NextStep
+	if step == "" {
+		step = "请先下载或修复 " + pack + " 语音包后再重试"
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.packCancel = cancel
-	s.pack = voicePackState{State: "downloading", Pack: pack, Phase: "准备下载",
-		TotalBytes: voicePackTotalBytes(pack)}
-	s.packMu.Unlock()
-	go func() {
-		err := s.runPackDownload(ctx, pack)
-		s.setPack(func(st *voicePackState) {
-			switch {
-			case err == nil:
-				st.State = "ready"
-				st.Phase = "已就绪"
-				st.DoneBytes = st.TotalBytes
-				st.SpeedBps = 0
-				st.Error = ""
-			case errors.Is(err, context.Canceled):
-				st.State = "cancelled"
-				st.Phase = "已取消，可继续下载（断点续传）"
-				st.SpeedBps = 0
-			default:
-				st.State = "error"
-				st.Phase = "下载/安装失败，可重试（断点续传）"
-				st.Error = err.Error()
-				st.SpeedBps = 0
+	return &voiceStateError{Code: code, NextAction: action, NextStep: step, Err: base}
+}
+
+func voiceErrorEnvelope(err error, st voiceStatus) map[string]any {
+	m := map[string]any{"ok": false, "error": err.Error(), "status": st}
+	var ve *voiceStateError
+	if errors.As(err, &ve) {
+		m["error_code"] = ve.Code
+		m["next_action"] = ve.NextAction
+		m["next_step"] = ve.NextStep
+	} else {
+		m["error_code"] = "voice_error"
+		m["next_action"] = "retry"
+		m["next_step"] = "请检查语音包与语音运行时日志后重试"
+	}
+	return m
+}
+
+// runVoiceCall 统一 TTS/唱歌/ASR 的硬超时与取消传播：调用返回的 ctx 真实传给 runner。
+func (s *voiceService) runVoiceCall(ctx context.Context, op string, fn func(context.Context) error) error {
+	timeout := s.callTimeout
+	if timeout <= 0 {
+		timeout = voicePackDefaultCallTimeout
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	err := fn(callCtx)
+	if err == nil {
+		return nil
+	}
+	var existing *voiceStateError
+	if errors.As(err, &existing) {
+		return err
+	}
+	if errors.Is(callCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return &voiceStateError{
+			Code: op + "_timeout", NextAction: "retry",
+			NextStep: "语音调用超时，已中止本次推理；请缩短输入或检查运行环境后重试",
+			Err:      fmt.Errorf("%s timeout: %w", op, err),
+		}
+	}
+	if errors.Is(callCtx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+		return &voiceStateError{
+			Code: op + "_canceled", NextAction: "retry",
+			NextStep: "语音调用已取消，未产出结果；可重新发起",
+			Err:      fmt.Errorf("%s canceled: %w", op, err),
+		}
+	}
+	return &voiceStateError{
+		Code: op + "_failed", NextAction: "retry",
+		NextStep: "语音调用失败，请检查语音运行时与模型文件日志后重试",
+		Err:      err,
+	}
+}
+
+func (s *voiceService) specsFor(pack string) []voiceFileSpec {
+	switch pack {
+	case "speaking":
+		if len(s.speakingSpecs) > 0 {
+			return s.speakingSpecs
+		}
+		return voiceSpeakingFiles
+	case "singing":
+		if len(s.singingSpecs) > 0 {
+			return s.singingSpecs
+		}
+		return voiceSingingFiles
+	}
+	return nil
+}
+
+func voiceOptionalFileFor(pack string) string {
+	if pack == "speaking" {
+		return voiceOptionalSpeakingFile
+	}
+	return ""
+}
+
+func (s *voiceService) packManifestPath(pack string) string {
+	return filepath.Join(s.root, "voice-pack-"+pack+".json")
+}
+
+func (s *voiceService) packFailureMarkerPath(pack string) string {
+	return filepath.Join(s.root, ".voice-pack-state-"+pack+".json")
+}
+
+func (s *voiceService) packHTTPClient() *http.Client {
+	if s.httpClient != nil {
+		return s.httpClient
+	}
+	return http.DefaultClient
+}
+
+func (s *voiceService) ensurePacksLocked() {
+	if s.packLoaded {
+		return
+	}
+	s.packLoaded = true
+	if s.packManifests == nil {
+		s.packManifests = map[string]voicePackManifest{}
+	}
+	if s.packManifestErr == nil {
+		s.packManifestErr = map[string]string{}
+	}
+	if s.packActive == nil {
+		s.packActive = map[string]*voicePackActive{}
+	}
+	if s.packFailed == nil {
+		s.packFailed = map[string]voicePackState{}
+	}
+	for _, pack := range []string{"speaking", "singing"} {
+		mp := s.packManifestPath(pack)
+		if data, err := os.ReadFile(mp); err == nil {
+			var m voicePackManifest
+			if err := json.Unmarshal(data, &m); err != nil {
+				s.packManifestErr[pack] = "manifest JSON 损坏: " + err.Error()
+			} else {
+				s.packManifests[pack] = m
 			}
-		})
-	}()
-	return s.packStatus(), nil
+		}
+		fp := s.packFailureMarkerPath(pack)
+		if data, err := os.ReadFile(fp); err == nil {
+			var st voicePackState
+			if json.Unmarshal(data, &st) == nil && st.Pack == pack && st.State != "" {
+				s.packFailed[pack] = st
+			}
+		}
+	}
 }
 
-func (s *voiceService) cancelPackDownload() voicePackState {
+func (s *voiceService) manifestLocked(pack string) (voicePackManifest, bool, string) {
+	m, ok := s.packManifests[pack]
+	return m, ok, s.packManifestErr[pack]
+}
+
+func (s *voiceService) packHook(pack, phase string) {
 	s.packMu.Lock()
-	cancel := s.packCancel
+	hook := s.packPhaseHook
+	s.packMu.Unlock()
+	if hook != nil {
+		hook(pack, phase)
+	}
+}
+
+func voicePackSafeRel(rel string) (string, error) {
+	clean, err := sandboxSafeRel(rel)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(clean, ".voice") || strings.HasPrefix(clean, "voice-pack-") {
+		return "", errors.New("rel 不能占用内部保留文件名")
+	}
+	return clean, nil
+}
+
+func voicePackSecureTarget(root, rel string) (string, error) {
+	clean, err := voicePackSafeRel(rel)
+	if err != nil {
+		return "", err
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	cur := rootAbs
+	parts := strings.Split(clean, "/")
+	for i, part := range parts {
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if sandboxIsReparse(info) {
+			return "", errSandboxLinkEscape
+		}
+		if i < len(parts)-1 && !info.IsDir() {
+			return "", errSandboxLinkEscape
+		}
+		if i == len(parts)-1 && !info.Mode().IsRegular() {
+			return "", errSandboxLinkEscape
+		}
+	}
+	return filepath.Join(rootAbs, filepath.FromSlash(clean)), nil
+}
+
+func validateVoicePackManifest(pack string, m voicePackManifest, specs []voiceFileSpec) error {
+	if m.Pack != pack {
+		return fmt.Errorf("manifest pack=%q 与请求 pack=%q 不一致", m.Pack, pack)
+	}
+	if len(m.Files) == 0 {
+		return errors.New("manifest files 为空")
+	}
+	seen := map[string]bool{}
+	var total int64
+	for _, f := range m.Files {
+		rel, err := voicePackSafeRel(f.Rel)
+		if err != nil {
+			return fmt.Errorf("文件路径不安全 %q: %w", f.Rel, err)
+		}
+		if seen[rel] {
+			return fmt.Errorf("manifest 文件重复: %s", rel)
+		}
+		seen[rel] = true
+		if f.Size <= 0 || f.Size > voicePackMaxSingleFileBytes {
+			return fmt.Errorf("文件 %s 大小非法: %d", rel, f.Size)
+		}
+		total += f.Size
+		if total > voicePackMaxTotalBytes {
+			return fmt.Errorf("manifest 总大小超过上限 %d 字节", voicePackMaxTotalBytes)
+		}
+		sum := strings.ToLower(strings.TrimSpace(f.SHA256))
+		if len(sum) != 64 {
+			return fmt.Errorf("文件 %s sha256 必须为 64 位十六进制", rel)
+		}
+		if _, err := hex.DecodeString(sum); err != nil {
+			return fmt.Errorf("文件 %s sha256 非法: %w", rel, err)
+		}
+		if f.URL != "" {
+			u, err := url.Parse(f.URL)
+			if err != nil {
+				return fmt.Errorf("文件 %s URL 非法: %w", rel, err)
+			}
+			if u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" {
+				return fmt.Errorf("文件 %s URL 协议不支持: %s", rel, u.Scheme)
+			}
+		}
+	}
+	optional := voiceOptionalFileFor(pack)
+	for _, spec := range specs {
+		if spec.Rel == optional {
+			continue
+		}
+		if !seen[spec.Rel] {
+			return fmt.Errorf("manifest 缺少必需文件: %s", spec.Rel)
+		}
+		for _, f := range m.Files {
+			if f.Rel == spec.Rel && f.Size < spec.MinBytes {
+				return fmt.Errorf("manifest 文件 %s 声明大小 %d 小于最小要求 %d", spec.Rel, f.Size, spec.MinBytes)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *voiceService) computePackDiskState(pack string, manifest voicePackManifest, hasManifest bool, manifestErr string) voicePackState {
+	st := voicePackState{Pack: pack, UpdatedAtMS: time.Now().UnixMilli()}
+	fail := func(state, code, msg, nextAction, nextStep string) voicePackState {
+		st.State = state
+		st.Ready = false
+		st.ErrorCode = code
+		st.Error = msg
+		st.NextAction = nextAction
+		st.NextStep = nextStep
+		return st
+	}
+	if pack != "speaking" && pack != "singing" {
+		return fail(voicePackStateCorrupt, "unknown_pack", "未知语音包: "+pack, "choose_pack", "可选语音包为 speaking 或 singing")
+	}
+	if manifestErr != "" {
+		return fail(voicePackStateCorrupt, "manifest_invalid", manifestErr, "fix_manifest", "模型目录 voice-pack-"+pack+".json 损坏或无效，请重新下载/修复清单")
+	}
+	specs := s.specsFor(pack)
+	if hasManifest {
+		if err := validateVoicePackManifest(pack, manifest, specs); err != nil {
+			return fail(voicePackStateCorrupt, "manifest_invalid", err.Error(), "fix_manifest", "语音包清单无效："+err.Error())
+		}
+		st.ManifestVersion = manifest.Version
+		st.ManifestSource = s.packManifestPath(pack)
+		var total, presentBytes int64
+		var missing []string
+		var corrupt []string
+		verified := 0
+		firstCode := ""
+		for _, mf := range manifest.Files {
+			total += mf.Size
+			fs := voiceFileState{Rel: mf.Rel}
+			target, terr := voicePackSecureTarget(s.root, mf.Rel)
+			var fi os.FileInfo
+			var err error
+			if terr != nil {
+				err = terr
+			} else {
+				fi, err = os.Stat(target)
+			}
+			switch {
+			case err != nil || fi.IsDir():
+				if terr != nil {
+					fs.Problem = "unsafe path: " + terr.Error()
+					corrupt = append(corrupt, mf.Rel)
+					if firstCode == "" {
+						firstCode = "unsafe_path"
+					}
+					missing = append(missing, mf.Rel+" (unsafe path)")
+				} else {
+					fs.Problem = "missing"
+					missing = append(missing, mf.Rel+" (missing)")
+				}
+			case fi.Size() != mf.Size:
+				fs.Present = true
+				fs.Bytes = fi.Size()
+				fs.Problem = fmt.Sprintf("size mismatch: got %d bytes, expect %d", fi.Size(), mf.Size)
+				corrupt = append(corrupt, mf.Rel)
+				if firstCode == "" {
+					firstCode = "size_mismatch"
+				}
+				missing = append(missing, mf.Rel+" (size mismatch)")
+				presentBytes += fi.Size()
+			default:
+				fs.Present = true
+				fs.Bytes = fi.Size()
+				sum, herr := fileSHA256(target)
+				if herr != nil || !strings.EqualFold(sum, mf.SHA256) {
+					fs.Problem = fmt.Sprintf("checksum mismatch: got %s, expect %s", sum, strings.ToLower(mf.SHA256))
+					corrupt = append(corrupt, mf.Rel)
+					if firstCode == "" || firstCode == "size_mismatch" {
+						firstCode = "checksum_mismatch"
+					}
+					missing = append(missing, mf.Rel+" (checksum mismatch)")
+				} else {
+					verified++
+				}
+				presentBytes += fi.Size()
+			}
+			st.Files = append(st.Files, fs)
+		}
+		st.TotalBytes = total
+		st.DownloadedBytes = presentBytes
+		st.VerifiedFiles = verified
+		st.Missing = missing
+		if len(corrupt) > 0 {
+			st.CorruptFiles = corrupt
+			return fail(voicePackStateCorrupt, firstCode, fmt.Sprintf("%d 个文件大小或 SHA256 校验失败", len(corrupt)), "verify_pack", "运行 pack_verify 隔离损坏文件后重新下载语音包")
+		}
+		if len(missing) == len(manifest.Files) {
+			return fail(voicePackStateNotDownloaded, "pack_not_downloaded", "语音包尚未下载", "download_pack", "请通过 pack_download 提供清单 URL 下载语音包，或手动放置完整文件与清单")
+		}
+		if len(missing) > 0 {
+			return fail(voicePackStateCorrupt, "incomplete_pack", fmt.Sprintf("语音包缺少 %d 个文件", len(missing)), "download_pack", "语音包文件不完整，请重新下载语音包")
+		}
+		st.State = voicePackStateAvailable
+		st.Ready = true
+		st.DownloadedBytes = total
+		return st
+	}
+	// 无 manifest：按预设规格的最小大小检查（不做哈希，无法声称已哈希校验）。
+	optional := voiceOptionalFileFor(pack)
+	var total, presentBytes int64
+	verified := 0
+	required := 0
+	missingRequired := 0
+	var missing []string
+	var corrupt []string
+	firstCode := ""
+	anyPresent := false
+	for _, spec := range specs {
+		if spec.Rel == optional {
+			continue
+		}
+		required++
+		total += spec.MinBytes
+		fs := voiceFileState{Rel: spec.Rel}
+		target, terr := voicePackSecureTarget(s.root, spec.Rel)
+		var fi os.FileInfo
+		var err error
+		if terr != nil {
+			err = terr
+		} else {
+			fi, err = os.Stat(target)
+		}
+		switch {
+		case err != nil || fi.IsDir():
+			if terr != nil {
+				fs.Problem = "unsafe path: " + terr.Error()
+				corrupt = append(corrupt, spec.Rel)
+				missing = append(missing, spec.Rel+" (unsafe path)")
+				if firstCode == "" {
+					firstCode = "unsafe_path"
+				}
+			} else {
+				fs.Problem = "missing"
+				missing = append(missing, spec.Rel+" (missing)")
+				missingRequired++
+			}
+		case fi.Size() < spec.MinBytes:
+			anyPresent = true
+			fs.Present = true
+			fs.Bytes = fi.Size()
+			fs.Problem = fmt.Sprintf("incomplete download: %d bytes, expect at least %d", fi.Size(), spec.MinBytes)
+			corrupt = append(corrupt, spec.Rel)
+			missing = append(missing, spec.Rel+" (incomplete download)")
+			presentBytes += fi.Size()
+			if firstCode == "" {
+				firstCode = "incomplete_download"
+			}
+		default:
+			anyPresent = true
+			fs.Present = true
+			fs.Bytes = fi.Size()
+			verified++
+			presentBytes += fi.Size()
+		}
+		st.Files = append(st.Files, fs)
+	}
+	st.TotalBytes = total
+	st.DownloadedBytes = presentBytes
+	st.VerifiedFiles = verified
+	st.Missing = missing
+	if len(corrupt) > 0 {
+		st.CorruptFiles = corrupt
+		return fail(voicePackStateCorrupt, firstCode, "语音包存在不完整/损坏文件", "download_pack", "文件大小不足视为下载残片，不启用；请重新下载语音包")
+	}
+	if !anyPresent || verified == 0 {
+		return fail(voicePackStateNotDownloaded, "pack_not_downloaded", "语音包尚未下载", "download_pack", "请通过 pack_download 下载语音包，或手动放置完整模型文件")
+	}
+	if missingRequired > 0 {
+		return fail(voicePackStateCorrupt, "incomplete_pack", fmt.Sprintf("语音包缺少 %d 个必需文件", missingRequired), "download_pack", "语音包文件不完整，请重新下载语音包")
+	}
+	st.State = voicePackStateAvailable
+	st.Ready = true
+	return st
+}
+
+func (s *voiceService) persistPackFailureMarker(pack string, st voicePackState) {
+	if data, err := json.MarshalIndent(st, "", "  "); err == nil {
+		_ = durableAtomicWrite(s.packFailureMarkerPath(pack), data, 0o644)
+	}
+}
+
+func (s *voiceService) packState(pack string) voicePackState {
+	s.packMu.Lock()
+	s.ensurePacksLocked()
+	if active := s.packActive[pack]; active != nil {
+		st := active.snapshot()
+		s.packMu.Unlock()
+		return st
+	}
+	failed, hasFailed := s.packFailed[pack]
+	manifest, hasManifest, manifestErr := s.manifestLocked(pack)
+	s.packMu.Unlock()
+
+	disk := s.computePackDiskState(pack, manifest, hasManifest, manifestErr)
+	if disk.State == voicePackStateAvailable {
+		if hasFailed {
+			s.packMu.Lock()
+			delete(s.packFailed, pack)
+			s.packMu.Unlock()
+			_ = os.Remove(s.packFailureMarkerPath(pack))
+		}
+		return disk
+	}
+	if hasFailed {
+		st := failed
+		st.Files = disk.Files
+		st.Missing = disk.Missing
+		st.DownloadedBytes = disk.DownloadedBytes
+		st.TotalBytes = disk.TotalBytes
+		st.VerifiedFiles = disk.VerifiedFiles
+		st.CorruptFiles = append([]string(nil), failed.CorruptFiles...)
+		st.Quarantined = append([]string(nil), failed.Quarantined...)
+		st.Ready = false
+		if st.State == "" {
+			st.State = voicePackStateCorrupt
+		}
+		st.UpdatedAtMS = time.Now().UnixMilli()
+		return st
+	}
+	if hasManifest && disk.State != voicePackStateAvailable {
+		_, partial := s.inspectVoicePackPartials(pack, manifest)
+		if partial > 0 {
+			disk.Resumable = true
+			disk.PartialBytes = partial
+		}
+	}
+	return disk
+}
+
+// PackStatus 返回指定语音包的真实状态（未知包明确报错）。
+func (s *voiceService) PackStatus(pack string) (voicePackState, error) {
+	if pack != "speaking" && pack != "singing" {
+		return voicePackState{Pack: pack, State: voicePackStateCorrupt, ErrorCode: "unknown_pack", Error: "未知语音包: " + pack,
+				NextAction: "choose_pack", NextStep: "可选语音包为 speaking 或 singing", UpdatedAtMS: time.Now().UnixMilli()},
+			&voiceStateError{Code: "unknown_pack", NextAction: "choose_pack", NextStep: "可选语音包为 speaking 或 singing", Err: errors.New("unknown voice pack: " + pack)}
+	}
+	return s.packState(pack), nil
+}
+
+func (s *voiceService) readManifestPath(path string) (voicePackManifest, error) {
+	var m voicePackManifest
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return m, err
+	}
+	if len(data) > voicePackMaxManifestBytes {
+		return m, fmt.Errorf("manifest 超过大小上限 %d 字节", voicePackMaxManifestBytes)
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return m, fmt.Errorf("manifest JSON 无效: %w", err)
+	}
+	return m, nil
+}
+
+func (s *voiceService) fetchManifestURL(manifestURL string) (voicePackManifest, error) {
+	var m voicePackManifest
+	u, err := url.Parse(manifestURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return m, fmt.Errorf("manifest_url 必须是 http/https URL")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
+	if err != nil {
+		return m, err
+	}
+	resp, err := s.packHTTPClient().Do(req)
+	if err != nil {
+		return m, fmt.Errorf("获取 manifest 失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return m, fmt.Errorf("获取 manifest HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, voicePackMaxManifestBytes+1))
+	if err != nil {
+		return m, err
+	}
+	if len(data) > voicePackMaxManifestBytes {
+		return m, fmt.Errorf("manifest 超过大小上限 %d 字节", voicePackMaxManifestBytes)
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return m, fmt.Errorf("manifest JSON 无效: %w", err)
+	}
+	return m, nil
+}
+
+const (
+	voicePackResumeMetaName = "resume.json"
+	voicePackDiskMargin     = 64 << 20 // 预留 64MB 安全余量，避免写满磁盘
+)
+
+type voicePackResumeMeta struct {
+	Pack            string          `json:"pack"`
+	ManifestVersion string          `json:"manifest_version"`
+	Files           []voicePackFile `json:"files"`
+	UpdatedAtMS     int64           `json:"updated_at_ms"`
+}
+
+func voicePackTempRoot(root, pack string) string {
+	return filepath.Join(root, ".voice-download", pack)
+}
+
+func voicePackResumeMetaPath(tempRoot string) string {
+	return filepath.Join(tempRoot, voicePackResumeMetaName)
+}
+
+func voicePackPartialPath(tempRoot, rel string) string {
+	return filepath.Join(tempRoot, filepath.FromSlash(rel)+".part")
+}
+
+func readVoicePackResumeMeta(tempRoot string) (voicePackResumeMeta, bool) {
+	var m voicePackResumeMeta
+	raw, err := os.ReadFile(voicePackResumeMetaPath(tempRoot))
+	if err != nil || len(raw) > voicePackMaxManifestBytes || json.Unmarshal(raw, &m) != nil || m.Pack == "" {
+		return m, false
+	}
+	return m, true
+}
+
+func voicePackResumeMetaMatches(m voicePackResumeMeta, pack string, manifest voicePackManifest) bool {
+	if m.Pack != pack || m.ManifestVersion != manifest.Version || len(m.Files) != len(manifest.Files) {
+		return false
+	}
+	for i := range manifest.Files {
+		a, b := m.Files[i], manifest.Files[i]
+		if a.Rel != b.Rel || a.Size != b.Size || !strings.EqualFold(a.SHA256, b.SHA256) {
+			return false
+		}
+	}
+	return true
+}
+
+func writeVoicePackResumeMeta(tempRoot, pack string, manifest voicePackManifest) error {
+	if err := os.MkdirAll(tempRoot, 0o755); err != nil {
+		return err
+	}
+	meta := voicePackResumeMeta{Pack: pack, ManifestVersion: manifest.Version, Files: manifest.Files, UpdatedAtMS: time.Now().UnixMilli()}
+	return durableWriteJSON(voicePackResumeMetaPath(tempRoot), meta, 0o600)
+}
+
+// inspectVoicePackPartials 只统计与当前 manifest 匹配的已有 .part 残片字节数；
+// manifest 变更或 meta 不匹配时旧残片视为无效（启动下载时会清理）。
+func (s *voiceService) inspectVoicePackPartials(pack string, manifest voicePackManifest) (map[string]int64, int64) {
+	tempRoot := voicePackTempRoot(s.root, pack)
+	out := map[string]int64{}
+	var total int64
+	meta, ok := readVoicePackResumeMeta(tempRoot)
+	if !ok || !voicePackResumeMetaMatches(meta, pack, manifest) {
+		return out, 0
+	}
+	for _, mf := range manifest.Files {
+		p := voicePackPartialPath(tempRoot, mf.Rel)
+		if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() && fi.Size() > 0 && fi.Size() <= mf.Size {
+			out[mf.Rel] = fi.Size()
+			total += fi.Size()
+		}
+	}
+	return out, total
+}
+
+func (s *voiceService) packFreeSpace(dir string) (int64, error) {
+	if s.freeSpace != nil {
+		return s.freeSpace(dir)
+	}
+	return updatePlatformFreeSpace(dir)
+}
+
+// StartPackDownload 启动异步下载（真实状态 downloading → verifying → available/corrupt）。
+// BATCH10: 支持 .part 断点续传（Range 206）、服务器忽略 Range 返回 200 时全量重下并标注
+// resume_mode=full_200_no_range、并发同包 pack_busy、取消隔离残片、磁盘空间预检 disk_full。
+func (s *voiceService) StartPackDownload(pack, manifestURL, manifestPath string, timeout time.Duration) (voicePackState, error) {
+	pack = strings.TrimSpace(pack)
+	manifestURL = strings.TrimSpace(manifestURL)
+	manifestPath = strings.TrimSpace(manifestPath)
+	if pack != "speaking" && pack != "singing" {
+		return voicePackState{}, &voiceStateError{Code: "unknown_pack", NextAction: "choose_pack", NextStep: "可选语音包为 speaking 或 singing", Err: errors.New("unknown voice pack: " + pack)}
+	}
+	s.packMu.Lock()
+	s.ensurePacksLocked()
+	if active := s.packActive[pack]; active != nil {
+		st := active.snapshot()
+		s.packMu.Unlock()
+		return st, &voiceStateError{Code: "pack_busy", NextAction: "pack_status", NextStep: "该语音包正在下载/校验中，请等待完成或先 pack_cancel", Err: errors.New("voice pack download already running")}
+	}
+	s.packMu.Unlock()
+
+	var manifest voicePackManifest
+	var err error
+	source := ""
+	switch {
+	case manifestPath != "":
+		manifest, err = s.readManifestPath(manifestPath)
+		source = manifestPath
+	case manifestURL != "":
+		manifest, err = s.fetchManifestURL(manifestURL)
+		source = manifestURL
+	default:
+		existing := s.packManifestPath(pack)
+		if _, statErr := os.Stat(existing); statErr == nil {
+			manifest, err = s.readManifestPath(existing)
+			source = existing
+		} else {
+			return s.packState(pack), &voiceStateError{Code: "manifest_required", NextAction: "configure_voice_pack", NextStep: "未找到语音包清单：请通过 manifest_url 或 manifest_path 提供含 rel/size/sha256/url 的清单 JSON", Err: errors.New("voice pack manifest required")}
+		}
+	}
+	if err != nil {
+		return s.packState(pack), &voiceStateError{Code: "manifest_invalid", NextAction: "fix_manifest", NextStep: "语音包清单读取/解析失败：" + err.Error(), Err: err}
+	}
+	if err := validateVoicePackManifest(pack, manifest, s.specsFor(pack)); err != nil {
+		return s.packState(pack), &voiceStateError{Code: "manifest_invalid", NextAction: "fix_manifest", NextStep: "语音包清单校验失败：" + err.Error(), Err: err}
+	}
+	var total int64
+	for _, f := range manifest.Files {
+		total += f.Size
+	}
+	_, existingPartial := s.inspectVoicePackPartials(pack, manifest)
+	if existingPartial > total {
+		existingPartial = total
+	}
+	remaining := total - existingPartial
+	if remaining < 0 {
+		remaining = 0
+	}
+	free, ferr := s.packFreeSpace(s.root)
+	if ferr != nil || free < remaining+voicePackDiskMargin {
+		msg := "磁盘剩余空间不足，无法下载语音包"
+		detail := ""
+		if ferr != nil {
+			msg = "无法读取磁盘剩余空间，已拒绝下载"
+			detail = "：" + ferr.Error()
+		}
+		code := "disk_full"
+		action := "free_disk_space"
+		if ferr != nil {
+			code = "disk_check_failed"
+			action = "retry"
+		}
+		nextStep := fmt.Sprintf("需要至少 %d 字节可用空间（含 %d 字节余量），当前可用 %d 字节%s；请清理磁盘后重试", remaining+voicePackDiskMargin, voicePackDiskMargin, free, detail)
+		st := s.packState(pack)
+		st.State = voicePackStateNotDownloaded
+		st.Ready = false
+		st.ErrorCode = code
+		st.Error = msg
+		st.NextAction = action
+		st.NextStep = nextStep
+		st.Resumable = existingPartial > 0
+		st.PartialBytes = existingPartial
+		st.UpdatedAtMS = time.Now().UnixMilli()
+		s.packMu.Lock()
+		s.packFailed[pack] = st
+		s.packMu.Unlock()
+		s.persistPackFailureMarker(pack, st)
+		return st, &voiceStateError{Code: code, NextAction: action, NextStep: nextStep, Err: errors.New(msg)}
+	}
+	if timeout <= 0 {
+		timeout = time.Duration(voicePackDefaultDownloadSec) * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	active := &voicePackActive{
+		Pack: pack, State: voicePackStateDownloading, Manifest: manifest,
+		ManifestURL: manifestURL, ManifestSource: source,
+		TotalBytes: total, StartedAtMS: time.Now().UnixMilli(),
+		DownloadedBytes: existingPartial, PartialBytes: existingPartial,
+		Resumable: existingPartial > 0,
+		Cancel:    cancel, Done: make(chan struct{}),
+	}
+	s.packMu.Lock()
+	s.ensurePacksLocked()
+	if existing := s.packActive[pack]; existing != nil {
+		s.packMu.Unlock()
+		cancel()
+		return existing.snapshot(), &voiceStateError{Code: "pack_busy", NextAction: "pack_status", NextStep: "该语音包正在下载/校验中，请等待完成或先 pack_cancel", Err: errors.New("voice pack download already running")}
+	}
+	delete(s.packFailed, pack)
+	s.packActive[pack] = active
+	st := active.snapshot()
+	s.packMu.Unlock()
+	s.packHook(pack, voicePackStateDownloading)
+	go s.runPackDownload(pack, ctx, cancel, active)
+	return st, nil
+}
+
+func resolveVoicePackFileURL(manifestURL, fileURL string) (string, error) {
+	fileURL = strings.TrimSpace(fileURL)
+	if fileURL == "" {
+		return "", errors.New("manifest 文件缺少 url")
+	}
+	ref, err := url.Parse(fileURL)
+	if err != nil {
+		return "", fmt.Errorf("文件 URL 无效: %w", err)
+	}
+	if ref.IsAbs() {
+		if ref.Scheme != "http" && ref.Scheme != "https" {
+			return "", fmt.Errorf("不支持的下载协议: %s", ref.Scheme)
+		}
+		return ref.String(), nil
+	}
+	if manifestURL == "" {
+		return "", errors.New("相对文件 URL 必须配合 manifest_url 使用")
+	}
+	base, err := url.Parse(manifestURL)
+	if err != nil || (base.Scheme != "http" && base.Scheme != "https") {
+		return "", errors.New("manifest_url 必须是 http/https URL")
+	}
+	resolved := base.ResolveReference(ref)
+	if resolved.Scheme != "http" && resolved.Scheme != "https" {
+		return "", fmt.Errorf("不支持的下载协议: %s", resolved.Scheme)
+	}
+	return resolved.String(), nil
+}
+
+func (s *voiceService) addPackProgress(pack string, n int64) {
+	if n <= 0 {
+		return
+	}
+	s.packMu.Lock()
+	if a := s.packActive[pack]; a != nil {
+		a.DownloadedBytes += n
+		if a.DownloadedBytes > a.TotalBytes && a.TotalBytes > 0 {
+			a.DownloadedBytes = a.TotalBytes
+		}
+		a.PartialBytes += n
+		if a.PartialBytes > a.TotalBytes && a.TotalBytes > 0 {
+			a.PartialBytes = a.TotalBytes
+		}
+		if a.PartialBytes > 0 {
+			a.Resumable = true
+		}
+	}
+	s.packMu.Unlock()
+}
+
+func (s *voiceService) setPackActivePhase(pack, phase string) {
+	s.packMu.Lock()
+	if a := s.packActive[pack]; a != nil {
+		a.State = phase
+	}
+	s.packMu.Unlock()
+	s.packHook(pack, phase)
+}
+
+func (s *voiceService) quarantinePackFile(pack, rel, src string) string {
+	now := time.Now()
+	name := strings.ReplaceAll(rel, "/", "__") + ".bad-" + now.Format("20060102-150405") + fmt.Sprintf("-%d", now.UnixNano()%1_000_000)
+	qRel := filepath.ToSlash(filepath.Join(".voice-quarantine", pack, name))
+	dst := filepath.Join(s.root, filepath.FromSlash(qRel))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return ""
+	}
+	if err := os.Rename(src, dst); err != nil {
+		// 跨卷/占用时退化为复制后删除，仍不把损坏文件留在启用路径。
+		if data, rerr := os.ReadFile(src); rerr == nil {
+			if werr := os.WriteFile(dst, data, 0o644); werr == nil {
+				_ = os.Remove(src)
+				return qRel
+			}
+		}
+		return ""
+	}
+	return qRel
+}
+
+func (s *voiceService) finishPackActive(pack string, failState *voicePackState, successManifest *voicePackManifest) (chan struct{}, bool) {
+	s.packMu.Lock()
+	a := s.packActive[pack]
+	delete(s.packActive, pack)
+	var done chan struct{}
+	if a != nil {
+		done = a.Done
+	}
+	if failState != nil {
+		s.packFailed[pack] = *failState
+	}
+	if successManifest != nil {
+		delete(s.packFailed, pack)
+		delete(s.packManifestErr, pack)
+		s.packManifests[pack] = *successManifest
+	}
+	s.packMu.Unlock()
+	if failState != nil {
+		s.persistPackFailureMarker(pack, *failState)
+	}
+	return done, a != nil
+}
+
+func (s *voiceService) runPackDownload(pack string, ctx context.Context, cancel context.CancelFunc, active *voicePackActive) {
+	defer cancel()
+	tempRoot := voicePackTempRoot(s.root, pack)
+	manifest := active.Manifest
+	keepTemp := true
+	doneClosed := false
+	closeDone := func(done chan struct{}) {
+		if done != nil && !doneClosed {
+			doneClosed = true
+			close(done)
+		}
+	}
+	defer func() {
+		if !keepTemp {
+			_ = os.RemoveAll(tempRoot)
+		}
+	}()
+	clearResumeFields := func() {
+		s.packMu.Lock()
+		if a := s.packActive[pack]; a != nil {
+			a.Resumable = false
+			a.PartialBytes = 0
+			a.ResumeMode = ""
+			a.ResumedBytes = 0
+		}
+		s.packMu.Unlock()
+	}
+	failWith := func(state, code, msg, nextAction, nextStep string, corrupt, quarantined []string) {
+		s.packMu.Lock()
+		resumable, partial, mode, resumed := false, int64(0), "", int64(0)
+		if a := s.packActive[pack]; a != nil {
+			resumable, partial, mode, resumed = a.Resumable, a.PartialBytes, a.ResumeMode, a.ResumedBytes
+		}
+		s.packMu.Unlock()
+		st := voicePackState{
+			Pack: pack, State: state, Ready: false, ErrorCode: code, Error: msg,
+			NextAction: nextAction, NextStep: nextStep,
+			ManifestVersion: manifest.Version, ManifestSource: active.ManifestSource,
+			CorruptFiles: corrupt, Quarantined: quarantined, UpdatedAtMS: time.Now().UnixMilli(),
+			Resumable: resumable, PartialBytes: partial, ResumeMode: mode, ResumedBytes: resumed,
+		}
+		done, ok := s.finishPackActive(pack, &st, nil)
+		if ok {
+			closeDone(done)
+		}
+		s.packHook(pack, state)
+	}
+	// 取消：残片移入隔离区并清理下载目录，状态回到未下载，不保留可续传残片。
+	quarantineAndCleanPartial := func() []string {
+		var quarantined []string
+		_ = filepath.Walk(tempRoot, func(path string, info os.FileInfo, walkErr error) error {
+			if walkErr != nil || info == nil || !info.Mode().IsRegular() {
+				return nil
+			}
+			rel, err := filepath.Rel(tempRoot, path)
+			if err != nil {
+				return nil
+			}
+			rel = filepath.ToSlash(rel)
+			if rel == voicePackResumeMetaName {
+				return nil
+			}
+			rel = strings.TrimSuffix(rel, ".part")
+			if q := s.quarantinePackFile(pack, "partial-"+strings.ReplaceAll(rel, "/", "__"), path); q != "" {
+				quarantined = append(quarantined, q)
+			}
+			return nil
+		})
+		clearResumeFields()
+		_ = os.RemoveAll(tempRoot)
+		keepTemp = false
+		return quarantined
+	}
+	failCtx := func() {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			s.packMu.Lock()
+			partial := int64(0)
+			if a := s.packActive[pack]; a != nil {
+				partial = a.PartialBytes
+			}
+			s.packMu.Unlock()
+			if partial > 0 {
+				_ = writeVoicePackResumeMeta(tempRoot, pack, manifest)
+			}
+			failWith(voicePackStateNotDownloaded, "download_timeout", "语音包下载超时", "download_pack", "下载超时已中止，已保留残片可断点续传；请检查网络后重新发起 pack_download", nil, nil)
+			return
+		}
+		quarantined := quarantineAndCleanPartial()
+		failWith(voicePackStateNotDownloaded, "download_canceled", "语音包下载已取消", "download_pack", "下载已取消，残片已隔离清理，未启用；可重新下载语音包", nil, quarantined)
+	}
+
+	// 续传元数据校验：manifest 或文件清单变化时旧残片不再适用，清理重来。
+	if meta, ok := readVoicePackResumeMeta(tempRoot); !ok || !voicePackResumeMetaMatches(meta, pack, manifest) {
+		_ = os.RemoveAll(tempRoot)
+	}
+	if err := writeVoicePackResumeMeta(tempRoot, pack, manifest); err != nil {
+		keepTemp = false
+		failWith(voicePackStateNotDownloaded, "download_failed", "初始化下载临时目录失败: "+err.Error(), "download_pack", "无法写入语音包临时目录，请检查磁盘空间/权限后重试", nil, nil)
+		return
+	}
+	partials := map[string]int64{}
+	var initialPartial int64
+	for _, mf := range manifest.Files {
+		p := voicePackPartialPath(tempRoot, mf.Rel)
+		if fi, err := os.Lstat(p); err == nil {
+			if fi.Mode().IsRegular() && fi.Size() > 0 && fi.Size() <= mf.Size {
+				partials[mf.Rel] = fi.Size()
+				initialPartial += fi.Size()
+			} else {
+				_ = os.Remove(p)
+			}
+		}
+	}
+	s.packMu.Lock()
+	if a := s.packActive[pack]; a != nil {
+		a.DownloadedBytes = initialPartial
+		if a.DownloadedBytes > a.TotalBytes && a.TotalBytes > 0 {
+			a.DownloadedBytes = a.TotalBytes
+		}
+		a.PartialBytes = initialPartial
+		a.Resumable = initialPartial > 0
+		if initialPartial == 0 {
+			a.ResumeMode = "fresh"
+		}
+	}
+	s.packMu.Unlock()
+
+	for _, mf := range manifest.Files {
+		if ctx.Err() != nil {
+			failCtx()
+			return
+		}
+		fileURL, err := resolveVoicePackFileURL(active.ManifestURL, mf.URL)
+		if err != nil {
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "manifest_invalid", "文件 "+mf.Rel+" 下载地址无效: "+err.Error(), "fix_manifest", "修正语音包清单中的下载 URL 后重试", nil, nil)
+			return
+		}
+		tmpPath := voicePackPartialPath(tempRoot, mf.Rel)
+		offset := int64(0)
+		if fi, statErr := os.Lstat(tmpPath); statErr == nil {
+			if fi.Mode().IsRegular() && fi.Size() > 0 && fi.Size() <= mf.Size {
+				offset = fi.Size()
+			} else {
+				_ = os.Remove(tmpPath)
+			}
+		}
+		if offset == mf.Size && offset > 0 {
+			if sum, herr := fileSHA256(tmpPath); herr == nil && strings.EqualFold(sum, mf.SHA256) {
+				s.packMu.Lock()
+				if a := s.packActive[pack]; a != nil {
+					a.ResumeMode = "range_206"
+					a.ResumedBytes += offset
+					a.Resumable = true
+				}
+				s.packMu.Unlock()
+				continue
+			}
+			// 残片哈希不符：丢弃并用全量重下该文件。
+			_ = os.Remove(tmpPath)
+			s.packMu.Lock()
+			if a := s.packActive[pack]; a != nil {
+				a.DownloadedBytes -= offset
+				if a.DownloadedBytes < 0 {
+					a.DownloadedBytes = 0
+				}
+				a.PartialBytes -= offset
+				if a.PartialBytes < 0 {
+					a.PartialBytes = 0
+				}
+			}
+			s.packMu.Unlock()
+			offset = 0
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
+		if err != nil {
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "manifest_invalid", err.Error(), "fix_manifest", "修正语音包清单中的下载 URL 后重试", nil, nil)
+			return
+		}
+		if offset > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+		}
+		resp, err := s.packHTTPClient().Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				failCtx()
+				return
+			}
+			_ = writeVoicePackResumeMeta(tempRoot, pack, manifest)
+			failWith(voicePackStateNotDownloaded, "download_failed", "下载 "+mf.Rel+" 请求失败: "+err.Error(), "download_pack", "下载请求失败，已保留残片可断点续传；请检查网络或清单 URL 后重试", nil, nil)
+			return
+		}
+		if offset > 0 {
+			switch resp.StatusCode {
+			case http.StatusPartialContent:
+				wantCR := fmt.Sprintf("bytes %d-%d/%d", offset, mf.Size-1, mf.Size)
+				if strings.TrimSpace(resp.Header.Get("Content-Range")) != wantCR {
+					_ = resp.Body.Close()
+					failWith(voicePackStateNotDownloaded, "download_range_invalid", "下载 "+mf.Rel+" 的 Range 响应不匹配", "download_pack", "上游返回的 Content-Range 与请求范围不一致，残片保留；请重试或更换下载源", nil, nil)
+					return
+				}
+				s.packMu.Lock()
+				if a := s.packActive[pack]; a != nil {
+					a.ResumeMode = "range_206"
+					a.ResumedBytes += offset
+					a.Resumable = true
+				}
+				s.packMu.Unlock()
+			case http.StatusOK:
+				// 上游忽略 Range：如实全量重下并标注 resume_mode=full_200_no_range。
+				s.packMu.Lock()
+				if a := s.packActive[pack]; a != nil {
+					a.DownloadedBytes -= offset
+					if a.DownloadedBytes < 0 {
+						a.DownloadedBytes = 0
+					}
+					a.PartialBytes -= offset
+					if a.PartialBytes < 0 {
+						a.PartialBytes = 0
+					}
+					a.ResumeMode = "full_200_no_range"
+					if a.PartialBytes == 0 {
+						a.Resumable = false
+					}
+				}
+				s.packMu.Unlock()
+				offset = 0
+			default:
+				_ = resp.Body.Close()
+				_ = writeVoicePackResumeMeta(tempRoot, pack, manifest)
+				failWith(voicePackStateNotDownloaded, "download_http_error", fmt.Sprintf("下载 %s 返回 HTTP %d", mf.Rel, resp.StatusCode), "download_pack", "上游返回非 200/206，已保留残片；请检查清单 URL/访问权限后重试", nil, nil)
+				return
+			}
+		} else if resp.StatusCode != http.StatusOK {
+			_ = resp.Body.Close()
+			_ = writeVoicePackResumeMeta(tempRoot, pack, manifest)
+			failWith(voicePackStateNotDownloaded, "download_http_error", fmt.Sprintf("下载 %s 返回 HTTP %d", mf.Rel, resp.StatusCode), "download_pack", "上游返回非 200，请检查清单 URL/访问权限后重试", nil, nil)
+			return
+		}
+
+		if err := os.MkdirAll(filepath.Dir(tmpPath), 0o755); err != nil {
+			_ = resp.Body.Close()
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "download_failed", err.Error(), "download_pack", "写入临时目录失败，请检查磁盘空间/权限", nil, nil)
+			return
+		}
+		flags := os.O_CREATE | os.O_WRONLY
+		if offset > 0 {
+			flags |= os.O_APPEND
+		} else {
+			flags |= os.O_TRUNC
+		}
+		f, err := os.OpenFile(tmpPath, flags, 0o600)
+		if err != nil {
+			_ = resp.Body.Close()
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "download_failed", err.Error(), "download_pack", "写入临时目录失败，请检查磁盘空间/权限", nil, nil)
+			return
+		}
+		buf := make([]byte, 64<<10)
+		var written int64
+		badSize := false
+		var readErr error
+		for {
+			n, rerr := resp.Body.Read(buf)
+			if n > 0 {
+				if offset+written+int64(n) > mf.Size {
+					if allow := mf.Size - offset - written; allow > 0 {
+						if _, werr := f.Write(buf[:allow]); werr != nil {
+							readErr = werr
+						} else {
+							written += allow
+							s.addPackProgress(pack, allow)
+						}
+					}
+					badSize = true
+					break
+				}
+				if _, werr := f.Write(buf[:n]); werr != nil {
+					readErr = werr
+					break
+				}
+				written += int64(n)
+				s.addPackProgress(pack, int64(n))
+			}
+			if rerr == io.EOF {
+				break
+			}
+			if rerr != nil {
+				readErr = rerr
+				break
+			}
+		}
+		_ = resp.Body.Close()
+		if cerr := f.Close(); cerr != nil && readErr == nil {
+			readErr = cerr
+		}
+		if badSize {
+			q := s.quarantinePackFile(pack, mf.Rel, tmpPath)
+			var quarantined []string
+			if q != "" {
+				quarantined = append(quarantined, q)
+			}
+			clearResumeFields()
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "size_mismatch", fmt.Sprintf("文件 %s 大小校验失败：期望 %d 字节，实际收到超过/不足", mf.Rel, mf.Size), "download_pack", "损坏文件已隔离，未启用；请重新下载语音包", []string{mf.Rel}, quarantined)
+			return
+		}
+		if ctx.Err() != nil {
+			failCtx()
+			return
+		}
+		if readErr != nil || offset+written != mf.Size {
+			_ = writeVoicePackResumeMeta(tempRoot, pack, manifest)
+			failWith(voicePackStateNotDownloaded, "download_interrupted", fmt.Sprintf("下载 %s 中断：已收到 %d/%d 字节", mf.Rel, offset+written, mf.Size), "download_pack", "下载中断，已保留残片；重新发起 pack_download 将按 Range 断点续传", nil, nil)
+			return
+		}
+	}
+
+	// 下载完成后进入 verifying：对临时文件重新做大小 + SHA256 复核，全部通过才落正式路径。
+	s.packMu.Lock()
+	if a := s.packActive[pack]; a != nil {
+		a.State = voicePackStateVerifying
+		a.DownloadedBytes = a.TotalBytes
+		a.PartialBytes = a.TotalBytes
+		a.Resumable = true
+	}
+	s.packMu.Unlock()
+	s.packHook(pack, voicePackStateVerifying)
+	for _, mf := range manifest.Files {
+		tmpPath := voicePackPartialPath(tempRoot, mf.Rel)
+		fi, err := os.Stat(tmpPath)
+		if err != nil || fi.IsDir() || fi.Size() != mf.Size {
+			q := s.quarantinePackFile(pack, mf.Rel, tmpPath)
+			var quarantined []string
+			if q != "" {
+				quarantined = append(quarantined, q)
+			}
+			clearResumeFields()
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "size_mismatch", fmt.Sprintf("校验阶段文件 %s 大小不符", mf.Rel), "download_pack", "损坏文件已隔离，未启用；请重新下载语音包", []string{mf.Rel}, quarantined)
+			return
+		}
+		sum, err := fileSHA256(tmpPath)
+		if err != nil || !strings.EqualFold(sum, mf.SHA256) {
+			q := s.quarantinePackFile(pack, mf.Rel, tmpPath)
+			var quarantined []string
+			if q != "" {
+				quarantined = append(quarantined, q)
+			}
+			clearResumeFields()
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "checksum_mismatch", fmt.Sprintf("校验阶段文件 %s SHA256 不符", mf.Rel), "download_pack", "损坏文件已隔离，未启用；请重新下载语音包", []string{mf.Rel}, quarantined)
+			return
+		}
+	}
+	// 全部校验通过后原子替换到模型目录。
+	for _, mf := range manifest.Files {
+		tmpPath := voicePackPartialPath(tempRoot, mf.Rel)
+		target, err := voicePackSecureTarget(s.root, mf.Rel)
+		if err != nil {
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "manifest_invalid", "目标路径不安全 "+mf.Rel+": "+err.Error(), "fix_manifest", "清单包含不安全路径，拒绝写入", []string{mf.Rel}, nil)
+			return
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "install_failed", err.Error(), "download_pack", "写入模型目录失败，请检查磁盘空间/权限", []string{mf.Rel}, nil)
+			return
+		}
+		if _, err := os.Stat(target); err == nil {
+			_ = os.Remove(target)
+		}
+		if err := os.Rename(tmpPath, target); err != nil {
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "install_failed", "写入 "+mf.Rel+" 失败: "+err.Error(), "download_pack", "写入模型目录失败，请检查文件占用/权限", []string{mf.Rel}, nil)
+			return
+		}
+	}
+	if data, err := json.MarshalIndent(manifest, "", "  "); err == nil {
+		if err := durableAtomicWrite(s.packManifestPath(pack), data, 0o644); err != nil {
+			keepTemp = false
+			failWith(voicePackStateCorrupt, "manifest_save_failed", "保存 manifest 失败: "+err.Error(), "download_pack", "语音包清单保存失败，请检查磁盘空间/权限后重试", nil, nil)
+			return
+		}
+	}
+	done, ok := s.finishPackActive(pack, nil, &manifest)
+	if ok {
+		closeDone(done)
+	}
+	_ = os.Remove(s.packFailureMarkerPath(pack))
+	keepTemp = false
+	_ = os.RemoveAll(tempRoot)
+	s.packHook(pack, voicePackStateAvailable)
+}
+
+// VerifyPack 手动复核当前落盘语音包：损坏/大小不符文件被移入 .voice-quarantine
+// 并落 corrupt 状态，不启用；未下载则如实返回 not_downloaded。
+func (s *voiceService) VerifyPack(pack string) (voicePackState, error) {
+	if pack != "speaking" && pack != "singing" {
+		return voicePackState{}, &voiceStateError{Code: "unknown_pack", NextAction: "choose_pack", NextStep: "可选语音包为 speaking 或 singing", Err: errors.New("unknown voice pack: " + pack)}
+	}
+	s.packMu.Lock()
+	s.ensurePacksLocked()
+	if active := s.packActive[pack]; active != nil {
+		st := active.snapshot()
+		s.packMu.Unlock()
+		return st, &voiceStateError{Code: "pack_busy", NextAction: "pack_status", NextStep: "该语音包正在下载/校验中，请等待完成或先 pack_cancel", Err: errors.New("voice pack download already running")}
+	}
+	manifest, hasManifest, manifestErr := s.manifestLocked(pack)
+	s.packMu.Unlock()
+
+	if manifestErr != "" {
+		st := s.computePackDiskState(pack, manifest, hasManifest, manifestErr)
+		s.packMu.Lock()
+		s.packFailed[pack] = st
+		s.packMu.Unlock()
+		s.persistPackFailureMarker(pack, st)
+		return st, nil
+	}
+	if !hasManifest {
+		st := s.computePackDiskState(pack, manifest, false, "")
+		if st.State == voicePackStateAvailable {
+			s.packMu.Lock()
+			delete(s.packFailed, pack)
+			s.packMu.Unlock()
+			_ = os.Remove(s.packFailureMarkerPath(pack))
+		}
+		return st, nil
+	}
+	if err := validateVoicePackManifest(pack, manifest, s.specsFor(pack)); err != nil {
+		st := voicePackState{Pack: pack, State: voicePackStateCorrupt, ErrorCode: "manifest_invalid", Error: err.Error(),
+			NextAction: "fix_manifest", NextStep: "语音包清单无效：" + err.Error(), UpdatedAtMS: time.Now().UnixMilli()}
+		s.packMu.Lock()
+		s.packFailed[pack] = st
+		s.packMu.Unlock()
+		s.persistPackFailureMarker(pack, st)
+		return st, nil
+	}
+	var corrupt []string
+	var quarantined []string
+	firstCode := ""
+	for _, mf := range manifest.Files {
+		target, err := voicePackSecureTarget(s.root, mf.Rel)
+		if err != nil {
+			corrupt = append(corrupt, mf.Rel)
+			if firstCode == "" {
+				firstCode = "unsafe_path"
+			}
+			continue
+		}
+		fi, err := os.Stat(target)
+		if err != nil || fi.IsDir() {
+			continue // 缺失不算损坏，后续按 incomplete/not_downloaded 处理
+		}
+		bad := false
+		if fi.Size() != mf.Size {
+			bad = true
+			if firstCode == "" {
+				firstCode = "size_mismatch"
+			}
+		} else if sum, herr := fileSHA256(target); herr != nil || !strings.EqualFold(sum, mf.SHA256) {
+			bad = true
+			if firstCode == "" || firstCode == "size_mismatch" {
+				firstCode = "checksum_mismatch"
+			}
+		}
+		if bad {
+			corrupt = append(corrupt, mf.Rel)
+			if q := s.quarantinePackFile(pack, mf.Rel, target); q != "" {
+				quarantined = append(quarantined, q)
+			}
+		}
+	}
+	disk := s.computePackDiskState(pack, manifest, true, "")
+	var st voicePackState
+	if len(corrupt) > 0 {
+		st = disk
+		st.Pack = pack
+		st.State = voicePackStateCorrupt
+		st.Ready = false
+		st.ErrorCode = firstCode
+		st.Error = fmt.Sprintf("%d 个文件校验失败并已隔离", len(corrupt))
+		st.NextAction = "download_pack"
+		st.NextStep = "损坏文件已隔离到 .voice-quarantine，未启用；请重新下载语音包"
+		st.CorruptFiles = corrupt
+		st.Quarantined = quarantined
+		st.UpdatedAtMS = time.Now().UnixMilli()
+		s.packMu.Lock()
+		s.packFailed[pack] = st
+		s.packMu.Unlock()
+		s.persistPackFailureMarker(pack, st)
+		return st, nil
+	}
+	st = disk
+	if st.State == voicePackStateAvailable {
+		s.packMu.Lock()
+		delete(s.packFailed, pack)
+		s.packMu.Unlock()
+		_ = os.Remove(s.packFailureMarkerPath(pack))
+		return st, nil
+	}
+	if st.State == voicePackStateCorrupt {
+		st.NextAction = "download_pack"
+		st.NextStep = "语音包文件不完整，请重新下载语音包"
+		s.packMu.Lock()
+		s.packFailed[pack] = st
+		s.packMu.Unlock()
+		s.persistPackFailureMarker(pack, st)
+	}
+	return st, nil
+}
+
+// CancelPackDownload 取消进行中的下载并等待后台 goroutine 收尾，返回最新状态。
+func (s *voiceService) CancelPackDownload(pack string) (voicePackState, error) {
+	if pack != "speaking" && pack != "singing" {
+		return voicePackState{}, &voiceStateError{Code: "unknown_pack", NextAction: "choose_pack", NextStep: "可选语音包为 speaking 或 singing", Err: errors.New("unknown voice pack: " + pack)}
+	}
+	s.packMu.Lock()
+	s.ensurePacksLocked()
+	a := s.packActive[pack]
+	if a == nil {
+		s.packMu.Unlock()
+		st := s.packState(pack)
+		return st, &voiceStateError{Code: "pack_not_running", NextAction: "pack_status", NextStep: "当前没有正在进行的语音包下载任务", Err: errors.New("no active voice pack download")}
+	}
+	cancel := a.Cancel
+	done := a.Done
 	s.packMu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
-	return s.packStatus()
-}
-
-// deletePack 只删清单内的文件与已知目录，绝不整目录乱删。
-func (s *voiceService) deletePack(pack string) (voicePackState, error) {
-	if pack == "" {
-		pack = voicePackAll
-	}
-	s.packMu.Lock()
-	busy := s.pack.State == "downloading" || s.pack.State == "installing"
-	s.packMu.Unlock()
-	if busy {
-		return s.packStatus(), errors.New("正在下载/安装，先取消再删除")
-	}
-	for _, f := range voicePackFiles(pack) {
-		p := filepath.Join(s.root, filepath.FromSlash(f.Rel))
-		_ = os.Remove(p)
-		_ = os.Remove(p + ".part")
-	}
-	if pack == voicePackAll || pack == voicePackSpeaking {
-		_ = os.RemoveAll(filepath.Join(s.root, "index-tts"))
-		_ = os.Remove(filepath.Join(s.root, "speak.py"))
-	}
-	if pack == voicePackAll || pack == voicePackSinging {
-		_ = os.Remove(filepath.Join(s.root, "sing.py"))
-	}
-	if pack == voicePackAll {
-		for _, d := range []string{"venv", "python", "tools", "uvcache"} {
-			_ = os.RemoveAll(filepath.Join(s.root, d))
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			return s.packState(pack), &voiceStateError{Code: "cancel_timeout", NextAction: "pack_status", NextStep: "取消信号已发出但下载尚未完全收尾，请稍后查询 pack_status", Err: errors.New("voice pack cancel timeout")}
 		}
 	}
-	s.setPack(func(st *voicePackState) {
-		*st = voicePackState{State: "idle", Phase: "已删除"}
-	})
-	return s.packStatus(), nil
-}
-
-func (s *voiceService) runPackDownload(ctx context.Context, pack string) error {
-	if err := os.MkdirAll(s.root, 0o755); err != nil {
-		return err
-	}
-	files := voicePackFiles(pack)
-	// 并行下 3 个文件；大文件单连接在 ModelScope 已有十几 MB/s。
-	var done atomic.Int64
-	start := time.Now()
-	sem := make(chan struct{}, 3)
-	var wg sync.WaitGroup
-	errCh := make(chan error, len(files))
-	for _, f := range files {
-		f := f
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				errCh <- ctx.Err()
-				return
-			}
-			err := s.downloadPackFile(ctx, f, func(n int64) {
-				total := done.Add(n)
-				elapsed := time.Since(start).Seconds()
-				s.setPack(func(st *voicePackState) {
-					st.DoneBytes = total
-					st.File = f.Rel
-					if elapsed > 1 {
-						st.SpeedBps = int64(float64(total) / elapsed)
-					}
-				})
-			})
-			if err != nil {
-				errCh <- fmt.Errorf("%s: %w", f.Rel, err)
-			}
-		}()
-	}
-	wg.Wait()
-	close(errCh)
-	for err := range errCh {
-		if err != nil {
-			return err
-		}
-	}
-	// 推理脚本随可选包落地（我们自己的脚本，版本跟研伴走，每次下载刷新）。
-	if pack == voicePackAll || pack == voicePackSpeaking {
-		if err := os.WriteFile(filepath.Join(s.root, "speak.py"), voiceSpeakPy, 0o644); err != nil {
-			return err
-		}
-	}
-	if pack == voicePackAll || pack == voicePackSinging {
-		if err := os.WriteFile(filepath.Join(s.root, "sing.py"), voiceSingPy, 0o644); err != nil {
-			return err
-		}
-		if err := writeVoiceRVCAssets(s.root); err != nil {
-			return err
-		}
-	}
-	s.setPack(func(st *voicePackState) {
-		st.State = "installing"
-		st.Phase = "安装运行时（Python + torch，首次约几分钟）"
-		st.File = ""
-	})
-	return s.installVoiceRuntime(ctx, pack)
-}
-
-// downloadPackFile 断点续传 + 哈希校验。已有且校验过的文件直接计入进度跳过。
-func (s *voiceService) downloadPackFile(ctx context.Context, f voicePackFile, progress func(int64)) error {
-	dest := filepath.Join(s.root, filepath.FromSlash(f.Rel))
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return err
-	}
-	if fi, err := os.Stat(dest); err == nil && fi.Size() == f.Size {
-		if ok, err := verifyPackFile(dest, f); err == nil && ok {
-			progress(f.Size)
-			return nil
-		}
-		_ = os.Remove(dest) // 大小对但哈希不对：坏文件，删了重下
-	}
-	if f.Size > 32*1024*1024 {
-		return s.downloadPackFileChunked(ctx, f, dest, progress)
-	}
-	part := dest + ".part"
-	var have int64
-	if fi, err := os.Stat(part); err == nil {
-		have = fi.Size()
-		if have > f.Size {
-			_ = os.Remove(part)
-			have = 0
-		}
-	}
-	if have > 0 {
-		progress(have)
-	}
-	var lastErr error
-	for _, url := range f.URLs {
-		err := s.fetchPackRange(ctx, url, part, have, f.Size, progress)
-		if err == nil {
-			lastErr = nil
-			break
-		}
-		lastErr = err
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if fi, err := os.Stat(part); err == nil {
-			have = fi.Size()
-		}
-	}
-	if lastErr != nil {
-		return lastErr
-	}
-	if ok, err := verifyPackFile(part, f); err != nil || !ok {
-		_ = os.Remove(part)
-		if err != nil {
-			return fmt.Errorf("校验失败: %w", err)
-		}
-		return errors.New("校验失败：下载内容与清单哈希不一致，已删除残片，请重试")
-	}
-	return os.Rename(part, dest)
-}
-
-func (s *voiceService) fetchPackRange(ctx context.Context, url, part string, have, size int64, progress func(int64)) error {
-	if have == size {
-		return nil
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "Yanban voice pack downloader")
-	if have > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
-	}
-	client := &http.Client{Timeout: 0} // 大文件靠 ctx 取消，不设总超时
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return fmt.Errorf("下载源返回 HTTP %d", resp.StatusCode)
-	}
-	appendMode := have > 0 && resp.StatusCode == http.StatusPartialContent
-	if have > 0 && !appendMode {
-		progress(-have) // 源不支持续传，从头下，进度回退
-		have = 0
-	}
-	flag := os.O_CREATE | os.O_WRONLY
-	if appendMode {
-		flag |= os.O_APPEND
-	} else {
-		flag |= os.O_TRUNC
-	}
-	out, err := os.OpenFile(part, flag, 0o644)
-	if err != nil {
-		return err
-	}
-	buf := make([]byte, 256*1024)
-	var written int64
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := out.Write(buf[:n]); werr != nil {
-				_ = out.Close()
-				return werr
-			}
-			written += int64(n)
-			progress(int64(n))
-			if have+written > size {
-				_ = out.Close()
-				return errors.New("下载内容超过清单大小，源文件可能已变更")
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			_ = out.Close()
-			return rerr
-		}
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	if have+written != size {
-		return fmt.Errorf("下载不完整：%d/%d 字节", have+written, size)
-	}
-	return nil
-}
-
-func verifyPackFile(path string, f voicePackFile) (bool, error) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return false, err
-	}
-	if fi.Size() != f.Size {
-		return false, nil
-	}
-	if f.SHA256 == "" && f.GitBlob == "" {
-		return true, nil
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return false, err
-	}
-	defer file.Close()
-	if f.SHA256 != "" {
-		h := sha256.New()
-		if _, err := io.Copy(h, file); err != nil {
-			return false, err
-		}
-		return hex.EncodeToString(h.Sum(nil)) == f.SHA256, nil
-	}
-	h := sha1.New()
-	fmt.Fprintf(h, "blob %d\x00", f.Size)
-	if _, err := io.Copy(h, file); err != nil {
-		return false, err
-	}
-	return hex.EncodeToString(h.Sum(nil)) == f.GitBlob, nil
-}
-
-// ---- 运行时安装（Windows）：uv -> CPython 3.11 -> venv -> torch + 依赖 ----
-
-const (
-	voiceUVZipURL    = "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip"
-	voiceUVZipSize   = 15809813
-	voiceUVZipSHA256 = "4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f"
-	// IndexTTS 源码钉在服务器真生成验过的 commit；codeload 生成的 zip
-	// 哈希不稳定，只验顶层目录名与关键文件，不钉哈希。
-	voiceIndexTTSZipURL = "https://codeload.github.com/index-tts/index-tts/zip/d9e41aac89fd00b3d71497fddb287b7f24613712"
-	voiceIndexTTSDir    = "index-tts-d9e41aac89fd00b3d71497fddb287b7f24613712"
-)
-
-var voiceRuntimeDeps = []string{
-	"numpy==2.2.6", "accelerate==1.8.1", "cn2an==0.5.22", "einops>=0.8.1",
-	"fugashi>=1.2.0", "unidic-lite>=1.0.0", "g2p-en==2.1.0", "jieba==0.42.1",
-	"json5==0.10.0", "librosa==0.10.2.post1", "modelscope==1.27.0", "munch==4.0.0",
-	"numba==0.63.0", "omegaconf>=2.3.0", "safetensors==0.5.2", "sentencepiece>=0.2.1",
-	"tokenizers==0.21.0", "transformers==4.52.1", "wetext>=0.0.9",
-	"descript-audiotools==0.7.2", "openai-whisper>=20231117", "pandas==2.3.2",
-	"matplotlib==3.10.0", "opencv-python==4.9.0.80", "textstat>=0.7.10",
-	"ffmpeg-python==0.2.0", "soundfile", "scipy", "pyyaml", "huggingface_hub",
-	"tqdm>=4.67.1", "requests>=2.28", "cython==3.0.7", "faiss-cpu==1.12.0",
-}
-
-func (s *voiceService) installVoiceRuntime(ctx context.Context, pack string) error {
-	if runtime.GOOS != "windows" {
-		return errors.New("可选包运行时当前只支持 Windows")
-	}
-	venvPy := filepath.Join(s.root, "venv", "Scripts", "python.exe")
-	// 已装好且关键包能 import：跳过重装（说话/唱歌第二包下载时）。
-	if _, err := os.Stat(venvPy); err == nil {
-		if err := s.runPackCmd(ctx, "校验运行时", venvPy, "-c",
-			"import torch, torchaudio, faiss, librosa, soundfile, transformers; print(torch.__version__)"); err == nil {
-			if pack == voicePackAll || pack == voicePackSpeaking {
-				return s.ensureIndexTTSSource(ctx)
-			}
-			return nil
-		}
-	}
-	uvExe, err := s.ensureUV(ctx)
-	if err != nil {
-		return err
-	}
-	env := []string{
-		"UV_CACHE_DIR=" + filepath.Join(s.root, "uvcache"),
-		"UV_PYTHON_INSTALL_DIR=" + filepath.Join(s.root, "python"),
-	}
-	pyExe := findManagedPython(s.root)
-	if pyExe == "" {
-		s.setPack(func(st *voicePackState) { st.Phase = "安装 Python 3.11 运行时" })
-		if err := s.runPackCmdEnv(ctx, "安装 Python 3.11", env, uvExe, "python", "install", "3.11"); err != nil {
-			return err
-		}
-		pyExe = findManagedPython(s.root)
-		if pyExe == "" {
-			return errors.New("Python 3.11 安装后找不到 python.exe")
-		}
-	}
-	if _, err := os.Stat(venvPy); err != nil {
-		s.setPack(func(st *voicePackState) { st.Phase = "创建语音运行环境" })
-		if err := s.runPackCmdEnv(ctx, "创建 venv", env, uvExe, "venv",
-			filepath.Join(s.root, "venv"), "--python", pyExe); err != nil {
-			return err
-		}
-	}
-	flavor := "cpu"
-	if hasNVIDIAGPU(ctx) {
-		flavor = "cu128"
-	}
-	s.setPack(func(st *voicePackState) {
-		st.Phase = "安装 torch（" + flavor + " 版，体积较大请耐心等）"
-	})
-	wheel := func(name string) string {
-		return "https://mirrors.aliyun.com/pytorch-wheels/" + flavor + "/" + name +
-			"-2.8.0%2B" + flavor + "-cp311-cp311-win_amd64.whl"
-	}
-	if err := s.runPackCmdEnv(ctx, "安装 torch", env, uvExe, "pip", "install",
-		"--python", venvPy, "--index-url", "https://mirrors.aliyun.com/pypi/simple/",
-		wheel("torch"), wheel("torchaudio")); err != nil {
-		return err
-	}
-	s.setPack(func(st *voicePackState) { st.Phase = "安装语音推理依赖" })
-	args := []string{"pip", "install", "--python", venvPy,
-		"--index-url", "https://mirrors.aliyun.com/pypi/simple/"}
-	args = append(args, voiceRuntimeDeps...)
-	if err := s.runPackCmdEnv(ctx, "安装依赖", env, uvExe, args...); err != nil {
-		return err
-	}
-	if err := s.runPackCmd(ctx, "校验运行时", venvPy, "-c",
-		"import torch, torchaudio, faiss, librosa, soundfile, transformers; print(torch.__version__, torch.cuda.is_available())"); err != nil {
-		return fmt.Errorf("运行时装完但校验不过（常见原因：缺 VC++ 运行库，请装 Microsoft Visual C++ Redistributable x64 后重试）: %w", err)
-	}
-	if pack == voicePackAll || pack == voicePackSpeaking {
-		return s.ensureIndexTTSSource(ctx)
-	}
-	return nil
-}
-
-func findManagedPython(root string) string {
-	matches, _ := filepath.Glob(filepath.Join(root, "python", "cpython-3.11*-windows-x86_64-none", "python.exe"))
-	sort.Strings(matches)
-	if len(matches) == 0 {
-		return ""
-	}
-	return matches[len(matches)-1]
-}
-
-func hasNVIDIAGPU(ctx context.Context) bool {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "nvidia-smi", "-L")
-	hideConsole(cmd)
-	out, err := cmd.Output()
-	return err == nil && strings.Contains(string(out), "GPU")
-}
-
-func (s *voiceService) ensureUV(ctx context.Context) (string, error) {
-	uvExe := filepath.Join(s.root, "tools", "uv.exe")
-	if _, err := os.Stat(uvExe); err == nil {
-		return uvExe, nil
-	}
-	s.setPack(func(st *voicePackState) { st.Phase = "下载安装工具 uv" })
-	zipPath := filepath.Join(s.root, "tools", "uv.zip")
-	f := voicePackFile{Rel: "tools/uv.zip", URLs: []string{voiceUVZipURL},
-		Size: voiceUVZipSize, SHA256: voiceUVZipSHA256}
-	if err := s.downloadPackFile(ctx, f, func(int64) {}); err != nil {
-		return "", fmt.Errorf("下载 uv 失败: %w", err)
-	}
-	if err := unzipInto(zipPath, filepath.Join(s.root, "tools"), ""); err != nil {
-		return "", err
-	}
-	_ = os.Remove(zipPath)
-	if _, err := os.Stat(uvExe); err != nil {
-		return "", errors.New("uv 解压后找不到 uv.exe")
-	}
-	return uvExe, nil
-}
-
-func (s *voiceService) ensureIndexTTSSource(ctx context.Context) error {
-	marker := filepath.Join(s.root, "index-tts", "indextts", "infer_v2.py")
-	if _, err := os.Stat(marker); err == nil {
-		return s.copyPinyinVocab()
-	}
-	s.setPack(func(st *voicePackState) { st.Phase = "下载 IndexTTS-2 推理源码（官方仓库）" })
-	zipPath := filepath.Join(s.root, "index-tts-src.zip")
-	part := zipPath + ".part"
-	_ = os.Remove(part)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, voiceIndexTTSZipURL, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "Yanban voice pack downloader")
-	resp, err := (&http.Client{}).Do(req)
-	if err != nil {
-		return fmt.Errorf("下载 IndexTTS 源码失败: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载 IndexTTS 源码失败: HTTP %d", resp.StatusCode)
-	}
-	out, err := os.Create(part)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, resp.Body); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(part, zipPath); err != nil {
-		return err
-	}
-	defer os.Remove(zipPath)
-	// 只解推理需要的部分：indextts/ + checkpoints/pinyin.vocab + LICENSE。
-	keep := func(name string) bool {
-		rel := strings.TrimPrefix(name, voiceIndexTTSDir+"/")
-		return strings.HasPrefix(rel, "indextts/") ||
-			rel == "checkpoints/pinyin.vocab" || rel == "LICENSE" || rel == "pyproject.toml"
-	}
-	if err := unzipInto(zipPath, filepath.Join(s.root, "index-tts"), voiceIndexTTSDir+"/", keep); err != nil {
-		return err
-	}
-	if _, err := os.Stat(marker); err != nil {
-		return errors.New("IndexTTS 源码解压后缺少 indextts/infer_v2.py，官方仓库结构可能已变更")
-	}
-	return s.copyPinyinVocab()
-}
-
-func (s *voiceService) copyPinyinVocab() error {
-	src := filepath.Join(s.root, "index-tts", "checkpoints", "pinyin.vocab")
-	dst := filepath.Join(s.root, "checkpoints", "pinyin.vocab")
-	if _, err := os.Stat(dst); err == nil {
-		return nil
-	}
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return nil // 旧版源码没有该文件时推理不依赖它，不阻断
-	}
-	_ = os.MkdirAll(filepath.Dir(dst), 0o755)
-	return os.WriteFile(dst, data, 0o644)
-}
-
-// unzipInto 解压 zip 到 destDir，可剥掉顶层前缀并按 keep 过滤；防路径穿越。
-func unzipInto(zipPath, destDir, stripPrefix string, keep ...func(string) bool) error {
-	r, err := zip.OpenReader(zipPath)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	for _, entry := range r.File {
-		name := entry.Name
-		if len(keep) > 0 && keep[0] != nil && !keep[0](name) {
-			continue
-		}
-		rel := strings.TrimPrefix(name, stripPrefix)
-		if rel == "" || strings.HasSuffix(rel, "/") {
-			continue
-		}
-		target := filepath.Join(destDir, filepath.FromSlash(rel))
-		if !strings.HasPrefix(target, filepath.Clean(destDir)+string(os.PathSeparator)) {
-			return fmt.Errorf("压缩包含非法路径 %s", name)
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		rc, err := entry.Open()
-		if err != nil {
-			return err
-		}
-		out, err := os.Create(target)
-		if err != nil {
-			_ = rc.Close()
-			return err
-		}
-		_, copyErr := io.Copy(out, rc)
-		_ = rc.Close()
-		if err := out.Close(); err != nil {
-			return err
-		}
-		if copyErr != nil {
-			return copyErr
-		}
-	}
-	return nil
-}
-
-func (s *voiceService) runPackCmd(ctx context.Context, phase, name string, args ...string) error {
-	return s.runPackCmdEnv(ctx, phase, nil, name, args...)
-}
-
-func (s *voiceService) runPackCmdEnv(ctx context.Context, phase string, extraEnv []string, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
-	hideConsole(cmd)
-	cmd.Dir = s.root
-	cmd.Env = append(os.Environ(), extraEnv...)
-	out, err := cmd.CombinedOutput()
-	// 安装日志落盘，失败时用户/客服能看全过程；界面只给尾巴。
-	logPath := filepath.Join(s.root, "pack-install.log")
-	if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); ferr == nil {
-		fmt.Fprintf(f, "\n=== %s %s ===\n%s\n", phase, name, string(out))
-		_ = f.Close()
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		tail := strings.TrimSpace(string(out))
-		if len(tail) > 600 {
-			tail = tail[len(tail)-600:]
-		}
-		return fmt.Errorf("%s失败: %w: %s（完整日志 %s）", phase, err, tail, logPath)
-	}
-	return nil
-}
-
-// ---- 说话/唱歌异步任务（CPU 说话一句话十几分钟，不能堵 HTTP 请求）----
-
-type voiceJob struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`  // speak | sing
-	State     string `json:"state"` // running | done | error
-	Error     string `json:"error,omitempty"`
-	Base64    string `json:"base64,omitempty"`
-	Size      int    `json:"size,omitempty"`
-	ElapsedS  int64  `json:"elapsed_s"`
-	startedAt time.Time
-}
-
-func (s *voiceService) voiceJobStatus() *voiceJob {
-	s.jobMu.Lock()
-	defer s.jobMu.Unlock()
-	if s.job == nil {
-		return &voiceJob{State: "idle"}
-	}
-	job := *s.job
-	job.ElapsedS = int64(time.Since(job.startedAt).Seconds())
-	return &job
-}
-
-// startVoiceJob 启动一次生成。已有任务在跑时拒绝并发（推理吃满 CPU/显存）。
-func (s *voiceService) startVoiceJob(kind, text, inputB64 string, pitchShift int) (*voiceJob, error) {
-	s.jobMu.Lock()
-	if s.job != nil && s.job.State == "running" {
-		s.jobMu.Unlock()
-		return nil, errors.New("已有大肥鱼生成任务在跑，等它完成再试")
-	}
-	job := &voiceJob{
-		ID: fmt.Sprintf("%d", time.Now().UnixNano()), Kind: kind,
-		State: "running", startedAt: time.Now(),
-	}
-	s.job = job
-	s.jobMu.Unlock()
-
-	go func() {
-		outDir := filepath.Join(s.root, "output")
-		_ = os.MkdirAll(outDir, 0o755)
-		outPath := filepath.Join(outDir, kind+"-"+job.ID+".wav")
-		var err error
-		ctx := context.Background()
-		switch kind {
-		case "speak":
-			err = s.Speak(ctx, text, outPath)
-		case "sing":
-			var raw []byte
-			raw, err = decodeVoiceInput(inputB64)
-			if err == nil {
-				inPath := filepath.Join(outDir, "sing-input-"+job.ID+".wav")
-				if err = os.WriteFile(inPath, raw, 0o644); err == nil {
-					err = s.Sing(ctx, inPath, outPath, pitchShift)
-				}
-			}
-		default:
-			err = errors.New("未知生成类型")
-		}
-		s.jobMu.Lock()
-		defer s.jobMu.Unlock()
-		if err != nil {
-			job.State = "error"
-			job.Error = err.Error()
-			return
-		}
-		data, rerr := os.ReadFile(outPath)
-		if rerr != nil {
-			job.State = "error"
-			job.Error = "生成完成但读不到输出文件: " + rerr.Error()
-			return
-		}
-		job.State = "done"
-		job.Size = len(data)
-		job.Base64 = base64.StdEncoding.EncodeToString(data)
-	}()
-	return s.voiceJobStatus(), nil
-}
-
-func decodeVoiceInput(inputB64 string) ([]byte, error) {
-	if strings.TrimSpace(inputB64) == "" {
-		return nil, errors.New("唱歌是音色转换：请先选择一段已有演唱干声 WAV，纯歌词不能唱")
-	}
-	raw, err := base64.StdEncoding.DecodeString(inputB64)
-	if err != nil {
-		return nil, errors.New("演唱音频数据无法解析，请重新选择 WAV 文件")
-	}
-	if len(raw) > 64*1024*1024 {
-		return nil, errors.New("演唱音频超过 64MB，请截取片段再转换")
-	}
-	if len(raw) < 44 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
-		return nil, errors.New("演唱音频必须是 WAV 文件（先把人声干声导出为 WAV）")
-	}
-	return raw, nil
-}
-
-// writeVoiceRVCAssets 把嵌入的 RVC 架构代码写到模型根目录 rvc/。
-func writeVoiceRVCAssets(root string) error {
-	return fs.WalkDir(voiceRVCAssets, "voice_assets/rvc", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel := strings.TrimPrefix(path, "voice_assets/")
-		target := filepath.Join(root, filepath.FromSlash(rel))
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		data, err := voiceRVCAssets.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(target, data, 0o644)
-	})
-}
-
-// downloadPackFileChunked 大文件并行分片下载：hf-mirror 单连接实测约
-// 100KB/s，8 路 16MB 分片聚合才可用；分片完成位图落盘，取消/失败后
-// 续传只补缺失分片。全部完成再整文件哈希校验。
-func (s *voiceService) downloadPackFileChunked(ctx context.Context, f voicePackFile, dest string, progress func(int64)) error {
-	const chunkSize = 16 * 1024 * 1024
-	part := dest + ".part"
-	statePath := dest + ".chunks.json"
-	nChunks := int((f.Size + chunkSize - 1) / chunkSize)
-	done := map[int]bool{}
-	if data, err := os.ReadFile(statePath); err == nil {
-		var list []int
-		if json.Unmarshal(data, &list) == nil {
-			if fi, err := os.Stat(part); err == nil && fi.Size() == f.Size {
-				for _, i := range list {
-					if i >= 0 && i < nChunks {
-						done[i] = true
-					}
-				}
-			}
-		}
-	}
-	if len(done) == 0 {
-		out, err := os.Create(part)
-		if err != nil {
-			return err
-		}
-		if err := out.Truncate(f.Size); err != nil {
-			_ = out.Close()
-			return err
-		}
-		_ = out.Close()
-	}
-	var resumed int64
-	for i := range done {
-		resumed += chunkLen(f.Size, chunkSize, i)
-	}
-	if resumed > 0 {
-		progress(resumed)
-	}
-	fh, err := os.OpenFile(part, os.O_RDWR, 0o644)
-	if err != nil {
-		return err
-	}
-	defer fh.Close()
-	var mu sync.Mutex
-	saveState := func() {
-		list := make([]int, 0, len(done))
-		for i := range done {
-			list = append(list, i)
-		}
-		sort.Ints(list)
-		data, _ := json.Marshal(list)
-		tmp := statePath + ".tmp"
-		if os.WriteFile(tmp, data, 0o644) == nil {
-			_ = os.Rename(tmp, statePath)
-		}
-	}
-	sem := make(chan struct{}, 8)
-	var wg sync.WaitGroup
-	errCh := make(chan error, nChunks)
-	for i := 0; i < nChunks; i++ {
-		if done[i] {
-			continue
-		}
-		i := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				errCh <- ctx.Err()
-				return
-			}
-			start := int64(i) * chunkSize
-			end := start + chunkLen(f.Size, chunkSize, i) - 1
-			data, err := fetchPackChunk(ctx, f.URLs, start, end)
-			if err != nil {
-				errCh <- err
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if _, err := fh.WriteAt(data, start); err != nil {
-				errCh <- err
-				return
-			}
-			done[i] = true
-			saveState()
-			progress(int64(len(data)))
-		}()
-	}
-	wg.Wait()
-	close(errCh)
-	for err := range errCh {
-		if err != nil {
-			return err
-		}
-	}
-	if err := fh.Close(); err != nil {
-		return err
-	}
-	if ok, err := verifyPackFile(part, f); err != nil || !ok {
-		_ = os.Remove(part)
-		_ = os.Remove(statePath)
-		if err != nil {
-			return fmt.Errorf("校验失败: %w", err)
-		}
-		return errors.New("校验失败：下载内容与清单哈希不一致，已删除残片，请重试")
-	}
-	_ = os.Remove(statePath)
-	return os.Rename(part, dest)
-}
-
-func chunkLen(size, chunkSize int64, i int) int64 {
-	start := int64(i) * chunkSize
-	if start+chunkSize > size {
-		return size - start
-	}
-	return chunkSize
-}
-
-func fetchPackChunk(ctx context.Context, urls []string, start, end int64) ([]byte, error) {
-	var lastErr error
-	for _, url := range urls {
-		for attempt := 0; attempt < 4; attempt++ {
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-			if err != nil {
-				return nil, err
-			}
-			req.Header.Set("User-Agent", "Yanban voice pack downloader")
-			req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
-			resp, err := (&http.Client{}).Do(req)
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			data, err := io.ReadAll(resp.Body)
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
-				lastErr = fmt.Errorf("下载源返回 HTTP %d", resp.StatusCode)
-				continue
-			}
-			if resp.StatusCode == http.StatusOK && start != 0 {
-				if int64(len(data)) >= end+1 {
-					data = data[start : end+1]
-				} else {
-					lastErr = errors.New("下载源不支持分片续传")
-					continue
-				}
-			}
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			if int64(len(data)) != end-start+1 {
-				lastErr = fmt.Errorf("分片下载不完整：%d/%d 字节", len(data), end-start+1)
-				continue
-			}
-			return data, nil
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
-	return nil, lastErr
+	return s.packState(pack), nil
 }

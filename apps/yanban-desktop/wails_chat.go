@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 type chatMessage struct {
@@ -26,27 +28,45 @@ type conversation struct {
 	Title       string                   `json:"title"`
 	Messages    []chatMessage            `json:"messages"`
 	Partial     map[int]string           `json:"partial,omitempty"`
+	// BATCH16: 仅随响应返回本次请求思考等级采用情况，不写入 conversations.json。
+	Effort *streamEffortInfo `json:"effort,omitempty"`
+}
+
+type usageEffortMeta struct {
+	Requested string
+	Applied   string
+	Source    string
+	Note      string
 }
 type chatModel interface {
 	reply(context.Context, []chatMessage) (string, error)
 }
-type fixtureModel struct{}
-
-func (fixtureModel) reply(ctx context.Context, _ []chatMessage) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	return "这是离线模拟的示例回复。配置真实模型后，这里会显示模型的回答。", nil
-}
 
 type chatStore struct {
-	provider *providerSettings
 	prefs    *preferences // ECC 常驻规则开关来源；nil = 全部默认开启
+	provider *providerSettings
+	hub      *modelHub
+	memory   *sharedMemory
+	usage    *usageStore
 	path     string
 	models   map[string]chatModel
 	mu       sync.Mutex
 	busy     map[string]bool
 	active   map[string]*chatFlight
+	// BATCH7/9: 聊天流式断线重连缓冲（每会话保留最近一次流的有界事件日志）
+	streamMu                   sync.Mutex
+	streamLogs                 map[string]*chatStreamLog
+	streamLogPath              string
+	streamDiskMaxEvents        int
+	streamDiskMaxBytes         int64
+	streamRecovered            bool
+	streamRecoveredFile        string
+	streamRecoveredReason      string
+	streamRecoveredBackupError string
+	streamPersistDisabled      bool
+	streamPersistErr           string
+	writeTimeout               time.Duration
+	now                        func() time.Time
 }
 type chatRequest struct {
 	Attachments []chatAttachment `json:"attachments,omitempty"`
@@ -54,10 +74,29 @@ type chatRequest struct {
 	ID          string           `json:"id"`
 	Model       string           `json:"model"`
 	Text        string           `json:"text"`
+	// BATCH7: 断线重连（action=stream_resume）
+	LastSeq  int64  `json:"last_seq,omitempty"`
+	StreamID string `json:"stream_id,omitempty"`
+	// BATCH8: 可选的调用方任务标识，仅用于用量账本按任务聚合，不落盘会话。
+	Task string `json:"task,omitempty"`
+	// BATCH16: 思考等级（reasoning_effort 或旧别名 thinking_level/effort）与权限档（校验后接受）。
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	ThinkingLevel   string `json:"thinking_level,omitempty"`
+	Effort          string `json:"effort,omitempty"`
+	Permission      string `json:"permission,omitempty"`
+	PermissionMode  string `json:"permission_mode,omitempty"`
+	// SystemContext 是助理窗口任务携带的专家/技能/资料库上下文，仅由内部
+	// 派发路径填充，不接受 HTTP JSON 注入，不落盘到会话记录。
+	SystemContext string `json:"-"`
 }
 
 func newChatStore(path string) *chatStore {
-	return &chatStore{path: path, models: map[string]chatModel{"fixture": fixtureModel{}}, busy: map[string]bool{}, active: map[string]*chatFlight{}}
+	s := &chatStore{path: path, models: map[string]chatModel{}, busy: map[string]bool{}, active: map[string]*chatFlight{},
+		streamLogs: map[string]*chatStreamLog{}, writeTimeout: 10 * time.Second,
+		streamLogPath:       streamLogDiskPath(path),
+		streamDiskMaxEvents: streamReplayMaxEvents, streamDiskMaxBytes: streamReplayMaxBytes}
+	s.loadStreamLogs()
+	return s
 }
 
 const chatFileLimit = 16 * 1024 * 1024
@@ -110,34 +149,14 @@ func (s *chatStore) read() ([]conversation, error) {
 	return all, nil
 }
 func (s *chatStore) write(all []conversation) error {
-	dir := filepath.Dir(s.path)
-	if e := os.MkdirAll(dir, 0700); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(dir, ".chat-*")
+	raw, e := json.Marshal(all)
 	if e != nil {
 		return e
 	}
-	defer os.Remove(f.Name())
-	enc := json.NewEncoder(f)
-	enc.SetEscapeHTML(false)
-	if e = enc.Encode(all); e == nil {
-		e = f.Sync()
-	}
-	if closeErr := f.Close(); e == nil {
-		e = closeErr
-	}
-	if e != nil {
-		return e
-	}
-	info, e := os.Stat(f.Name())
-	if e != nil {
-		return e
-	}
-	if info.Size() > chatFileLimit {
+	if len(raw) > chatFileLimit {
 		return errors.New("conversation data too large")
 	}
-	return os.Rename(f.Name(), s.path)
+	return durableAtomicWrite(s.path, raw, 0600)
 }
 func findConversation(all []conversation, id string) int {
 	for i, c := range all {
@@ -175,6 +194,21 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 			http.Error(w, "invalid request", 400)
 			return
 		}
+		// BATCH16: 思考等级与权限档入参校验（人话结构化错误，非法值不进入上游）。
+		if rawEffort := requestEffortFromChat(q); rawEffort != "" {
+			if _, ok := normalizeEffortRequest(rawEffort); !ok {
+				writeJSONError(w, 400, "invalid_reasoning_effort", "思考等级不合法：仅支持 auto / none / minimal / low / medium / high / xhigh / max")
+				return
+			}
+		}
+		for _, rawPerm := range []string{q.Permission, q.PermissionMode} {
+			if strings.TrimSpace(rawPerm) != "" {
+				if _, ok := normalizePermission(rawPerm); !ok {
+					writeJSONError(w, 400, "invalid_permission", "权限档仅支持 allow_all / ask / readonly（兼容旧值 full_access/auto/session、supervised/accept_edits、read_only/read）")
+					return
+				}
+			}
+		}
 		if q.Action == "stop" {
 			if !s.stopChat(q.ID) {
 				http.Error(w, "no active response", 409)
@@ -184,11 +218,27 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 			return
 		}
 		if q.Action == "models" {
-			ids := []string{"fixture"}
-			if s.selectModel("compatible") != nil {
+			ids := []string{}
+			if s.hub != nil {
+				ids = append(ids, s.hub.modelIDs(r.Context())...)
+			} else if s.selectModel(r.Context(), "compatible") != nil {
 				ids = append(ids, "compatible")
 			}
+			seen := map[string]bool{}
+			for _, id := range ids {
+				seen[id] = true
+			}
+			for id := range s.models {
+				if !seen[id] {
+					ids = append(ids, id)
+				}
+			}
+			sort.Strings(ids)
 			emitChat(w, ids)
+			return
+		}
+		if q.Action == "stream_resume" {
+			s.resumeStream(w, q)
 			return
 		}
 		s.mu.Lock()
@@ -257,6 +307,7 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 
 var (
 	errChatInvalid = errors.New("invalid message or model")
+	errChatEffort  = errors.New("invalid reasoning effort")
 	errChatBusy    = errors.New("conversation busy or full")
 	errChatRedact  = errors.New("redaction failed; message not sent")
 	errChatModel   = errors.New("model produced no usable reply")
@@ -327,12 +378,75 @@ func (s *chatStore) isBusy(id string) bool {
 // performSend is the single send path shared by the desktop UI and the
 // paired-assistant window tools: same busy guard, same forced redaction,
 // same persistence. It manages its own locking.
+// cancelAllFlights 取消所有进行中的聊天请求（流式与非流式），返回被取消的会话 ID。
+// BATCH13: 房间「全部停止」使用；只取消 active 中真实登记的请求，不伪造成功。
+func (s *chatStore) cancelAllFlights() []string {
+	if s == nil {
+		return []string{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]string, 0, len(s.active))
+	for id, run := range s.active {
+		if run == nil {
+			continue
+		}
+		run.stopped = true
+		if run.cancel != nil {
+			run.cancel()
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
 func (s *chatStore) performSend(ctx context.Context, q chatRequest) (conversation, error) {
+	model := s.selectModel(ctx, q.Model)
+	requested := requestEffortFromChat(q)
+	if _, ok := normalizeEffortRequest(requested); !ok {
+		return conversation{}, errChatEffort
+	}
+	appliedModel, info, e := applyEffortToModel(q.Model, model, requested)
+	if e != nil {
+		if strings.Contains(strings.ToLower(e.Error()), "reasoning effort") {
+			return conversation{}, errChatEffort
+		}
+		return conversation{}, errChatInvalid
+	}
+	return s.performSendWithModel(ctx, q, appliedModel, info)
+}
+
+// performSendWithModel 是 performSend 的内部执行体：允许调用方（如 BATCH14 小程序任务执行器）
+// 传入按任务解析/覆写思考等级后的模型实例，同时保持既有脱敏、流式/非流式取消、用量记录与落盘逻辑不变。
+func (s *chatStore) performSendWithModel(ctx context.Context, q chatRequest, model chatModel, effortInfo ...streamEffortInfo) (conversation, error) {
 	q.Text = strings.TrimSpace(q.Text)
-	model := s.selectModel(q.Model)
 	if model == nil || q.Text == "" || len(q.Text) > 16384 {
 		return conversation{}, errChatInvalid
 	}
+	effInfo := streamEffortInfo{}
+	if len(effortInfo) > 0 {
+		effInfo = effortInfo[0]
+	} else {
+		requested := requestEffortFromChat(q)
+		if _, ok := normalizeEffortRequest(requested); !ok {
+			return conversation{}, errChatEffort
+		}
+		applied, info, e := applyEffortToModel(q.Model, model, requested)
+		if e != nil {
+			if strings.Contains(strings.ToLower(e.Error()), "reasoning effort") {
+				return conversation{}, errChatEffort
+			}
+			return conversation{}, errChatInvalid
+		}
+		if applied != nil {
+			model = applied
+		}
+		effInfo = info
+	}
+	effMeta := usageEffortMeta{Requested: effInfo.Requested, Applied: effInfo.Applied, Source: effInfo.Source, Note: effInfo.Note}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	s.mu.Lock()
 	all, e := s.read()
 	if e != nil {
@@ -354,26 +468,36 @@ func (s *chatStore) performSend(ctx context.Context, q chatRequest) (conversatio
 		return conversation{}, errors.New("invalid or unsupported attachment")
 	}
 	s.busy[c.ID] = true
+	s.active[c.ID] = &chatFlight{cancel: cancel}
 	s.mu.Unlock()
 	msgs := append(c.Messages, chatMessage{"user", q.Text})
 	// 发送前强制脱敏：用户消息、历史与附件文本只以占位符形式发给模型，
 	// 落盘仍是原文。脱敏失败直接拦下不发、不落假回复，用户消息保留可重试。
-	modelMessages, mapping, e := redactModelMessages(chatModelMessages(msgs, c.Attachments))
+	modelMessages, mapping, e := s.modelInputMessages(msgs, c.Attachments, q.SystemContext)
 	if e != nil {
 		s.mu.Lock()
 		delete(s.busy, c.ID)
+		delete(s.active, c.ID)
 		s.mu.Unlock()
+		s.recordUsageWithMeta(q.Model, time.Now(), 0, 0, "unknown", false, "redact_failed", q.Task, false, effMeta)
 		return conversation{}, errChatRedact
 	}
-	// ECC 内置规则常驻注入（脱敏后、调用前；不落盘到会话历史）。
-	reply, e := model.reply(ctx, injectECCRules(s.prefs, modelMessages))
+	started := time.Now()
+	reply, e := model.reply(runCtx, injectECCRules(s.prefs, modelMessages)) // ECC 常驻注入（脱敏后、调用前；不落盘）
+	inTok, outTok, usageSrc := modelUsageDetailed(model)
 	if e == nil {
 		reply = Restore(reply, mapping)
+	}
+	if e != nil || len(reply) > 16384 || strings.TrimSpace(reply) == "" || runCtx.Err() != nil || ctx.Err() != nil {
+		s.recordUsageWithMeta(q.Model, started, inTok, outTok, usageSrc, false, "model_failed", q.Task, false, effMeta)
+	} else {
+		s.recordUsageWithMeta(q.Model, started, inTok, outTok, usageSrc, true, "", q.Task, false, effMeta)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer delete(s.busy, c.ID)
-	if e != nil || len(reply) > 16384 || strings.TrimSpace(reply) == "" || ctx.Err() != nil {
+	defer delete(s.active, c.ID)
+	if e != nil || len(reply) > 16384 || strings.TrimSpace(reply) == "" || runCtx.Err() != nil || ctx.Err() != nil {
 		return conversation{}, errChatModel
 	}
 	all, e = s.read()
@@ -393,6 +517,9 @@ func (s *chatStore) performSend(ctx context.Context, q chatRequest) (conversatio
 	if e = s.write(all); e != nil {
 		return conversation{}, errChatStorage
 	}
+	if effInfo.Requested != "" || effInfo.Applied != "" || effInfo.Note != "" || effInfo.Ignored {
+		c.Effort = &effInfo
+	}
 	return c, nil
 }
 
@@ -401,7 +528,7 @@ func (s *chatStore) send(w http.ResponseWriter, r *http.Request, q chatRequest) 
 	if e != nil {
 		code := 502
 		switch {
-		case errors.Is(e, errChatInvalid), errors.Is(e, errChatRedact):
+		case errors.Is(e, errChatInvalid), errors.Is(e, errChatRedact), errors.Is(e, errChatEffort):
 			code = 400
 		case errors.Is(e, errChatBusy):
 			code = 409
@@ -499,9 +626,207 @@ func redactModelMessages(messages []chatMessage) ([]chatMessage, map[string]stri
 	return out, mapping, nil
 }
 
-func (s *chatStore) selectModel(id string) chatModel {
+func (s *chatStore) selectModel(ctx context.Context, id string) chatModel {
+	if m, ok := s.models[id]; ok {
+		return m
+	}
+	if s.hub != nil {
+		if m, e := s.hub.resolveModel(ctx, id); e == nil {
+			return m
+		}
+		return nil
+	}
 	if id == "compatible" && s.provider != nil {
 		return s.provider.model()
 	}
-	return s.models[id]
+	return nil
+}
+
+type usageReporter interface {
+	usage() (int64, int64)
+}
+
+func modelUsage(m chatModel) (int64, int64) {
+	if r, ok := m.(usageReporter); ok {
+		return r.usage()
+	}
+	return 0, 0
+}
+
+type usageDetailedReporter interface {
+	usageDetailed() (int64, int64, string)
+}
+
+func modelUsageDetailed(m chatModel) (int64, int64, string) {
+	if r, ok := m.(usageDetailedReporter); ok {
+		in, out, src := r.usageDetailed()
+		if src == "" {
+			src = "unknown"
+		}
+		return in, out, src
+	}
+	if r, ok := m.(usageReporter); ok {
+		in, out := r.usage()
+		if in > 0 || out > 0 {
+			return in, out, "provider"
+		}
+		return in, out, "unknown"
+	}
+	return 0, 0, "unknown"
+}
+
+func chatChannel(modelID string) string {
+	switch {
+	case modelID == "compatible":
+		return "compatible"
+	case strings.HasPrefix(modelID, "preset:"):
+		return "preset"
+	case strings.HasPrefix(modelID, "magpie:"):
+		return "magpie"
+	case strings.HasPrefix(modelID, "cli:"):
+		return "cli"
+	}
+	if modelID == "" {
+		return "unknown"
+	}
+	return "custom"
+}
+
+func (s *chatStore) recordUsage(modelID string, started time.Time, inTok, outTok int64, success bool, errKind string) {
+	src := "unknown"
+	if inTok > 0 || outTok > 0 {
+		src = "provider"
+	}
+	s.recordUsageWithSource(modelID, started, inTok, outTok, src, success, errKind)
+}
+
+func (s *chatStore) recordUsageWithSource(modelID string, started time.Time, inTok, outTok int64, source string, success bool, errKind string) {
+	s.recordUsageWithMeta(modelID, started, inTok, outTok, source, success, errKind, "", false)
+}
+
+func (s *chatStore) recordUsageWithMeta(modelID string, started time.Time, inTok, outTok int64, source string, success bool, errKind, task string, truncated bool, effort ...usageEffortMeta) {
+	var em usageEffortMeta
+	if len(effort) > 0 {
+		em = effort[0]
+	}
+	if s.usage == nil {
+		return
+	}
+	if source != "provider" && source != "estimated" && source != "unknown" {
+		source = "unknown"
+	}
+	model := strings.TrimSpace(modelID)
+	if model == "" {
+		model = "unknown"
+	}
+	if len(model) > 120 {
+		model = model[:120]
+	}
+	task = strings.TrimSpace(task)
+	if task != "" && len(task) > 120 {
+		task = task[:120]
+	}
+	ev := usageEvent{Model: model, Channel: chatChannel(modelID), Agent: "chat", Task: task,
+		InputTokens: inTok, OutputTokens: outTok, DurationMS: time.Since(started).Milliseconds(),
+		Success: success && !truncated, Truncated: truncated, ErrorKind: errKind, UsageSource: source,
+		ReasoningEffort: em.Requested, ReasoningApplied: em.Applied, ReasoningSource: em.Source, ReasoningNote: em.Note}
+	if source != "provider" && (inTok != 0 || outTok != 0) {
+		// 非上游真实 usage 不写看似精确的 token 数（unknown 记 0；estimated 只保留调用方显式估算
+		// 的口径需 caller 另行标注，此处默认保守归零）。
+		ev.InputTokens, ev.OutputTokens = 0, 0
+	}
+	_, _ = s.usage.record(ev)
+	s.recordModelCallLedger(modelID, started, ev.InputTokens, ev.OutputTokens, ev.UsageSource, ev.Success, ev.Truncated, errKind, task, em)
+}
+
+func (s *chatStore) ledgerStateDir() string {
+	if s.usage != nil && strings.TrimSpace(s.usage.path) != "" {
+		return filepath.Dir(s.usage.path)
+	}
+	if strings.TrimSpace(s.path) != "" {
+		return filepath.Dir(s.path)
+	}
+	return ""
+}
+
+func (s *chatStore) recordModelCallLedger(modelID string, started time.Time, inTok, outTok int64, usageSource string, success, truncated bool, errKind, task string, effort ...usageEffortMeta) {
+	var em usageEffortMeta
+	if len(effort) > 0 {
+		em = effort[0]
+	}
+	dir := s.ledgerStateDir()
+	if dir == "" {
+		return
+	}
+	finished := time.Now()
+	model := strings.TrimSpace(modelID)
+	if model == "" {
+		model = "unknown"
+	}
+	entry := callLedgerEntry{
+		Kind: "model", Provider: chatChannel(modelID), Model: model, Agent: "chat",
+		Task: task, StartedAtMS: started.UnixMilli(), FinishedAtMS: finished.UnixMilli(),
+		DurationMS: finished.Sub(started).Milliseconds(), Attempts: 1, UpstreamCalled: true,
+		InputTokens: inTok, OutputTokens: outTok, UsageSource: usageSource,
+		ReasoningEffort: em.Requested, ReasoningApplied: em.Applied, ReasoningSource: em.Source, ReasoningNote: em.Note,
+	}
+	if usageSource != "provider" {
+		entry.InputTokens, entry.OutputTokens = 0, 0
+		if usageSource != "estimated" {
+			entry.UsageSource = "unknown"
+		}
+	} else if inTok == 0 && outTok == 0 {
+		entry.UsageSource = "unknown"
+	}
+	code := callLedgerErrCode(errKind)
+	switch {
+	case errKind == "redact_failed":
+		entry.Status, entry.FinalResult = "blocked", "blocked"
+		entry.Success, entry.UpstreamCalled, entry.Attempts = false, false, 0
+		entry.ErrorCode = "redact_failed"
+	case success && !truncated:
+		entry.Status, entry.FinalResult, entry.Success = "success", "success", true
+		entry.ErrorCode = ""
+	case truncated:
+		entry.Status, entry.FinalResult, entry.Success = "truncated", "truncated", false
+		if code == "" {
+			code = "stream_truncated"
+		}
+		entry.ErrorCode = code
+		entry.Error = errKind
+	default:
+		entry.Status, entry.FinalResult, entry.Success = "failed", "failed", false
+		if code == "" {
+			if strings.TrimSpace(errKind) != "" {
+				code = "model_error"
+			} else {
+				code = "model_failed"
+			}
+		}
+		entry.ErrorCode = code
+		entry.Error = errKind
+	}
+	_ = appendCallLedger(dir, entry, 0, 0)
+}
+
+// modelInputMessages adds the shared long-term memory as a system message
+// (so facts persist across chat sessions) and applies forced redaction.
+func (s *chatStore) modelInputMessages(msgs []chatMessage, attachments map[int][]chatAttachment, extraSystem ...string) ([]chatMessage, map[string]string, error) {
+	in := chatModelMessages(msgs, attachments)
+	prefix := []chatMessage{}
+	for _, block := range extraSystem {
+		if strings.TrimSpace(block) != "" {
+			prefix = append(prefix, chatMessage{Role: "system", Content: block})
+		}
+	}
+	if block := memoryPromptBlock(s.memory); block != "" {
+		prefix = append(prefix, chatMessage{Role: "system", Content: block})
+	}
+	if len(prefix) > 0 {
+		next := make([]chatMessage, 0, len(in)+len(prefix))
+		next = append(next, prefix...)
+		next = append(next, in...)
+		in = next
+	}
+	return redactModelMessages(in)
 }

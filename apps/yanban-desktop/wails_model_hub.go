@@ -1,0 +1,366 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// modelHub is the "desktop core" model registry for the Go backend.
+// It reports only real, currently usable model sources:
+//   - the legacy single OpenAI-compatible provider ("compatible")
+//   - saved vendor presets with a real model selected ("preset:<id>:<model>")
+//   - a reachable Magpie gateway catalog ("magpie:<model>")
+//   - installed + logged-in CLIs with a real probed model ("cli:<id>:<model>")
+//
+// Anything not installed / not configured / unreachable is omitted instead of
+// being shown as enabled, and no static fake model list exists.
+type modelHub struct {
+	legacy  *providerSettings
+	presets *presetStore
+	magpie  *magpieGateway
+	cli     *cliManager
+
+	mu        sync.Mutex
+	liveCache map[string]liveModelList
+}
+
+type liveModelList struct {
+	models []string
+	at     time.Time
+	err    string
+}
+
+type catalogModel struct {
+	ID           string `json:"id"`
+	Model        string `json:"model"`
+	ModelID      string `json:"model_id"`
+	Name         string `json:"name"`
+	DisplayName  string `json:"display_name"`
+	Provider     string `json:"provider"`
+	ProviderName string `json:"provider_name"`
+	Source       string `json:"source"`
+	// BATCH16: 思考等级真实档位与来源（前端读取 efforts；thinking_levels 为旧字段别名）。
+	Efforts         []modelEffort `json:"efforts"`
+	ThinkingLevels  []modelEffort `json:"thinking_levels"`
+	EffortsSource   string        `json:"efforts_source"`
+	DefaultEffort   string        `json:"default_effort"`
+	EffortSupported bool          `json:"effort_supported"`
+	EffortParameter string        `json:"effort_parameter,omitempty"`
+	EffortNote      string        `json:"effort_note,omitempty"`
+}
+
+func fillCatalogEffort(cm *catalogModel, p effortProfile) {
+	if cm == nil {
+		return
+	}
+	cm.Efforts = append([]modelEffort{}, p.Efforts...)
+	cm.ThinkingLevels = append([]modelEffort{}, p.Efforts...)
+	cm.ModelID = cm.Model
+	cm.DisplayName = cm.Name
+	cm.EffortsSource = p.Source
+	cm.DefaultEffort = p.DefaultEffort
+	cm.EffortSupported = p.Supported
+	cm.EffortParameter = p.Parameter
+	cm.EffortNote = p.Note
+}
+
+type catalogProvider struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Source     string   `json:"source"`
+	Configured bool     `json:"configured"`
+	Available  bool     `json:"available"`
+	Login      string   `json:"login,omitempty"`
+	Models     []string `json:"models"`
+	Error      string   `json:"error,omitempty"`
+}
+
+type modelCatalog struct {
+	Models        []catalogModel    `json:"models"`
+	Providers     []catalogProvider `json:"providers"`
+	GeneratedAtMS int64             `json:"generated_at_ms"`
+}
+
+func newModelHub(legacy *providerSettings, presets *presetStore, magpie *magpieGateway, cli *cliManager) *modelHub {
+	return &modelHub{legacy: legacy, presets: presets, magpie: magpie, cli: cli, liveCache: map[string]liveModelList{}}
+}
+
+const hubLiveTTL = 60 * time.Second
+
+// invalidate drops cached live model lists so a just-saved preset takes
+// effect on the next catalog/chat call.
+func (h *modelHub) invalidate() {
+	h.mu.Lock()
+	h.liveCache = map[string]liveModelList{}
+	h.mu.Unlock()
+}
+
+func (h *modelHub) liveModels(ctx context.Context, key string, force bool, fetch func() ([]string, error)) ([]string, string) {
+	h.mu.Lock()
+	cached, ok := h.liveCache[key]
+	h.mu.Unlock()
+	if !force && ok && time.Since(cached.at) < hubLiveTTL {
+		return cached.models, cached.err
+	}
+	models, err := fetch()
+	errText := ""
+	if err != nil {
+		models = []string{}
+		errText = err.Error()
+	}
+	h.mu.Lock()
+	h.liveCache[key] = liveModelList{models: models, at: time.Now(), err: errText}
+	h.mu.Unlock()
+	return models, errText
+}
+
+func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
+	out := modelCatalog{Models: []catalogModel{}, Providers: []catalogProvider{}, GeneratedAtMS: time.Now().UnixMilli()}
+	// 1. legacy compatible provider
+	if h.legacy != nil {
+		cfg, err := h.legacy.read()
+		p := catalogProvider{ID: "compatible", Name: "自定义兼容接口", Source: "compatible", Models: []string{}}
+		if err == nil && cfg.Endpoint != "" && cfg.Model != "" {
+			p.Configured, p.Available = true, true
+			p.Models = []string{cfg.Model}
+			cm := catalogModel{ID: "compatible", Model: cfg.Model, Name: cfg.Model,
+				Provider: "compatible", ProviderName: p.Name, Source: "compatible"}
+			fillCatalogEffort(&cm, customEffortProfile())
+			out.Models = append(out.Models, cm)
+		}
+		out.Providers = append(out.Providers, p)
+	}
+	// 2. vendor presets
+	if h.presets != nil {
+		h.presets.mu.Lock()
+		saved, err := h.presets.readLocked()
+		h.presets.mu.Unlock()
+		if err != nil {
+			out.Providers = append(out.Providers, catalogProvider{ID: "presets", Name: "厂商预设", Source: "preset", Models: []string{}, Error: "preset storage unavailable"})
+		} else {
+			for _, p := range vendorPresetList {
+				cfg := saved[p.ID]
+				cp := catalogProvider{ID: "preset:" + p.ID, Name: p.Name, Source: "preset", Models: []string{}}
+				if cfg.Key == "" {
+					out.Providers = append(out.Providers, cp)
+					continue
+				}
+				cp.Configured = true
+				selected := strings.TrimSpace(cfg.Model)
+				live, liveErr := h.liveModels(ctx, "preset:"+p.ID, refresh, func() ([]string, error) {
+					return h.presets.listModels(ctx, p.ID)
+				})
+				if liveErr != "" {
+					cp.Error = liveErr
+				}
+				seen := map[string]bool{}
+				add := func(model string) {
+					if model == "" || seen[model] {
+						return
+					}
+					seen[model] = true
+					cp.Models = append(cp.Models, model)
+					id := "preset:" + p.ID + ":" + model
+					cm := catalogModel{ID: id, Model: model, Name: model,
+						Provider: "preset:" + p.ID, ProviderName: p.Name, Source: "preset"}
+					fillCatalogEffort(&cm, vendorEffortProfile(p.ID, model))
+					out.Models = append(out.Models, cm)
+				}
+				// If the real directory endpoint works, list only real returned IDs;
+				// otherwise fall back to the explicitly configured/selected model ID.
+				for _, m := range live {
+					add(m)
+				}
+				if len(live) == 0 && selected != "" {
+					add(selected)
+				}
+				if selected != "" {
+					found := false
+					for _, m := range cp.Models {
+						if m == selected {
+							found = true
+							break
+						}
+					}
+					if !found {
+						// Selected model should be selectable even if the directory is long.
+						cp.Models = append(cp.Models, selected)
+						cm := catalogModel{ID: "preset:" + p.ID + ":" + selected, Model: selected,
+							Name: selected, Provider: "preset:" + p.ID, ProviderName: p.Name, Source: "preset"}
+						fillCatalogEffort(&cm, vendorEffortProfile(p.ID, selected))
+						out.Models = append(out.Models, cm)
+					}
+				}
+				cp.Available = len(cp.Models) > 0
+				out.Providers = append(out.Providers, cp)
+			}
+		}
+	}
+	// 3. Magpie gateway (zero-config live probe)
+	if h.magpie != nil {
+		st := h.magpie.status(ctx, refresh)
+		cp := catalogProvider{ID: "magpie", Name: "Magpie 网关", Source: "magpie", Models: []string{}, Available: st.Available}
+		cp.Configured = st.Available
+		if st.Error != "" {
+			cp.Error = st.Error
+		}
+		for _, m := range st.Models {
+			cp.Models = append(cp.Models, m.ID)
+			cm := catalogModel{ID: "magpie:" + m.ID, Model: m.ID, Name: m.Name,
+				Provider: "magpie", ProviderName: "Magpie 网关", Source: "magpie"}
+			fillCatalogEffort(&cm, magpieEffortProfile(m))
+			out.Models = append(out.Models, cm)
+		}
+		out.Providers = append(out.Providers, cp)
+	}
+	// 4. local CLIs (real detection + login + models)
+	if h.cli != nil {
+		for _, row := range h.cli.list(ctx, refresh) {
+			cp := catalogProvider{ID: "cli:" + row.ID, Name: row.Name, Source: "cli", Login: row.Login,
+				Configured: row.Detected, Available: row.Usable, Models: []string{}}
+			if row.Detail != "" {
+				cp.Error = ""
+			}
+			if row.Usable {
+				for _, m := range row.Models {
+					cp.Models = append(cp.Models, m.ID)
+					cm := catalogModel{ID: "cli:" + row.ID + ":" + m.ID, Model: m.ID, Name: m.Name,
+						Provider: "cli:" + row.ID, ProviderName: row.Name, Source: "cli"}
+					fillCatalogEffort(&cm, cliEffortProfile(row.ID, m.ID))
+					out.Models = append(out.Models, cm)
+				}
+			}
+			out.Providers = append(out.Providers, cp)
+		}
+	}
+	return out
+}
+
+func (h *modelHub) resolveModel(ctx context.Context, id string) (chatModel, error) {
+	id = strings.TrimSpace(id)
+	switch {
+	case id == "compatible":
+		if h.legacy == nil {
+			return nil, errors.New("provider not configured")
+		}
+		m := h.legacy.model()
+		if m == nil {
+			return nil, errors.New("provider not configured")
+		}
+		return m, nil
+	case strings.HasPrefix(id, "preset:"):
+		rest := strings.TrimPrefix(id, "preset:")
+		pid, model, _ := strings.Cut(rest, ":")
+		if h.presets == nil {
+			return nil, errors.New("presets unavailable")
+		}
+		m, e := h.presets.modelFor(pid, model)
+		if e != nil {
+			return nil, e
+		}
+		return m, nil
+	case strings.HasPrefix(id, "magpie:"):
+		if h.magpie == nil {
+			return nil, errors.New("magpie unavailable")
+		}
+		return h.magpie.resolve(ctx, strings.TrimPrefix(id, "magpie:"))
+	case strings.HasPrefix(id, "cli:"):
+		if h.cli == nil {
+			return nil, errors.New("cli unavailable")
+		}
+		rest := strings.TrimPrefix(id, "cli:")
+		cid, model, ok := strings.Cut(rest, ":")
+		if !ok || cid == "" || model == "" {
+			return nil, errors.New("invalid cli model")
+		}
+		return h.cli.resolveModel(ctx, cid, model)
+	}
+	return nil, errors.New("unknown model")
+}
+
+func (h *modelHub) modelIDs(ctx context.Context) []string {
+	cat := h.catalog(ctx, false)
+	ids := make([]string, 0, len(cat.Models))
+	for _, m := range cat.Models {
+		ids = append(ids, m.ID)
+	}
+	return ids
+}
+
+func (h *modelHub) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/migration/models", "/migration/model-registry":
+		case "/migration/core/status":
+			if r.Method != "GET" {
+				w.Header().Set("Allow", "GET")
+				http.Error(w, "method not allowed", 405)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			cat := h.catalog(r.Context(), false)
+			presets, clis, magpieOK := 0, 0, false
+			for _, p := range cat.Providers {
+				if p.Source == "preset" && p.Configured {
+					presets++
+				}
+				if p.Source == "cli" && p.Available {
+					clis++
+				}
+				if p.Source == "magpie" && p.Available {
+					magpieOK = true
+				}
+			}
+			emitChat(w, map[string]any{
+				"connected": true, "name": "yanban-core-go", "version": currentVersion(),
+				"capabilities": []string{"chat", "chat.stream", "models", "provider-presets", "magpie", "cli", "memory", "usage", "mini"},
+				"summary": map[string]any{
+					"models": len(cat.Models), "presets_configured": presets,
+					"cli_usable": clis, "magpie_available": magpieOK,
+				},
+				"generated_at_ms": time.Now().UnixMilli(),
+			})
+			return
+		default:
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		refresh := r.URL.Query().Get("refresh") == "1"
+		if r.Method == "POST" {
+			var q struct {
+				Action  string `json:"action"`
+				Refresh bool   `json:"refresh"`
+			}
+			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+			d.DisallowUnknownFields()
+			if d.Decode(&q) != nil {
+				http.Error(w, "invalid request", 400)
+				return
+			}
+			switch q.Action {
+			case "list", "models", "":
+			case "refresh", "probe":
+				refresh = true
+			default:
+				http.Error(w, "unknown action", 400)
+				return
+			}
+			refresh = refresh || q.Refresh
+		} else if r.Method != "GET" {
+			w.Header().Set("Allow", "GET, POST")
+			http.Error(w, "method not allowed", 405)
+			return
+		}
+		emitChat(w, h.catalog(r.Context(), refresh))
+	})
+}

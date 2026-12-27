@@ -248,5 +248,14 @@
 
   refresh();
   setTimeout(() => { act('check'); }, 3000);
-  window.__yanbanUpdate = { status: () => status, refresh, check: () => act('check') };
+  window.__yanbanUpdate = { status: () => status, refresh, check: () => act('check'),
+    activate: async () => {
+      if (!status) await refresh();
+      const phase = status && status.phase;
+      if (['available', 'pending_restart', 'failed', 'downloading', 'verifying'].includes(phase)) { await activate(); return; }
+      if (['checking', 'installing'].includes(phase)) return;
+      toast('正在检查更新…');
+      await act('check');
+      if (status && status.phase === 'latest') toast('已是最新版本（' + status.current_version + '）');
+    } };
 })();

@@ -53,7 +53,7 @@ const skillPicker=el('chatSkillPicker');let installed=[];  el('chatSkillsRefresh
   el('newChat').disabled=paused; history.disabled=paused;
   el('delete').disabled=paused||!current; draft.disabled=paused||!current;
   el('model').disabled=paused; el('send').disabled=paused||!current||!draft.value.trim();
-  filePicker.disabled=paused||!current; if(badAttachments())el('send').disabled=true; for(const b of fileList.querySelectorAll('button'))b.disabled=paused; stop.hidden=!streaming;stop.disabled=stopPending;
+  filePicker.disabled=paused||!current; if(badAttachments()||!el('model').value)el('send').disabled=true; for(const b of fileList.querySelectorAll('button'))b.disabled=paused; stop.hidden=!streaming;stop.disabled=stopPending;
  }
  function item(role,text,partial,files){
   const row=document.createElement('article'), label=document.createElement('strong'), content=document.createElement('p');
@@ -95,7 +95,7 @@ const skillPicker=el('chatSkillPicker');let installed=[];  el('chatSkillsRefresh
   run(async()=>{
    const id=current, prompt=draft.value, model=el('model').value, files=attachments.map(f=>({name:f.name,text:f.text}));
    confirmID='';streaming=true;stopPending=false;controls();notify('\u6b63\u5728\u7b49\u5f85\u56de\u590d');
-   let reply=null,final=null;
+   let reply=null,final=null,streamError='';
    try{
     const response=await req('stream',{id,model,text:prompt,attachments:files});
     if(!response.ok||!response.body)throw Error('\u65e0\u6cd5\u6253\u5f00\u56de\u590d\u6d41');
@@ -106,6 +106,7 @@ const skillPicker=el('chatSkillPicker');let installed=[];  el('chatSkillsRefresh
      const ev=JSON.parse(line);
      if(ev.type==='start'&&!reply){item('user',prompt,'',files);reply=item('assistant','');}
      if(ev.type==='delta'&&reply){previous+=ev.delta;reply.textContent=previous;}
+     if(ev.type==='error')streamError=ev.error||ev.message||'模型回复出错';
      if(ev.type==='end')final=ev;
     }
     for(;;){
@@ -122,16 +123,40 @@ const skillPicker=el('chatSkillPicker');let installed=[];  el('chatSkillsRefresh
     if(final.state==='complete')notify('');
     else if(final.state==='stopped')notify('\u5df2\u505c\u6b62');
     else if(final.state==='save_failed')notify('\u56de\u590d\u672a\u80fd\u4fdd\u5b58\uff0c\u8349\u7a3f\u5df2\u4fdd\u7559\u3002');
-    else notify('\u56de\u590d\u4e2d\u65ad\uff0c\u6ca1\u6709\u81ea\u52a8\u91cd\u8bd5\u3002');
+    else notify(streamError?('回复失败：'+streamError):'\u56de\u590d\u4e2d\u65ad\uff0c\u6ca1\u6709\u81ea\u52a8\u91cd\u8bd5\u3002');
    }catch(e){
     notify(e.message+'\uff0c\u8bf7\u5148\u6838\u5bf9\u4f1a\u8bdd\u8bb0\u5f55\uff0c\u4e0d\u4f1a\u81ea\u52a8\u91cd\u8bd5\u3002');
    }finally{streaming=false;stopPending=false;controls();}
   });
  });
- el('model').onchange=()=>{el('modeNote').textContent=el('model').value==='compatible'?
-  '\u53d1\u9001\u65f6\u4f1a\u5c06\u5f53\u524d\u4f1a\u8bdd\u53d1\u7ed9\u5df2\u914d\u7f6e\u7684\u6a21\u578b\u670d\u52a1\uff0c\u53ef\u80fd\u8ba1\u8d39\u3002':'\u79bb\u7ebf\u6a21\u62df\uff0c\u4e0d\u8fde\u7f51\uff0c\u4e0d\u8ba1\u8d39\u3002';};
- run(async()=>{const ids=await api('models');
-  if(ids.includes('compatible'))el('model').add(new Option('\u5df2\u914d\u7f6e\u6a21\u578b','compatible'));
+ const modelLabel=(id)=>{
+  if(id==='compatible')return '已配置模型';
+  let m=id.match(/^magpie:(.+)$/);if(m)return 'Magpie · '+m[1];
+  m=id.match(/^preset:([^:]+):(.+)$/);if(m)return m[1]+' · '+m[2];
+  m=id.match(/^cli:(codex|claude|antigravity):(.+)$/);if(m)return m[1]+' · '+m[2];
+  return id;
+ };
+ const modelIds=(raw)=>{
+  const list=Array.isArray(raw)?raw:(raw&&(raw.models||raw.items||raw.data))||[];
+  return (Array.isArray(list)?list:[]).map((m)=>{
+   if(typeof m==='string')return m;
+   if(!m||m.available===false||m.enabled===false)return '';
+   const st=String(m.status||'').toLowerCase();
+   if(['not_installed','not_logged_in','unavailable','disabled','not_found'].includes(st))return '';
+   return m.id||m.model_id||m.model||m.name||'';
+  }).filter(Boolean);
+ };
+ el('model').onchange=()=>{el('modeNote').textContent=el('model').value?
+  '发送时会将当前会话发给所选模型（'+modelLabel(el('model').value)+'），可能计费。':
+  '还没有接通模型，请先去模型设置添加并登录。';controls();};
+ run(async()=>{
+  let ids=[];
+  try{const r=await fetch('/migration/models',{cache:'no-store'});if(r.ok)ids=modelIds(await r.json());}catch{}
+  if(!ids.length)ids=modelIds(await api('models').catch(()=>[]));
+  el('model').replaceChildren(...(ids.length
+   ? ids.map((id)=>new Option(modelLabel(id),id))
+   : [new Option('暂无可用模型','')]));
+  el('model').onchange();
   const all=await list();if(all.length){render(await api('get',{id:all[0].id}));history.value=current;}else{const c=await api('create');render(c);await list();notify('已新建会话，在下面输入消息。');}
  });
 })();

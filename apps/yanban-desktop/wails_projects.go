@@ -9,7 +9,6 @@ import (
 	"mime"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -78,32 +77,14 @@ func (p *projects) read() ([]project, error) {
 	return all, nil
 }
 func (p *projects) write(all []project) error {
-	dir := filepath.Dir(p.path)
-	if e := os.MkdirAll(dir, 0700); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(dir, ".projects-*")
+	raw, e := json.Marshal(all)
 	if e != nil {
 		return e
 	}
-	defer os.Remove(f.Name())
-	enc := json.NewEncoder(f)
-	enc.SetEscapeHTML(false)
-	if e = enc.Encode(all); e == nil {
-		e = f.Sync()
-	}
-	if closeErr := f.Close(); e == nil {
-		e = closeErr
-	}
-	if e != nil {
-		return e
-	}
-	if info, err := os.Stat(f.Name()); err != nil {
-		return err
-	} else if info.Size() > 32*1024*1024 {
+	if len(raw) > 32*1024*1024 {
 		return errors.New("project database too large")
 	}
-	return os.Rename(f.Name(), p.path)
+	return durableAtomicWrite(p.path, raw, 0600)
 }
 func (p *projects) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

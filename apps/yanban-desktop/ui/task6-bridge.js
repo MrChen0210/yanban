@@ -359,14 +359,14 @@
   window.smMemoryHtml = function () {
     return '<div class="mem-page">' +
       '<div class="wb-card">' +
-      wbRowHtml('云端记忆' + memInfoHtml('云端长期记忆：根据你的日常任务自动整理长期画像，保存在云端，每日同步到本地，并在多个设备间保持一致。'), '记住对话中的重要信息，让后续回答更贴合你。', wbSwitchHtml('memCloud', '云端记忆') + '<span class="wb-desc" style="margin-left:8px">待 CloudBase 接入</span>') +
+      wbRowHtml('共享记忆' + memInfoHtml('共享长期记忆：保存在本机共享记忆库，研伴对话与已连接的助理读写同一份，记住的事实在后续任务中保持一致。'), '记住对话中的重要信息，让后续回答更贴合你；与已连接的助理共享同一份记忆。', wbSwitchHtml('memCloud', '共享记忆') + '<span class="wb-desc" style="margin-left:8px">已接通 · 本机与助理共享</span>') +
       wbRowHtml('本地记忆与技能' + memInfoHtml('本地记忆与技能：记录在本地的长期成果与约定，智能体在后续任务中遵循。'), '记录有长期价值的项目成果和约定，支持用户级和项目级，让智能体在后续任务中遵循。', wbSwitchHtml('memLocal', '本地记忆与技能')) +
       wbRowHtml('对话自动入库', '从新对话抽取明确的长期偏好、决定与项目事实，先与本机旧事实比对；冲突会标为待确认，不静默覆盖。', '<button class="wb-switch" id="task6KnAuto" role="switch" aria-checked="true" aria-label="对话自动入库"></button>') +
       '</div>' +
       '<div class="wb-card">' +
       wbRowHtml('管理本地记忆', '本机记忆库，可导入、编辑、删除。', '<button class="wb-btn-outline mem-import-btn btn btn-secondary" id="task6MemOpen">管理记忆</button>') +
       '</div>' +
-      '<p class="wb-desc">云端同步：待 CloudBase 接入后启用，本页不显示虚假的已上云状态。</p></div>';
+      '<p class="wb-desc">记忆真保存在本机共享库，可在「管理记忆」里查看、导入、编辑、删除；已连接的助理读写的也是同一份。</p></div>';
   };
 
   function memoryListHtml() {
@@ -387,7 +387,13 @@
   }
 
   async function reloadMemories() {
-    memoryRecords = await invoke('memory_list');
+    const raw = await invoke('memory_list');
+    const list = Array.isArray(raw) ? raw : (raw && (raw.items || raw.memories || raw.records)) || [];
+    memoryRecords = (Array.isArray(list) ? list : []).map((item) => (
+      typeof item === 'string'
+        ? { id: item, content: item }
+        : { ...item, content: String(item.content ?? item.text ?? item.value ?? '') }
+    )).filter((item) => item.content.trim());
     renderMemoryList();
   }
 
@@ -469,7 +475,7 @@
         const area = $('#memImportText');
         const lines = area.value.split('\n').map((line) => line.trim()).filter(Boolean);
         if (!lines.length) { toast('先粘贴要导入的记忆'); area.focus(); return; }
-        try { const saved = await invoke('memory_import', { lines }); area.value = ''; await reloadMemories(); toast('已导入 ' + saved.length + ' 条记忆'); } catch (error) { toast(String(error)); }
+        try { const saved = await invoke('memory_import', { lines }); area.value = ''; await reloadMemories(); const n = Array.isArray(saved) ? saved.length : (saved && (saved.imported ?? saved.count)); toast(n == null ? '记忆已导入' : '已导入 ' + n + ' 条记忆'); } catch (error) { toast(String(error)); }
       };
     }
   };

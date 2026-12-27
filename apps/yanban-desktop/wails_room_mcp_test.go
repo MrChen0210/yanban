@@ -19,7 +19,7 @@ func TestRoomMCPBindingCursorAndRetry(t *testing.T) {
 		return v.(map[string]any)
 	}
 	send, list := "collab_message_send", "collab_message_list"
-	args := `{"to":"Dot","text":"ping","operation_id":"op1"}`
+	args := `{"mentions":["Dot"],"text":"ping","operation_id":"op1"}`
 	m := call("a", "r1", send, args)["message"].(roomWire)
 	if m.ID != 1 || m.From != "Muse" || m.To != "Dot" {
 		t.Fatal(m)
@@ -27,7 +27,7 @@ func TestRoomMCPBindingCursorAndRetry(t *testing.T) {
 	if call("a", "r2", send, args)["message"].(roomWire).ID != 1 {
 		t.Fatal("duplicate")
 	}
-	call("b", "r3", send, `{"to":"Muse","text":"pong"}`)
+	call("b", "r3", send, `{"mentions":["Muse"],"text":"pong"}`)
 	first := call("b", "r", list, `{"limit":1}`)
 	second := call("b", "r", list, `{"since_id":1,"limit":1}`)
 	if first["latest_id"] != uint64(1) || first["more"] != true || second["latest_id"] != uint64(2) || second["more"] != false {
@@ -36,7 +36,7 @@ func TestRoomMCPBindingCursorAndRetry(t *testing.T) {
 	if len(call("c", "r", list, "{}")["messages"].([]roomWire)) != 0 {
 		t.Fatal("private message leaked")
 	}
-	for _, x := range []struct{ who, tool, args string }{{"unknown", list, "{}"}, {"owner", list, "{}"}, {"b", send, `{"from":"Muse","text":"forge"}`}, {"b", send, `{"text":"x","to":"unknown"}`}} {
+	for _, x := range []struct{ who, tool, args string }{{"unknown", list, "{}"}, {"owner", list, "{}"}, {"b", send, `{"from":"Muse","text":"forge"}`}, {"b", send, `{"text":"x","mentions":["unknown"]}`}} {
 		if _, e := bridge.invoke(x.who, "x", x.tool, json.RawMessage(x.args)); e == nil {
 			t.Fatalf("unexpected success %+v", x)
 		}

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -20,20 +21,43 @@ type roomRelayPort interface {
 }
 type roomPairBinding struct {
 	ID, Name, Hash, Box string
-	Expires             time.Time
+	// BATCH13: 后端自动生成/同步的成员头像与图标（旧绑定为空时按 ID/名称确定性回填）。
+	Avatar, AvatarText, AvatarColor, IconKey string
+	Expires                                  time.Time
 }
+
+func (b roomPairBinding) profile(state string, paused bool) roomMemberProfile {
+	p := autoRoomProfile(b.ID, b.Name)
+	if b.Avatar != "" {
+		p.Avatar = b.Avatar
+	}
+	if b.AvatarText != "" {
+		p.AvatarText = b.AvatarText
+	}
+	if b.AvatarColor != "" {
+		p.AvatarColor = b.AvatarColor
+	}
+	if b.IconKey != "" {
+		p.IconKey = b.IconKey
+	}
+	p.State = state
+	p.Paused = paused
+	return p
+}
+
 type roomPairController struct {
-	mu      sync.Mutex
-	reg     roomApproval
-	wire    roomRelayPort
-	room    roomMCP
-	tasks   *roomTaskAPI
-	windows *assistantWindows
-	memory  *sharedMemory
-	gate    *roomGate
-	routes  map[string]roomPairBinding
-	persist func(roomPairBinding, bool) error
-	now     func() time.Time
+	mu        sync.Mutex
+	reg       roomApproval
+	wire      roomRelayPort
+	room      roomMCP
+	tasks     *roomTaskAPI
+	windows   *assistantWindows
+	memory    *sharedMemory
+	gate      *roomGate
+	ecosystem *ecosystemService
+	routes    map[string]roomPairBinding
+	persist   func(roomPairBinding, bool) error
+	now       func() time.Time
 }
 
 func newRoomPairController(w roomRelayPort, r *roomMessages, persist func(roomPairBinding, bool) error) *roomPairController {
@@ -49,7 +73,7 @@ func (c *roomPairController) invite(ctx context.Context, name string) (string, s
 	token := base64.RawURLEncoding.EncodeToString(roomRandom(32))
 	hash := sha256.Sum256([]byte(token))
 	id := "assistant-" + hex.EncodeToString(roomRandom(16))
-	b := roomPairBinding{id, name, hex.EncodeToString(hash[:]), hex.EncodeToString(roomRandom(16)), c.now().AddDate(100, 0, 0) /* 助理连接不限制时间：长期有效，直到主人撤销 */}
+	b := roomPairBinding{ID: id, Name: name, Hash: hex.EncodeToString(hash[:]), Box: hex.EncodeToString(roomRandom(16)), Expires: c.now().AddDate(100, 0, 0) /* 助理连接不限制时间：长期有效，直到主人撤销 */}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for key, old := range c.routes {
@@ -58,6 +82,11 @@ func (c *roomPairController) invite(ctx context.Context, name string) (string, s
 			delete(c.routes, key)
 		}
 	}
+	// BATCH13: 名称不再要求主人手填：空名称自动生成唯一名称；显式名称沿用。
+	name = c.autoInviteNameLocked(name)
+	b.Name = name
+	p := autoRoomProfile(id, name)
+	b.Avatar, b.AvatarText, b.AvatarColor, b.IconKey = p.Avatar, p.AvatarText, p.AvatarColor, p.IconKey
 	if e := c.reg.register(id, id, name, b.Expires, c.now()); e != nil {
 		return "", "", e
 	}
@@ -67,6 +96,43 @@ func (c *roomPairController) invite(ctx context.Context, name string) (string, s
 	}
 	c.routes[id] = b
 	return id, token, nil
+}
+
+// autoInviteNameLocked 返回可用名称：优先保留调用方给的名称；为空时按内置名称池生成，
+// 遇到重名依次追加序号。调用方需持 c.mu。
+func (c *roomPairController) autoInviteNameLocked(name string) string {
+	used := map[string]bool{"owner": true}
+	c.reg.mu.Lock()
+	for _, x := range c.reg.routes {
+		used[strings.ToLower(strings.TrimSpace(x.name))] = true
+	}
+	c.reg.mu.Unlock()
+	for _, b := range c.routes {
+		used[strings.ToLower(strings.TrimSpace(b.Name))] = true
+	}
+	if name != "" && !used[strings.ToLower(name)] {
+		return name
+	}
+	if name != "" {
+		// 显式名称重复时也要保证唯一（不能覆盖/挤掉已有成员）。
+		for i := 2; ; i++ {
+			cand := fmt.Sprintf("%s%d", name, i)
+			if !used[strings.ToLower(cand)] && validRoomAssistant(cand) {
+				return cand
+			}
+		}
+	}
+	for _, base := range roomAutoNames {
+		if !used[strings.ToLower(base)] && validRoomAssistant(base) {
+			return base
+		}
+	}
+	for i := 2; ; i++ {
+		cand := fmt.Sprintf("助理%d", i)
+		if !used[strings.ToLower(cand)] && validRoomAssistant(cand) {
+			return cand
+		}
+	}
 }
 func (c *roomPairController) poll(ctx context.Context, id string) error {
 	c.mu.Lock()
@@ -115,17 +181,28 @@ func (c *roomPairController) poll(ctx context.Context, id string) error {
 			return map[string]any{
 				"assistant": b.Name, "bound": true,
 				"tools":   []string{"pair", "status", "list_windows", "new_window", "send_instruction", "read_result", "wait_complete", "collab_message_send", "collab_message_list", "collab_status", "list_actions", "action"},
-				"note":    "已连接助理权限相同、同时生效；专家/技能/连接器/资料库选择与 list_actions 之外的业务 action 尚未迁移，调用会如实报错。",
+				"note":    "已连接助理权限相同、同时生效；专家/技能/连接器/资料库的选择与执行走 action（先调用 list_actions 查看参数）；连接器需要外部授权时返回 pending_authorization 与下一步，不会假成功。",
 				"stopped": c.gate.state().Stopped, "paused": c.gate.state().Paused[id],
 			}, nil
 		}
 		if c.windows != nil {
-			if v, handled, e := c.windows.invoke(q.Tool, q.Arguments); handled {
+			if v, handled, e := c.windows.invokeFor(b.Name, q.Tool, q.Arguments); handled {
 				return v, e
 			}
 		}
 		if q.Tool == "collab_status" {
 			return c.collabStatus(actor)
+		}
+		if q.Tool == "list_actions" {
+			var none struct{}
+			if e := roomArgs(q.Arguments, &none); e != nil {
+				return nil, e
+			}
+			actions := roomTaskActionCatalog()
+			if c.ecosystem != nil {
+				actions = append(actions, c.ecosystem.actions()...)
+			}
+			return map[string]any{"actions": actions}, nil
 		}
 		if c.tasks != nil && q.Tool != "action" {
 			if v, handled, e := c.tasks.invoke(roomActor{ID: actor}, q.Tool, q.Arguments); handled {
@@ -141,7 +218,7 @@ func (c *roomPairController) poll(ctx context.Context, id string) error {
 				return nil, e
 			}
 			switch a.Action {
-			case "collab_message_send", "collab_message_list", "collab_message_ack":
+			case "collab_message_send", "collab_message_list":
 				return c.room.invoke(actor, q.RequestID, a.Action, a.Params)
 			case "collab_memory_write", "collab_memory_read":
 				return c.memoryAction(b.Name, a.Action, a.Params)
@@ -151,7 +228,12 @@ func (c *roomPairController) poll(ctx context.Context, id string) error {
 						return v, e
 					}
 				}
-				return nil, errors.New("unsupported action: only collab_* actions are available in this desktop build")
+				if c.ecosystem != nil {
+					if v, handled, e := c.ecosystem.action(b.Name, a.Action, a.Params); handled {
+						return v, e
+					}
+				}
+				return nil, errors.New("unsupported action: see list_actions for available collab_* and ecosystem actions")
 			}
 		}
 		return c.room.invoke(actor, q.RequestID, q.Tool, q.Arguments)
@@ -196,14 +278,21 @@ func (c *roomPairController) decide(ctx context.Context, id string, allow bool) 
 // bound assistant is equally effective, and active says so by listing all.
 func (c *roomPairController) collabStatus(actor string) (any, error) {
 	members := []string{}
+	profiles := []roomMemberProfile{}
 	for _, id := range c.reg.ids() {
 		if name, ok := c.reg.member(id); ok {
 			members = append(members, name)
+			p := autoRoomProfile(id, name)
+			if b, ok := c.routes[id]; ok && b.Name == name {
+				p = b.profile("bound", false)
+			}
+			profiles = append(profiles, p)
 		}
 	}
 	sort.Strings(members)
+	sort.Slice(profiles, func(i, j int) bool { return profiles[i].Name < profiles[j].Name })
 	out := map[string]any{
-		"members": members, "active": members,
+		"members": members, "member_profiles": profiles, "active": members,
 		"tasks": []any{}, "shared_memory": []any{}, "messages": []any{}, "events": []any{},
 	}
 	if c.tasks != nil {
@@ -217,47 +306,26 @@ func (c *roomPairController) collabStatus(actor string) (any, error) {
 		if entries, e := c.memory.list(); e == nil {
 			out["shared_memory"] = entries
 		}
+		out["memory_sync"] = c.memory.syncStatusMap()
+		out["memory_sync_status"] = c.memory.syncStatus().State
 	}
 	if c.room.room != nil {
-		if msgs, all, e := c.room.room.recent(100); e == nil {
-			labels := map[string]string{c.room.room.owner: "Owner"}
-			for _, id := range c.reg.ids() {
-				if name, ok := c.reg.member(id); ok {
-					labels[id] = name
-				}
-			}
-			names := func(ids []string) []string {
-				if len(ids) == 0 {
-					return nil
-				}
-				out := make([]string, 0, len(ids))
-				for _, id := range ids {
-					out = append(out, labels[id])
-				}
-				return out
-			}
-			rows := make([]roomWire, 0, len(msgs))
-			for _, m := range msgs {
-				w := roomWire{
-					ID: m.Seq, Time: m.Created.UnixMilli(), From: m.Name, To: labels[m.To],
-					Text: m.Text, Recipients: names(m.Recipients), Pending: names(m.Pending),
-					Mentions: m.Mentions, Mode: m.Mode, ReplyTo: m.ReplyTo, RefSeq: m.RefSeq,
-					Kind: m.Kind, Edited: m.Edited, MergedInto: m.MergedInto,
-					RelayRound: m.RelayRound, Process: m.Process,
-				}
-				if m.ReplyTo > 0 && m.ReplyTo <= uint64(len(all)) {
-					q := all[m.ReplyTo-1].Message
-					w.QuoteFrom, w.QuoteText = q.Name, q.Text
-					if r := []rune(w.QuoteText); len(r) > 200 {
-						w.QuoteText = string(r[:200]) + "…"
-					}
-				}
-				rows = append(rows, w)
-			}
-			out["messages"] = rows
-		}
 		if view, e := c.room.room.stateView(); e == nil {
 			out["collab"] = view
+		}
+		out["collab_sync"] = c.room.room.roomSyncStatusMap()
+		out["collab_sync_status"] = c.room.room.roomSyncStatus().State
+	}
+	if c.room.room != nil {
+		if page, e := c.room.room.page(roomActor{ID: c.room.room.owner, Owner: true}, 0); e == nil {
+			rows := make([]roomWire, 0, len(page.Messages))
+			for _, m := range page.Messages {
+				rows = append(rows, c.room.wire(m))
+			}
+			if len(rows) > 100 {
+				rows = rows[len(rows)-100:]
+			}
+			out["messages"] = rows
 		}
 	}
 	return out, nil

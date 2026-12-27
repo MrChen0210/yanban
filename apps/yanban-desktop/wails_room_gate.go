@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"sync"
 )
 
@@ -51,25 +50,7 @@ func (g *roomGate) save(state roomGateState) error {
 	if e != nil {
 		return e
 	}
-	dir := filepath.Dir(g.path)
-	if e = os.MkdirAll(dir, 0700); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(dir, ".gate-*")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	if _, e = f.Write(b); e == nil {
-		e = f.Sync()
-	}
-	if closeErr := f.Close(); e == nil {
-		e = closeErr
-	}
-	if e != nil {
-		return e
-	}
-	return os.Rename(f.Name(), g.path)
+	return durableAtomicWrite(g.path, b, 0600)
 }
 
 func (g *roomGate) state() roomGateState {

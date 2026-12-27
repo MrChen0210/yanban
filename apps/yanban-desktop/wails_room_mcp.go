@@ -16,21 +16,24 @@ type roomMCP struct {
 	room      *roomMessages
 	memberIDs func() []string
 }
-
-// roomWire is the assistant-facing message shape. Wake tells the caller
-// whether this message addresses it (only woken members should act);
-// recipients/pending/mentions/reply_to/process carry the structured
-// scheduling metadata from wails_collab_p0.go (mechanisms adapted from
-// Lenka0605/ClawChat, PolyForm Noncommercial 1.0.0 — see that file).
 type roomWire struct {
-	ID         uint64       `json:"id"`
-	Time       int64        `json:"ts_ms"`
-	From       string       `json:"from"`
-	To         string       `json:"to"`
-	Text       string       `json:"text"`
+	ID         uint64   `json:"id"`
+	Seq        uint64   `json:"seq,omitempty"`
+	Time       int64    `json:"ts_ms"`
+	From       string   `json:"from"`
+	FromID     string   `json:"from_id,omitempty"`
+	SenderName string   `json:"sender_name,omitempty"`
+	Avatar     string   `json:"avatar,omitempty"`
+	IconKey    string   `json:"icon_key,omitempty"`
+	To         string   `json:"to"`
+	ToNames    []string `json:"to_names,omitempty"`
+	ToIDs      []string `json:"to_ids,omitempty"`
+	Mentions   []string `json:"mentions,omitempty"`
+	MentionIDs []string `json:"mention_ids,omitempty"`
+	Text       string   `json:"text"`
+	// 本地 1.3.24 协作调度结构化字段（wails_collab_p0.go）。
 	Recipients []string     `json:"recipients,omitempty"`
 	Pending    []string     `json:"pending,omitempty"`
-	Mentions   []string     `json:"mentions,omitempty"`
 	Mode       string       `json:"mode,omitempty"`
 	ReplyTo    uint64       `json:"reply_to,omitempty"`
 	RefSeq     uint64       `json:"ref_seq,omitempty"`
@@ -39,9 +42,6 @@ type roomWire struct {
 	MergedInto uint64       `json:"merged_into,omitempty"`
 	RelayRound int          `json:"relay_round,omitempty"`
 	Process    *roomProcess `json:"process,omitempty"`
-	Wake       bool         `json:"wake,omitempty"`
-	QuoteFrom  string       `json:"quote_from,omitempty"`
-	QuoteText  string       `json:"quote_text,omitempty"`
 }
 
 func roomArgs(raw json.RawMessage, v any) error {
@@ -59,6 +59,68 @@ func roomArgs(raw json.RawMessage, v any) error {
 	}
 	return nil
 }
+
+func (a roomMCP) memberProfiles() []roomMemberProfile {
+	out := []roomMemberProfile{ownerRoomProfile()}
+	seen := map[string]bool{a.room.owner: true}
+	if a.memberIDs != nil {
+		for _, id := range a.memberIDs() {
+			if seen[id] {
+				continue
+			}
+			if name, ok := a.room.identity(roomActor{ID: id}); ok {
+				seen[id] = true
+				out = append(out, autoRoomProfile(id, name))
+			}
+		}
+	}
+	return out
+}
+
+func (a roomMCP) wire(m roomMessage) roomWire {
+	profiles := map[string]roomMemberProfile{}
+	labels := map[string]string{a.room.owner: "Owner"}
+	for _, p := range a.memberProfiles() {
+		profiles[p.ID] = p
+		labels[p.ID] = p.Name
+	}
+	sender := profiles[m.Sender]
+	if sender.ID == "" {
+		sender = autoRoomProfile(m.Sender, m.Name)
+		labels[m.Sender] = sender.Name
+	}
+	recipients := roomMessageRecipientIDs(m)
+	names := make([]string, 0, len(recipients))
+	ids := make([]string, 0, len(recipients))
+	for _, id := range recipients {
+		label := labels[id]
+		if label == "" {
+			label = id
+		}
+		names = append(names, label)
+		ids = append(ids, id)
+	}
+	toLabel := ""
+	switch len(names) {
+	case 0:
+		toLabel = ""
+	case 1:
+		toLabel = names[0]
+	default:
+		toLabel = strings.Join(names, "、")
+	}
+	return roomWire{
+		ID: m.Seq, Seq: m.Seq, Time: m.Created.UnixMilli(),
+		From: sender.Name, FromID: m.Sender, SenderName: sender.Name,
+		Avatar: sender.Avatar, IconKey: sender.IconKey,
+		To: toLabel, ToNames: names, ToIDs: ids, Mentions: names, MentionIDs: ids,
+		Text:       m.Text,
+		Recipients: m.Recipients, Pending: m.Pending, Mode: m.Mode,
+		ReplyTo: m.ReplyTo, RefSeq: m.RefSeq, Kind: m.Kind, Edited: m.Edited,
+		MergedInto: m.MergedInto, RelayRound: m.RelayRound, Process: m.Process,
+	}
+}
+
 func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any, error) {
 	if a.room == nil || a.memberIDs == nil {
 		return nil, errors.New("room unavailable")
@@ -80,58 +142,21 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 		members = append(members, name)
 	}
 	sort.Strings(members)
-	names := func(ids []string) []string {
-		if len(ids) == 0 {
-			return nil
-		}
-		out := make([]string, 0, len(ids))
-		for _, id := range ids {
-			out = append(out, labels[id])
-		}
-		return out
-	}
-	wire := func(m roomMessage) roomWire {
-		w := roomWire{
-			ID: m.Seq, Time: m.Created.UnixMilli(), From: m.Name, To: labels[m.To],
-			Text: m.Text, Recipients: names(m.Recipients), Pending: names(m.Pending),
-			Mentions: m.Mentions, Mode: m.Mode, ReplyTo: m.ReplyTo, RefSeq: m.RefSeq,
-			Kind: m.Kind, Edited: m.Edited, MergedInto: m.MergedInto,
-			RelayRound: m.RelayRound, Process: m.Process,
-		}
-		if m.Kind == "" || m.Kind == "wake" || m.Kind == "edit" {
-			for _, id := range m.Recipients {
-				if id == caller {
-					w.Wake = true
-				}
-			}
-			if m.To == caller && m.Sender != caller {
-				w.Wake = true
-			}
-		}
-		if m.ReplyTo > 0 {
-			if _, all, e := a.room.recent(0); e == nil && m.ReplyTo <= uint64(len(all)) {
-				q := all[m.ReplyTo-1].Message
-				w.QuoteFrom = q.Name
-				w.QuoteText = q.Text
-				if len([]rune(w.QuoteText)) > 200 {
-					w.QuoteText = string([]rune(w.QuoteText)[:200]) + "…"
-				}
-			}
-		}
-		return w
-	}
+	profiles := a.memberProfiles()
 	switch tool {
 	case "collab_message_send":
 		var in struct {
-			Text        string       `json:"text"`
-			To          string       `json:"to"`
-			Operation   string       `json:"operation_id"`
-			Mentions    []string     `json:"mentions"`
-			MentionAll  bool         `json:"mention_all"`
-			ReplyTo     uint64       `json:"reply_to"`
-			Mode        string       `json:"mode"`
-			Process     *roomProcess `json:"process"`
-			ProcessOnly bool         `json:"process_only"`
+			Text      string   `json:"text"`
+			To        string   `json:"to"` // BATCH13: 已废弃，接受但忽略；收件人只由 mentions 决定
+			Mentions  []string `json:"mentions"`
+			Operation string   `json:"operation_id"`
+			// 旧路由/模式字段只做兼容接收并忽略，绝不能改变收件人集合。
+			Mode            string `json:"mode"`
+			DefaultRoute    string `json:"default_route"`
+			Route           string `json:"route"`
+			Strategy        string `json:"strategy"`
+			ReplyToOriginal bool   `json:"reply_to_original"`
+			ContinueLast    bool   `json:"continue_last"`
 		}
 		if e := roomArgs(raw, &in); e != nil {
 			return nil, e
@@ -139,43 +164,23 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 		if utf8.RuneCountInString(strings.TrimSpace(in.Text)) > 4000 {
 			return nil, errors.New("message too long")
 		}
-		dest := ""
-		if name := strings.TrimSpace(in.To); name != "" {
-			for id, label := range labels {
-				if strings.EqualFold(name, label) {
-					if dest != "" {
-						return nil, errors.New("ambiguous recipient")
-					}
-					dest = id
-				}
-			}
-			if dest == "" {
-				return nil, errors.New("unknown recipient")
-			}
+		mentionIDs, e := resolveRoomMentionTokens(a.room, a.memberIDs, in.Mentions)
+		if e != nil {
+			return nil, e
 		}
 		op := in.Operation
 		if op == "" {
 			op = request
 		}
-		// to= alone keeps the legacy private channel; mentions/reply_to
-		// post to the group and wake only the addressed members. A reply
-		// with no mentions wakes only the original author. Text "[PASS]"
-		// means "not for me": recorded, hidden, wakes nobody.
-		m, e := a.room.sendRich(actor, roomSendInput{
-			Operation: op, To: dest, Text: in.Text, Mentions: in.Mentions,
-			MentionAll: in.MentionAll, ReplyTo: in.ReplyTo, Mode: in.Mode,
-			Process: in.Process, ProcessOnly: in.ProcessOnly,
-			Legacy: len(in.Mentions) == 0 && !in.MentionAll && in.ReplyTo == 0 && in.Process == nil && !in.ProcessOnly,
-		})
+		m, e := a.room.sendMentions(actor, op, mentionIDs, in.Text)
 		if e != nil {
 			return nil, e
 		}
-		return map[string]any{"message": wire(m), "members": members}, nil
+		return map[string]any{"message": a.wire(m), "members": members, "member_profiles": profiles}, nil
 	case "collab_message_list":
 		var in struct {
-			Since *uint64 `json:"since_id"`
-			Limit int     `json:"limit"`
-			AckID uint64  `json:"ack_id"`
+			Since uint64 `json:"since_id"`
+			Limit int    `json:"limit"`
 		}
 		if e := roomArgs(raw, &in); e != nil {
 			return nil, e
@@ -186,20 +191,8 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 		if in.Limit == 0 {
 			in.Limit = 50
 		}
-		if in.AckID > 0 {
-			if _, e := a.room.ack(actor, in.AckID); e != nil {
-				return nil, e
-			}
-		}
-		// No since_id = resume from the processed cursor: after a
-		// disconnect the member re-receives exactly what it has not
-		// acked yet. An explicit since_id replays from there instead.
-		since := a.room.cursorOf(caller)
-		if in.Since != nil {
-			since = *in.Since
-		}
 		rows := make([]roomWire, 0, in.Limit)
-		cursor := since
+		cursor := in.Since
 		more := false
 		for {
 			p, e := a.room.page(actor, cursor)
@@ -211,7 +204,7 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 					more = true
 					break
 				}
-				rows = append(rows, wire(m))
+				rows = append(rows, a.wire(m))
 				cursor = m.Seq
 			}
 			if more {
@@ -222,19 +215,7 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 				break
 			}
 		}
-		return map[string]any{"messages": rows, "members": members, "latest_id": cursor, "more": more, "acked_id": a.room.cursorOf(caller)}, nil
-	case "collab_message_ack":
-		var in struct {
-			Seq uint64 `json:"seq"`
-		}
-		if e := roomArgs(raw, &in); e != nil {
-			return nil, e
-		}
-		acked, e := a.room.ack(actor, in.Seq)
-		if e != nil {
-			return nil, e
-		}
-		return map[string]any{"acked_id": acked, "members": members}, nil
+		return map[string]any{"messages": rows, "members": members, "member_profiles": profiles, "latest_id": cursor, "more": more}, nil
 	default:
 		return nil, errors.New("unsupported room tool")
 	}

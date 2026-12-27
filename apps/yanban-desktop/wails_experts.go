@@ -6,13 +6,10 @@ package main
 //（run 本身也会记一次最近使用，因为召唤即使用）。
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -29,6 +26,11 @@ type expertDef struct {
 	AvatarColor  string   `json:"avatar_color"` // 头像底色
 	Deliverables []string `json:"deliverables"` // 期望交付物说明
 	Persona      string   `json:"persona"`      // 人设提示词，run 组装任务时用
+	// 远程专家来源标注（仅 download_expert 缓存远程专家时写入）
+	Remote         bool   `json:"remote,omitempty"`
+	SourceURL      string `json:"source_url,omitempty"`
+	SourcePath     string `json:"source_path,omitempty"`
+	SourceRevision string `json:"source_revision,omitempty"`
 }
 
 // expertView 目录条目 + 用户状态（置顶、最近使用）。
@@ -37,6 +39,13 @@ type expertView struct {
 	Pinned     bool  `json:"pinned"`
 	LastUsedAt int64 `json:"last_used_at_ms,omitempty"`
 	UseCount   int   `json:"use_count"`
+	Builtin    bool  `json:"builtin"`
+	Custom     bool  `json:"custom,omitempty"`
+	Cached     bool  `json:"cached,omitempty"` // 已下载到本机的远程专家缓存
+	// BATCH9: 搜索结果视图字段（omitempty，不落盘）
+	MatchKind    string `json:"match_kind,omitempty"`
+	MatchField   string `json:"match_field,omitempty"`
+	SearchSource string `json:"search_source,omitempty"`
 }
 
 type expertTeamMember struct {
@@ -52,13 +61,21 @@ type expertTeam struct {
 	AvatarColor  string             `json:"avatar_color"`
 	Members      []expertTeamMember `json:"members"`
 	Deliverables []string           `json:"deliverables"`
+	Builtin      bool               `json:"builtin,omitempty"`
+	Custom       bool               `json:"custom,omitempty"`
+	MatchKind    string             `json:"match_kind,omitempty"`
+	MatchField   string             `json:"match_field,omitempty"`
+	SearchSource string             `json:"search_source,omitempty"`
 }
 
-// expertState 落盘的用户状态：只存置顶与最近使用，不存目录本身。
+// expertState 落盘的用户状态：置顶/最近使用 + 自定义专家与专家团。
 type expertState struct {
-	Pinned   map[string]int64 `json:"pinned"`    // 专家 id -> 置顶时间 ms
-	LastUsed map[string]int64 `json:"last_used"` // 专家 id -> 最近使用 ms
-	UseCount map[string]int   `json:"use_count"` // 专家 id -> 累计召唤次数
+	Pinned        map[string]int64      `json:"pinned"`    // 专家 id -> 置顶时间 ms
+	LastUsed      map[string]int64      `json:"last_used"` // 专家 id -> 最近使用 ms
+	UseCount      map[string]int        `json:"use_count"` // 专家 id -> 累计召唤次数
+	CustomExperts map[string]expertDef  `json:"custom_experts,omitempty"`
+	CustomTeams   map[string]expertTeam `json:"custom_teams,omitempty"`
+	CachedExperts map[string]expertDef  `json:"cached_experts,omitempty"` // 远程下载缓存
 }
 
 type expertStore struct {
@@ -66,6 +83,24 @@ type expertStore struct {
 	path  string       // experts-state.json
 	mu    sync.Mutex
 	now   func() time.Time
+	// 远程专家源（旧版 agency-agents-zh 仓库）；测试可注入本地 TLS mock
+	httpClient    *http.Client
+	agencyAPIBase string
+	agencyRawBase string
+	agencyRepo    string
+	// BATCH6: experts-state.json 损坏隔离恢复标记
+	recovered     bool
+	recoveredFile string
+}
+
+func (s *expertStore) recoveredStatus() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]any{"recovered": s.recovered}
+	if s.recovered && s.recoveredFile != "" {
+		out["recovered_file"] = s.recoveredFile
+	}
+	return out
 }
 
 type expertRequest struct {
@@ -210,32 +245,36 @@ func expertTeamByID(id string) (expertTeam, bool) {
 	return expertTeam{}, false
 }
 
-func (s *expertStore) clock() time.Time {
-	if s.now != nil {
-		return s.now()
+func expertInState(st expertState, id string) (expertDef, bool) {
+	if def, ok := expertByID(id); ok {
+		return def, true
 	}
-	return time.Now()
+	if st.CustomExperts != nil {
+		if def, ok := st.CustomExperts[id]; ok {
+			return def, true
+		}
+	}
+	if st.CachedExperts != nil {
+		if def, ok := st.CachedExperts[id]; ok {
+			return def, true
+		}
+	}
+	return expertDef{}, false
 }
 
-// read 读状态；文件不存在返回空状态，未知专家 id 的残留条目直接剔除（目录变更不致命）。
-func (s *expertStore) read() (expertState, error) {
-	empty := expertState{Pinned: map[string]int64{}, LastUsed: map[string]int64{}, UseCount: map[string]int{}}
-	f, e := os.Open(s.path)
-	if errors.Is(e, os.ErrNotExist) {
-		return empty, nil
+func teamInState(st expertState, id string) (expertTeam, bool) {
+	if t, ok := expertTeamByID(id); ok {
+		return t, true
 	}
-	if e != nil {
-		return empty, e
+	if st.CustomTeams != nil {
+		if t, ok := st.CustomTeams[id]; ok {
+			return t, true
+		}
 	}
-	defer f.Close()
-	data, e := io.ReadAll(io.LimitReader(f, 1024*1024+1))
-	if e != nil {
-		return empty, e
-	}
-	var st expertState
-	if len(data) > 1024*1024 || json.Unmarshal(data, &st) != nil {
-		return empty, errors.New("invalid experts state")
-	}
+	return expertTeam{}, false
+}
+
+func normalizeExpertState(st *expertState) {
 	if st.Pinned == nil {
 		st.Pinned = map[string]int64{}
 	}
@@ -245,13 +284,65 @@ func (s *expertStore) read() (expertState, error) {
 	if st.UseCount == nil {
 		st.UseCount = map[string]int{}
 	}
+	if st.CustomExperts == nil {
+		st.CustomExperts = map[string]expertDef{}
+	}
+	if st.CustomTeams == nil {
+		st.CustomTeams = map[string]expertTeam{}
+	}
+	if st.CachedExperts == nil {
+		st.CachedExperts = map[string]expertDef{}
+	}
+	for id, t := range st.CustomTeams {
+		t.Builtin = false
+		t.Custom = true
+		st.CustomTeams[id] = t
+	}
+	_ = st.CustomExperts
+}
+
+func (s *expertStore) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// read 读状态；文件不存在返回空状态，未知专家 id 的残留条目直接剔除（目录变更不致命）。
+// BATCH6：文件损坏/截断时隔离为 .corrupt-<时间戳> 并按空状态恢复。
+func (s *expertStore) read() (expertState, error) {
+	empty := expertState{Pinned: map[string]int64{}, LastUsed: map[string]int64{}, UseCount: map[string]int{}}
+	normalizeExpertState(&empty)
+	data, exists, recovered, backup, e := durableReadFile(s.path, 1024*1024, s.clock)
+	if e != nil {
+		return empty, e
+	}
+	if recovered {
+		s.recovered = true
+		s.recoveredFile = backup
+		return empty, nil
+	}
+	if !exists {
+		return empty, nil
+	}
+	var st expertState
+	if json.Unmarshal(data, &st) != nil {
+		bp, ie := durableIsolateCorrupt(s.path, s.clock)
+		if ie != nil {
+			return empty, ie
+		}
+		s.recovered = true
+		s.recoveredFile = bp
+		return empty, nil
+	}
+	normalizeExpertState(&st)
 	for id := range st.Pinned {
-		if _, ok := expertByID(id); !ok {
+		if _, ok := expertInState(st, id); !ok {
 			delete(st.Pinned, id)
 		}
 	}
 	for id := range st.LastUsed {
-		if _, ok := expertByID(id); !ok {
+		if _, ok := expertInState(st, id); !ok {
 			delete(st.LastUsed, id)
 			delete(st.UseCount, id)
 		}
@@ -261,48 +352,75 @@ func (s *expertStore) read() (expertState, error) {
 
 // write 原子写：临时文件 + Sync + Rename（同 schedule/artifacts 模式）。
 func (s *expertStore) write(st expertState) error {
-	dir := filepath.Dir(s.path)
-	if e := os.MkdirAll(dir, 0700); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(dir, ".experts-*")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	enc := json.NewEncoder(f)
-	enc.SetEscapeHTML(false)
-	if e = enc.Encode(st); e == nil {
-		e = f.Sync()
-	}
-	if c := f.Close(); e == nil {
-		e = c
-	}
-	if e != nil {
-		return e
-	}
-	return os.Rename(f.Name(), s.path)
+	return durableWriteJSON(s.path, st, 0600)
 }
 
-// catalog 组装目录视图：置顶最前，其次最近使用倒序，未用过的按内置顺序。
+func expertSearchMatch(q searchQueryInfo, name, department, description, id string, deliverables []string) searchMatch {
+	return q.Match(
+		searchField{Name: "name", Text: name, Weight: 20},
+		searchField{Name: "department", Text: department, Weight: 10},
+		searchField{Name: "id", Text: id, Weight: 5},
+		searchField{Name: "description", Text: description, Weight: 0},
+		searchField{Name: "deliverables", Text: strings.Join(deliverables, "\n"), Weight: 0},
+	)
+}
+
+// catalog 组装目录视图：空查询时置顶最前、最近使用倒序、未用过的按内置顺序；
+// BATCH9 起非空查询支持全文+拼音全拼/首字母/混合（精确>前缀>包含>拼音）并标注来源。
 func (s *expertStore) catalog(st expertState, query string) ([]expertView, []expertTeam) {
-	q := strings.ToLower(strings.TrimSpace(query))
-	match := func(hay string) bool { return q == "" || strings.Contains(strings.ToLower(hay), q) }
+	qInfo := newSearchQueryInfo(query)
+	if qInfo.TooLong {
+		return []expertView{}, []expertTeam{}
+	}
 	type ranked struct {
-		v   expertView
-		idx int
+		v     expertView
+		idx   int
+		score int
 	}
 	var rows []ranked
-	for i, def := range builtinExperts {
-		if !match(def.Name + "\n" + def.Department + "\n" + def.Description + "\n" + def.ID + "\n" + strings.Join(def.Deliverables, "\n")) {
-			continue
+	customIDs := make([]string, 0, len(st.CustomExperts))
+	for id := range st.CustomExperts {
+		customIDs = append(customIDs, id)
+	}
+	sort.Strings(customIDs)
+	allDefs := make([]expertDef, 0, len(builtinExperts)+len(customIDs)+len(st.CachedExperts))
+	for _, def := range builtinExperts {
+		allDefs = append(allDefs, def)
+	}
+	for _, id := range customIDs {
+		allDefs = append(allDefs, st.CustomExperts[id])
+	}
+	cachedIDs := make([]string, 0, len(st.CachedExperts))
+	for id := range st.CachedExperts {
+		cachedIDs = append(cachedIDs, id)
+	}
+	sort.Strings(cachedIDs)
+	for _, id := range cachedIDs {
+		allDefs = append(allDefs, st.CachedExperts[id])
+	}
+	for i, def := range allDefs {
+		v := expertView{expertDef: def,
+			Pinned:     func() bool { _, ok := st.Pinned[def.ID]; return ok }(),
+			LastUsedAt: st.LastUsed[def.ID], UseCount: st.UseCount[def.ID]}
+		_, isCustom := st.CustomExperts[def.ID]
+		_, isCached := st.CachedExperts[def.ID]
+		v.Builtin, v.Custom, v.Cached = !isCustom && !isCached, isCustom, isCached
+		score := 0
+		if !qInfo.Empty {
+			m := expertSearchMatch(qInfo, def.Name, def.Department, def.Description, def.ID, def.Deliverables)
+			if m.Score == 0 {
+				continue
+			}
+			v.MatchKind, v.MatchField, v.SearchSource = m.Kind, m.Field, "experts"
+			score = m.Score
 		}
-		_, pinned := st.Pinned[def.ID]
-		rows = append(rows, ranked{expertView{expertDef: def, Pinned: pinned,
-			LastUsedAt: st.LastUsed[def.ID], UseCount: st.UseCount[def.ID]}, i})
+		rows = append(rows, ranked{v: v, idx: i, score: score})
 	}
 	sort.SliceStable(rows, func(a, b int) bool {
 		x, y := rows[a], rows[b]
+		if !qInfo.Empty && x.score != y.score {
+			return x.score > y.score
+		}
 		if x.v.Pinned != y.v.Pinned {
 			return x.v.Pinned
 		}
@@ -316,16 +434,44 @@ func (s *expertStore) catalog(st expertState, query string) ([]expertView, []exp
 		experts = append(experts, r.v)
 	}
 	teams := []expertTeam{}
+	customTeamIDs := make([]string, 0, len(st.CustomTeams))
+	for id := range st.CustomTeams {
+		customTeamIDs = append(customTeamIDs, id)
+	}
+	sort.Strings(customTeamIDs)
+	allTeams := make([]expertTeam, 0, len(builtinExpertTeams)+len(customTeamIDs))
 	for _, t := range builtinExpertTeams {
-		hay := t.Name + "\n" + t.Description + "\n" + t.ID
-		for _, m := range t.Members {
-			if def, ok := expertByID(m.ExpertID); ok {
-				hay += "\n" + def.Name + "\n" + m.Role
+		t.Builtin, t.Custom = true, false
+		allTeams = append(allTeams, t)
+	}
+	for _, id := range customTeamIDs {
+		t := st.CustomTeams[id]
+		t.Builtin, t.Custom = false, true
+		allTeams = append(allTeams, t)
+	}
+	for _, t := range allTeams {
+		if !qInfo.Empty {
+			var desc strings.Builder
+			desc.WriteString(t.Description)
+			for _, m := range t.Members {
+				desc.WriteString("\n")
+				desc.WriteString(m.Role)
+				if def, ok := expertInState(st, m.ExpertID); ok {
+					desc.WriteString("\n")
+					desc.WriteString(def.Name)
+				}
 			}
+			match := qInfo.Match(
+				searchField{Name: "name", Text: t.Name, Weight: 20},
+				searchField{Name: "id", Text: t.ID, Weight: 5},
+				searchField{Name: "description", Text: desc.String(), Weight: 0},
+			)
+			if match.Score == 0 {
+				continue
+			}
+			t.MatchKind, t.MatchField, t.SearchSource = match.Kind, match.Field, "experts"
 		}
-		if match(hay) {
-			teams = append(teams, t)
-		}
+		teams = append(teams, t)
 	}
 	return experts, teams
 }
@@ -379,13 +525,13 @@ func (s *expertStore) middleware(next http.Handler) http.Handler {
 		now := s.clock().UnixMilli()
 		switch q.Action {
 		case "list", "search":
-			if len(q.Query) > 200 {
-				http.Error(w, "query too long", 400)
+			if len([]rune(strings.TrimSpace(q.Query))) > unifiedSearchMaxQueryRunes {
+				http.Error(w, "query_too_long: 搜索词过长（最多 128 个字）", 400)
 				return
 			}
 			emitCatalog()
 		case "pin", "unpin", "touch":
-			if _, ok := expertByID(q.ID); !ok {
+			if _, ok := expertInState(st, q.ID); !ok {
 				http.Error(w, "expert not found", 404)
 				return
 			}
@@ -411,7 +557,7 @@ func (s *expertStore) middleware(next http.Handler) http.Handler {
 				return
 			}
 			if q.TeamID != "" {
-				team, ok := expertTeamByID(q.TeamID)
+				team, ok := teamInState(st, q.TeamID)
 				if !ok {
 					http.Error(w, "expert team not found", 404)
 					return
@@ -420,7 +566,7 @@ func (s *expertStore) middleware(next http.Handler) http.Handler {
 				var prompt strings.Builder
 				fmt.Fprintf(&prompt, "专家团「%s」协作任务。\n分工：\n", team.Name)
 				for _, m := range team.Members {
-					def, _ := expertByID(m.ExpertID)
+					def, _ := expertInState(st, m.ExpertID)
 					members = append(members, map[string]any{
 						"expert_id": def.ID, "name": def.Name, "role": m.Role, "persona": def.Persona})
 					fmt.Fprintf(&prompt, "- %s（%s）：%s\n", def.Name, m.Role, def.Persona)
@@ -437,7 +583,7 @@ func (s *expertStore) middleware(next http.Handler) http.Handler {
 					"expected_deliverables": team.Deliverables, "prompt": eccPromptPrefix(s.prefs) + prompt.String()}})
 				return
 			}
-			def, ok := expertByID(q.ID)
+			def, ok := expertInState(st, q.ID)
 			if !ok {
 				http.Error(w, "expert not found", 404)
 				return

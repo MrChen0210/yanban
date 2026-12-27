@@ -1,6 +1,6 @@
 /* 引导页 + 设置壳精修的配套注入（样式见 guide-settings.css）。
    只做两件事，不改任何业务逻辑：
-   1. 登录 / 连接助理 / 设置模型三段引导顶部加统一进度；
+   1. 引导页保持原版样式，不加三段进度条；
    2. 设置主区标当前页（供 CSS 区分并行批次的页面），并给未改页加页头。
    模型 / 助理 / 浏览器 / 设备 / 关于（升级）页不加页头、内容区不归本文件管。 */
 (function () {
@@ -32,9 +32,7 @@
     bar.innerHTML = progressHtml(current);
     modal.insertBefore(bar, modal.firstChild);
   }
-  injectProgress('.login-modal', 1);
-  injectProgress('#asstGuideModal', 2);
-  injectProgress('#setupModal', 3);
+  /* 原版引导不加重新设计的三段进度条（2026-12-27 主人定用原来那版）。 */
 
   /* ---------- 2. 设置：当前页标记 + 未改页页头 ---------- */
   var PARALLEL_PAGES = { providers: 1, assistant: 1, browser: 1, devices: 1, about: 1 };

@@ -38,6 +38,82 @@
     if (/\/chat\/completions$/i.test(b)) return b;
     return b + '/chat/completions';
   };
+  // 豆包后端模型 ID 约定：compatible / preset:<厂商id>:<模型> /
+  // magpie:<模型> / cli:<codex|claude|antigravity>:<模型>。
+  // /migration/models 返回形状容错解析：字符串数组、对象数组
+  // （id/model_id/model/name + available/enabled/status）、包裹对象
+  // （models/items/data/channels）。未安装/未登录/停用的条目不进目录，
+  // 不显示假模型；chatId 原样保留，发送时原样带回后端。
+  const CLI_NAMES = { codex: 'Codex', claude: 'Claude', antigravity: 'Antigravity' };
+  function modelEntries(raw) {
+    let list = Array.isArray(raw) ? raw : (raw && (raw.models || raw.items || raw.data || raw.channels)) || [];
+    if (list && !Array.isArray(list)) list = Object.keys(list).map((k) => ({ id: k }));
+    const out = [];
+    for (const item of list || []) {
+      if (item && Array.isArray(item.models) && (item.id || item.channel_id || item.key)) {
+        // 通道包裹形：{id:'magpie', models:[...]} 展开成逐模型条目
+        for (const m of item.models) {
+          const mid = typeof m === 'string' ? m : (m && (m.id || m.model_id || m.model || m.name));
+          if (mid) out.push({ ...(typeof m === 'object' ? m : {}), id: mid, channel: item.id || item.channel_id || item.key });
+        }
+        continue;
+      }
+      const id = typeof item === 'string' ? item : (item && (item.id || item.model_id || item.model || item.name));
+      if (id) out.push(typeof item === 'object' ? { ...item, id } : { id });
+    }
+    return out.filter((e) => {
+      if (e.available === false || e.enabled === false || e.installed === false || e.logged_in === false) return false;
+      const st = String(e.status || '').toLowerCase();
+      return !['not_installed', 'not_logged_in', 'unavailable', 'disabled', 'not_found', 'unconfigured'].includes(st);
+    });
+  }
+  function channelForEntry(entry, presetNames) {
+    const rawId = String(entry.id);
+    const label = entry.display_name || entry.label || (entry.name && entry.name !== rawId ? entry.name : '');
+    const efforts = entry.efforts || entry.thinking_levels || [];
+    const mk = (key, name, icon, modelId, chatId) => ({
+      key, name, icon, glyph: '', color: '#1F1F1F', enabled: true, status: 'Available',
+      models: [{ name: label || modelId, id: modelId, chatId, efforts }],
+    });
+    if (rawId === 'compatible') return mk('compatible', entry.provider_name || '已配置模型', 'cloud', label || 'compatible', 'compatible');
+    let m = rawId.match(/^magpie:(.+)$/);
+    if (m) return mk('magpie', 'Magpie', 'magpie', m[1], rawId);
+    m = rawId.match(/^preset:([^:]+):(.+)$/);
+    if (m) return mk('preset:' + m[1], (presetNames && presetNames[m[1]]) || entry.provider_name || m[1], m[1], m[2], rawId);
+    m = rawId.match(/^cli:(codex|claude|antigravity):(.+)$/);
+    if (m) return mk(m[1], CLI_NAMES[m[1]], m[1], m[2], rawId);
+    // 无前缀的裸模型名：通道字段能认就按通道拼 chatId，否则原样带回。
+    const ch = String(entry.channel || entry.channel_id || entry.provider || '');
+    if (ch === 'magpie') return mk('magpie', 'Magpie', 'magpie', rawId, 'magpie:' + rawId);
+    if (CLI_NAMES[ch]) return mk(ch, CLI_NAMES[ch], ch, rawId, 'cli:' + ch + ':' + rawId);
+    if (ch.startsWith('preset:')) return mk(ch, (presetNames && presetNames[ch.slice(7)]) || ch.slice(7), ch.slice(7), rawId, ch + ':' + rawId);
+    if (ch && ch !== 'compatible') return mk(ch, entry.provider_name || ch, ch, rawId, rawId);
+    return mk('compatible', entry.provider_name || '已配置模型', 'cloud', rawId, 'compatible');
+  }
+  async function backendModelChannels() {
+    let raw;
+    try { raw = await req('/migration/models'); } catch { return null; }
+    const entries = modelEntries(raw);
+    if (!entries.length) return null;
+    let presetNames = {};
+    try {
+      const presets = await req('/migration/provider-presets');
+      const list = Array.isArray(presets) ? presets : (presets && (presets.presets || presets.items || presets.data)) || [];
+      for (const pr of list) if (pr && pr.id) presetNames[pr.id] = pr.name || pr.id;
+    } catch {}
+    const byKey = new Map();
+    for (const entry of entries) {
+      const ch = channelForEntry(entry, presetNames);
+      if (!byKey.has(ch.key)) byKey.set(ch.key, ch);
+      else {
+        const cur = byKey.get(ch.key);
+        for (const model of ch.models) {
+          if (!cur.models.some((x) => x.chatId === model.chatId)) cur.models.push(model);
+        }
+      }
+    }
+    return [...byKey.values()].filter((c) => c.models.length);
+  }
   // Magpie 照 Alma 接法：OpenAI 兼容网关，默认本机 127.0.0.1:3425、
   // 密钥 magpie；真读 /v1/models（Go 核心 /migration/magpie-models）。
   // endpoint 可配并记住；key 只留本页内存，不落 localStorage 明文，
@@ -47,6 +123,20 @@
   const magpieConfig = () => store.get('magpie-config', {});
   async function magpieFetch(endpoint, key) {
     const cfg = magpieConfig();
+    // 新契约 GET/POST /migration/magpie 优先；形状认不出或没给模型时
+    // 回退旧 /migration/magpie-models 真读网关，不凭配置猜可用。
+    try {
+      const fresh = (endpoint || key)
+        ? await req('/migration/magpie', { action: 'models', endpoint: endpoint || cfg.endpoint || '', key: key || magpieSessionKey || '' })
+        : await req('/migration/magpie');
+      const models = modelEntries(fresh).map((e) => {
+        const id = String(e.id).replace(/^magpie:/, '');
+        return { id, name: e.display_name || e.name || id, efforts: e.efforts || e.thinking_levels || [] };
+      });
+      if (models.length && fresh && fresh.available !== false) {
+        return { found: true, available: true, status: 'available', base_url: fresh.base_url || fresh.endpoint || cfg.endpoint || 'http://127.0.0.1:3425', models, imported_count: models.length, accounts: fresh.accounts || [], message: fresh.message || '' };
+      }
+    } catch {}
     try {
       return await req('/migration/magpie-models', {
         endpoint: endpoint || cfg.endpoint || '',
@@ -57,23 +147,27 @@
     }
   }
   async function providerSnapshot() {
-    const [rows, magpie] = await Promise.all([
+    const [rows, magpie, backendChannels] = await Promise.all([
       req('/migration/cli').catch(() => []),
       magpieFetch(),
+      backendModelChannels().catch(() => null),
     ]);
+    const backendByKey = Object.fromEntries((backendChannels || []).map((c) => [c.key, c]));
     const byId = Object.fromEntries((rows || []).map((r) => [r.id, r]));
     const enabled = store.get('provider-enabled', {});
     return {
       providers: DEFS.map((d) => {
         if (d.kind === 'magpie') {
-          const ok = !!(magpie && magpie.available);
+          const ok = !!(magpie && magpie.available) || !!((backendByKey.magpie || {}).models || []).length;
           return {
             instance_id: d.kind, kind: d.kind, label: d.label, name: d.name, icon: d.icon,
             accent_color: d.accent_color, version: '', env: [],
-            models: ok ? (magpie.models || []) : [],
+            models: ok ? (magpie.models || []).map((m) => ({ ...m, channel_id: 'magpie:' + (m.id || m.name), provider: 'magpie' })) : ((backendByKey.magpie || {}).models || []).map((m) => ({ name: m.name, id: m.id, channel_id: m.chatId, provider: 'magpie' })),
             enabled: enabled[d.kind] !== false,
             status: ok ? 'available' : 'unavailable',
-            detail: (magpie && (magpie.detail || magpie.message)) || '连不上 Magpie：请确认 Magpie 已启动后重新检测',
+            detail: ok
+              ? '已连接本机 Magpie 网关 · ' + ((magpie.models || []).length || ((backendByKey.magpie || {}).models || []).length) + ' 个模型可用'
+              : ((magpie && (magpie.detail || magpie.message)) || '连不上 Magpie：请确认 Magpie 已启动后重新检测'),
             executable: (magpie && magpie.base_url) || 'http://127.0.0.1:3425',
             path_source: 'Magpie 网关地址（默认本机 127.0.0.1:3425，可在添加 Magpie 时改远程地址）',
             models_source: ok ? 'Magpie 网关 /v1/models 真实读取' : 'Magpie 未连通，暂无模型',
@@ -81,11 +175,16 @@
           };
         }
         const detected = !!(byId[d.kind] && byId[d.kind].detected);
+        // 后端 /migration/models 报告了该 CLI 的模型 = 已安装且已登录，
+        // 模型真列出来；没报告就不编模型，状态按检测结果如实显示。
+        const cliModels = ((backendByKey[d.kind] || {}).models || []).map((m) => ({
+          name: m.name, id: m.id, channel_id: m.chatId, provider: d.kind,
+        }));
         return {
           instance_id: d.kind, kind: d.kind, label: d.label, name: d.name, icon: d.icon,
-          accent_color: d.accent_color, version: '', env: [], models: [],
+          accent_color: d.accent_color, version: '', env: [], models: cliModels,
           enabled: enabled[d.kind] !== false,
-          status: detected ? 'installed_unchecked' : 'not_found',
+          status: cliModels.length ? 'available' : detected ? 'installed_unchecked' : 'not_found',
           failure: null,
         };
       }),
@@ -103,13 +202,21 @@
     recharge_discount: item.rechargeDiscount ?? 10, free_for_me: !!item.freeForMe,
     billing_mode: item.billingMode || 'auto', time_multiplier: item.timeMultiplier || '',
     balance_url: item.balanceUrl || '', balance_method: item.balanceMethod || 'GET',
-    extra_endpoints: item.extraEndpoints || '',
+    extra_endpoints: item.extraEndpoints || '', preset_id: item.preset_id || '',
   });
 
   async function invoke(cmd, args = {}) {
     switch (cmd) {
       case 'provider_definitions': return DEFS;
-      case 'provider_presets': return PRESETS;
+      case 'provider_presets': {
+        try {
+          const raw = await req('/migration/provider-presets');
+          const list = Array.isArray(raw) ? raw : (raw && (raw.presets || raw.items || raw.data)) || [];
+          const catalog = (list || []).filter((x) => x && x.id && x.endpoint);
+          if (catalog.length) return catalog.map((x) => ({ ...x, name: x.name || x.id }));
+        } catch {}
+        return PRESETS;
+      }
       case 'provider_list':
       case 'provider_probe': return providerSnapshot();
       case 'provider_toggle': {
@@ -137,7 +244,7 @@
       case 'model_catalog':
       case 'model_catalog_refresh': {
         const channels = await modelCatalog();
-        return { channels: channels.map((c) => ({ id: c.key, name: c.name, icon: c.icon, enabled: true, status: 'available', models: c.models.map((m) => ({ model_id: m.id, display_name: m.name, thinking_levels: m.efforts })) })) };
+        return { channels: channels.map((c) => ({ id: c.key, name: c.name, icon: c.icon, enabled: true, status: 'available', models: c.models.map((m) => ({ model_id: m.id, display_name: m.name, chat_id: m.chatId || '', thinking_levels: m.efforts })) })) };
       }
       case 'model_select': {
         const prefs = store.get('preferences', {});
@@ -176,11 +283,27 @@
         const models = String(input.models || '').split(',').map((s) => s.trim()).filter(Boolean);
         const id = input.id || ('cp-' + Date.now().toString(36));
         const item = { ...input, id, models, has_key: !!(args.apiKey || (customList().find((x) => x.id === id) || {}).has_key), usable: models.length > 0 };
-        // 真接通对话：保存到 Go 核心加密配置（首个勾选模型为当前模型）。
+        // 真接通对话：选了厂商预设先走新契约 provider-presets save
+        // （发送时 preset:<id>:<模型>）；后端不认或没选预设时回退旧
+        // compatible 保存（首个勾选模型为当前模型）。
         if (models.length) {
-          await req('/migration/provider', {
-            action: 'save', endpoint: chatEndpoint(input.endpoint), model: models[0], key: args.apiKey || '',
-          });
+          let saved = false;
+          if (input.preset_id) {
+            try {
+              await req('/migration/provider-presets', {
+                action: 'save', id: input.preset_id, preset_id: input.preset_id,
+                name: input.name, endpoint: input.endpoint, model: models[0], models,
+                key: args.apiKey || '', api_key: args.apiKey || '',
+              });
+              saved = true;
+            } catch {}
+          }
+          if (!saved) {
+            await req('/migration/provider', {
+              action: 'save', endpoint: chatEndpoint(input.endpoint), model: models[0], key: args.apiKey || '',
+            });
+            if (input.preset_id) item.preset_id = ''; // 没存进预设通道就不冒充 preset 身份
+          }
         }
         const list = customList().filter((x) => x.id !== id);
         list.push(item);
@@ -188,6 +311,10 @@
         return customView(item);
       }
       case 'custom_provider_remove': {
+        const gone = customList().find((x) => x.id === args.id);
+        if (gone && gone.preset_id) {
+          try { await req('/migration/provider-presets', { action: 'delete', id: gone.preset_id, preset_id: gone.preset_id }); } catch {}
+        }
         store.set('custom-providers', customList().filter((x) => x.id !== args.id));
         return true;
       }
@@ -229,19 +356,32 @@
   window.__yanbanInvoke = invoke;
   window.__yanbanProviderBridge = true;
 
-  // 模型选择器真目录：自定义连接 + Magpie 网关真读；没接通不显示假模型。
+  // 模型选择器真目录：优先 /migration/models 真数据（后端报告什么显示
+  // 什么，未安装/未登录的 CLI 不会出现）；该接口没数据时回退自定义连接
+  // + Magpie 网关真读。回退时自定义连接只在后端 chat models 报告
+  // compatible（或 preset 通道）时才显示，本地记录不冒充已接通。
   async function modelCatalog() {
+    const backend = await backendModelChannels().catch(() => null);
+    if (backend && backend.length) return backend;
     const channels = [];
+    let chatIds = null;
+    try {
+      const raw = await req('/migration/chat', { action: 'models' });
+      chatIds = modelEntries(raw).map((e) => String(e.id));
+    } catch {}
     for (const item of customList()) {
-      if (item.models && item.models.length) {
-        channels.push({ key: item.id, name: item.name, icon: item.icon || 'cloud', glyph: '', color: '#1F1F1F', enabled: true, status: 'Available',
-          models: item.models.map((id) => ({ name: id, id, efforts: [] })) });
-      }
+      if (!item.models || !item.models.length) continue;
+      const presetKey = item.preset_id ? 'preset:' + item.preset_id : '';
+      const reported = !chatIds || chatIds.includes('compatible') ||
+        (presetKey && chatIds.some((id) => id.startsWith(presetKey + ':')));
+      if (!reported) continue;
+      channels.push({ key: presetKey || item.id, name: item.name, icon: item.icon || 'cloud', glyph: '', color: '#1F1F1F', enabled: true, status: 'Available',
+        models: item.models.map((id) => ({ name: id, id, chatId: presetKey ? presetKey + ':' + id : 'compatible', efforts: [] })) });
     }
     try {
       const r = await magpieFetch();
       const ids = r && r.available ? (r.models || []) : [];
-      const list = ids.map((m) => ({ name: m.name || m.id, id: m.id || m.name, efforts: m.efforts || m.thinking_levels || [] }));
+      const list = ids.map((m) => ({ name: m.name || m.id, id: m.id || m.name, chatId: 'magpie:' + (m.id || m.name), efforts: m.efforts || m.thinking_levels || [] }));
       if (list.length) channels.push({ key: 'magpie', name: 'Magpie', icon: 'magpie', glyph: 'M', color: '#16283F', enabled: true, status: 'Available', models: list });
     } catch {}
     return channels;
@@ -250,10 +390,18 @@
     const channels = await modelCatalog();
     window.T3_PROVIDERS = channels;
     if (channels.length && window.state) {
-      const cur = channels.find((c) => c.key === window.state.provider && c.models.some((m) => m.name === window.state.model));
-      if (!cur) { window.state.provider = channels[0].key; window.state.model = channels[0].models[0].name; window.state.effort = ''; }
+      const matchIn = (c) => c && c.models.find((m) => m.id === window.state.modelId || m.name === window.state.model);
+      let cur = channels.find((c) => c.key === window.state.provider);
+      let model = matchIn(cur);
+      if (!model) {
+        const prefs = store.get('preferences', {});
+        cur = channels.find((c) => c.key === prefs.default_channel);
+        model = cur && cur.models.find((m) => m.id === prefs.default_model || m.chatId === prefs.default_model || m.name === prefs.default_model);
+      }
+      if (!model) { cur = channels[0]; model = cur.models[0]; }
+      window.state.provider = cur.key; window.state.model = model.name; window.state.modelId = model.id;
     } else if (window.state) {
-      window.state.provider = ''; window.state.model = '未接通模型 · 去设置添加'; window.state.effort = '';
+      window.state.provider = ''; window.state.model = '未接通模型 · 去设置添加'; window.state.modelId = ''; window.state.effort = '';
     }
     window.controlRows = [];
     for (const id of ['homeControls', 'dockControls']) {

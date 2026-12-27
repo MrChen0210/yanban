@@ -33,9 +33,9 @@ const (
 	magpieModelsMax       = 2000
 )
 
-// magpieModel 是 /v1/models 一行映射到研伴模型行后的形状，字段与
+// magpieModelsEntry 是 /v1/models 一行映射到研伴模型行后的形状，字段与
 // ui/models-ui.js 的 provider.models / Magpie 预览期望一致。
-type magpieModel struct {
+type magpieModelsEntry struct {
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`
 	DisplayName     string   `json:"display_name"`
@@ -52,22 +52,22 @@ type magpieModel struct {
 // magpieModelsResult 永远可序列化返回前端：失败也带 status/message，
 // 前端据此显示 unavailable 与原因，不靠 HTTP 错误码猜。
 type magpieModelsResult struct {
-	Found         bool          `json:"found"`
-	Available     bool          `json:"available"`
-	Status        string        `json:"status"` // available | unavailable
-	BaseURL       string        `json:"base_url"`
-	Endpoint      string        `json:"endpoint"`
-	Models        []magpieModel `json:"models"`
-	ImportedCount int           `json:"imported_count"`
-	Accounts      []any         `json:"accounts"`
-	Message       string        `json:"message"`
-	Detail        string        `json:"detail"`
+	Found         bool                `json:"found"`
+	Available     bool                `json:"available"`
+	Status        string              `json:"status"` // available | unavailable
+	BaseURL       string              `json:"base_url"`
+	Endpoint      string              `json:"endpoint"`
+	Models        []magpieModelsEntry `json:"models"`
+	ImportedCount int                 `json:"imported_count"`
+	Accounts      []any               `json:"accounts"`
+	Message       string              `json:"message"`
+	Detail        string              `json:"detail"`
 }
 
 func magpieUnavailable(base, message string) magpieModelsResult {
 	return magpieModelsResult{
 		Status: "unavailable", BaseURL: base, Endpoint: base,
-		Models: []magpieModel{}, Accounts: []any{},
+		Models: []magpieModelsEntry{}, Accounts: []any{},
 		Message: message, Detail: message,
 	}
 }
@@ -215,7 +215,7 @@ func magpieFetchModels(ctx context.Context, endpoint, key string) magpieModelsRe
 // supported_reasoning_levels:[{effort}], context_window,
 // max_output_tokens}]}（Magpie 网关 modelObject 的形状）。
 // 也容忍顶层数组。按 id 去重，空 id 跳过。
-func magpieParseModels(body []byte) ([]magpieModel, bool) {
+func magpieParseModels(body []byte) ([]magpieModelsEntry, bool) {
 	type rawModel struct {
 		ID                      string   `json:"id"`
 		Name                    string   `json:"name"`
@@ -240,7 +240,7 @@ func magpieParseModels(body []byte) ([]magpieModel, bool) {
 	} else if json.Unmarshal(body, &rows) != nil || rows == nil {
 		return nil, false
 	}
-	models := []magpieModel{}
+	models := []magpieModelsEntry{}
 	seen := map[string]bool{}
 	for _, r := range rows {
 		id := strings.TrimSpace(r.ID)
@@ -286,7 +286,7 @@ func magpieParseModels(body []byte) ([]magpieModel, bool) {
 		if ctxWin == 0 {
 			ctxWin = r.MaxInputTokens
 		}
-		models = append(models, magpieModel{
+		models = append(models, magpieModelsEntry{
 			ID: id, Name: name, DisplayName: name, Provider: provider,
 			ChannelID: "magpie", ThinkingLevels: levels, Efforts: levels, DefaultImport: true,
 			ContextWindow: ctxWin, MaxOutputTokens: r.MaxOutputTokens,

@@ -49,6 +49,7 @@ func startVerifiedWindowsApp(ctx context.Context, build updateBuild, blob update
 	}
 	started := time.Now()
 	cmd := exec.Command(path, args...)
+	hideConsole(cmd)
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		if !strings.EqualFold(key, "YANBAN_UPDATE_ATTEMPT") {

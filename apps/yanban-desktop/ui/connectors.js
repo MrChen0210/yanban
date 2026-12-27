@@ -1,9 +1,9 @@
 /* 连接器页（Go/Wails 版）：数据与状态全部来自后端 /migration/connectors，
  * 不再用 index.html 里写死的假状态（假「已连接」、900ms 假连接）。
- * GitHub/腾讯文档/QQ 邮箱/CloudBase 未真接通，标 availability=coming_soon；
- * REA 逆向分析已真接通（工具检测+MCP 握手，/migration/rea），标 available：
- * 这里明标「即将推出」，点卡片直接进配置（非密钥项真保存、重启保持），
- * 能授权的点「去授权」真打开授权页；不显示已连接、不放启用开关。
+ * GitHub/QQ 邮箱/CloudBase/REA 已真接通（availability=available）：密钥字段
+ * 可填、DPAPI 加密保存（留空不改已存密钥），可启用/停用，能授权的点
+ * 「去授权」真打开授权页。腾讯文档业务工具未登记，标 coming_soon 明示
+ * 「即将推出」、不能启用（OAuth client_secret/access_token 后端放行保存）。
  * 尺寸见 connectors.css，与插件页专家/技能同一套。 */
 (() => {
   'use strict';
@@ -13,8 +13,17 @@
   const ICON_KEY = { 'github': 'github', 'tencent-docs': 'txdoc', 'qq-mail': 'qqmail', 'tencent-cloudbase': 'cloudbase', 'rea-reverse': 'rea' };
   // REA 图标为研伴自绘（放大镜+二进制），不复制上游 Logo。
   const REA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#171717"/><circle cx="10.5" cy="10.5" r="5.5" fill="none" stroke="#fff" stroke-width="2"/><path d="M14.8 14.8 20 20" stroke="#fff" stroke-width="2" stroke-linecap="round"/><text x="10.5" y="13" font-size="6" fill="#fff" text-anchor="middle" font-family="monospace">01</text></svg>';
+  // 图标逐个对齐：内置五家用各自品牌图标；自定义连接器没有官方图标时
+  // 用名称首字彩色头像，绝不借别家图标张冠李戴、也不留空白。
+  const letterIcon = (name) => {
+    const ch = (String(name || '?').trim().charAt(0) || '?').toUpperCase();
+    let h = 0; for (const c of String(name || '')) h = (h * 31 + c.codePointAt(0)) % 360;
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="hsl(' +
+      h + ',55%,45%)"/><text x="12" y="16.5" font-size="11" font-weight="600" fill="#fff" ' +
+      'text-anchor="middle" font-family="system-ui,sans-serif">' + esc(ch) + '</text></svg>';
+  };
   const iconOf = (c) => c.id === 'rea-reverse' ? REA_ICON
-    : ((typeof CONN_ICONS !== 'undefined' && CONN_ICONS[ICON_KEY[c.id] || c.id]) || '');
+    : ((typeof CONN_ICONS !== 'undefined' && CONN_ICONS[ICON_KEY[c.id] || c.id]) || letterIcon(c.name));
   let cache = null;      // 后端目录（含每项配置状态），null=未读到
   let loadError = '';
   let loading = null;
@@ -38,7 +47,15 @@
     }
     if (typeof refreshConnRows === 'function') refreshConnRows();
   }
-  window.connStatusHtml = () => '<span class="conn-soon">即将推出</span>';
+  // + 菜单连接器行状态按后端真状态：即将推出/已连接/已配置/未配置。
+  window.connStatusHtml = (entry) => {
+    const norm = (s) => String(s || '').replace(/\s+/g, '');
+    const c = (cache || []).find((x) => norm(x.name) === norm(entry && entry.name));
+    if (!c || c.availability !== 'available') return '<span class="conn-soon">即将推出</span>';
+    if (c.enabled && c.authorized) return '<span class="conn-soon">已连接</span>';
+    if (c.configured) return '<span class="conn-soon">已配置</span>';
+    return '<span class="conn-soon">未配置</span>';
+  };
 
   async function load() {
     if (loading) return loading;
@@ -114,9 +131,17 @@
           '<option value="' + esc(o) + '"' + (o === saved ? ' selected' : '') + '>' +
           esc(o) + '</option>').join('') + '</select>';
     } else if (f.secret) {
-      // 即将推出期间后端拒收密钥，这里直接禁用，不让用户白填。
-      control = '<input type="password" data-cn-field="' + esc(f.key) +
-        '" disabled placeholder="即将推出，暂不收集" autocomplete="off">';
+      // 已真接通的连接器密钥可填（DPAPI 加密保存，留空不改已存密钥）；
+      // 即将推出的后端拒收密钥（腾讯文档 OAuth 两项后端放行除外），禁用明说。
+      const collectable = c.availability === 'available' ||
+        (c.id === 'tencent-docs' && (f.key === 'client_secret' || f.key === 'access_token'));
+      const st = (c.secrets || {})[f.key];
+      control = collectable
+        ? '<input type="password" data-cn-field="' + esc(f.key) + '" data-cn-secret="1"' +
+          ' placeholder="' + esc(st && st.set ? '已设置 ' + (st.mask || '') + '，留空不改' : '请输入，加密保存在本机') +
+          '" autocomplete="off">'
+        : '<input type="password" data-cn-field="' + esc(f.key) +
+          '" disabled placeholder="即将推出，暂不收集" autocomplete="off">';
     } else {
       const type = f.type === 'email' ? 'email' : 'text';
       control = '<input type="' + type + '" data-cn-field="' + esc(f.key) +
@@ -153,6 +178,10 @@
       (c.auth_type === 'oauth'
         ? '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnAuthorize">去授权</button>'
         : '') +
+      (!soon
+        ? '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnToggle">' +
+          (c.enabled ? '停用' : '启用') + '</button>'
+        : '') +
       '<button type="submit" class="plug-btn-primary btn btn-primary" data-plug-primary id="cnSave">保存配置</button>' +
       '</div></form>',
       '连接器「' + c.name + '」配置');
@@ -161,7 +190,11 @@
     const collect = () => {
       const values = {};
       form.querySelectorAll('[data-cn-field]').forEach((input) => {
-        if (!input.disabled) values[input.dataset.cnField] = input.value.trim();
+        if (input.disabled) return;
+        const v = input.value.trim();
+        // 密钥留空=不改已存密钥，绝不把空串发给后端（后端空串=清除）。
+        if (input.dataset.cnSecret && v === '') return;
+        values[input.dataset.cnField] = v;
       });
       return values;
     };

@@ -1,230 +1,231 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestBrowserNormalizeURL(t *testing.T) {
-	cases := map[string]string{
-		"":                 "about:blank",
-		"example.com":      "https://example.com",
-		"https://a.b/c":    "https://a.b/c",
-		"地下水 氟":            "https://www.bing.com/search?q=%E5%9C%B0%E4%B8%8B%E6%B0%B4+%E6%B0%9F",
-		"about:blank":      "about:blank",
-		"localhost:8080/x": "https://localhost:8080/x",
-	}
-	for in, want := range cases {
-		if got := normalizeBrowserURL(in); got != want {
-			t.Errorf("normalizeBrowserURL(%q)=%q want %q", in, got, want)
+func TestBatch5BingBrowserTextMockTLS(t *testing.T) {
+	t.Setenv("YANBAN_BROWSER_ALLOW_LOCAL", "1")
+	redirectTarget := "https://example.org/b?q=1"
+	encoded := base64.RawURLEncoding.EncodeToString([]byte(redirectTarget))
+	var sawQuery string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			sawQuery = r.URL.Query().Get("q")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprintf(w, `<!doctype html><html><head><title>Bing</title></head><body><ol id="b_results">`+
+				`<li class="b_algo"><h2><a href="https://example.com/a?x=1">地下水氟研究 <strong>标题</strong></a></h2><div class="b_caption"><p>第一段摘要，联系 13800138000 或 user@example.com。<a class="b_algoReadMore" href="https://example.com/a">阅读更多</a></p></div></li>`+
+				`<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?u=a1%s">第二条结果</a></h2><div class="b_caption"><p>第二段摘要内容。</p></div></li>`+
+				`</ol></body></html>`, encoded)
+		case "/page":
+			long := strings.Repeat("长段正文用于验证长度限制与逐行抽取。", 220)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<!doctype html><html><head><title>页面标题 13800138000</title><meta name="description" content="页面描述 user@example.com"><script>alert('secret-script')</script><style>.x{color:red}</style></head><body>`+
+				`<nav>导航不要</nav><article><h1>文章标题</h1><p>第一段正文，联系电话 13900139000，邮箱 person@example.com。</p><p>`+long+`</p></article><footer>页脚不要</footer></body></html>`)
+		case "/empty":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<html><head><title>无结果</title></head><body><ol id="b_results"><li class="b_no">没有找到结果</li></ol></body></html>`)
+		case "/captcha":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<html><head><title>Verify</title></head><body><div id="b_captcha">请完成验证码</div></body></html>`)
+		case "/plain":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			fmt.Fprint(w, "纯文本页面\n第二行内容")
+		case "/binary":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte{0x89, 'P', 'N', 'G', 0, 1, 2})
+		case "/500":
+			w.WriteHeader(500)
+			fmt.Fprint(w, "upstream error")
+		case "/utf8-invalid":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte{0xc4, 0xe3, 0xba, 0xc3}) // 声明 UTF-8 但字节非法
+		default:
+			http.NotFound(w, r)
 		}
-	}
-}
-
-func TestBrowserGuardStates(t *testing.T) {
-	sp := &browserSpace{Name: "x", State: "user-control"}
-	if guardSpace(sp, "agent") == nil {
-		t.Fatal("agent must be blocked during takeover")
-	}
-	if guardSpace(sp, "user") != nil {
-		t.Fatal("owner must pass during takeover")
-	}
-	sp.State = "stopped"
-	if guardSpace(sp, "user") == nil {
-		t.Fatal("stopped space must reject everyone")
-	}
-}
-
-// Real-browser acceptance: set YANBAN_TEST_CHROME=/path/to/chrome (or edge).
-// Exercises the ego-lite loop end to end: shared-login Spaces, isolated
-// seeded Space, Snapshot @N refs, click/fill by ref, takeover blocking the
-// agent, stop closing tabs. No screenshots anywhere.
-func TestBrowserEgoLoopRealChrome(t *testing.T) {
-	exe := os.Getenv("YANBAN_TEST_CHROME")
-	if exe == "" {
-		t.Skip("set YANBAN_TEST_CHROME to run real-browser acceptance")
-	}
-	t.Setenv("YANBAN_BROWSER_EXE", exe)
-	t.Setenv("YANBAN_BROWSER_HEADLESS", "1")
-	t.Setenv("YANBAN_BROWSER_NO_SANDBOX", "1")
-
-	page := `<!doctype html><title>研伴测试页</title>
-<h1>地下水氟</h1>
-<label>关键词 <input id="kw" placeholder="输入关键词"></label>
-<button id="go" onclick="document.getElementById('out').textContent='已搜索:'+document.getElementById('kw').value;document.cookie='yb_login=shared-token;path=/';">搜索</button>
-<div id="out">未搜索</div>
-<script>document.getElementById('cookie').textContent=document.cookie||'(无cookie)'</script>
-<div id="cookie"></div>`
-	// cookie div must exist before script runs; rebuild in order:
-	page = strings.Replace(page, `<script>document.getElementById('cookie')`, `<div id="cookie2"></div><script>document.getElementById('cookie')`, 1)
-	page = strings.Replace(page, `<div id="cookie"></div>`, ``, 1)
-	page = strings.Replace(page, `id="cookie2"`, `id="cookie"`, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(page))
 	}))
 	defer srv.Close()
+	eco, _, _, _, _, _ := newTestEcosystem(t)
+	eco.browser = &browserBackend{client: srv.Client(), bingURL: srv.URL + "/search", timeout: 5 * time.Second}
 
-	svc := newBrowserService(t.TempDir())
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	defer svc.shutdown(ctx)
+	// Bing 搜索：解析 b_algo 标题/链接/摘要；摘要脱敏限长；支持 Bing 跳转链接解码。
+	res := mustEcoAction(t, eco, "browser_search", `{"query":"地下水 氟","limit":5}`)
+	var searched browserSearchResponse
+	if json.Unmarshal([]byte(mustJSONString(res)), &searched) != nil || res["ok"] != true || res["engine"] != "bing" || res["count"].(float64) != 2 || sawQuery != "地下水 氟" {
+		t.Fatalf("browser_search mock response wrong: %v sawQuery=%q", res, sawQuery)
+	}
+	hits := searched.Results
+	if hits[0].Title != "地下水氟研究 标题" || hits[0].URL != "https://example.com/a?x=1" {
+		t.Fatalf("first hit wrong: %+v", hits[0])
+	}
+	if strings.Contains(hits[0].Snippet, "13800138000") || strings.Contains(hits[0].Snippet, "user@example.com") || !strings.Contains(hits[0].Snippet, "第一段摘要") {
+		t.Fatalf("snippet not redacted/truncated correctly: %q", hits[0].Snippet)
+	}
+	if hits[1].Title != "第二条结果" || hits[1].URL != redirectTarget {
+		t.Fatalf("bing redirect decode wrong: %+v", hits[1])
+	}
+	// limit 生效
+	lim := mustEcoAction(t, eco, "browser_search", `{"query":"地下水 氟","limit":1}`)
+	if lim["count"].(float64) != 1 {
+		t.Fatalf("search limit ignored: %v", lim)
+	}
+	// 页面正文提取：title/meta/正文脱敏限长，跳过 script/style/nav/footer。
+	page := mustEcoAction(t, eco, "browser_read_page", mustJSONString(map[string]any{"url": srv.URL + "/page", "max_chars": 320}))
+	if page["ok"] != true || page["title"] != "页面标题 [PHONE_1]" && !strings.Contains(fmt.Sprint(page["title"]), "页面标题") {
+		t.Fatalf("page title wrong: %v", page)
+	}
+	if strings.Contains(fmt.Sprint(page["title"]), "13800138000") || strings.Contains(fmt.Sprint(page["description"]), "user@example.com") {
+		t.Fatalf("page title/description not redacted: %v", page)
+	}
+	text := fmt.Sprint(page["text"])
+	if !strings.Contains(text, "文章标题") || !strings.Contains(text, "第一段正文") {
+		t.Fatalf("page text missing main content: %q", text)
+	}
+	if strings.Contains(text, "13800138000") || strings.Contains(text, "13900139000") || strings.Contains(text, "person@example.com") ||
+		strings.Contains(text, "secret-script") || strings.Contains(text, "color:red") || strings.Contains(text, "导航不要") || strings.Contains(text, "页脚不要") {
+		t.Fatalf("page text leaked hidden/script/unredacted content: %q", text)
+	}
+	if page["truncated"] != true || page["redacted"] != true || page["chars"].(float64) > 320 || page["total_chars"].(float64) <= 320 {
+		t.Fatalf("page limit/redaction meta wrong: %v", page)
+	}
+	// 纯文本页面可读
+	plain := mustEcoAction(t, eco, "browser_read_page", mustJSONString(map[string]any{"url": srv.URL + "/plain"}))
+	if !strings.Contains(fmt.Sprint(plain["text"]), "纯文本页面") {
+		t.Fatalf("plain page read failed: %v", plain)
+	}
+	// 无结果页面：不伪造结果，返回空列表+说明
+	empty := mustEcoAction(t, eco, "browser_search", mustJSONString(map[string]any{"query": "无结果"}))
+	// bingURL 固定 /search，不会命中 /empty；用一个单独 backend 验证空结果解析
+	eco.browser.bingURL = srv.URL + "/empty"
+	empty = mustEcoAction(t, eco, "browser_search", `{"query":"无结果"}`)
+	if empty["count"].(float64) != 0 || empty["note"] == nil || !strings.Contains(fmt.Sprint(empty["note"]), "未解析到") {
+		t.Fatalf("empty search page should not invent results: %v", empty)
+	}
+	// 验证码页面：无结果且含 captcha 特征 → 明确报错
+	eco.browser.bingURL = srv.URL + "/captcha"
+	if _, e := ecoAction(t, eco, "browser_search", `{"query":"captcha"}`); e == nil || !strings.Contains(e.Error(), "验证码") {
+		t.Fatalf("captcha page should error: %v", e)
+	}
+	eco.browser.bingURL = srv.URL + "/search"
 
-	// Space A (shared login): open, snapshot, fill by @ref, click by @ref.
-	a, e := svc.createSpace(ctx, "助理A", srv.URL, "agent", false)
-	if e != nil {
-		t.Fatal(e)
+	// 错误路径：非法参数/协议、非 HTML、非 UTF-8、上游 500、网络失败均明确报错。
+	badCases := []struct {
+		name   string
+		action string
+		params string
+		needle string
+	}{
+		{"empty query", "browser_search", `{"query":""}`, "不能为空"},
+		{"bad scheme", "browser_read_page", `{"url":"ftp://example.com/a"}`, "http/https"},
+		{"image", "browser_read_page", mustJSONString(map[string]any{"url": srv.URL + "/binary"}), "不支持"},
+		{"invalid utf8 header", "browser_read_page", mustJSONString(map[string]any{"url": srv.URL + "/utf8-invalid"}), "UTF-8"},
+		{"http 500 page", "browser_read_page", mustJSONString(map[string]any{"url": srv.URL + "/500"}), "HTTP 500"},
+		{"http 404 search", "browser_search", `{"query":"x"}`, ""},
 	}
-	snap, e := svc.snapshot(ctx, a, "agent", 12000)
-	if e != nil {
-		t.Fatal(e)
-	}
-	t.Log("snapshot A:\n" + snap.Content)
-	refOf := func(content, needle string) int {
-		for _, line := range strings.Split(content, "\n") {
-			if strings.Contains(line, needle) {
-				m := regexp.MustCompile(`@(\d+)`).FindStringSubmatch(line)
-				if m != nil {
-					n, _ := strconv.Atoi(m[1])
-					return n
-				}
-			}
+	for _, tc := range badCases {
+		if tc.needle == "" {
+			continue
 		}
-		return 0
-	}
-	kwRef := refOf(snap.Content, "textbox")
-	goRef := refOf(snap.Content, `button "搜索"`)
-	if kwRef == 0 || goRef == 0 {
-		t.Fatalf("snapshot refs missing kw=%d go=%d", kwRef, goRef)
-	}
-	if _, e := svc.act(ctx, a, "agent", browserAct{Kind: "fill", Ref: kwRef, Text: "氟化物"}); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := svc.act(ctx, a, "agent", browserAct{Kind: "click", Ref: goRef}); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := svc.act(ctx, a, "agent", browserAct{Kind: "wait_text", Text: "已搜索:氟化物"}); e != nil {
-		t.Fatal(e)
-	}
-
-	// Space B (shared): must see A's login cookie live.
-	b, e := svc.createSpace(ctx, "助理B", srv.URL, "agent", false)
-	if e != nil {
-		t.Fatal(e)
-	}
-	raw, e := svc.evaluate(ctx, b, "document.cookie")
-	if e != nil || !strings.Contains(string(raw), "yb_login=shared-token") {
-		t.Fatalf("shared Space B did not inherit live login cookie: %s %v", raw, e)
-	}
-
-	// Space C (isolated): seeded with the login cookie at creation...
-	c, e := svc.createSpace(ctx, "隔离C", srv.URL, "agent", true)
-	if e != nil {
-		t.Fatal(e)
-	}
-	raw, e = svc.evaluate(ctx, c, "document.cookie")
-	if e != nil || !strings.Contains(string(raw), "yb_login=shared-token") {
-		t.Fatalf("isolated Space C was not seeded with login cookie: %s %v", raw, e)
-	}
-	// ...but writes inside C must not leak back to the shared jar.
-	if _, e := svc.evaluate(ctx, c, "document.cookie='yb_login=hijacked;path=/';document.cookie"); e != nil {
-		t.Fatal(e)
-	}
-	raw, e = svc.evaluate(ctx, b, "document.cookie")
-	if e != nil || strings.Contains(string(raw), "hijacked") {
-		t.Fatalf("isolated write leaked into shared jar: %s %v", raw, e)
-	}
-
-	// Takeover: agent blocked with stable code, owner still works, resume reopens.
-	if e := svc.takeover(ctx, a); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := svc.snapshot(ctx, a, "agent", 1000); e == nil || !strings.Contains(e.Error(), "YB_BROWSER_USER_IN_CONTROL") {
-		t.Fatalf("agent snapshot during takeover must be rejected, got %v", e)
-	}
-	if _, e := svc.act(ctx, a, "agent", browserAct{Kind: "click", Ref: goRef}); e == nil {
-		t.Fatal("agent click during takeover must be rejected")
-	}
-	if _, e := svc.snapshot(ctx, a, "user", 1000); e != nil {
-		t.Fatalf("owner snapshot during takeover must work: %v", e)
-	}
-	if e := svc.resume(a); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := svc.snapshot(ctx, a, "agent", 1000); e != nil {
-		t.Fatalf("agent snapshot after resume must work: %v", e)
-	}
-
-	// MCP surface (agent actor) drives the same loop.
-	v, handled, e := svc.callTool("yanban_browser_snapshot", json.RawMessage(`{"space_id":"`+a.ID+`"}`))
-	if !handled {
-		t.Fatal("browser MCP tool not handled")
-	}
-	if e != nil {
-		t.Fatal(e)
-	}
-	if s, ok := v.(*browserSnapshot); !ok || !strings.Contains(s.Content, "搜索") {
-		t.Fatalf("MCP snapshot unexpected: %#v", v)
-	}
-
-	// Stop: tabs closed, further calls rejected.
-	if e := svc.stopSpace(ctx, a); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := svc.snapshot(ctx, a, "agent", 1000); e == nil || !strings.Contains(e.Error(), "YB_BROWSER_SPACE_STOPPED") {
-		t.Fatalf("stopped space must reject, got %v", e)
-	}
-	// Panel HTTP surface (owner actor) drives the same service.
-	panel := httptest.NewServer(svc.middleware(http.NotFoundHandler()))
-	defer panel.Close()
-	post := func(body string) map[string]any {
-		resp, e := http.Post(panel.URL+"/migration/browser", "application/json", strings.NewReader(body))
-		if e != nil {
-			t.Fatal(e)
+		if _, e := ecoAction(t, eco, tc.action, tc.params); e == nil || !strings.Contains(e.Error(), tc.needle) {
+			t.Fatalf("%s should error containing %q, got %v", tc.name, tc.needle, e)
 		}
-		defer resp.Body.Close()
-		var out map[string]any
-		if e := json.NewDecoder(resp.Body).Decode(&out); e != nil {
-			t.Fatal(e)
-		}
-		return out
 	}
-	created := post(`{"action":"create_space","name":"面板Space","url":"` + srv.URL + `"}`)
-	if created["ok"] != true || created["space_id"] == "" {
-		t.Fatalf("panel create_space failed: %v", created)
+	// 网络失败：关闭的本地端口
+	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := closed.URL
+	closed.Close()
+	eco.browser.client = &http.Client{Timeout: 2 * time.Second}
+	eco.browser.bingURL = closedURL + "/search"
+	if _, e := ecoAction(t, eco, "browser_search", `{"query":"x"}`); e == nil || !strings.Contains(e.Error(), "失败") {
+		t.Fatalf("network failure should error clearly: %v", e)
 	}
-	snapOut := post(`{"action":"snapshot","space_id":"` + created["space_id"].(string) + `"}`)
-	snapJSON, _ := json.Marshal(snapOut)
-	if !strings.Contains(string(snapJSON), "搜索") {
-		t.Fatalf("panel snapshot missing content: %s", snapJSON)
-	}
-	taken := post(`{"action":"takeover","space_id":"` + created["space_id"].(string) + `"}`)
-	if taken["ok"] != true {
-		t.Fatalf("panel takeover failed: %v", taken)
-	}
-	if _, e := svc.snapshot(ctx, mustSpace(t, svc, created["space_id"].(string)), "agent", 1000); e == nil {
-		t.Fatal("agent must be blocked after panel takeover")
-	}
-
-	spaces := svc.listSpaces(ctx)
-	if len(spaces) != 4 {
-		t.Fatalf("want 4 spaces listed, got %d", len(spaces))
+	if _, e := ecoAction(t, eco, "browser_read_page", mustJSONString(map[string]any{"url": closedURL + "/page"})); e == nil || !strings.Contains(e.Error(), "失败") {
+		t.Fatalf("page network failure should error clearly: %v", e)
 	}
 }
 
-func mustSpace(t *testing.T, svc *browserService, id string) *browserSpace {
-	t.Helper()
-	sp, e := svc.space(id)
-	if e != nil {
-		t.Fatal(e)
+func TestBatch5BrowserHTTPRoute(t *testing.T) {
+	t.Setenv("YANBAN_BROWSER_ALLOW_LOCAL", "1")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/search":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<html><body><ol id="b_results"><li class="b_algo"><h2><a href="https://example.com/x">HTTP 路由结果</a></h2><p>摘要文本</p></li></ol></body></html>`)
+		case "/page":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, `<html><head><title>路由页面</title></head><body><article><p>正文通过 HTTP 路由读取。</p></article></body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	eco, _, _, _, _, _ := newTestEcosystem(t)
+	eco.browser = &browserBackend{client: srv.Client(), bingURL: srv.URL + "/search"}
+	h := eco.middleware(http.NotFoundHandler())
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/migration/browser", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
 	}
-	return sp
+	w := post(`{"action":"search","query":"测试"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "HTTP 路由结果") || !strings.Contains(w.Body.String(), `"engine":"bing"`) {
+		t.Fatalf("browser route search failed: %d %s", w.Code, w.Body)
+	}
+	w = post(mustJSONString(map[string]any{"action": "read_page", "url": srv.URL + "/page"}))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "正文通过 HTTP 路由读取") || !strings.Contains(w.Body.String(), "路由页面") {
+		t.Fatalf("browser route read_page failed: %d %s", w.Code, w.Body)
+	}
+	if w = post(`{"action":"search","query":""}`); w.Code != 400 {
+		t.Fatalf("browser route bad request should 400: %d %s", w.Code, w.Body)
+	}
+	if w = post(`{"action":"unknown"}`); w.Code != 400 {
+		t.Fatalf("browser route unknown action should 400: %d", w.Code)
+	}
+}
+
+// TestBatch5RealBingBrowser 真连外网验证 Bing 搜索 + 页面正文提取（需 YANBAN_REAL_BING=1）。
+func TestBatch5RealBingBrowser(t *testing.T) {
+	if strings.TrimSpace(os.Getenv("YANBAN_REAL_BING")) != "1" {
+		t.Skip("set YANBAN_REAL_BING=1 to run real Bing/browser test")
+	}
+	b := newBrowserBackend()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, e := b.Search(ctx, "Go 语言 官方教程", 5)
+	if e != nil {
+		t.Fatalf("real Bing search failed: %v", e)
+	}
+	if len(res.Results) == 0 {
+		t.Fatalf("real Bing search returned 0 results note=%q", res.Note)
+	}
+	first := res.Results[0]
+	if first.Title == "" || first.URL == "" {
+		t.Fatalf("real Bing first result invalid: %+v", first)
+	}
+	t.Logf("real_bing_results=%d first_title=%q first_url=%q first_snippet_len=%d", len(res.Results), first.Title, first.URL, len([]rune(first.Snippet)))
+	// 真实验证页面正文文本提取（优先真实搜索结果页；失败则尝试 Bing 首页）。
+	page, pe := b.ReadPage(ctx, "https://www.bing.com/", 1200)
+	if pe != nil {
+		page, pe = b.ReadPage(ctx, first.URL, 1200)
+	}
+	if pe != nil {
+		t.Fatalf("real page extraction failed: %v", pe)
+	}
+	if strings.TrimSpace(page.Text) == "" {
+		t.Fatalf("real page extraction returned empty text")
+	}
+	t.Logf("real_page_final_url=%q title=%q chars=%d truncated=%v", page.FinalURL, page.Title, page.Chars, page.Truncated)
 }

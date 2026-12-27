@@ -11,12 +11,48 @@
   const ioError = '\u65e0\u6cd5\u8bfb\u5199\u672c\u5730\u6570\u636e';
   const request = async (path, options) => {
     const reply = await fetch(path, options);
-    if (!reply.ok) throw new Error(({400:invalid, 409:duplicate})[reply.status] || ioError);
-    return reply.json();
+    const data = await reply.json().catch(() => ({}));
+    if (!reply.ok) throw new Error((data && (data.error || data.message)) || ({400:invalid, 409:duplicate})[reply.status] || ioError);
+    return data;
+  };
+  // 记忆页真读写：POST /migration/memory actions list/write/update/
+  // delete/import。返回形状容错归一成 task6 记忆弹窗要的
+  // [{id, content, pending}]，读不到就报错，不编造记忆条目。
+  const memoryRecord = (item) => {
+    if (typeof item === 'string') return { id: item, content: item, pending: false };
+    if (!item || typeof item !== 'object') return null;
+    const content = item.content ?? item.text ?? item.value ?? item.memory ?? '';
+    if (!String(content).trim()) return null;
+    return { ...item, id: item.id ?? item.key ?? item.uuid ?? content, content: String(content),
+      pending: !!(item.pending || item.conflict || item.status === 'pending') };
+  };
+  const memoryList = (raw) => {
+    const list = Array.isArray(raw) ? raw : (raw && (raw.items || raw.memories || raw.records || raw.data)) || [];
+    return (Array.isArray(list) ? list : []).map(memoryRecord).filter(Boolean);
+  };
+  const memoryCall = async (action, args = {}) => {
+    const raw = await request('/migration/memory', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ ...args, action })
+    });
+    if (action === 'list' || action === 'import') return memoryList(raw);
+    return raw;
   };
   window.__yanbanWails = {
-    invoke(command, args) {
+    invoke(command, args = {}) {
       if (command === 'preferences_get') return request('/migration/preferences');
+      if (command === 'memory_list') return memoryCall('list');
+      if (command === 'memory_write' || command === 'memory_add') {
+        return memoryCall('write', { content: args.content ?? args.text ?? '', text: args.text ?? args.content ?? '' });
+      }
+      if (command === 'memory_update') {
+        return memoryCall('update', { id: args.id, content: args.content ?? '', text: args.content ?? '' });
+      }
+      if (command === 'memory_delete') return memoryCall('delete', { id: args.id });
+      if (command === 'memory_import') {
+        const lines = Array.isArray(args.lines) ? args.lines : [];
+        return memoryCall('import', { lines, items: lines });
+      }
       if (!commands.has(command)) return Promise.reject(new Error(unavailable));
       return request('/migration/projects', {
         method:'POST', headers:{'Content-Type':'application/json'},

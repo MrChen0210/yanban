@@ -121,7 +121,7 @@
     '助手': 'Assistants', '助理': 'Assistants', '配对总控': 'Pairing control',
     '生成配对码': 'Generate pairing code', '重新生成配对码': 'Regenerate pairing code', '已连接的助理': 'Connected assistants',
     '连接后，助理可作为总控调度研伴的智能体、专家、技能与连接器。': 'After connecting, the assistant can orchestrate Yanban\'s agents, experts, skills and connectors.',
-    '自定义助理（MCP）': 'Custom assistant (MCP)', '小豆': 'Xiaodou', '登录状态': 'Sign-in status', '未登录': 'Not signed in',
+    '自定义助理': 'Custom assistant', '小豆': 'Xiaodou', '登录状态': 'Sign-in status', '未登录': 'Not signed in',
     '未登录：本地功能可用，云端数据不可见': 'Not signed in: local features work, cloud data is hidden.',
     '浏览器': 'Browser', '浏览器插件': 'Browser plugin', '安装': 'Install', '安装遇到问题？': 'Installation help?',
     '安装后即可操作内置浏览器；操作 Chrome、Edge 等外部浏览器需再装对应扩展程序': 'Control the built-in browser after installing; Chrome, Edge and other external browsers need their own extension.',

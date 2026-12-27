@@ -97,10 +97,13 @@
      if (f.type === 'select') { const blank = el('option', '请选择'); blank.value = ''; input.append(blank); for (const o of f.options || []) {
       const opt = el('option', o); opt.value = o; input.append(opt); } }
      else { input.type = f.secret ? 'password' : (f.type === 'email' ? 'email' : 'text');
-      // 即将推出期间后端拒收密钥：直接禁用，不让用户白填。
-      if (f.secret && soon) { input.disabled = true; input.placeholder = '即将推出，暂不收集'; }
+      // 即将推出期间后端拒收密钥：直接禁用，不让用户白填
+      // （腾讯文档 OAuth client_secret/access_token 后端放行保存除外）。
+      const collectable = !soon || (c.id === 'tencent-docs' && (f.key === 'client_secret' || f.key === 'access_token'));
+      if (f.secret && !collectable) { input.disabled = true; input.placeholder = '即将推出，暂不收集'; }
       else input.placeholder = f.secret && c.secrets && c.secrets[f.key] && c.secrets[f.key].set
        ? '已设置 ' + c.secrets[f.key].mask + '，留空不改' : (f.placeholder || ''); }
+     if (f.secret) input.dataset.cnSecret = '1';
      if (!f.secret && c.values && c.values[f.key]) input.value = c.values[f.key];
      inputs[f.key] = input;
      label.append(input);
@@ -111,7 +114,13 @@
     form.append(save);
     const saveConfig = async () => {
      const values = {};
-     for (const [k, input] of Object.entries(inputs)) if (!input.disabled) values[k] = input.value.trim();
+     for (const [k, input] of Object.entries(inputs)) {
+      if (input.disabled) continue;
+      const v = input.value.trim();
+      // 密钥留空=不改已存密钥，绝不发空串（后端空串=清除）。
+      if (input.dataset.cnSecret && v === '') continue;
+      values[k] = v;
+     }
      await api('/migration/connectors', {action:'configure', id:c.id, values});
     };
     form.addEventListener('submit', async ev => {

@@ -19,9 +19,6 @@ var frontend embed.FS
 var appIcon []byte
 
 func main() {
-	if !acquireSingleInstance() {
-		return // 已有研伴在运行，唤起旧窗口即可
-	}
 	ui, err := fs.Sub(frontend, "ui")
 	if err != nil {
 		log.Fatal(err)
@@ -34,14 +31,28 @@ func main() {
 		}
 		dir = filepath.Join(dir, "cn.yanban.app")
 	}
-	cliStateDir = dir
+	// 单实例：同一状态目录只允许一个研伴进程/窗口；第二次启动聚焦已有窗口后直接退出。
+	releaseInstance, firstInstance := acquireSingleInstance(dir)
+	if !firstInstance {
+		focusExistingWindow()
+		return
+	}
+	defer releaseInstance()
 	store := &preferences{path: filepath.Join(dir, "preferences.json")}
 	onboarding := &onboardingStore{path: filepath.Join(dir, "onboarding.json")}
 	projectStore := &projects{path: filepath.Join(dir, "projects.json")}
 	chat := newChatStore(filepath.Join(dir, "conversations.json"))
 	provider := newProviderSettings(filepath.Join(dir, "model-config.dpapi"))
 	chat.provider = provider
-	chat.prefs = store
+	chat.prefs = store // ECC 常驻规则开关
+	presets := newPresetStore(filepath.Join(dir, "provider-presets.dpapi"))
+	magpie := newMagpieGateway()
+	cliMgr := newCLIManager(filepath.Join(dir, "cli-auth"), nil)
+	hub := newModelHub(provider, presets, magpie, cliMgr)
+	presets.onChange = hub.invalidate
+	chat.hub = hub
+	shared := &sharedMemory{path: filepath.Join(dir, "shared-memory.json")}
+	chat.memory = shared
 	room := &roomMessages{path: filepath.Join(dir, "room-messages.json"), owner: "desktop-owner"}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -49,7 +60,7 @@ func main() {
 	if err == nil {
 		pairing.tasks = &roomTaskAPI{ledger: &roomLedger{path: filepath.Join(dir, "room-tasks.json")}, room: room}
 		pairing.windows = &assistantWindows{chat: chat, path: filepath.Join(dir, "assistant-windows.json")}
-		pairing.memory = &sharedMemory{path: filepath.Join(dir, "shared-memory.json")}
+		pairing.memory = shared
 		pairing.gate = &roomGate{path: filepath.Join(dir, "assistant-gate.json")}
 		room.gate = pairing.gate // collaboration single/all stop drives the same gate
 		go pairing.run(ctx)
@@ -62,11 +73,50 @@ func main() {
 	experts := &expertStore{prefs: store, path: filepath.Join(dir, "experts-state.json")}
 	connectors := &connectorStore{path: filepath.Join(dir, "connectors-state.json")}
 	usage := &usageStore{path: filepath.Join(dir, "usage-events.json")}
+	chat.usage = usage
 	knowledge := &knowledgeStore{path: filepath.Join(dir, "knowledge.json")}
+	skills := &skillInstallStore{root: filepath.Join(dir, "installed-skills")}
+	ecosystem := newEcosystemService(dir, experts, connectors, knowledge, skills)
+	// BATCH16: 全局权限偏好与审批/控制装配（任务级权限优先于全局）。
+	ecosystem.prefs = store
+	connectors.prefs = store
+	connectors.approvals = ecosystem.approvals
+	connectors.permissionForTask = ecosystem.resolvePermission
+	ecosystem.artifacts = artifacts
+	ecosystem.delegation.hub = hub
+	ecosystem.delegation.usage = usage
+	if pairing != nil {
+		pairing.ecosystem = ecosystem
+		if pairing.windows != nil {
+			pairing.windows.ecosystem = ecosystem
+			ecosystem.teamRunner = pairing.windows
+		}
+	}
 	control := newControlService(nil)
+	control.prefs = store
+	control.approvals = ecosystem.approvals
+	ecosystem.control = control
 	updater := newOnlineUpdater(dir)
+	ecosystem.updater = updater
+	ecosystem.desktopQR = desktopQR
+	ecosystem.singleInstanceScope = dir
 	trayCtl := newTrayController(store)
 	voice := newVoiceService(filepath.Join(dir, "voice-dafeiyu"), nil)
+	// BATCH14: 小程序任务桌面端执行器（复用聊天/生态/定时/语音与任务回写通道）。
+	desktopQR.executor = &miniTaskExecutor{
+		workspaceRoot: filepath.Join(dir, "mini-task-workspace"),
+		chat:          chat,
+		eco:           ecosystem,
+		schedule:      schedule,
+		voice:         voice,
+	}
+	desktopQR.ensureApprovalHook()
+	// BATCH18: 定时任务自动调度器（主进程生命周期内自动触发，随应用退出干净停止）。
+	scheduleRunner := newScheduleRunner(schedule, chat, store, ecosystem.approvals)
+	ecosystem.scheduleRunner = scheduleRunner
+	schedule.runner = scheduleRunner
+	scheduleRunner.start(ctx)
+	defer scheduleRunner.stop()
 	browserSvc := newBrowserService(dir)
 	localMCPServer := &localMCP{dir: dir, room: room, pairing: pairing, browser: browserSvc}
 	localMCPServer.resumeOnBoot()
@@ -83,12 +133,13 @@ func main() {
 			}
 			return true
 		}, reportUpdateReady)
-		skills := &skillInstallStore{root: filepath.Join(dir, "installed-skills")}
 		next = trayCtl.middleware(updater.middleware(redactMiddleware(control.middleware(voice.middleware(knowledge.middleware(usage.middleware(connectors.middleware(experts.middleware(artifacts.middleware(schedule.middleware(desktopQR.taskListMiddleware(desktopQR.middleware(next)))))))))))))
 		next = skillTask(skillDownload(skillsCatalog(next), skills), skills)
 		// REA 逆向：内置中文技能安装 + 工具检测 + MCP 真握手（wails_rea.go）。
 		next = reaMiddleware(next, skills, connectors)
-		next = chatDocx(providerIcons(cliDiscovery(next, nil), nil))
+		next = chatDocx(providerIcons(cliDiscoveryWithManager(next, cliMgr), nil))
+		// 后端真能力路由：桌面核心/模型目录/厂商预设/Magpie/共享记忆/生态选择。
+		next = ecosystem.middleware(hub.middleware(memoryMiddleware(shared)(presets.middleware(magpie.middleware(next)))))
 		if pairing != nil {
 			next = pairing.desktopPair(pairing.tasks.desktop(next))
 		}
@@ -99,6 +150,7 @@ func main() {
 	trayCtl.setup(app, win, appIcon)
 
 	if err := app.Run(); err != nil {
+		scheduleRunner.stop()
 		log.Fatal(err)
 	}
 }

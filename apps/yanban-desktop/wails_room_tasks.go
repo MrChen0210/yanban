@@ -83,6 +83,23 @@ func (a roomTaskAPI) perform(actor roomActor, verb string, raw json.RawMessage) 
 	}
 	return a.ledger.apply(actor, op)
 }
+
+// roomTaskActionCatalog lists the collaboration task/message/memory actions
+// supported by the desktop room controller.
+func roomTaskActionCatalog() []map[string]any {
+	return []map[string]any{
+		{"name": "collab_task_list", "params": []string{}},
+		{"name": "collab_task_claim", "params": []string{"task_id", "operation_id"}},
+		{"name": "collab_task_handoff", "params": []string{"task_id", "operation_id", "revision", "note"}},
+		{"name": "collab_task_approve", "params": []string{"task_id", "operation_id", "revision", "note"}},
+		{"name": "collab_task_reject", "params": []string{"task_id", "operation_id", "revision", "note"}},
+		{"name": "collab_message_send", "params": []string{"text", "mentions", "operation_id"}},
+		{"name": "collab_message_list", "params": []string{"since_id", "limit"}},
+		{"name": "collab_memory_write", "params": []string{"text"}},
+		{"name": "collab_memory_read", "params": []string{}},
+	}
+}
+
 func (a roomTaskAPI) invoke(actor roomActor, tool string, raw json.RawMessage) (any, bool, error) {
 	switch tool {
 	case "collab_status":
@@ -93,19 +110,7 @@ func (a roomTaskAPI) invoke(actor roomActor, tool string, raw json.RawMessage) (
 		if e := roomArgs(raw, &none); e != nil {
 			return nil, true, e
 		}
-		actions := []map[string]any{
-			{"name": "collab_task_list", "params": []string{}},
-			{"name": "collab_task_claim", "params": []string{"task_id", "operation_id"}},
-			{"name": "collab_task_handoff", "params": []string{"task_id", "operation_id", "revision", "note"}},
-			{"name": "collab_task_approve", "params": []string{"task_id", "operation_id", "revision", "note"}},
-			{"name": "collab_task_reject", "params": []string{"task_id", "operation_id", "revision", "note"}},
-			{"name": "collab_message_send", "params": []string{"text", "to", "operation_id", "mentions", "mention_all", "reply_to", "mode", "process", "process_only"}},
-			{"name": "collab_message_ack", "params": []string{"seq"}},
-			{"name": "collab_message_list", "params": []string{"since_id", "limit", "ack_id"}},
-			{"name": "collab_memory_write", "params": []string{"text"}},
-			{"name": "collab_memory_read", "params": []string{}},
-		}
-		return map[string]any{"actions": actions}, true, nil
+		return map[string]any{"actions": roomTaskActionCatalog()}, true, nil
 	case "action":
 		var args struct {
 			Action string          `json:"action"`
@@ -115,13 +120,18 @@ func (a roomTaskAPI) invoke(actor roomActor, tool string, raw json.RawMessage) (
 			return nil, true, e
 		}
 		switch args.Action {
-		case "collab_message_send", "collab_message_list", "collab_message_ack":
+		case "collab_message_send", "collab_message_list":
 			return nil, false, nil
 		case "collab_task_list", "collab_task_claim", "collab_task_handoff", "collab_task_approve", "collab_task_reject":
 			v, e := a.perform(actor, strings.TrimPrefix(args.Action, "collab_task_"), args.Params)
 			return v, true, e
 		default:
-			return nil, true, errors.New("unsupported action: only collab_* actions are available in this desktop build")
+			if strings.HasPrefix(args.Action, "collab_") {
+				return nil, true, errors.New("unsupported action: only collab_* actions are available in this desktop build")
+			}
+			// Non-collab actions are dispatched by the room controller's
+			// ecosystem dispatcher (experts/skills/connectors/library).
+			return nil, false, nil
 		}
 	default:
 		return nil, false, nil

@@ -252,6 +252,11 @@
     providerLoading = (async () => {
       const snapshot = await invoke(force ? 'provider_probe' : 'provider_list', force ? { force: true } : {});
       providers = snapshot.providers || [];
+      try { await loadProviderDefs(); } catch (error) {}
+      const presentKinds = new Set(providers.map((p) => p.kind));
+      (providerDefs || []).forEach((d) => {
+        if (!presentKinds.has(d.kind)) providers.push({ kind: d.kind, instance_id: d.kind, label: d.name || d.label || d.kind, enabled: false, status: 'not_found', models: [] });
+      });
       try { providerPreferences = await invoke('preferences'); } catch (error) { providerPreferences = null; }
       if (!selectedProviderId || !providers.some((provider) => provider.instance_id === selectedProviderId)) {
         selectedProviderId = (providers.find((provider) => provider.enabled && provider.status === 'available') || providers[0] || {}).instance_id || '';
@@ -306,7 +311,7 @@
         if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
       }).catch(() => {});
     }).catch((error) => toast(error));
-    root.querySelectorAll('[data-prov-plus],[data-prov-add]').forEach((button) => {
+    root.querySelectorAll('[data-prov-plus]').forEach((button) => {
       button.onclick = () => { if (typeof window.openProvModal === 'function') window.openProvModal(root); };
     });
     const refresh = root.querySelector('[data-prov-refresh]');

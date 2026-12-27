@@ -118,7 +118,7 @@
   const describe=(id,text)=>pages[id].append(el('p','preferences-description',text));
   describe('general','按照你的习惯发送任务。每次请求都有超时；CLI、直连与网关共用三任务并发队列。');
   pages.general.insertAdjacentHTML('beforeend','<div class="setting-row"><span>发送快捷键<small>输入框即时生效；Shift+Enter 始终换行</small></span><select id="preference-shortcut"><option value="enter">Enter 发送</option><option value="ctrl_enter">Ctrl+Enter 发送</option></select></div><div class="setting-row"><span>模型任务超时<small>10–300 秒；到期中止请求或 CLI 进程</small></span><label><input id="preference-timeout" type="number" min="10" max="300" step="1" aria-label="模型任务超时秒数"> 秒</label></div><div class="setting-row"><span>简单模式<small>隐藏思考等级选择与快捷操作，直接使用各模型默认等级</small></span><label><input id="preference-simple" type="checkbox"> 开启</label></div>');
-  describe('appearance','淡蓝桌面布局与研伴蓝。外观和对话文字大小会保存到本机。');
+  describe('appearance','中性灰桌面布局。外观和对话文字大小会保存到本机。');
   const appearance=$('appearance');appearance.append(new Option('跟随系统','system'));pages.appearance.append(appearance.closest('.setting-row'));
   const themes=el('div','theme-options');themes.setAttribute('role','group');themes.setAttribute('aria-label','外观');
   for(const value of ['system','light','dark']){

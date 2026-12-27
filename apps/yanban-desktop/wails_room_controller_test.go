@@ -78,10 +78,10 @@ func TestRoomPairControllerFullMessageFlow(t *testing.T) {
 	if persisted != 2 {
 		t.Fatal(persisted)
 	}
-	if _, e := invoke(muse, "collab_message_send", `{"to":"Dot","text":"ping"}`); e != nil {
+	if _, e := invoke(muse, "collab_message_send", `{"mentions":["Dot"],"text":"ping"}`); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := invoke(dot, "collab_message_send", `{"to":"Muse","text":"pong"}`); e != nil {
+	if _, e := invoke(dot, "collab_message_send", `{"mentions":["Muse"],"text":"pong"}`); e != nil {
 		t.Fatal(e)
 	}
 	v, e := invoke(muse, "collab_message_list", "{}")

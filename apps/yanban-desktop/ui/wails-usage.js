@@ -6,9 +6,37 @@
   return r.json();
  };
  const li = text => { const n = document.createElement('li'); n.textContent = text; return n; };
+ // 与 usage-panel 同一归一：POST summary 形与 GET 包裹/别名/映射形都稳。
+ function normalizeUsageSummary(raw) {
+  const num = (...vals) => { for (const v of vals) { const n = Number(v); if (v != null && Number.isFinite(n)) return n; } return 0; };
+  const rows = (value) => {
+   const list = Array.isArray(value) ? value
+    : value && typeof value === 'object' ? Object.entries(value).map(([name, v]) => ({ name, ...(v || {}) })) : [];
+   return list.map((b) => ({
+    name: String((b && (b.name || b.model || b.channel || b.id || b.key)) || '未标注'),
+    date: b && b.date,
+    requests: num(b && b.requests, b && b.count, b && b.request_count),
+    total_tokens: num(b && b.total_tokens, b && b.tokens, b && b.total),
+   }));
+  };
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw.summary || raw.data || raw.result || raw) : {};
+  return {
+   total_tokens: num(src.total_tokens, src.tokens, num(src.input_tokens) + num(src.output_tokens)),
+   input_tokens: num(src.input_tokens, src.prompt_tokens),
+   output_tokens: num(src.output_tokens, src.completion_tokens),
+   total_requests: num(src.total_requests, src.requests, src.request_count, src.total_calls),
+   success_requests: num(src.success_requests, src.successful_requests, src.success),
+   failed_requests: num(src.failed_requests, src.failure_requests, src.failed, src.errors),
+   avg_duration_ms: Math.round(num(src.avg_duration_ms, src.average_duration_ms, src.avg_ms)),
+   by_day: rows(src.by_day || src.days).filter((d) => d.date),
+   by_model: rows(src.by_model || src.models),
+   by_channel: rows(src.by_channel || src.channels),
+  };
+ }
  async function load() {
   try {
-   const s = await api('/migration/usage', {action:'summary', days:Number($('usageDays').value)});
+   const rawUsage = await api('/migration/usage', {action:'summary', days:Number($('usageDays').value)});
+   const s = normalizeUsageSummary(rawUsage);
    $('usageStatus').textContent = s.total_requests ? '' : '这段时间还没有调用记录。';
    $('usageKpi').replaceChildren(
     li(`总请求 ${s.total_requests}（成功 ${s.success_requests} · 失败 ${s.failed_requests}）`),

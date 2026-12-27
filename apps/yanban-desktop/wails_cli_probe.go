@@ -1,38 +1,62 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
-// 本机 CLI 提供方：检测 / 一键自动安装 / 登录引导。
-// 安装走各家官方方式：Codex、Claude Code、OpenCode 为官方 npm 包
-// （缺 Node.js 时先用 winget 装官方 LTS）；Antigravity 为 Google 官方
-// 安装脚本（irm https://antigravity.google/cli/install.ps1 | iex，命令 agy）。
+// 本机 CLI 提供方：检测 / 一键后台安装 / 无黑窗登录 / 独立授权目录 / 真模型目录。
+// 只保留主人实际使用的三家：Codex CLI、Claude Code、Antigravity CLI(agy)。
+// Pi、OpenCode 的后端入口已删除。
 type supportedCLI struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Detected bool   `json:"detected"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Detected      bool       `json:"detected"`
+	Version       string     `json:"version,omitempty"`
+	Login         string     `json:"login"`                 // logged_in | not_logged_in | unknown | not_installed
+	NextAction    string     `json:"next_action,omitempty"` // install | login | retry_probe | refresh_models
+	NextStep      string     `json:"next_step,omitempty"`   // 人话下一步说明
+	Detail        string     `json:"detail,omitempty"`
+	Models        []cliModel `json:"models"`
+	HasKey        bool       `json:"has_key"`
+	KeyBackfilled bool       `json:"key_backfilled,omitempty"`
+	KeySource     string     `json:"key_source,omitempty"`
+	Installed     bool       `json:"installed"`
+	Usable        bool       `json:"usable"`
+}
+
+type cliModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type cliSpec struct {
 	id, name, cmd string
-	npmPackage    string // 非空走 npm 全局安装
+	npmPackage    string // 非空走 npm 全局安装；空走官方安装脚本
 	loginArgs     []string
 }
 
 var cliSpecs = []cliSpec{
 	{id: "codex", name: "Codex CLI", cmd: "codex", npmPackage: "@openai/codex", loginArgs: []string{"login"}},
 	{id: "claude", name: "Claude Code", cmd: "claude", npmPackage: "@anthropic-ai/claude-code", loginArgs: []string{"auth", "login"}},
-	{id: "antigravity", name: "Antigravity CLI", cmd: "agy", loginArgs: []string{"login"}},
+	{id: "antigravity", name: "Antigravity CLI", cmd: "agy", loginArgs: []string{"login", "--no-browser"}},
 }
 
 func cliSpecByID(id string) (cliSpec, bool) {
@@ -61,7 +85,11 @@ func cliLookPath(cmd string) (string, error) {
 	}
 	exts := []string{""}
 	if runtime.GOOS == "windows" {
-		exts = []string{".cmd", ".exe", ".bat", ""}
+		if cmd == "agy" {
+			exts = []string{".exe", ".cmd", ".bat", ""}
+		} else {
+			exts = []string{".cmd", ".exe", ".bat", ""}
+		}
 	}
 	for _, d := range dirs {
 		for _, ext := range exts {
@@ -74,6 +102,8 @@ func cliLookPath(cmd string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
+// cliProbe performs detection only (fast, no subprocess). Kept for callers
+// that just need install state; full status including login/models is in cliManager.
 func cliProbe(look func(string) (string, error)) []supportedCLI {
 	if look == nil {
 		look = cliLookPath
@@ -81,15 +111,25 @@ func cliProbe(look func(string) (string, error)) []supportedCLI {
 	out := make([]supportedCLI, 0, len(cliSpecs))
 	for _, s := range cliSpecs {
 		path, e := look(s.cmd)
-		// A PATH hit is only detection, not a claim that login or requests work.
-		out = append(out, supportedCLI{ID: s.id, Name: s.name, Detected: e == nil && filepath.IsAbs(path)})
+		detected := e == nil && filepath.IsAbs(path)
+		login := "not_installed"
+		if detected {
+			login = "unknown"
+		}
+		row := supportedCLI{ID: s.id, Name: s.name, Detected: detected, Installed: detected, Login: login, Models: []cliModel{}}
+		if detected {
+			row.NextAction, row.NextStep = "retry_probe", "调用 cli_status 探测登录状态与真实模型"
+		} else {
+			row.NextAction, row.NextStep = "install", "点击安装 "+s.name
+		}
+		out = append(out, row)
 	}
 	return out
 }
 
 func runInstallCommand(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	hideConsole(cmd)
+	cmd := hiddenCommand(ctx, name, args...)
+	cmd.Stdin = nil
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if len(text) > 2000 {
@@ -147,15 +187,1106 @@ func cliInstall(ctx context.Context, spec cliSpec) (string, error) {
 		}
 		return runInstallCommand(ctx, npm, "install", "-g", spec.npmPackage)
 	}
-	// Antigravity：Google 官方安装脚本。
-	if runtime.GOOS == "windows" {
-		return runInstallCommand(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
-			"-Command", "irm https://antigravity.google/cli/install.ps1 | iex")
-	}
-	return runInstallCommand(ctx, "bash", "-c", "curl -fsSL https://antigravity.google/cli/install.sh | bash")
+	// Antigravity：Google 官方清单 + 校验下载 + 隐藏环境设置（见 wails_cli_install.go）。
+	return cliInstallAntigravity(ctx)
 }
 
+// ---------------- manager ----------------
+
+type cliManager struct {
+	authRoot string
+	look     func(string) (string, error)
+
+	mu       sync.Mutex
+	cache    map[string]supportedCLI
+	cacheAt  time.Time
+	sessions map[string]*cliLoginSession
+
+	// BATCH15: 登录轮询与超时（测试可缩短）。
+	loginTimeout time.Duration
+	loginPoll    time.Duration
+}
+
+func defaultCLIAuthRoot() string {
+	if v := strings.TrimSpace(os.Getenv("YANBAN_CLI_AUTH_DIR")); v != "" {
+		return v
+	}
+	dir, e := os.UserConfigDir()
+	if e != nil || dir == "" {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, "cn.yanban.app", "cli-auth")
+}
+
+func newCLIManager(authRoot string, look func(string) (string, error)) *cliManager {
+	if look == nil {
+		look = cliLookPath
+	}
+	if authRoot == "" {
+		authRoot = defaultCLIAuthRoot()
+	}
+	return &cliManager{authRoot: authRoot, look: look, cache: map[string]supportedCLI{}, sessions: map[string]*cliLoginSession{},
+		loginTimeout: 3 * time.Minute, loginPoll: 750 * time.Millisecond}
+}
+
+func (m *cliManager) homeDir(id string) string { return filepath.Join(m.authRoot, id) }
+func (m *cliManager) workDir(id string) string {
+	dir := filepath.Join(m.homeDir(id), "workspace")
+	_ = os.MkdirAll(dir, 0700)
+	return dir
+}
+
+// isolatedEnv builds a child environment with a private authorization
+// directory per CLI so 研伴登录/配置不挤占用户本机 CLI 的登录状态。
+func (m *cliManager) isolatedEnv(id string) []string {
+	home := m.homeDir(id)
+	_ = os.MkdirAll(home, 0700)
+	block := map[string]bool{
+		"CLAUDE_CONFIG_DIR": true, "CODEX_HOME": true, "YANBAN_CLI_ISOLATED": true,
+	}
+	if id == "antigravity" {
+		for _, k := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"} {
+			block[k] = true
+		}
+	}
+	env := []string{}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if block[strings.ToUpper(k)] {
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, "YANBAN_CLI_ISOLATED=1")
+	switch id {
+	case "claude":
+		dir := filepath.Join(home, "config")
+		_ = os.MkdirAll(dir, 0700)
+		env = append(env, "CLAUDE_CONFIG_DIR="+dir)
+	case "codex":
+		dir := filepath.Join(home, "config")
+		_ = os.MkdirAll(dir, 0700)
+		env = append(env, "CODEX_HOME="+dir)
+	case "antigravity":
+		env = append(env,
+			"HOME="+home,
+			"USERPROFILE="+home,
+			"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+			"APPDATA="+filepath.Join(home, "AppData", "Roaming"),
+			"LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"),
+			"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
+		)
+		_ = os.MkdirAll(filepath.Join(home, "AppData", "Roaming"), 0700)
+		_ = os.MkdirAll(filepath.Join(home, "AppData", "Local"), 0700)
+	}
+	return env
+}
+
+func runHiddenOutput(ctx context.Context, exe string, args []string, env []string, dir string, timeout time.Duration) (string, int, error) {
+	return runHiddenOutputMax(ctx, exe, args, env, dir, timeout, 128<<10)
+}
+
+func runHiddenOutputMax(ctx context.Context, exe string, args []string, env []string, dir string, timeout time.Duration, maxOut int) (string, int, error) {
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := hiddenCommand(cctx, exe, args...)
+	if env != nil {
+		cmd.Env = env
+	}
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	var out strings.Builder
+	cmd.Stdout = &limitedWriter{w: &out, n: maxOut}
+	cmd.Stderr = &limitedWriter{w: &out, n: 16 << 10}
+	cmd.Stdin = nil
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else {
+			code = -1
+		}
+	}
+	return strings.TrimSpace(out.String()), code, err
+}
+
+type limitedWriter struct {
+	w io.Writer
+	n int
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if l.n <= 0 {
+		return len(p), nil
+	}
+	if len(p) > l.n {
+		p = p[:l.n]
+	}
+	n, err := l.w.Write(p)
+	l.n -= n
+	return n, err
+}
+
+var cliVersionRe = regexp.MustCompile(`[0-9]+\.[0-9]+(\.[0-9]+)?([-+][A-Za-z0-9._-]+)?`)
+var cliURLRe = regexp.MustCompile(`https?://[^\s"'<>]+`)
+var claudeAliasRe = regexp.MustCompile(`'([a-z][a-z0-9._-]{1,30})'`)
+var modelIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{1,99}$`)
+
+func sanitizeVersion(out string) string {
+	if m := cliVersionRe.FindString(out); m != "" {
+		return m
+	}
+	line := strings.Split(strings.TrimSpace(out), "\n")[0]
+	if len(line) > 60 {
+		line = line[:60]
+	}
+	return strings.TrimSpace(line)
+}
+
+func parseCodexModels(out string) []cliModel {
+	var payload struct {
+		Models []struct {
+			Slug        string `json:"slug"`
+			DisplayName string `json:"display_name"`
+			Visibility  string `json:"visibility"`
+		} `json:"models"`
+	}
+	if json.Unmarshal([]byte(out), &payload) != nil {
+		return []cliModel{}
+	}
+	res := []cliModel{}
+	seen := map[string]bool{}
+	for _, row := range payload.Models {
+		id := strings.TrimSpace(row.Slug)
+		if id == "" || len(id) > 100 || seen[id] || strings.ContainsAny(id, "\r\n") {
+			continue
+		}
+		if row.Visibility != "" && row.Visibility != "list" {
+			continue
+		}
+		seen[id] = true
+		name := strings.TrimSpace(row.DisplayName)
+		if name == "" {
+			name = id
+		}
+		res = append(res, cliModel{ID: id, Name: name})
+		if len(res) >= 64 {
+			break
+		}
+	}
+	sort.SliceStable(res, func(i, j int) bool { return res[i].ID < res[j].ID })
+	return res
+}
+
+func parseClaudeAliases(help string) []cliModel {
+	res := []cliModel{}
+	seen := map[string]bool{}
+	idx := strings.Index(help, "--model")
+	if idx < 0 {
+		return res
+	}
+	section := help[idx:]
+	if len(section) > 700 {
+		section = section[:700]
+	}
+	// Only accept aliases explicitly named in the --model help description
+	// (the help text wraps "e.g." and the alias list onto separate lines).
+	if e := strings.Index(section, "e.g."); e >= 0 {
+		frag := section[e:]
+		runes := []rune(frag)
+		if len(runes) > 300 {
+			frag = string(runes[:300])
+		}
+		for _, m := range claudeAliasRe.FindAllStringSubmatch(frag, -1) {
+			id := m[1]
+			if seen[id] || len(res) >= 12 {
+				continue
+			}
+			seen[id] = true
+			res = append(res, cliModel{ID: id, Name: id})
+		}
+	}
+	return res
+}
+
+func parseAgyModels(out string) []cliModel {
+	res := []cliModel{}
+	seen := map[string]bool{}
+	skip := map[string]bool{"model": true, "models": true, "available": true, "name": true, "id": true, "usage": true, "no": true, "not": true}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) == 0 {
+			continue
+		}
+		id := strings.TrimRight(fields[0], ",:")
+		if skip[strings.ToLower(id)] || !modelIDRe.MatchString(id) {
+			continue
+		}
+		if !strings.ContainsAny(id, "-._") && !strings.ContainsAny(id, "0123456789") {
+			continue
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		name := id
+		if len(fields) > 1 {
+			rest := strings.TrimSpace(strings.Join(fields[1:], " "))
+			rest = strings.TrimLeft(rest, "-–—: ")
+			if rest != "" && len([]rune(rest)) <= 80 {
+				name = id + " · " + rest
+			}
+		}
+		res = append(res, cliModel{ID: id, Name: name})
+		if len(res) >= 64 {
+			break
+		}
+	}
+	return res
+}
+
+// probe returns the real, subprocess-verified status of one CLI. If the
+// binary is missing, Detected/Installed/Usable are false and nothing else is
+// claimed; no model list is invented.
+func (m *cliManager) probe(ctx context.Context, spec cliSpec) supportedCLI {
+	res := supportedCLI{ID: spec.id, Name: spec.name, Login: "not_installed", Models: []cliModel{},
+		NextAction: "install", NextStep: "点击安装 " + spec.name}
+	path, e := m.look(spec.cmd)
+	if e != nil || !filepath.IsAbs(path) {
+		return res
+	}
+	res.Detected, res.Installed, res.Login = true, true, "unknown"
+	res.NextAction, res.NextStep = "retry_probe", "重新探测登录状态"
+	env := m.isolatedEnv(spec.id)
+	verOut, _, _ := runHiddenOutput(ctx, path, []string{"--version"}, env, m.workDir(spec.id), 8*time.Second)
+	res.Version = sanitizeVersion(verOut)
+	switch spec.id {
+	case "codex":
+		out, code, err := runHiddenOutput(ctx, path, []string{"login", "status"}, env, m.workDir(spec.id), 10*time.Second)
+		lower := strings.ToLower(out)
+		if err == nil && (strings.Contains(lower, "logged in") || strings.Contains(lower, "chatgpt") || code == 0) && !strings.Contains(lower, "not logged in") {
+			res.Login = "logged_in"
+		} else {
+			res.Login = "not_logged_in"
+			if err != nil && code != 1 {
+				res.Detail = "登录状态检查失败"
+			}
+		}
+		// codex debug models 输出约 1MB 的完整模型目录，读取上限单独放宽到 8MB。
+		if modelsOut, _, e := runHiddenOutputMax(ctx, path, []string{"debug", "models"}, env, m.workDir(spec.id), 20*time.Second, 8<<20); e == nil {
+			res.Models = parseCodexModels(modelsOut)
+		}
+	case "claude":
+		out, _, _ := runHiddenOutput(ctx, path, []string{"auth", "status"}, env, m.workDir(spec.id), 10*time.Second)
+		start := strings.Index(out, "{")
+		if start >= 0 {
+			var st struct {
+				LoggedIn bool `json:"loggedIn"`
+			}
+			if json.Unmarshal([]byte(out[start:]), &st) == nil {
+				if st.LoggedIn {
+					res.Login = "logged_in"
+				} else {
+					res.Login = "not_logged_in"
+				}
+			}
+		}
+		helpOut, _, _ := runHiddenOutput(ctx, path, []string{"--help"}, env, m.workDir(spec.id), 10*time.Second)
+		res.Models = parseClaudeAliases(helpOut)
+	case "antigravity":
+		_, code, err := runHiddenOutput(ctx, path, []string{"login", "--status"}, env, m.workDir(spec.id), 10*time.Second)
+		if err == nil && code == 0 {
+			res.Login = "logged_in"
+		} else if err == nil || code == 1 {
+			res.Login = "not_logged_in"
+		}
+		if modelsOut, mcode, me := runHiddenOutput(ctx, path, []string{"models"}, env, m.workDir(spec.id), 12*time.Second); me == nil && mcode == 0 {
+			res.Models = parseAgyModels(modelsOut)
+			if res.Login == "unknown" && len(res.Models) > 0 {
+				res.Login = "logged_in"
+			}
+		}
+		if tok := m.readAntigravityToken(); tok != "" {
+			if e := m.saveCLIKey(spec.id, tok); e == nil {
+				res.HasKey, res.KeyBackfilled, res.KeySource = true, true, "antigravity-login"
+			}
+		} else if k, _ := m.loadCLIKey(spec.id); k != "" {
+			res.HasKey, res.KeyBackfilled, res.KeySource = true, true, "antigravity-login"
+		}
+	}
+	if res.Login == "logged_in" {
+		res.Usable = true
+	}
+	if res.Detail == "" {
+		switch res.Login {
+		case "not_logged_in":
+			res.Detail = "尚未登录，请点登录并在浏览器完成授权"
+		case "logged_in":
+			if len(res.Models) == 0 {
+				res.Detail = "已登录，但未读取到真实模型目录"
+			} else {
+				res.Detail = "已登录，可使用 " + itoa(len(res.Models)) + " 个真实模型"
+			}
+		case "unknown":
+			res.Detail = "未能确认登录状态"
+		}
+	}
+	// 下一步动作只给真实可操作项；未登录/未安装/状态未知明确区分，不伪造已登录。
+	switch res.Login {
+	case "not_installed":
+		res.NextAction, res.NextStep = "install", "点击安装 "+spec.name
+	case "not_logged_in":
+		res.NextAction, res.NextStep = "login", "点击登录并在浏览器完成授权"
+	case "unknown":
+		res.NextAction, res.NextStep = "retry_probe", "稍后重新检测登录状态"
+	case "logged_in":
+		if len(res.Models) == 0 {
+			res.NextAction, res.NextStep = "refresh_models", "已登录但未读取到模型目录，请重新探测或检查 CLI 版本"
+		} else {
+			res.NextAction, res.NextStep = "", ""
+		}
+	}
+	if len(res.Models) > 0 && res.Login != "logged_in" {
+		res.Detail = "已检测到真实模型目录，但登录状态未确认，请重新探测"
+	}
+	if res.Models == nil {
+		res.Models = []cliModel{}
+	}
+	return res
+}
+
+func (m *cliManager) list(ctx context.Context, refresh bool) []supportedCLI {
+	m.mu.Lock()
+	fresh := !m.cacheAt.IsZero() && time.Since(m.cacheAt) < 8*time.Second && len(m.cache) == len(cliSpecs)
+	if fresh && !refresh {
+		out := make([]supportedCLI, 0, len(cliSpecs))
+		for _, s := range cliSpecs {
+			out = append(out, m.cache[s.id])
+		}
+		m.mu.Unlock()
+		return out
+	}
+	m.mu.Unlock()
+	out := make([]supportedCLI, 0, len(cliSpecs))
+	for _, s := range cliSpecs {
+		out = append(out, m.probe(ctx, s))
+	}
+	m.mu.Lock()
+	m.cache = map[string]supportedCLI{}
+	for _, row := range out {
+		m.cache[row.ID] = row
+	}
+	m.cacheAt = time.Now()
+	m.mu.Unlock()
+	return out
+}
+
+func (m *cliManager) invalidate() {
+	m.mu.Lock()
+	m.cache = map[string]supportedCLI{}
+	m.cacheAt = time.Time{}
+	m.mu.Unlock()
+}
+
+func (m *cliManager) get(id string) (supportedCLI, bool) {
+	for _, row := range m.list(context.Background(), false) {
+		if row.ID == id {
+			return row, true
+		}
+	}
+	return supportedCLI{}, false
+}
+
+// ---------------- CLI credential backfill (DPAPI) ----------------
+
+func (m *cliManager) keysPath() string { return filepath.Join(m.authRoot, "cli-keys.dpapi") }
+
+func (m *cliManager) loadCLIKeys() (map[string]string, error) {
+	out := map[string]string{}
+	raw, e := os.ReadFile(m.keysPath())
+	if errors.Is(e, os.ErrNotExist) {
+		return out, nil
+	}
+	if e != nil || len(raw) > 65536 {
+		return nil, errors.New("cli credential storage unreadable")
+	}
+	plain, e := providerProtect(raw, false)
+	if e != nil {
+		return nil, e
+	}
+	defer clear(plain)
+	if json.Unmarshal(plain, &out) != nil {
+		return nil, errors.New("invalid cli credential storage")
+	}
+	return out, nil
+}
+
+func (m *cliManager) saveCLIKey(id, key string) error {
+	key = strings.TrimSpace(key)
+	if key == "" || len(key) > 8192 || strings.ContainsAny(key, "\r\n") {
+		return errors.New("invalid cli credential")
+	}
+	all, e := m.loadCLIKeys()
+	if e != nil {
+		all = map[string]string{}
+	}
+	all[id] = key
+	plain, e := json.Marshal(all)
+	if e != nil {
+		return e
+	}
+	defer clear(plain)
+	enc, e := providerProtect(plain, true)
+	if e != nil {
+		return e
+	}
+	return durableAtomicWrite(m.keysPath(), enc, 0600)
+}
+
+func (m *cliManager) loadCLIKey(id string) (string, error) {
+	all, e := m.loadCLIKeys()
+	if e != nil {
+		return "", e
+	}
+	return all[id], nil
+}
+
+const antigravityTokenFile = "antigravity-oauth-token"
+
+// readAntigravityToken extracts the credential written by agy after login
+// from the isolated authorization home so it can be backfilled into the
+// encrypted CLI credential store. Only boolean presence is ever exposed.
+func (m *cliManager) readAntigravityToken() string {
+	candidates := m.antigravityTokenCandidates()
+	for _, p := range candidates {
+		st, e := os.Stat(p)
+		if e != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 64*1024 {
+			continue
+		}
+		b, e := os.ReadFile(p)
+		if e != nil {
+			continue
+		}
+		trimmed := strings.TrimSpace(string(b))
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+			var v any
+			if json.Unmarshal(b, &v) == nil {
+				if tok := findTokenInJSON(v); tok != "" {
+					return tok
+				}
+			}
+			continue
+		}
+		if !strings.ContainsAny(trimmed, " \r\n\t") && len(trimmed) >= 8 && len(trimmed) <= 8192 {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func findTokenInJSON(v any) string {
+	switch t := v.(type) {
+	case map[string]any:
+		for _, k := range []string{"access_token", "accessToken", "api_key", "apikey", "apiKey", "token", "id_token", "idToken"} {
+			if s, ok := t[k].(string); ok && len(strings.TrimSpace(s)) >= 8 && len(strings.TrimSpace(s)) <= 8192 {
+				return strings.TrimSpace(s)
+			}
+		}
+		for _, val := range t {
+			if tok := findTokenInJSON(val); tok != "" {
+				return tok
+			}
+		}
+	case []any:
+		for _, val := range t {
+			if tok := findTokenInJSON(val); tok != "" {
+				return tok
+			}
+		}
+	}
+	return ""
+}
+
+// ---------------- headless login sessions ----------------
+
+type cliLoginSession struct {
+	ID     string
+	CLI    string
+	spec   cliSpec
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	lines   []string
+	url     string
+	state   string // pending | logged_in | failed | cancelled | timeout
+	message string
+	done    chan struct{}
+	started time.Time
+
+	expiresAt time.Time
+	timeoutS  int
+	timer     *time.Timer
+	// BATCH15: 轮询/退出协程只允许一个负责收尾，避免重复探测或覆盖结果。
+	claimed  bool
+	nextAct  string
+	nextStep string
+}
+
+func (s *cliLoginSession) stopTimer() {
+	s.mu.Lock()
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	s.mu.Unlock()
+}
+
+func newSessionID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (s *cliLoginSession) view() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	msg := s.message
+	if msg == "" && s.state == "pending" {
+		msg = "请在浏览器打开登录链接完成授权" + map[bool]string{true: "，如提示粘贴授权码请把授权码填回研伴", false: ""}[s.CLI != "codex"]
+	}
+	act, step := s.nextAct, s.nextStep
+	if act == "" && s.state == "pending" {
+		act, step = "wait_for_browser", "在浏览器完成授权后会自动完成；如已完成仍未跳转，请点击“重新检测”"
+	}
+	// 前端（models-ui/wails-cli）认 running/succeeded 与 id/url/output/
+	// needs_input 别名；服务器批次认 pending/logged_in 与 login_url。
+	// 两套都给：state 用前端词汇，server_state 保留原状态。
+	uiState := s.state
+	switch s.state {
+	case "pending":
+		uiState = "running"
+	case "logged_in":
+		uiState = "succeeded"
+	}
+	tail := s.tailLocked(6)
+	out := map[string]any{
+		"ok": s.state != "failed", "id": s.ID,
+		"session_id": s.ID, "cli": s.CLI, "cli_id": s.CLI, "name": s.spec.name,
+		"state": uiState, "server_state": s.state,
+		"login_url": s.url, "url": s.url,
+		"message": msg, "output": tail, "output_tail": tail,
+		"needs_input":     s.CLI == "antigravity" && s.url != "" && s.state == "pending",
+		"timeout_seconds": s.timeoutS, "next_action": act, "next_step": step,
+		"isolated_auth": true, "isolated": true,
+	}
+	if !s.expiresAt.IsZero() {
+		out["expires_at_ms"] = s.expiresAt.UnixMilli()
+	}
+	return out
+}
+
+func (s *cliLoginSession) tryClaim() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.claimed || s.state != "pending" {
+		return false
+	}
+	s.claimed = true
+	return true
+}
+
+func (s *cliLoginSession) finish(state, message, nextAction, nextStep string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != "pending" {
+		return
+	}
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	s.state, s.message, s.nextAct, s.nextStep = state, message, nextAction, nextStep
+}
+
+func (s *cliLoginSession) successMessage(status supportedCLI) string {
+	if s.CLI == "antigravity" && status.KeyBackfilled {
+		return "登录成功，已回填 Antigravity 凭据"
+	}
+	if status.Detected && status.Version != "" {
+		return "登录成功（" + status.Version + "）"
+	}
+	return "登录成功"
+}
+
+func (s *cliLoginSession) tailLocked(n int) string {
+	if n > len(s.lines) {
+		n = len(s.lines)
+	}
+	return strings.Join(s.lines[len(s.lines)-n:], "\n")
+}
+
+func (s *cliLoginSession) addLine(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.lines) < 200 {
+		s.lines = append(s.lines, line)
+		if len(s.lines) == 200 {
+			s.lines = append(s.lines[100:], "")
+		}
+	}
+	if s.url == "" {
+		if m := cliURLRe.FindString(line); m != "" {
+			s.url = strings.TrimRight(m, ".,;)")
+		}
+	}
+}
+
+func (m *cliManager) startLogin(ctx context.Context, id string) (map[string]any, error) {
+	spec, ok := cliSpecByID(id)
+	if !ok {
+		return nil, errors.New("unsupported cli")
+	}
+	path, e := m.look(spec.cmd)
+	if e != nil || path == "" {
+		return nil, fmt.Errorf("%s 尚未安装，请先点安装", spec.name)
+	}
+	m.mu.Lock()
+	for sid, old := range m.sessions {
+		if old.CLI == id && old.isRunning() {
+			old.cancelSession()
+		}
+		delete(m.sessions, sid)
+	}
+	timeout := m.loginTimeout
+	if timeout <= 0 {
+		timeout = 3 * time.Minute
+	}
+	m.mu.Unlock()
+
+	// BATCH15: 授权目录在启动时固定并显式传给 CLI（CODEX_HOME / CLAUDE_CONFIG_DIR / HOME），
+	// 轮询只读同一个独立目录；不读也不写用户本机默认登录目录。
+	// 用可取消 context + 自管超时定时器：超时时先 taskkill /T /F 整棵进程树再取消，
+	// 避免 CommandContext 先杀 cmd.exe 包装器导致 ping 等孙进程成为孤儿。
+	lctx, cancel := context.WithCancel(context.Background())
+	cmd := hiddenCommand(lctx, path, spec.loginArgs...)
+	cmd.Env = m.isolatedEnv(id)
+	cmd.Dir = m.workDir(id)
+	stdin, e := cmd.StdinPipe()
+	if e != nil {
+		cancel()
+		return nil, errors.New("cannot prepare login input")
+	}
+	stdout, e := cmd.StdoutPipe()
+	if e != nil {
+		cancel()
+		return nil, errors.New("cannot capture login output")
+	}
+	stderr, e := cmd.StderrPipe()
+	if e != nil {
+		cancel()
+		return nil, errors.New("cannot capture login output")
+	}
+	sess := &cliLoginSession{ID: newSessionID(), CLI: id, spec: spec, cmd: cmd, stdin: stdin, cancel: cancel,
+		state: "pending", done: make(chan struct{}), started: time.Now(),
+		expiresAt: time.Now().Add(timeout), timeoutS: int(timeout / time.Second)}
+	if e := cmd.Start(); e != nil {
+		cancel()
+		return nil, errors.New("cannot start login process")
+	}
+	sess.timer = time.AfterFunc(timeout, func() {
+		killTree(cmd)
+		cancel()
+	})
+	m.mu.Lock()
+	m.sessions[sess.ID] = sess
+	m.mu.Unlock()
+
+	urlCh := make(chan struct{}, 1)
+	scan := func(r io.Reader) {
+		br := bufio.NewReaderSize(r, 8192)
+		for {
+			line, err := br.ReadString('\n')
+			if line != "" {
+				before := func() string { sess.mu.Lock(); defer sess.mu.Unlock(); return sess.url }()
+				sess.addLine(line)
+				after := func() string { sess.mu.Lock(); defer sess.mu.Unlock(); return sess.url }()
+				if before == "" && after != "" {
+					select {
+					case urlCh <- struct{}{}:
+					default:
+					}
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+	go scan(stdout)
+	go scan(stderr)
+	go func() {
+		err := cmd.Wait()
+		ctxErr := lctx.Err()
+		timedOut := time.Now().After(sess.expiresAt) || ctxErr == context.DeadlineExceeded
+		sess.stopTimer()
+		close(sess.done)
+		cancel()
+		exitCode := 0
+		if err != nil {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
+				exitCode = ee.ExitCode()
+			} else {
+				exitCode = -1
+			}
+		}
+		if !sess.tryClaim() {
+			return
+		}
+		cause := ctxErr
+		if timedOut {
+			cause = context.DeadlineExceeded
+		}
+		m.finishLoginAfterExit(sess, spec, cause, exitCode)
+	}()
+	// BATCH15: 不等登录进程退出——浏览器授权完成后 CLI 会写独立目录凭据，
+	// 轮询真读该目录/真跑轻量登录状态命令，检测到立即收尾并回填。
+	go m.watchLoginSession(lctx, sess, spec)
+	// Wait briefly for the provider's sign-in URL so the desktop can show a
+	// clickable link without any console window.
+	select {
+	case <-urlCh:
+	case <-sess.done:
+	case <-time.After(3 * time.Second):
+	case <-ctx.Done():
+	}
+	return sess.view(), nil
+}
+
+// finishLoginAfterExit 在登录子进程结束后（或轮询确认进程已结束）做完整探测并给出明确终态。
+// 调用前必须已 tryClaim 成功。
+func (m *cliManager) finishLoginAfterExit(sess *cliLoginSession, spec cliSpec, cause error, exitCode int) {
+	status := m.probe(context.Background(), spec)
+	if status.Login == "logged_in" {
+		sess.finish("logged_in", sess.successMessage(status), "", "")
+		m.invalidate()
+		return
+	}
+	if cause == context.DeadlineExceeded || time.Now().After(sess.expiresAt) {
+		sess.finish("timeout", "登录超时（"+itoa(sess.timeoutS)+" 秒内未检测到授权凭据），请重新登录；如已在浏览器完成授权，可点击“重新检测”", "retry_login", "重新发起登录，或确认浏览器已完成授权后点击“重新检测”")
+		return
+	}
+	msg := "登录未完成"
+	if exitCode != 0 {
+		msg += "（退出码 " + itoa(exitCode) + "）"
+	} else if cause != nil {
+		msg += "（" + cause.Error() + "）"
+	}
+	if status.Detail != "" {
+		msg += "：" + status.Detail
+	}
+	sess.finish("failed", msg, "recheck_login", "点击“重新检测”确认登录状态，或重新发起登录")
+}
+
+// watchLoginSession 在登录进程仍存活时轮询独立授权目录与轻量登录状态；检测到凭据
+// 即停止本次登录子进程并完成探测、回填。超时由 context 与 Wait 协程统一给出明确状态。
+func (m *cliManager) watchLoginSession(lctx context.Context, sess *cliLoginSession, spec cliSpec) {
+	interval := m.loginPoll
+	if interval <= 0 {
+		interval = 750 * time.Millisecond
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-sess.done:
+			return
+		case <-lctx.Done():
+			return
+		case <-t.C:
+		}
+		if !sess.tryClaim() {
+			return
+		}
+		pctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		detected := m.credentialFresh(spec.id, sess.started) || m.loginOnlyLoggedIn(pctx, spec)
+		cancel()
+		if !detected {
+			// 未检测到：释放 claim，继续下一轮轮询；若登录进程恰在探测期间退出，
+			// 由 Wait 协程或本协程（二选一 tryClaim）完成收尾，避免状态永远停在 pending。
+			sess.mu.Lock()
+			if sess.state == "pending" && sess.claimed {
+				sess.claimed = false
+			}
+			sess.mu.Unlock()
+			select {
+			case <-sess.done:
+				if sess.tryClaim() {
+					m.finishLoginAfterExit(sess, spec, nil, 0)
+				}
+				return
+			default:
+			}
+			continue
+		}
+		sess.mu.Lock()
+		if sess.state == "pending" {
+			sess.message = "已检测到登录凭据，正在确认登录状态…"
+		}
+		sess.mu.Unlock()
+		// 凭据已落盘：终止我们启动的登录子进程（可能仍在等待浏览器回调），释放文件锁后做完整探测。
+		killTree(sess.cmd)
+		select {
+		case <-sess.done:
+		case <-time.After(2 * time.Second):
+		}
+		var status supportedCLI
+		for i := 0; i < 3; i++ {
+			status = m.probe(context.Background(), spec)
+			if status.Login == "logged_in" {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		if status.Login == "logged_in" {
+			sess.finish("logged_in", sess.successMessage(status), "", "")
+			m.invalidate()
+			return
+		}
+		// 已看到真实凭据但状态命令仍未确认：不假报成功，给出可复检的明确失败。
+		msg := "检测到独立授权目录出现登录凭据，但登录状态校验未通过"
+		if status.Detail != "" {
+			msg += "：" + status.Detail
+		}
+		sess.finish("failed", msg, "recheck_login", "点击“重新检测”确认登录状态，或重新发起登录")
+		return
+	}
+}
+
+func (m *cliManager) antigravityTokenCandidates() []string {
+	home := m.homeDir("antigravity")
+	return []string{
+		filepath.Join(home, ".gemini", "antigravity-cli", antigravityTokenFile),
+		filepath.Join(home, ".gemini", "antigravity-cli", "credentials.json"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "oauth_creds.json"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "auth.json"),
+	}
+}
+
+// credentialFresh 只读独立授权目录中的凭据文件，且要求修改时间不早于本次登录开始前 2 秒，
+// 避免旧的独立目录凭据把“重新登录”误判成立即成功。绝不读取用户本机默认目录。
+func (m *cliManager) credentialFresh(id string, since time.Time) bool {
+	var candidates []string
+	switch id {
+	case "codex":
+		candidates = []string{filepath.Join(m.homeDir("codex"), "config", "auth.json")}
+	case "claude":
+		candidates = []string{filepath.Join(m.homeDir("claude"), "config", ".credentials.json")}
+	case "antigravity":
+		candidates = m.antigravityTokenCandidates()
+	default:
+		return false
+	}
+	for _, p := range candidates {
+		st, e := os.Stat(p)
+		if e != nil || !st.Mode().IsRegular() || st.Size() == 0 || st.Size() > 64*1024 {
+			continue
+		}
+		if st.ModTime().Before(since.Add(-2 * time.Second)) {
+			continue
+		}
+		if id == "antigravity" {
+			if m.readAntigravityToken() != "" {
+				return true
+			}
+			continue
+		}
+		b, e := os.ReadFile(p)
+		if e != nil {
+			continue
+		}
+		trimmed := strings.TrimSpace(string(b))
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+			var v any
+			if json.Unmarshal(b, &v) == nil && findTokenInJSON(v) != "" {
+				return true
+			}
+			continue
+		}
+		if id == "codex" && len(trimmed) >= 8 {
+			return true
+		}
+	}
+	return false
+}
+
+// loginOnlyLoggedIn 是轻量登录状态探测（不拉模型目录），供登录轮询与重新检测复用。
+func (m *cliManager) loginOnlyLoggedIn(ctx context.Context, spec cliSpec) bool {
+	path, e := m.look(spec.cmd)
+	if e != nil || path == "" {
+		return false
+	}
+	env := m.isolatedEnv(spec.id)
+	dir := m.workDir(spec.id)
+	switch spec.id {
+	case "codex":
+		out, code, err := runHiddenOutput(ctx, path, []string{"login", "status"}, env, dir, 4*time.Second)
+		lower := strings.ToLower(out)
+		return err == nil && code == 0 && !strings.Contains(lower, "not logged in") &&
+			(strings.Contains(lower, "logged in") || strings.Contains(lower, "chatgpt") || strings.Contains(lower, "api key"))
+	case "claude":
+		out, _, err := runHiddenOutput(ctx, path, []string{"auth", "status"}, env, dir, 4*time.Second)
+		if err != nil {
+			return false
+		}
+		if start := strings.Index(out, "{"); start >= 0 {
+			var st struct {
+				LoggedIn bool `json:"loggedIn"`
+			}
+			if json.Unmarshal([]byte(out[start:]), &st) == nil {
+				return st.LoggedIn
+			}
+		}
+		return false
+	case "antigravity":
+		if m.readAntigravityToken() != "" {
+			return true
+		}
+		_, code, err := runHiddenOutput(ctx, path, []string{"login", "--status"}, env, dir, 4*time.Second)
+		return err == nil && code == 0
+	}
+	return false
+}
+
+// recheck 是“重新检测”后端 action：强制刷新状态缓存，真跑探测；若当前有对应登录会话会
+// 读独立目录并更新会话结果。未登录时返回明确 login/next_action/next_step，不假报成功。
+func (m *cliManager) recheck(ctx context.Context, id string) (map[string]any, error) {
+	m.invalidate()
+	if id == "" {
+		rows := m.list(ctx, true)
+		return map[string]any{"ok": true, "clis": rows}, nil
+	}
+	spec, ok := cliSpecByID(id)
+	if !ok {
+		return nil, errors.New("unsupported cli")
+	}
+	status := m.probe(ctx, spec)
+	out := map[string]any{
+		"ok": true, "id": id, "cli": status, "login": status.Login, "detected": status.Detected,
+		"usable": status.Usable, "next_action": status.NextAction, "next_step": status.NextStep,
+	}
+	if s := m.session(id, ""); s != nil {
+		if status.Login == "logged_in" {
+			// 复检发现已登录：结束等待并把会话置为成功（供前端立即停止转圈）。
+			// 即使轮询协程已抢占 claim，也允许复检先给出确定终态，避免前端继续转圈。
+			s.mu.Lock()
+			if s.state == "pending" {
+				s.claimed = true
+				s.state = "logged_in"
+				s.message = s.successMessage(status)
+				s.nextAct, s.nextStep = "", ""
+			}
+			s.mu.Unlock()
+			killTree(s.cmd)
+			s.cancel()
+		}
+		out["session"] = s.view()
+	}
+	m.invalidate()
+	return out, nil
+}
+
+func (s *cliLoginSession) isRunning() bool {
+	select {
+	case <-s.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func (s *cliLoginSession) cancelSession() {
+	s.mu.Lock()
+	if s.state == "pending" {
+		s.state = "cancelled"
+		s.message = "已取消登录"
+	}
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	s.mu.Unlock()
+	s.cancel()
+	killTree(s.cmd)
+}
+
+func (m *cliManager) session(id, sessionID string) *cliLoginSession {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if sessionID != "" {
+		return m.sessions[sessionID]
+	}
+	var latest *cliLoginSession
+	for _, s := range m.sessions {
+		if (id == "" || s.CLI == id) && (latest == nil || s.started.After(latest.started)) {
+			latest = s
+		}
+	}
+	return latest
+}
+
+func (m *cliManager) loginInput(id, sessionID, text string) (map[string]any, error) {
+	s := m.session(id, sessionID)
+	if s == nil {
+		return nil, errors.New("no active login session")
+	}
+	if !s.isRunning() {
+		return s.view(), nil
+	}
+	if strings.ContainsAny(text, "\r\n") || len(text) > 8192 {
+		return nil, errors.New("invalid login input")
+	}
+	if _, e := io.WriteString(s.stdin, text+"\n"); e != nil {
+		return nil, errors.New("could not send login input")
+	}
+	time.Sleep(1500 * time.Millisecond)
+	return s.view(), nil
+}
+
+func (m *cliManager) cancelLogin(id, sessionID string) bool {
+	s := m.session(id, sessionID)
+	if s == nil {
+		return false
+	}
+	s.cancelSession()
+	return true
+}
+
+// ---------------- HTTP middleware ----------------
+
 func cliDiscovery(next http.Handler, look func(string) (string, error)) http.Handler {
+	return cliDiscoveryWithManager(next, newCLIManager("", look))
+}
+
+func cliDiscoveryWithManager(next http.Handler, m *cliManager) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/migration/cli") {
 			next.ServeHTTP(w, r)
@@ -163,92 +1294,195 @@ func cliDiscovery(next http.Handler, look func(string) (string, error)) http.Han
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			http.Error(w, "forbidden", 403)
+			return
+		}
 		switch r.URL.Path {
 		case "/migration/cli":
 			if r.Method != "GET" {
 				http.Error(w, "GET required", 405)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(cliProbe(look))
-		case "/migration/cli/login/status":
-			if r.Method != "GET" {
-				http.Error(w, "GET required", 405)
-				return
-			}
-			sess := cliLoginSessionByID(r.URL.Query().Get("id"))
-			if sess == nil {
-				w.WriteHeader(404)
-				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": "登录会话不存在，请重新点登录"})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(sess.snapshot())
-		case "/migration/cli/install", "/migration/cli/login", "/migration/cli/login/input", "/migration/cli/login/cancel":
+			refresh := r.URL.Query().Get("refresh") == "1"
+			_ = json.NewEncoder(w).Encode(m.list(r.Context(), refresh))
+		case "/migration/cli/recheck":
 			if r.Method != "POST" {
 				http.Error(w, "POST required", 405)
 				return
 			}
 			var body struct {
-				ID   string `json:"id"`
-				Text string `json:"text"`
+				Action string `json:"action"`
+				ID     string `json:"id"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				http.Error(w, "请求格式不对", 400)
+			if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
+				http.Error(w, "expected JSON", 415)
 				return
 			}
-			if r.URL.Path == "/migration/cli/login/input" || r.URL.Path == "/migration/cli/login/cancel" {
-				sess := cliLoginSessionByID(body.ID)
-				if sess == nil {
-					w.WriteHeader(404)
-					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": "登录会话不存在，请重新点登录"})
-					return
-				}
-				if r.URL.Path == "/migration/cli/login/cancel" {
-					sess.cancelLogin()
-				} else if err := sess.sendInput(body.Text); err != nil {
-					w.WriteHeader(400)
-					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": err.Error()})
-					return
-				}
-				_ = json.NewEncoder(w).Encode(sess.snapshot())
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&body); err != nil && err != io.EOF {
+				http.Error(w, "invalid request", 400)
 				return
 			}
-			spec, ok := cliSpecByID(body.ID)
+			if body.Action != "" && strings.ToLower(strings.TrimSpace(body.Action)) != "recheck" {
+				http.Error(w, "unknown action", 400)
+				return
+			}
+			id := strings.ToLower(strings.TrimSpace(body.ID))
+			out, err := m.recheck(r.Context(), id)
+			if err != nil {
+				w.WriteHeader(400)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case "/migration/cli/install":
+			if r.Method != "POST" {
+				http.Error(w, "POST required", 405)
+				return
+			}
+			id, ok := decodeCLIID(w, r)
+			if !ok {
+				return
+			}
+			spec, ok := cliSpecByID(id)
 			if !ok {
 				http.Error(w, "不支持的 CLI", 400)
-				return
-			}
-			if r.URL.Path == "/migration/cli/login" {
-				sess, err := startCLILogin(spec)
-				if err != nil {
-					w.WriteHeader(500)
-					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": err.Error()})
-					return
-				}
-				_ = json.NewEncoder(w).Encode(sess.snapshot())
 				return
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
 			defer cancel()
 			out, err := cliInstall(ctx, spec)
+			m.invalidate()
 			if err != nil {
 				w.WriteHeader(500)
-				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false,
-					"message": spec.name + " 自动安装失败：" + err.Error(), "detail": out})
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": spec.name + " 自动安装失败：" + err.Error(), "detail": out})
 				return
 			}
-			detected := false
-			for _, c := range cliProbe(look) {
-				if c.ID == spec.id {
-					detected = c.Detected
-				}
+			status := m.probe(r.Context(), spec)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "detected": status.Detected, "cli": status,
+				"message": spec.name + " 已安装，请点登录完成授权。"})
+		case "/migration/cli/login":
+			if r.Method != "POST" {
+				http.Error(w, "POST required", 405)
+				return
 			}
-			msg := spec.name + " 已安装。点「登录」完成账号登录后即可使用。"
-			if !detected {
-				msg = spec.name + " 安装命令已完成，但还没检测到命令，请点「重新检测」；仍没有请重启研伴。"
+			id, ok := decodeCLIID(w, r)
+			if !ok {
+				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "detected": detected, "message": msg})
+			view, err := m.startLogin(r.Context(), id)
+			if err != nil {
+				w.WriteHeader(409)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(view)
+		case "/migration/cli/login/input":
+			if r.Method != "POST" {
+				http.Error(w, "POST required", 405)
+				return
+			}
+			var body struct {
+				ID        string `json:"id"`
+				SessionID string `json:"session_id"`
+				Text      string `json:"text"`
+				Code      string `json:"code"`
+			}
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16*1024)).Decode(&body) != nil {
+				http.Error(w, "invalid request", 400)
+				return
+			}
+			text := body.Text
+			if text == "" {
+				text = body.Code
+			}
+			view, err := m.loginInput(body.ID, body.SessionID, text)
+			if err != nil {
+				http.Error(w, err.Error(), 409)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(view)
+		case "/migration/cli/login/cancel":
+			if r.Method != "POST" {
+				http.Error(w, "POST required", 405)
+				return
+			}
+			var body struct {
+				ID        string `json:"id"`
+				SessionID string `json:"session_id"`
+			}
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil {
+				http.Error(w, "invalid request", 400)
+				return
+			}
+			ok := m.cancelLogin(body.ID, body.SessionID)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": ok})
+		case "/migration/cli/login/status":
+			if r.Method != "GET" {
+				http.Error(w, "GET required", 405)
+				return
+			}
+			s := m.session(r.URL.Query().Get("id"), r.URL.Query().Get("session_id"))
+			if s == nil {
+				http.Error(w, "no login session", 404)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(s.view())
 		default:
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+func decodeCLIID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "" && ct != "application/json" {
+		http.Error(w, "expected JSON", 415)
+		return "", false
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil {
+		http.Error(w, "请求格式不对", 400)
+		return "", false
+	}
+	body.ID = strings.TrimSpace(strings.ToLower(body.ID))
+	if body.ID == "" {
+		http.Error(w, "missing id", 400)
+		return "", false
+	}
+	return body.ID, true
+}
+
+// cliLoginSnapshot 是本地 1.3.24 前端契约的登录会话快照形状。
+type cliLoginSnapshot struct {
+	OK         bool   `json:"ok"`
+	ID         string `json:"id"`
+	SessionID  string `json:"session_id"`
+	CLIID      string `json:"cli_id"`
+	CLI        string `json:"cli"`
+	Name       string `json:"name"`
+	State      string `json:"state"`
+	Message    string `json:"message"`
+	URL        string `json:"url,omitempty"`
+	LoginURL   string `json:"login_url,omitempty"`
+	Output     string `json:"output,omitempty"`
+	OutputTail string `json:"output_tail,omitempty"`
+	NeedsInput bool   `json:"needs_input"`
+	Isolated   bool   `json:"isolated"`
+}
+
+func (s *cliLoginSession) snapshot() cliLoginSnapshot {
+	v := s.view()
+	str := func(k string) string { x, _ := v[k].(string); return x }
+	return cliLoginSnapshot{
+		OK: v["ok"] == true, ID: s.ID, SessionID: s.ID,
+		CLIID: s.CLI, CLI: s.CLI, Name: str("name"),
+		State: str("state"), Message: str("message"),
+		URL: s.url, LoginURL: s.url,
+		Output: str("output"), OutputTail: str("output_tail"),
+		NeedsInput: v["needs_input"] == true, Isolated: true,
+	}
 }

@@ -3,26 +3,25 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"os"
-	"path/filepath"
+	"strings"
 	"sync"
 )
 
 type settings struct {
 	Appearance string `json:"appearance"`
 	FontScale  int    `json:"font_scale"`
+	// BATCH16: 全局权限档（allow_all / ask / readonly）；旧文件缺失时按默认 allow_all 读取。
+	Permission string `json:"permission"`
 	// ECC 内置常驻规则开关（见 wails_ecc_rules.go）。指针区分
 	// 「旧存档/旧客户端没带这个字段」（nil = 默认开启）与用户显式关闭。
 	ECCSecurity *bool `json:"ecc_security_review"`
 	ECCLearning *bool `json:"ecc_continuous_learning"`
 	ECCResearch *bool `json:"ecc_research_first"`
-}
-type preferences struct {
-	path string
-	mu   sync.Mutex
 }
 
 // normalizeECC 把缺失的 ECC 开关补成默认开启，GET 永远返回明确的
@@ -35,49 +34,194 @@ func normalizeECC(v *settings) {
 		}
 	}
 }
+
+type preferences struct {
+	path string
+	mu   sync.Mutex
+	// BATCH7: fail-closed 损坏拷贝备份标记。
+	recoveredBackup bool
+	recoveredFile   string
+	backupErr       string
+}
+
+func (p *preferences) failCorrupt(primary error) error {
+	p.recoveredBackup = false
+	p.recoveredFile = ""
+	p.backupErr = ""
+	bp, be := durableBackupCorrupt(p.path, nil)
+	if be != nil {
+		p.backupErr = be.Error()
+		return fmt.Errorf("%v；损坏文件备份失败：%v", primary, be)
+	}
+	p.recoveredBackup = true
+	p.recoveredFile = bp
+	return primary
+}
+
+func (p *preferences) recoveryStatus() map[string]any {
+	out := map[string]any{"recovered_backup": p.recoveredBackup}
+	if p.recoveredFile != "" {
+		out["recovered_file"] = p.recoveredFile
+	}
+	if p.backupErr != "" {
+		out["recovered_backup_error"] = p.backupErr
+	}
+	return out
+}
+
 func valid(v settings) bool {
-	return (v.Appearance == "light" || v.Appearance == "dark" || v.Appearance == "system") && v.FontScale >= 1 && v.FontScale <= 6
+	if v.Appearance != "light" && v.Appearance != "dark" && v.Appearance != "system" {
+		return false
+	}
+	if v.FontScale < 1 || v.FontScale > 6 {
+		return false
+	}
+	if v.Permission == "" {
+		return true
+	}
+	n, ok := normalizePermission(v.Permission)
+	return ok && n == v.Permission
 }
 func (p *preferences) read() (settings, error) {
 	var v settings
 	data, e := os.ReadFile(p.path)
 	if errors.Is(e, os.ErrNotExist) {
-		v = settings{Appearance: "system", FontScale: 3}
+		v = settings{Appearance: "system", FontScale: 3, Permission: permAllowAll}
 		normalizeECC(&v)
 		return v, nil
 	}
 	if e != nil {
 		return v, e
 	}
-	if e = json.Unmarshal(data, &v); e != nil || !valid(v) {
-		return v, errors.New("invalid settings data")
+	bad := errors.New("invalid settings data")
+	if e = json.Unmarshal(data, &v); e != nil {
+		return v, p.failCorrupt(bad)
 	}
+	if v.Permission == "" {
+		v.Permission = permAllowAll
+	} else if n, ok := normalizePermission(v.Permission); ok {
+		v.Permission = n
+	} else {
+		return v, p.failCorrupt(bad)
+	}
+	if !valid(v) {
+		return v, p.failCorrupt(bad)
+	}
+	p.recoveredBackup = false
+	p.recoveredFile = ""
+	p.backupErr = ""
 	normalizeECC(&v)
 	return v, nil
 }
 func (p *preferences) write(v settings) error {
-	dir := filepath.Dir(p.path)
-	if e := os.MkdirAll(dir, 0700); e != nil {
-		return e
+	if v.Permission == "" {
+		v.Permission = permAllowAll
 	}
-	f, e := os.CreateTemp(dir, ".preferences-*")
+	return durableWriteJSON(p.path, v, 0600)
+}
+
+// permissionMode 返回当前全局权限档；文件缺失/旧格式默认 allow_all，配置损坏时 fail-closed 为只读。
+func (p *preferences) permissionMode() (string, error) {
+	if p == nil {
+		return permAllowAll, nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	v, e := p.read()
 	if e != nil {
-		return e
+		return permReadonly, e
 	}
-	defer os.Remove(f.Name())
-	if e = json.NewEncoder(f).Encode(v); e == nil {
-		e = f.Sync()
+	n, ok := normalizePermission(v.Permission)
+	if !ok {
+		return permReadonly, errors.New("invalid permission")
 	}
-	if c := f.Close(); e == nil {
-		e = c
+	return n, nil
+}
+
+// setPermission 只修改 permission 字段并原子持久化，不动 appearance/font_scale。
+func (p *preferences) setPermission(mode string) (string, error) {
+	n, ok := normalizePermission(mode)
+	if !ok {
+		return "", errors.New("invalid permission")
 	}
+	if p == nil {
+		return n, nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	v, e := p.read()
 	if e != nil {
-		return e
+		return "", e
 	}
-	return os.Rename(f.Name(), p.path)
+	v.Permission = n
+	if e := p.write(v); e != nil {
+		return "", e
+	}
+	return n, nil
 }
 func (p *preferences) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/migration/permission" {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+				http.Error(w, "forbidden", 403)
+				return
+			}
+			switch r.Method {
+			case "GET":
+				mode, e := p.permissionMode()
+				if e != nil {
+					presetRecoveryFail(w, "permission storage unavailable", p.recoveryStatus())
+					return
+				}
+				emitChat(w, permissionView(mode))
+			case "POST":
+				media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+				if media != "application/json" {
+					http.Error(w, "expected JSON", 415)
+					return
+				}
+				defer r.Body.Close()
+				var q struct {
+					Permission     string `json:"permission"`
+					Mode           string `json:"mode"`
+					PermissionMode string `json:"permission_mode"`
+				}
+				d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+				d.DisallowUnknownFields()
+				if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
+					http.Error(w, "invalid request", 400)
+					return
+				}
+				raw := strings.TrimSpace(q.Permission)
+				if raw == "" {
+					raw = strings.TrimSpace(q.Mode)
+				}
+				if raw == "" {
+					raw = strings.TrimSpace(q.PermissionMode)
+				}
+				if _, ok := normalizePermission(raw); !ok {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(400)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"ok": false, "error_code": "invalid_permission", "permission": raw,
+						"message":   "权限档仅支持 allow_all（全部允许）、ask（操作前确认）、readonly（只读）",
+						"next_step": "请重新选择权限档后重试",
+					})
+					return
+				}
+				mode, e := p.setPermission(raw)
+				if e != nil {
+					presetRecoveryFail(w, "permission storage unavailable", p.recoveryStatus())
+					return
+				}
+				emitChat(w, permissionView(mode))
+			default:
+				w.Header().Set("Allow", "GET, POST")
+				http.Error(w, "method not allowed", 405)
+			}
+			return
+		}
 		if r.URL.Path != "/migration/preferences" {
 			next.ServeHTTP(w, r)
 			return
@@ -97,38 +241,69 @@ func (p *preferences) middleware(next http.Handler) http.Handler {
 				return
 			}
 			defer r.Body.Close()
-			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+			var in struct {
+				Appearance     string  `json:"appearance"`
+				FontScale      int     `json:"font_scale"`
+				Permission     *string `json:"permission"`
+				PermissionMode *string `json:"permission_mode"`
+				ECCSecurity    *bool   `json:"ecc_security_review"`
+				ECCLearning    *bool   `json:"ecc_continuous_learning"`
+				ECCResearch    *bool   `json:"ecc_research_first"`
+			}
+			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 			d.DisallowUnknownFields()
-			if d.Decode(&v) != nil || d.Decode(new(any)) != io.EOF || !valid(v) {
+			if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF {
 				http.Error(w, "invalid settings", 400)
 				return
 			}
-			// 旧客户端（外观页/字号滑杆）PUT 只带 appearance/font_scale：
-			// 没带的 ECC 开关保留存档原值，不许被一次改字号冲回默认开启。
-			if old, readErr := p.read(); readErr == nil {
-				if v.ECCSecurity == nil {
-					v.ECCSecurity = old.ECCSecurity
-				}
-				if v.ECCLearning == nil {
-					v.ECCLearning = old.ECCLearning
-				}
-				if v.ECCResearch == nil {
-					v.ECCResearch = old.ECCResearch
-				}
-				e = p.write(v)
-			} else {
-				e = readErr
+			v = settings{Appearance: in.Appearance, FontScale: in.FontScale, Permission: "", ECCSecurity: in.ECCSecurity, ECCLearning: in.ECCLearning, ECCResearch: in.ECCResearch}
+			permRaw := ""
+			if in.Permission != nil && strings.TrimSpace(*in.Permission) != "" {
+				permRaw = *in.Permission
+			} else if in.PermissionMode != nil && strings.TrimSpace(*in.PermissionMode) != "" {
+				permRaw = *in.PermissionMode
 			}
+			if strings.TrimSpace(permRaw) != "" {
+				n, ok := normalizePermission(permRaw)
+				if !ok {
+					http.Error(w, "invalid permission", 400)
+					return
+				}
+				v.Permission = n
+			}
+			if !valid(v) {
+				http.Error(w, "invalid settings", 400)
+				return
+			}
+			old, re := p.read()
+			if re != nil {
+				e = re
+				break
+			}
+			if strings.TrimSpace(permRaw) == "" {
+				// 旧前端只提交外观/字号时保留已持久化的权限档，避免静默重置为 allow_all。
+				v.Permission = old.Permission
+			}
+			e = p.write(v)
 		default:
 			w.Header().Set("Allow", "GET, PUT")
 			http.Error(w, "method not allowed", 405)
 			return
 		}
 		if e != nil {
-			http.Error(w, "settings storage unavailable", 500)
+			presetRecoveryFail(w, "settings storage unavailable", p.recoveryStatus())
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(v)
+		// BATCH16: 同时返回 permission（持久字段）与 permission_mode（前端偏好读取别名，与 /migration/permission 对齐）。
+		_ = json.NewEncoder(w).Encode(struct {
+			Appearance     string `json:"appearance"`
+			FontScale      int    `json:"font_scale"`
+			Permission     string `json:"permission"`
+			PermissionMode string `json:"permission_mode"`
+			ECCSecurity    *bool  `json:"ecc_security_review"`
+			ECCLearning    *bool  `json:"ecc_continuous_learning"`
+			ECCResearch    *bool  `json:"ecc_research_first"`
+		}{v.Appearance, v.FontScale, v.Permission, v.Permission, v.ECCSecurity, v.ECCLearning, v.ECCResearch})
 	})
 }

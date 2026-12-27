@@ -1,0 +1,13 @@
+{
+  "name": "yanban-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "研伴远程 MCP HTTP 云函数入口：提取路径 token 并转发到 yanbanAuth 事件入口",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

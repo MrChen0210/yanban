@@ -392,9 +392,16 @@
       if (!reply.ok) throw new Error(data.error || ('对话服务未响应（HTTP ' + reply.status + '）'));
       return data;
     };
-    if (!call.model) {
-      const models = await post({ action: 'models' }).catch(() => []);
-      call.model = (models || []).includes('compatible') ? 'compatible' : 'fixture';
+    // 语音与文字共用选中通道的后端模型 ID；没接通模型如实报错，
+    // 不用离线模拟冒充回复。选中通道后端没报告可用时也不降级。
+    const selected = typeof window.__yanbanChatModelId === 'function' ? window.__yanbanChatModelId() : '';
+    const modelsRaw = await post({ action: 'models' }).catch(() => []);
+    const models = (Array.isArray(modelsRaw) ? modelsRaw : (modelsRaw && (modelsRaw.models || modelsRaw.items)) || [])
+      .map((m) => (typeof m === 'string' ? m : m && (m.id || m.model_id || m.model || m.name))).filter(Boolean);
+    if (!models.length) throw new Error('还没有接通模型，请先在「设置 · 模型」里添加并登录');
+    call.model = selected && models.includes(selected) ? selected : models[0];
+    if (selected && !models.includes(selected)) {
+      throw new Error('当前选中的模型后端未报告可用，请在「设置 · 模型」里确认已安装并登录');
     }
     if (!call.conversationId) {
       const conv = await post({ action: 'create' });

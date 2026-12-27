@@ -4,9 +4,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 )
@@ -31,6 +31,37 @@ type updateJournalState struct {
 type updateJournal struct {
 	mu   sync.Mutex
 	path string
+	// BATCH7: fail-closed 损坏拷贝备份标记。
+	recoveredBackup bool
+	recoveredFile   string
+	backupErr       string
+}
+
+func (s *updateJournal) failCorrupt(primary error) error {
+	s.recoveredBackup = false
+	s.recoveredFile = ""
+	s.backupErr = ""
+	bp, be := durableBackupCorrupt(s.path, nil)
+	if be != nil {
+		s.backupErr = be.Error()
+		return fmt.Errorf("%v；损坏文件备份失败：%v", primary, be)
+	}
+	s.recoveredBackup = true
+	s.recoveredFile = bp
+	return primary
+}
+
+// recoveryStatus 返回最近一次读取损坏文件的拷贝备份标记；状态接口/启动流程
+// 在 load/recover 失败后可读取该字段。修复后成功读取会清零。
+func (s *updateJournal) recoveryStatus() map[string]any {
+	out := map[string]any{"recovered_backup": s.recoveredBackup}
+	if s.recoveredFile != "" {
+		out["recovered_file"] = s.recoveredFile
+	}
+	if s.backupErr != "" {
+		out["recovered_backup_error"] = s.backupErr
+	}
+	return out
 }
 
 func validUpdateBuild(b updateBuild) bool {
@@ -58,33 +89,18 @@ func (s *updateJournal) load() (updateJournalState, error) {
 	const bound = 8192
 	b, e := io.ReadAll(io.LimitReader(f, bound+1))
 	if e != nil || len(b) > bound || json.Unmarshal(b, &x) != nil || !validUpdateJournal(x) {
-		return updateJournalState{}, errors.New("activation journal unreadable")
+		return updateJournalState{}, s.failCorrupt(errors.New("activation journal unreadable"))
 	}
+	s.recoveredBackup = false
+	s.recoveredFile = ""
+	s.backupErr = ""
 	return x, nil
 }
 func (s *updateJournal) save(x updateJournalState) error {
 	if !validUpdateJournal(x) {
 		return errors.New("invalid activation state")
 	}
-	path := filepath.Dir(s.path)
-	if e := os.MkdirAll(path, 0700); e != nil {
-		return e
-	}
-	f, e := os.CreateTemp(path, ".activation-*")
-	if e != nil {
-		return e
-	}
-	defer os.Remove(f.Name())
-	if e = json.NewEncoder(f).Encode(x); e == nil {
-		e = f.Sync()
-	}
-	if c := f.Close(); e == nil {
-		e = c
-	}
-	if e != nil {
-		return e
-	}
-	return os.Rename(f.Name(), s.path)
+	return durableWriteJSON(s.path, x, 0600)
 }
 func (s *updateJournal) init(verified updateBuild) error {
 	s.mu.Lock()

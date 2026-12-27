@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,37 +20,108 @@ type streamingChatModel interface {
 	stream(context.Context, []chatMessage, func(string) error) error
 }
 
+// modelStreamError 是流式上游的结构化错误，供聊天流映射 error_code（限流/
+// 鉴权/中途断开/内容非法等），不把上游细节直接透出给前端。
+type modelStreamError struct {
+	Code       string
+	Status     int
+	RetryAfter int
+	Err        error
+}
+
+func (e *modelStreamError) Error() string {
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return e.Code
+}
+func (e *modelStreamError) Unwrap() error { return e.Err }
+
+func parseRetryAfterSeconds(v string) int {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if n, e := strconv.Atoi(v); e == nil && n >= 0 {
+		if n > 3600 {
+			n = 3600
+		}
+		return n
+	}
+	if t, e := http.ParseTime(v); e == nil {
+		sec := int(time.Until(t).Seconds())
+		if sec < 0 {
+			return 0
+		}
+		if sec > 3600 {
+			sec = 3600
+		}
+		return sec
+	}
+	return 0
+}
+
+func modelStreamHTTPError(status int, retryAfter string) *modelStreamError {
+	code := "upstream_http_error"
+	switch {
+	case status == http.StatusTooManyRequests:
+		code = "rate_limited"
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		code = "auth_failed"
+	case status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout:
+		code = "upstream_timeout"
+	case status >= 500:
+		code = "upstream_error"
+	}
+	return &modelStreamError{Code: code, Status: status, RetryAfter: parseRetryAfterSeconds(retryAfter), Err: errors.New("model did not return a stream")}
+}
+
 func (m *compatibleModel) stream(ctx context.Context, messages []chatMessage, delta func(string) error) error {
-	out := struct {
-		Model    string        `json:"model"`
-		Messages []chatMessage `json:"messages"`
-		Stream   bool          `json:"stream"`
-	}{m.name, messages, true}
+	m.resetUsage()
+	out := m.baseChatBody(messages)
+	out["stream"] = true
+	out["stream_options"] = map[string]any{"include_usage": true}
 	data, e := json.Marshal(out)
 	if e != nil {
-		return e
+		return &modelStreamError{Code: "request_encode_error", Err: errors.New("cannot encode model request")}
 	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodPost, m.endpoint, bytes.NewReader(data))
 	if e != nil {
-		return errors.New("cannot build model stream")
+		return &modelStreamError{Code: "request_build_error", Err: errors.New("cannot build model stream")}
 	}
-	req.Header.Set("Authorization", "Bearer "+m.key)
+	if m.key != "" {
+		req.Header.Set("Authorization", "Bearer "+m.key)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	client := *m.client
 	client.Timeout = 2 * time.Minute
 	resp, e := client.Do(req)
 	if e != nil {
-		return errors.New("model stream connection failed")
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var ne interface{ Timeout() bool }
+		if errors.As(e, &ne) && ne.Timeout() {
+			return &modelStreamError{Code: "upstream_timeout", Err: errors.New("model stream connection failed")}
+		}
+		return &modelStreamError{Code: "network_error", Err: errors.New("model stream connection failed")}
 	}
 	defer resp.Body.Close()
 	media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if resp.StatusCode != http.StatusOK || media != "text/event-stream" {
-		return errors.New("model did not return a stream")
+		return modelStreamHTTPError(resp.StatusCode, resp.Header.Get("Retry-After"))
 	}
-	return consumeModelSSE(resp.Body, delta)
+	return consumeModelSSEWithUsage(resp.Body, delta, func(in, out int64) {
+		m.setUsage(in, out)
+	})
 }
+
 func consumeModelSSE(source io.Reader, delta func(string) error) error {
+	return consumeModelSSEWithUsage(source, delta, nil)
+}
+
+func consumeModelSSEWithUsage(source io.Reader, delta func(string) error, onUsage func(int64, int64)) error {
 	limit := &io.LimitedReader{R: source, N: (1 << 20) + 1}
 	scan := bufio.NewScanner(limit)
 	scan.Buffer(make([]byte, 4096), 64<<10)
@@ -65,7 +138,7 @@ func consumeModelSSE(source io.Reader, delta func(string) error) error {
 			return true, nil
 		}
 		if !utf8.ValidString(payload) {
-			return false, errors.New("invalid model event encoding")
+			return false, &modelStreamError{Code: "invalid_stream_event", Err: errors.New("invalid model event encoding")}
 		}
 		var update struct {
 			Error   json.RawMessage `json:"error"`
@@ -76,9 +149,46 @@ func consumeModelSSE(source io.Reader, delta func(string) error) error {
 				} `json:"delta"`
 				Finish string `json:"finish_reason"`
 			} `json:"choices"`
+			Usage *struct {
+				PromptTokens     *int64 `json:"prompt_tokens"`
+				CompletionTokens *int64 `json:"completion_tokens"`
+				InputTokens      *int64 `json:"input_tokens"`
+				OutputTokens     *int64 `json:"output_tokens"`
+			} `json:"usage"`
 		}
-		if json.Unmarshal([]byte(payload), &update) != nil || (len(update.Error) > 0 && string(update.Error) != "null") {
-			return false, errors.New("invalid model event")
+		if json.Unmarshal([]byte(payload), &update) != nil {
+			return false, &modelStreamError{Code: "invalid_stream_event", Err: errors.New("invalid model event")}
+		}
+		if len(update.Error) > 0 && string(update.Error) != "null" {
+			msg := strings.ToLower(string(update.Error))
+			code := "upstream_stream_error"
+			var inner struct {
+				Message string `json:"message"`
+				Code    any    `json:"code"`
+				Type    string `json:"type"`
+			}
+			if json.Unmarshal(update.Error, &inner) == nil {
+				msg = strings.ToLower(inner.Message + " " + inner.Type + " " + fmt.Sprint(inner.Code))
+			}
+			if strings.Contains(msg, "rate") || strings.Contains(msg, "429") || strings.Contains(msg, "限流") || strings.Contains(msg, "too many") {
+				code = "rate_limited"
+			}
+			// 不把上游错误原文直接暴露给前端；detail 只在 Err 内部。
+			return false, &modelStreamError{Code: code, Err: errors.New("model stream error event")}
+		}
+		// 只接受上游明确给出的 usage；缺失保持 unknown，不估算精确 token。
+		if update.Usage != nil && onUsage != nil {
+			var in, out *int64
+			in, out = update.Usage.PromptTokens, update.Usage.CompletionTokens
+			if in == nil {
+				in = update.Usage.InputTokens
+			}
+			if out == nil {
+				out = update.Usage.OutputTokens
+			}
+			if in != nil && out != nil && *in >= 0 && *out >= 0 {
+				onUsage(*in, *out)
+			}
 		}
 		for _, pick := range update.Choices {
 			if pick.Index != 0 {
@@ -86,11 +196,11 @@ func consumeModelSSE(source io.Reader, delta func(string) error) error {
 			}
 			if pick.Delta.Content != nil && *pick.Delta.Content != "" {
 				if completed {
-					return false, errors.New("model sent text after completion")
+					return false, &modelStreamError{Code: "invalid_stream_event", Err: errors.New("model sent text after completion")}
 				}
 				n += len(*pick.Delta.Content)
 				if n > 16384 {
-					return false, errors.New("model reply too large")
+					return false, &modelStreamError{Code: "response_too_long", Err: errors.New("model reply too large")}
 				}
 				if e := delta(*pick.Delta.Content); e != nil {
 					return false, e
@@ -116,7 +226,7 @@ func consumeModelSSE(source io.Reader, delta func(string) error) error {
 		}
 		if strings.HasPrefix(line, "data:") {
 			if event.Len()+len(line) > 128<<10 {
-				return errors.New("model event too large")
+				return &modelStreamError{Code: "invalid_stream_event", Err: errors.New("model event too large")}
 			}
 			if event.Len() > 0 {
 				event.WriteByte('\n')
@@ -125,7 +235,7 @@ func consumeModelSSE(source io.Reader, delta func(string) error) error {
 		}
 	}
 	if scan.Err() != nil || limit.N == 0 {
-		return errors.New("model stream reading failed")
+		return &modelStreamError{Code: "stream_read_failed", Err: errors.New("model stream reading failed")}
 	}
 	done, e := handle()
 	if e != nil {
@@ -134,5 +244,5 @@ func consumeModelSSE(source io.Reader, delta func(string) error) error {
 	if done || completed {
 		return nil
 	}
-	return errors.New("model stream ended before completion")
+	return &modelStreamError{Code: "stream_truncated", Err: errors.New("model stream ended before completion")}
 }
