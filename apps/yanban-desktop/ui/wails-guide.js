@@ -136,7 +136,11 @@
     const panel = $('#loginEmailPanel');
     if (panel) panel.hidden = !emailStep;
     const modal = $('.login-modal');
-    if (modal) modal.classList.toggle('bind-only', !!emailStep);
+    if (modal) {
+      modal.classList.toggle('bind-only', !!emailStep);
+      const wrap = modal.closest('.login-wrap');
+      if (wrap) wrap.classList.toggle('bind-only', !!emailStep);
+    }
     if (!emailStep && typeof window.setLoginMode === 'function') {
       window.setLoginMode(window.loginMode === 'reg' ? 'reg' : 'pwd');
     }

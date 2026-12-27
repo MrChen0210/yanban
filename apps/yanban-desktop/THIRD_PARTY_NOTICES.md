@@ -16,9 +16,7 @@ Required Notice: Copyright (c) 2026 Lenka0605 (https://github.com/Lenka0605/Claw
   https://polyformproject.org/licenses/noncommercial/1.0.0
   （可免费使用/修改/分享，仅限非商业目的；分发时须附本许可条款或其 URL）
   研伴仓库根目录 `LICENSE` 已附该许可全文（Licensor: Chen Yang）。
-- 借用范围：协作窗口交互机制——@ 整体标签、点名与「不 @ 默认接着
-  上一位」、接力轮数上限自动停、无关成员 [PASS] 不显示、回复引用默认
-  只叫原作者、单停/全部停止、干活中途插话合并进当前轮、过程展开、
+- 借用范围：协作窗口交互机制——@ 整体标签、默认发给所有助理（@ 单个只发给它）、接力轮数上限自动停、无关成员 [PASS] 不显示、回复引用不改收件人（只引用展示）、单停/全部停止、干活中途插话合并进当前轮、过程展开、
   卡住提示与被打断续做。研伴侧为 Go/前端重实现（`wails_collab_p0.go`、
   `ui/index.html` 协作区、`ui/wails-room-bridge.js`），未打包上游的
   像素伙伴图片等素材；源码注释中亦标注了本出处。

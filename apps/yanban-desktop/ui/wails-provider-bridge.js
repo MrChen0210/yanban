@@ -473,11 +473,9 @@
     for (const id of ['homeComposerWrap', 'dockComposerWrap']) {
       const wrap = document.getElementById(id);
       const bar = wrap && wrap.querySelector('.model-wrap');
-      const el = bar || document.getElementById(id === 'homeComposerWrap' ? 'homeControls' : 'dockControls');
-      if (el && typeof window.buildControls === 'function') {
-        el.innerHTML = '';
-        if (el === bar) { const holder = document.createElement('div'); el.appendChild(holder); window.buildControls(holder); }
-        else window.buildControls(el);
+      if (bar && typeof window.buildControls === 'function') {
+        bar.innerHTML = '';
+        const holder = document.createElement('div'); bar.appendChild(holder); window.buildControls(holder);
       }
     }
     if (typeof window.syncControls === 'function') window.syncControls();

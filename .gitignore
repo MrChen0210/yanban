@@ -16,3 +16,8 @@
 
 # Go 正式安装包内嵌载荷（构建时写入，不入仓）
 /apps/yanban-desktop/installer/payload.bin
+
+# Go 构建缓存与打包临时目录（构建产物，不入仓）
+**/.gocache/
+**/.build-tmp/
+/apps/yanban-desktop/wails-desktop.exe

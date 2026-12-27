@@ -684,3 +684,18 @@ html[data-theme="dark"] .ctrl.perm.perm-full{color:#ff9f0a}
 .ah-meta-line{font-size:11.5px;color:var(--sub);margin:8px 0 2px}
 .ah-conf-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;font-size:12.5px}
 .ah-conf-row select{border:1px solid var(--border);border-radius:8px!important;padding:5px 8px;background:#fff;color:var(--ink);font-size:12px}
+
+/* 1.3.26：思考档位当前刻度用墨青加粗（原来走可换配色的 --accent 会变成橙棕） */
+.mpop .effort-bottom .effort-ticks span.on{color:#0E6B5C;font-weight:600}
+html[data-theme="dark"] .mpop .effort-bottom .effort-ticks span.on{color:#30d158}
+
+/* 1.3.26：绑定邮箱单栏弹窗居中（外层 .login-wrap 原固定 840px，520px 弹窗被顶到左边） */
+.login-wrap.bind-only,.login-wrap:has(.login-modal.bind-only){width:min(520px,100%)}
+
+/* 1.3.26：≤760px 侧栏抽屉遮罩；侧栏收起时遮罩不显示，点遮罩收起侧栏 */
+.side-backdrop{display:none}
+@media (max-width:760px){
+  .side-backdrop{display:block;position:fixed;inset:0;background:rgba(15,23,42,.32);z-index:85}
+  .sidebar.hidden ~ .side-backdrop{display:none}
+  .login-wrap.bind-only,.login-wrap:has(.login-modal.bind-only){width:100%}
+}

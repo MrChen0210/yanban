@@ -17,7 +17,7 @@ Required Notice（原文，按上游要求保留）：
 Required Notice: Copyright (c) 2026 Lenka0605 (https://github.com/Lenka0605/ClawChat)
 ```
 
-研伴对协作窗口交互机制（@ 整体标签、点名与默认接上一位、接力轮数上限自动停、无关成员 `[PASS]` 隐藏、回复引用只叫原作者、单停/全部停止、插话合并、过程展开、卡住提示与被打断续做）在 `apps/yanban-desktop/wails_collab_p0.go`、`apps/yanban-desktop/ui/wails-room-bridge.js`、`apps/yanban-desktop/ui/index.html` 等处以 Go/JS 重实现，未打包上游像素伙伴素材。完整 PolyForm 1.0.0 条款见根目录 `LICENSE`。
+研伴对协作窗口交互机制（@ 整体标签、默认发给所有助理且 @ 单个只发给它、接力轮数上限自动停、无关成员 `[PASS]` 隐藏、回复引用不改收件人、单停/全部停止、插话合并、过程展开、卡住提示与被打断续做）在 `apps/yanban-desktop/wails_collab_p0.go`、`apps/yanban-desktop/ui/wails-room-bridge.js`、`apps/yanban-desktop/ui/index.html` 等处以 Go/JS 重实现，未打包上游像素伙伴素材。完整 PolyForm 1.0.0 条款见根目录 `LICENSE`。
 
 ## cbd/clawchat（仅机制思路参考）
 
@@ -160,3 +160,10 @@ SOFTWARE.
 - License: MIT License
 - Notice: MIT License, Copyright (c) LobeHub（包元数据 `author`: `LobeHub <i@lobehub.com>`）
 - 随包许可文件：`apps/yanban-desktop/ui/vendor/lobe-icons-LICENSE`
+
+## modernc.org/sqlite（Go 模块依赖，项目分工本地数据库）
+
+- Project: modernc.org/sqlite — https://pkg.go.dev/modernc.org/sqlite
+- Version: v1.44.3（见 `apps/yanban-desktop/go.mod`，及其传递依赖 modernc.org/libc / mathutil / memory、github.com/google/uuid、github.com/ncruces/go-strftime、github.com/remyoudompheng/bigfft、github.com/dustin/go-humanize、golang.org/x/exp）
+- License: BSD-3-Clause（SQLite 内核为 Public Domain）
+- 用途：Go 版桌面端项目分工角色（project_role_*）本地持久化，复用旧 Rust 实现同名的 task20.db 表结构；仅作为模块依赖链接，未修改其源码。

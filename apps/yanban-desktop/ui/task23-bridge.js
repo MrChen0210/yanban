@@ -220,7 +220,7 @@
   }
 
   /* 定时任务完成：notify=true 时才弹应用内 Toast；关闭时不弹。 */
-  if (tauri.event && tauri.event.listen) {
+  if (tauri && tauri.event && tauri.event.listen) {
     tauri.event.listen('yanban://schedule/run-finished', (event) => {
       const payload = event.payload || {};
       if (!payload.notify) return;

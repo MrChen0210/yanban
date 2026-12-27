@@ -1925,6 +1925,7 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
    </div>
   </div>
  </aside>
+ <div class="side-backdrop" id="sideBackdrop" aria-hidden="true"></div>
 
  <!-- ===== main ===== -->
  <main class="main">
@@ -1948,7 +1949,6 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
      <h1 id="greetingTitle">今天，想一起完成什么？</h1>
     </div>
     <div class="composer-wrap" id="homeComposerWrap"></div>
-    <div class="control-row" id="homeControls"></div>
     <div class="quick-chips" id="quickChips">
      <button type="button" class="quick-chip" data-prompt="帮我写一份本周工作总结：">周报总结</button>
      <button type="button" class="quick-chip" data-prompt="帮我查一下这个报错的原因并给出修复办法：">报错修复</button>
@@ -2082,7 +2082,6 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
 
   <div class="bottom-dock" id="dock">
    <div id="dockComposerWrap"></div>
-   <div class="control-row" id="dockControls"></div>
    <div class="disclaimer">研伴的回答可能有误，重要结论请核对原始资料。</div>
   </div>
   <!-- 语音对话（Claude 语音模式规格） -->
@@ -4955,6 +4954,42 @@ function syncControls(){syncPerm();
 }
 
 /* ----- 开关（模型 150ms 动画） ----- */
+/* 弹窗定位：默认在模型按钮上方展开；上方放不下或会盖住大问候语时
+   改为在按钮下方展开，宽/高始终限制在视口内，不再贴顶（y=8）遮挡问候语。 */
+function positionModelPop(row){
+ var m=row.mpop,btn=row.modelBtn;
+ if(!m||!btn||!m.classList.contains('open'))return;
+ var anchor=m.offsetParent||btn.parentElement||btn;
+ var ar=anchor.getBoundingClientRect(),br=btn.getBoundingClientRect();
+ var vw=window.innerWidth||document.documentElement.clientWidth||1000;
+ var vh=window.innerHeight||document.documentElement.clientHeight||700;
+ m.style.right='auto';m.style.bottom='auto';
+ var pw=m.offsetWidth||320,ph=Math.min(430,Math.max(340,m.scrollHeight||380));
+ var margin=10,gap=6;
+ var left=Math.min(Math.max(br.left,margin),Math.max(margin,vw-pw-margin));
+ m.style.left=Math.round(left-ar.left)+'px';
+ var spaceAbove=br.top-gap-margin;
+ var spaceBelow=vh-br.bottom-gap-margin;
+ var gr=document.getElementById('greetingTitle');
+ var grRect=(gr&&gr.offsetParent!==null)?gr.getBoundingClientRect():null;
+ var overlapsX=!!(grRect&&grRect.width>0&&left<grRect.right&&left+pw>grRect.left);
+ var coversGreeting=overlapsX&&(br.top-gap-ph)<grRect.bottom;
+ var openBelow=false;
+ if(spaceAbove>=ph&&!coversGreeting)openBelow=false;
+ else if(spaceBelow>=Math.min(ph,250))openBelow=true;
+ else if(spaceAbove>=Math.min(ph,250))openBelow=false;
+ else openBelow=spaceBelow>spaceAbove;
+ var h=openBelow?Math.min(ph,spaceBelow):Math.min(ph,spaceAbove);
+ h=Math.max(200,h);
+ m.style.height=Math.round(h)+'px';
+ if(openBelow){
+  m.style.top=Math.round(br.bottom+gap-ar.top)+'px';
+  m.style.transformOrigin='50% 0%';
+ }else{
+  m.style.bottom=Math.round(ar.bottom-(br.top-gap))+'px';
+  m.style.transformOrigin='50% 100%';
+ }
+}
 function openModelPop(row){
  dismissOnboardingOverlays();
  closePlusMenus();
@@ -4969,13 +5004,11 @@ function openModelPop(row){
   if((it.provider.key===state.provider||(state.provider==='magpie'&&isMagpieKey(it.provider.key)))&&it.model===state.model)idx=i;
  });
  if(idx>=0)setHl(row,idx);
- /* 上方空间不足时收窄高度，不顶出视口 */
- var avail=row.el.getBoundingClientRect().top-12;
- row.mpop.style.height=Math.min(500,Math.max(320,avail))+'px';
  row.mpop.classList.add('open');
+ positionModelPop(row);
  row.modelBtn.classList.add('open');
  row.modelBtn.setAttribute('aria-expanded','true');
- requestAnimationFrame(function(){renderRail(row)});
+ requestAnimationFrame(function(){renderRail(row);positionModelPop(row)});
  row.searchInput.focus();
 }
 function closeModelPop(row,instant){
@@ -5057,12 +5090,17 @@ function modelPopKeys(row,e){
  }
 }
 function mountModelControl(id){
- var bar=document.querySelector('#'+id+' .model-wrap');
- if(!bar){buildControls(document.getElementById(id));return}
+ var wrap=document.getElementById(id);
+ if(!wrap)return;
+ var bar=wrap.querySelector('.model-wrap');
+ if(!bar){buildControls(wrap);return}
  var holder=document.createElement('div');bar.appendChild(holder);buildControls(holder);
 }
 mountModelControl('homeComposerWrap');
 mountModelControl('dockComposerWrap');
+window.addEventListener('resize',function(){
+ controlRows.forEach(function(r){if(r&&r.mpop&&r.mpop.classList.contains('open'))positionModelPop(r)});
+});
 
 /* ---------- chat ---------- */
 function addUser(text){
@@ -5196,9 +5234,22 @@ $('#searchOverlay').addEventListener('click',function(e){if(e.target===this)clos
 
 /* ---------- misc ---------- */
 $('#showSide').onclick=function(){$('#sidebar').classList.remove('hidden')};
-if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');
-window.addEventListener('resize',function(){if(window.innerWidth>760)$('#sidebar').classList.remove('hidden')});
-$('.main').addEventListener('click',function(e){if(window.innerWidth<=760&&!e.target.closest('#showSide'))$('#sidebar').classList.add('hidden')});
+(function(){
+ var backdrop=$('#sideBackdrop');
+ function hideSide(){ if(window.innerWidth<=760) $('#sidebar').classList.add('hidden'); }
+ if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');
+ var wasNarrow=window.innerWidth<=760;
+ window.addEventListener('resize',function(){
+  var narrow=window.innerWidth<=760;
+  if(!narrow)$('#sidebar').classList.remove('hidden');
+  else if(!wasNarrow)$('#sidebar').classList.add('hidden');
+  wasNarrow=narrow;
+ });
+ if(backdrop)backdrop.addEventListener('click',hideSide);
+ $('.main').addEventListener('click',function(e){
+  if(window.innerWidth<=760&&!e.target.closest('#showSide'))hideSide();
+ });
+})();
 
 /* ---------- 智能体提供方（设置内，t3code 规格） ---------- */
 var PROVIDER_DEFS=[
