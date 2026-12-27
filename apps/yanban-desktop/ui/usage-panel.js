@@ -270,7 +270,7 @@
   }
 
 
-  const WAILS_RANGES = [['today', '今天', 1], ['7d', '7 天', 7], ['30d', '30 天', 30], ['all', '全部', 0]];
+  const WAILS_RANGES = [['today', '今天', 'day'], ['7d', '本周', 'week'], ['30d', '本月', 'month'], ['all', '全部', 'all']];
   // 用量返回两种形状都稳：POST {action:'summary',days} 的汇总形
   // {total_tokens,total_requests,by_model:[{name,...}]} 与 GET
   // /migration/usage 可能的包裹/别名字段/对象映射/事件数组形，
@@ -333,8 +333,21 @@
     let data = null; try { data = JSON.parse(text); } catch (e) { /* text error */ }
     if (!r.ok) {
       const detail = (data && (data.error || data.message || data.reason)) || String(text || '').trim().slice(0, 160);
-      throw new Error('HTTP ' + r.status + (detail ? ' · ' + detail : ''));
+      const nextStep = data && (data.next_step || data.next_action);
+      const code = data && (data.error_code || data.reason);
+      throw new Error((detail || ('HTTP ' + r.status)) + (code && detail !== code ? '（' + code + '）' : '') + (nextStep && String(nextStep) !== detail ? '；' + nextStep : ''));
     }
+    if (data && (data.pending_authorization || data.status === 'waiting_approval')) {
+      throw new Error('该操作需要授权/审批，尚未执行完成' + (data.next_step ? '：' + data.next_step : ''));
+    }
+    return data;
+  }
+  async function fetchWailsGet(path) {
+    const r = await fetch(path, { method: 'GET', cache: 'no-store' });
+    const text = await r.text();
+    let data = null; try { data = JSON.parse(text); } catch (e) { /* text */ }
+    if (!r.ok) throw new Error((data && (data.error || data.message)) || String(text || '').trim().slice(0, 120) || ('HTTP ' + r.status));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('账本返回格式异常');
     return data;
   }
   function renderWailsQuotaCard(card) {
@@ -373,7 +386,7 @@
     const noTokens = s && s.usage_available === false;
     const rangeText = s && s.from_ms
       ? ('自 ' + new Date(s.from_ms).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) + ' 起')
-      : (item[0] === 'all' ? '全部时间累计' : '按本机自然日统计（' + item[1] + '）');
+      : (item[0] === 'all' ? '全部时间累计' : item[0] === 'today' ? '本机自然日（00:00 起）' : item[0] === '7d' ? '本机自然周（周一 00:00 起）' : '本机自然月（1 日 00:00 起）');
     const bucketRows = (items) => (items && items.length)
       ? items.slice(0, 6).map((b) => '<div class="wu-row"><span title="' + esc(b.name) + '">' + esc(b.name || '未标注') + '</span><span>' +
           fmt(b.requests) + ' 次 · ' + (s && s.usage_available === false ? 'Token 未返回' : fmt(b.total_tokens) + ' Token') + '</span></div>').join('')
@@ -389,10 +402,10 @@
       (st.sumErr
         ? '<div class="wu-err">调用账本读取失败：' + esc(st.sumErr) + '<br><small>未连接桌面核心时无法读取真实账本，不把失败当作 0 用量。</small></div>'
         : (s ? '<div class="usage-kpis wu-kpis">' +
-          '<div class="usage-kpi"><b>' + (noTokens ? '未返回' : fmt(s.total_tokens)) + '</b><span>Token</span><small>输入 ' + (noTokens ? '—' : fmt(s.input_tokens)) + ' · 输出 ' + (noTokens ? '—' : fmt(s.output_tokens)) + '</small></div>' +
+          '<div class="usage-kpi"><b>' + (noTokens ? '未返回' : fmt(s.provider_tokens != null ? s.provider_tokens : s.total_tokens)) + '</b><span>上游 Token</span><small>' + (noTokens ? '上游未回报用量' : '输入 ' + fmt(s.provider_input_tokens != null ? s.provider_input_tokens : s.input_tokens) + ' · 输出 ' + fmt(s.provider_output_tokens != null ? s.provider_output_tokens : s.output_tokens)) + '</small></div>' +
           '<div class="usage-kpi"><b>' + fmt(s.total_requests) + '</b><span>调用次数</span><small>成功 ' + fmt(s.success_requests) + ' · 失败 ' + fmt(s.failed_requests) + '</small></div>' +
           '<div class="usage-kpi"><b>' + fmt(s.avg_duration_ms) + '</b><span>平均耗时 (ms)</span><small>' + (unknownReq ? unknownReq + ' 次未返回 Token' : '单位：次 / Token') + '</small></div>' +
-          '</div>' + (s.total_requests === 0 ? '<div class="wq-sub" style="margin-top:8px">该周期还没有调用记录，0 为本机账本真实计数。</div>' : '')
+          '</div>' + (!noTokens && s.usage_complete === false ? '<div class="wq-sub" style="margin-top:6px;color:#b25000">部分调用未回报 Token，上方仅为已回报上游合计（非全部估算值）。</div>' : '') + (s.total_requests === 0 ? '<div class="wq-sub" style="margin-top:8px">该周期还没有调用记录，0 为本机账本真实计数。</div>' : '')
           : '<div class="wq-sub">读取中…</div>')) +
       '</section>';
     if (s && !st.sumErr && s.total_requests > 0) {
@@ -424,16 +437,31 @@
     });
   }
   async function refreshWailsSummary() {
-    const days = (WAILS_RANGES.find((item) => item[0] === range) || WAILS_RANGES[0])[2];
+    const period = (WAILS_RANGES.find((item) => item[0] === range) || WAILS_RANGES[0])[2];
     try {
-      const raw = await fetchWailsJson('/migration/usage', { action: 'summary', days });
+      const raw = await fetchWailsGet('/migration/usage?period=' + encodeURIComponent(period));
       const sum = normalizeUsageSummary(raw);
       sum.unknown_requests = Number(raw && raw.unknown_requests) || 0;
       if (raw && raw.usage_available === false) sum.usage_available = false;
+      sum.usage_complete = raw && raw.usage_complete;
+      if (raw && raw.provider_tokens != null) sum.provider_tokens = raw.provider_tokens;
+      if (raw && raw.provider_input_tokens != null) sum.provider_input_tokens = raw.provider_input_tokens;
+      if (raw && raw.provider_output_tokens != null) sum.provider_output_tokens = raw.provider_output_tokens;
       if (raw && raw.from_ms) sum.from_ms = raw.from_ms;
       wailsState = Object.assign(wailsState || {}, { summary: sum, sumErr: '' });
     } catch (e) {
-      wailsState = Object.assign(wailsState || {}, { summary: null, sumErr: String(e && e.message || e) });
+      // 兼容尚未更新到 stage2 的后端（无 GET /migration/usage 时回落旧 POST summary）
+      try {
+        const daysMap = { day: 1, week: 7, month: 30, all: 0 };
+        const raw = await fetchWailsJson('/migration/usage', { action: 'summary', days: daysMap[period] });
+        const sum = normalizeUsageSummary(raw);
+        sum.unknown_requests = Number(raw && raw.unknown_requests) || 0;
+        if (raw && raw.usage_available === false) sum.usage_available = false;
+        if (raw && raw.from_ms) sum.from_ms = raw.from_ms;
+        wailsState = Object.assign(wailsState || {}, { summary: sum, sumErr: '' });
+      } catch (e2) {
+        wailsState = Object.assign(wailsState || {}, { summary: null, sumErr: String(e && e.message || e) });
+      }
     }
     renderWailsPanel();
   }

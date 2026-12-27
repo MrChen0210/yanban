@@ -21,7 +21,10 @@
     });
     const text = await r.text();
     let data = null; try { data = JSON.parse(text); } catch (e) { /* 纯文本错误 */ }
-    if (!r.ok) throw new Error((data && (data.error || data.message || data.reason)) || text.trim() || ('请求失败 ' + r.status));
+    if (!r.ok) {
+      const msg = (data && (data.error || data.message || data.reason)) || text.trim() || ('请求失败 ' + r.status);
+      throw new Error(msg + (data && data.error_code ? '（' + data.error_code + '）' : '') + (data && data.next_step ? '；' + data.next_step : ''));
+    }
     if (data && data.pending_authorization) throw new Error('操作待授权，尚未执行');
     if (data && data.error && data.ok === false) throw new Error(String(data.error));
     return data;
