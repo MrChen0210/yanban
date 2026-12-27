@@ -1374,9 +1374,11 @@
     if (!providers.length) {
       window.T3_PROVIDERS = [];
       window.controlRows = [];
-      const note = '<span class="bridge-model-empty">未检测到可用模型通道</span>';
+      const note = '<div class="spacer"></div><span class="bridge-model-empty">未检测到可用模型通道</span>' +
+        (typeof window.permControlHtml === 'function' ? window.permControlHtml() : '');
       if (home) home.innerHTML = note;
       if (dock) dock.innerHTML = note;
+      if (typeof window.syncControls === 'function') window.syncControls();
       return;
     }
     window.T3_PROVIDERS = providers;

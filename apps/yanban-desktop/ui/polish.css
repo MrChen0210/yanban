@@ -442,11 +442,6 @@ body.frameless .win-controls{display:inline-flex}
   display:inline-flex;align-items:center;justify-content:center;color:var(--icon2);cursor:pointer}
 .win-controls button:hover{background:var(--hover);color:var(--ink)}
 .win-controls button.win-close:hover{background:#e5484d;color:#fff}
-.home{width:min(760px,calc(100% - 40px))}
-.greeting{gap:0}
-.greeting-icon{display:none}
-.greeting h1{font-size:clamp(32px,3.2vw,44px);font-weight:650;letter-spacing:-.02em;color:var(--ink)}
-.composer-wrap{margin-top:44px}
 .composer{border-radius:24px!important;background:var(--card);
   border:1px solid var(--border);box-shadow:0 18px 48px -20px rgba(0,0,0,.18),0 3px 12px rgba(0,0,0,.05);
   padding:18px 20px 12px;min-height:132px}
@@ -483,10 +478,11 @@ body.frameless .win-controls{display:inline-flex}
 /* 权限四档（ZCode 式）：入口输入框左下加号旁，浅色菜单卡 */
 .perm-wrap{position:relative;display:inline-flex}
 .ctrl.perm{height:34px;padding:0 10px;gap:5px;background:transparent;color:#424245;font-size:13.5px;font-weight:500}
+.control-row .ctrl.perm{height:28px;padding:0 8px;gap:6px;font-size:14px}
 .ctrl.perm:hover{background:rgba(120,120,128,.12)}
 .ctrl.perm.perm-full{color:#e8590c}
 .permico{display:inline-flex}
-.perm-menu{position:absolute;left:0;bottom:calc(100% + 8px);width:min(280px,calc(100vw - 32px));background:#fff;border:1px solid rgba(60,60,67,.10);border-radius:16px;box-shadow:0 18px 48px -16px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.06);padding:6px;display:none;z-index:80}
+.perm-menu{position:absolute;right:0;left:auto;bottom:calc(100% + 8px);width:min(280px,calc(100vw - 32px));background:#fff;border:1px solid rgba(60,60,67,.10);border-radius:16px;box-shadow:0 18px 48px -16px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.06);padding:6px;display:none;z-index:80}
 .perm-menu.open{display:block}
 .perm-item{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:11px;padding:8px 10px;cursor:pointer;color:#1d1d1f}
 .perm-item:hover{background:#f5f5f7}
@@ -553,17 +549,6 @@ html[data-theme="dark"] .ctrl.perm.perm-full{color:#ff9f0a}
 .wu-err small{color:#6e6e73}
 .wq-retry{margin-top:8px;height:28px;padding:0 12px;border:1px solid rgba(217,56,58,.25);border-radius:999px!important;background:#fff;color:#d9383a;font-size:12px;cursor:pointer}
 
-/* 模型选择器嵌入输入卡工具栏（修复漂到输入框右下外侧） */
-.model-wrap .control-row{width:auto;margin:0;gap:0}
-.model-wrap .mpop{right:-70px}
-.model-wrap .ctrl.model{height:32px;padding:0 8px;border-radius:8px!important;font-size:13px;gap:5px;color:#424245}
-.model-wrap .ctrl.model:hover{background:rgba(120,120,128,.12)}
-.model-wrap .ctrl.model .mname{max-width:160px}
-.model-wrap .ctrl.model .meffort{color:#6e6e73;font-size:12px}
-.model-wrap .ctrl.model .meffort:not(:empty)::before{content:'·';margin:0 4px;color:#aeaeb2}
-#homeControls,#dockControls{display:none}
-.model-wrap{display:inline-flex;position:relative;align-items:center}
-.model-wrap>div{position:static}
 
 /* 技能启停/自动匹配开关 */
 .sk-card{align-items:flex-start}
@@ -684,10 +669,6 @@ html[data-theme="dark"] .ctrl.perm.perm-full{color:#ff9f0a}
 .ah-meta-line{font-size:11.5px;color:var(--sub);margin:8px 0 2px}
 .ah-conf-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;font-size:12.5px}
 .ah-conf-row select{border:1px solid var(--border);border-radius:8px!important;padding:5px 8px;background:#fff;color:var(--ink);font-size:12px}
-
-/* 1.3.26：思考档位当前刻度用墨青加粗（原来走可换配色的 --accent 会变成橙棕） */
-.mpop .effort-bottom .effort-ticks span.on{color:#0E6B5C;font-weight:600}
-html[data-theme="dark"] .mpop .effort-bottom .effort-ticks span.on{color:#30d158}
 
 /* 1.3.26：绑定邮箱单栏弹窗居中（外层 .login-wrap 原固定 840px，520px 弹窗被顶到左边） */
 .login-wrap.bind-only,.login-wrap:has(.login-modal.bind-only){width:min(520px,100%)}

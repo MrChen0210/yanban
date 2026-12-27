@@ -695,22 +695,11 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
 .prov-logo.prov-logo-ico{background:transparent;color:var(--ink)}
 /* 玻璃面弹窗（模型） */
 .mpop{position:absolute;right:0;bottom:calc(100% + 4px);background:var(--pop);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--border);border-radius:8px;box-shadow:0 16px 40px -18px rgba(0,0,0,.55);z-index:55;color:var(--ink)}
-/* 模型弹窗：上方 左轨 + 模型列表，思考强度固定在弹窗底部横区 */
-.mpop{width:min(320px,calc(100vw - 24px));height:min(430px,calc(100dvh - 32px));display:none;flex-direction:column;border-radius:18px;transform-origin:50% 100%;transition:width .15s cubic-bezier(.4,0,.2,1)}
-.mpop.no-effort{width:min(320px,calc(100vw - 24px))}
-.mpop.no-effort .effort-bottom,.mpop.no-effort .ecol{display:none!important}
-.effort-bottom{flex:0 0 auto;border-top:1px solid var(--border);background:var(--card);padding:12px 14px 12px;border-radius:0 0 18px 18px}
-.effort-bottom .elist{flex:0 0 auto;padding:0;overflow:visible}
-.effort-bottom .effort-slider-wrap{padding:0}
-.effort-bottom .effort-slider-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;font-size:13px;color:var(--sub)}
-.effort-bottom .effort-slider-head b{font-size:13px;font-weight:600;color:var(--ink)}
-.effort-bottom .effort-ticks{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--ph);line-height:1.3}
-.effort-bottom .effort-ticks span.on{color:var(--accent,#0E6B5C);font-weight:600}
-.effort-track-wrap{position:relative}
-.effort-dots{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);display:flex;justify-content:space-between;pointer-events:none;padding:0 11px;box-sizing:border-box}
-.effort-dots i{width:3px;height:3px;border-radius:50%;background:rgba(255,255,255,.72)}
-.mpop .effort-slider{height:22px;border-radius:999px;background:linear-gradient(90deg,#34c759,#10b981) left/var(--effort-pct,50%) 100% no-repeat,#e5e7eb}
-.mpop .effort-slider.max-tier{background:linear-gradient(90deg,#22c55e,#06b6d4 50%,#3b82f6)}
+/* 模型弹窗：464 = 左轨 44 + 模型列 252 + 思考列 168（模型列 = 思考列 1.5 倍），上部 346 + 页脚 44 */
+.mpop{width:min(464px,calc(100vw - 24px));height:min(390px,calc(100dvh - 32px));display:none;flex-direction:column;transform-origin:82% 100%;transition:width .15s cubic-bezier(.4,0,.2,1)}
+/* 选中模型没有思考等级时整列不显示，弹窗收窄为左轨 44 + 模型列 252 */
+.mpop.no-effort{width:min(296px,calc(100vw - 24px))}
+.mpop.no-effort .ecol{display:none}
 .mpop.open{display:flex;animation:mpopIn .15s cubic-bezier(.4,0,.2,1)}
 .mpop.closing{display:flex;animation:mpopOut .15s cubic-bezier(.4,0,.2,1) forwards}
 @keyframes mpopIn{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
@@ -759,8 +748,6 @@ html[data-theme="dark"] .voice-overlay{background:linear-gradient(180deg,var(--m
 .erow .erow-check{width:14px;height:14px;flex:0 0 14px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
 /* 页脚 44px */
 .mfoot{height:44px;flex:0 0 44px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px}
-.mfoot[hidden]{display:none!important}
-.effort-bottom[hidden]{display:none!important}
 .speed-seg{display:inline-flex;background:var(--seg);border-radius:8px;padding:2px}
 .speed-seg[hidden]{display:none}
 .speed-seg button{height:24px;padding:0 10px;border-radius:6px;font-size:12px;color:var(--sub);display:inline-flex;align-items:center;gap:4px;transition:none}
@@ -1949,6 +1936,7 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
      <h1 id="greetingTitle">今天，想一起完成什么？</h1>
     </div>
     <div class="composer-wrap" id="homeComposerWrap"></div>
+    <div class="control-row" id="homeControls"></div>
     <div class="quick-chips" id="quickChips">
      <button type="button" class="quick-chip" data-prompt="帮我写一份本周工作总结：">周报总结</button>
      <button type="button" class="quick-chip" data-prompt="帮我查一下这个报错的原因并给出修复办法：">报错修复</button>
@@ -2082,6 +2070,7 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
 
   <div class="bottom-dock" id="dock">
    <div id="dockComposerWrap"></div>
+   <div class="control-row" id="dockControls"></div>
    <div class="disclaimer">研伴的回答可能有误，重要结论请核对原始资料。</div>
   </div>
   <!-- 语音对话（Claude 语音模式规格） -->
@@ -4062,9 +4051,8 @@ function buildComposer(wrap,onSend){
   '<div class="follow-ghost" hidden aria-hidden="true" title="按 Tab 采纳这条推荐"><span class="follow-text"></span><span class="follow-tab">Tab</span></div></div>'+
   '<div class="composer-bar"><span class="plus-wrap"><button class="plus-btn" title="添加" aria-label="添加" aria-haspopup="menu" aria-expanded="false">'+ICONS.plus.replace('16','18')+'</button>'+
   '<div class="plus-menu" role="menu"></div></span>'+
-  '<span class="perm-wrap"><button type="button" class="ctrl perm" aria-haspopup="menu" aria-expanded="false" aria-label="权限模式"><span class="permico"></span><span class="permlabel"></span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="perm-menu" role="menu" aria-label="权限模式"></div></span>'+
   '<input type="file" multiple hidden><input type="file" webkitdirectory hidden>'+
-  '<span class="model-wrap" style="position:relative;display:inline-flex"></span><div class="spacer"></div><div class="voice-group"><button title="语音输入" aria-label="语音输入">'+ICONS.mic+'</button></div>'+
+  '<div class="spacer"></div><div class="voice-group"><button title="语音输入" aria-label="语音输入">'+ICONS.mic+'</button></div>'+
   '<span class="send-wrap"><button class="send-btn voice-state" aria-label="语音对话" title="语音对话">'+ICONS.voiceBars+'</button>'+
   '<span class="send-tip" role="tooltip">Enter 发送，Shift+Enter 换行</span></span></div></div>';
  var ta=wrap.querySelector('textarea'),send=wrap.querySelector('.send-btn');
@@ -4557,30 +4545,33 @@ renderRecents(); /* 品牌图标数据就绪后刷新最近使用右侧图标 */
 loadRecentConversations(); /* Go 版从后端读真对话列表 */
 var controlRows=[];
 
+function permControlHtml(){return '<span class="perm-wrap"><button type="button" class="ctrl perm" aria-haspopup="menu" aria-expanded="false" aria-label="权限模式"><span class="permico"></span><span class="permlabel"></span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="perm-menu" role="menu" aria-label="权限模式"></div></span>'}
+
 function buildControls(el){
  el.innerHTML='<div class="spacer"></div>'+
   '<button class="ctrl model" aria-haspopup="dialog" aria-expanded="false">'+
-   '<span class="prov-ico"></span><span class="mlabel"><span class="mname"></span><span class="meffort"></span></span></button>';
+   '<span class="prov-ico"></span><span class="mlabel"><span class="mname"></span><span class="meffort"></span></span></button>'+
+  permControlHtml();
 
  var mpop=document.createElement('div');
  mpop.className='mpop';mpop.setAttribute('role','dialog');mpop.setAttribute('aria-label','选择模型');
  mpop.innerHTML=
   '<div class="mpop-top">'+
    '<div class="mrail"><span class="rail-ind" aria-hidden="true"></span></div>'+
-   '<div class="mcol" style="flex:1 1 auto;width:auto">'+
+   '<div class="mcol">'+
     '<label class="msearch">'+T3_ICONS.search(16)+
      '<input type="text" placeholder="搜索模型…" aria-label="搜索模型" autocomplete="off"></label>'+
     '<div class="mlist" role="listbox" aria-label="模型列表"></div>'+
    '</div>'+
-  '</div>'+
-  '<div class="effort-bottom">'+
-   '<div class="elist"></div>'+
+   '<div class="ecol">'+
+    '<div class="ehead"><span class="etitle">思考强度</span><span class="emodel"></span></div>'+
+    '<div class="elist"></div>'+
+   '</div>'+
   '</div>'+
   '<div class="mfoot">'+
    '<span class="speed-seg" role="group" aria-label="速度">'+
     '<button data-speed="Standard">Standard</button><button data-speed="Fast"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>Fast</button></span>'+
   '</div>';
- if(!mpop.querySelector('.mfoot').children.length||!mpop.querySelector('.speed-seg'))mpop.querySelector('.mfoot').hidden=true;
  el.appendChild(mpop);
 
  var row={el:el,mpop:mpop,
@@ -4588,7 +4579,7 @@ function buildControls(el){
   provIco:el.querySelector('.prov-ico'),mname:el.querySelector('.mname'),meffort:el.querySelector('.meffort'),
   rail:mpop.querySelector('.mrail'),railInd:mpop.querySelector('.rail-ind'),
   searchInput:mpop.querySelector('.msearch input'),mlist:mpop.querySelector('.mlist'),
-  emodel:null,elist:mpop.querySelector('.elist'),effortBottom:mpop.querySelector('.effort-bottom'),
+  emodel:mpop.querySelector('.emodel'),elist:mpop.querySelector('.elist'),
   speedSeg:mpop.querySelector('.speed-seg'),
   browse:browseKeyOf(state.provider),query:'',hl:0,visible:[],closeTimer:null};
  controlRows.push(row);
@@ -4814,35 +4805,20 @@ function selectModel(row,it){
 function renderEffort(row){
  var levels=modelEfforts(state.provider,state.model);
  row.mpop.classList.toggle('no-effort',!levels.length);
- if(row.effortBottom)row.effortBottom.hidden=!levels.length;
+ row.emodel.textContent=effortDisplayZh();
  row.elist.innerHTML='';
  if(!levels.length)return;
  var idx=Math.max(0,levels.map(function(l){return l.id}).indexOf(state.effort));
- if(levels.length===1){
-  var single=document.createElement('div');
-  single.className='effort-single-only';
-  single.style.cssText='display:flex;align-items:center;justify-content:space-between;padding:2px 0;font-size:13px;color:var(--sub)';
-  single.innerHTML='<span>思考强度</span><b style="color:var(--ink)"></b>';
-  single.querySelector('b').textContent=levels[0].zh;
-  row.elist.appendChild(single);
-  return;
- }
  var wrap=document.createElement('div');wrap.className='effort-slider-wrap';
  wrap.innerHTML='<div class="effort-slider-head"><span>思考强度</span><b class="effort-cur"></b></div>'+
-  '<div class="effort-track-wrap"><input class="effort-slider" type="range" min="0" step="1" aria-label="思考强度">'+
-  '<span class="effort-dots" aria-hidden="true"></span></div>'+
+  '<input class="effort-slider" type="range" min="0" step="1" aria-label="思考强度">'+
   '<div class="effort-ticks"></div>';
  var cur=wrap.querySelector('.effort-cur'),slider=wrap.querySelector('.effort-slider'),ticks=wrap.querySelector('.effort-ticks');
  slider.max=String(Math.max(0,levels.length-1));slider.value=String(idx);
  cur.textContent=levels[idx].zh;
  slider.setAttribute('aria-valuetext',cur.textContent);
- slider.style.setProperty('--effort-pct',(levels.length>1?(idx/(levels.length-1))*100:100)+'%');
- slider.classList.toggle('max-tier',idx===levels.length-1);
- var dots=wrap.querySelector('.effort-dots');
- for(var di=0;di<Math.min(levels.length,7);di++)dots.appendChild(document.createElement('i'));
  levels.forEach(function(lv,i){
   var t=document.createElement('span');t.textContent=lv.zh;t.className=i===idx?'on':'';
-  t.style.flex='1';t.style.textAlign=i===0?'left':(i===levels.length-1?'right':'center');
   t.title=lv.description||lv.zh;
   t.onclick=function(){apply(i,true);slider.focus()};
   ticks.appendChild(t);
@@ -4852,8 +4828,7 @@ function renderEffort(row){
   state.effort=lv.id;try{localStorage.setItem('yb-effort',lv.id)}catch(e){}
   slider.value=String(i);
   cur.textContent=lv.zh;slider.setAttribute('aria-valuetext',lv.zh);
-  slider.style.setProperty('--effort-pct',(levels.length>1?(i/(levels.length-1))*100:100)+'%');
-  slider.classList.toggle('max-tier',i===levels.length-1);
+  row.emodel.textContent=lv.zh;
   ticks.querySelectorAll('span').forEach(function(t,j){t.classList.toggle('on',j===i)});
   if(fire){syncControls();persistEffortSelection(lv);if(typeof window.effortChanged==='function')window.effortChanged(lv.id)}
  }
@@ -4942,8 +4917,6 @@ function syncControls(){syncPerm();
   var fastOk=modelSupportsFast(state.provider,state.model);
   if(!fastOk&&state.speed==='Fast')state.speed='Standard';
   r.speedSeg.hidden=!fastOk;
-  var foot=r.mpop.querySelector('.mfoot');
-  if(foot)foot.hidden=!fastOk;
   r.speedSeg.setAttribute('aria-hidden',fastOk?'false':'true');
   r.speedSeg.querySelectorAll('button').forEach(function(b){
    var on=b.dataset.speed===state.speed;
@@ -4954,42 +4927,6 @@ function syncControls(){syncPerm();
 }
 
 /* ----- 开关（模型 150ms 动画） ----- */
-/* 弹窗定位：默认在模型按钮上方展开；上方放不下或会盖住大问候语时
-   改为在按钮下方展开，宽/高始终限制在视口内，不再贴顶（y=8）遮挡问候语。 */
-function positionModelPop(row){
- var m=row.mpop,btn=row.modelBtn;
- if(!m||!btn||!m.classList.contains('open'))return;
- var anchor=m.offsetParent||btn.parentElement||btn;
- var ar=anchor.getBoundingClientRect(),br=btn.getBoundingClientRect();
- var vw=window.innerWidth||document.documentElement.clientWidth||1000;
- var vh=window.innerHeight||document.documentElement.clientHeight||700;
- m.style.right='auto';m.style.bottom='auto';
- var pw=m.offsetWidth||320,ph=Math.min(430,Math.max(340,m.scrollHeight||380));
- var margin=10,gap=6;
- var left=Math.min(Math.max(br.left,margin),Math.max(margin,vw-pw-margin));
- m.style.left=Math.round(left-ar.left)+'px';
- var spaceAbove=br.top-gap-margin;
- var spaceBelow=vh-br.bottom-gap-margin;
- var gr=document.getElementById('greetingTitle');
- var grRect=(gr&&gr.offsetParent!==null)?gr.getBoundingClientRect():null;
- var overlapsX=!!(grRect&&grRect.width>0&&left<grRect.right&&left+pw>grRect.left);
- var coversGreeting=overlapsX&&(br.top-gap-ph)<grRect.bottom;
- var openBelow=false;
- if(spaceAbove>=ph&&!coversGreeting)openBelow=false;
- else if(spaceBelow>=Math.min(ph,250))openBelow=true;
- else if(spaceAbove>=Math.min(ph,250))openBelow=false;
- else openBelow=spaceBelow>spaceAbove;
- var h=openBelow?Math.min(ph,spaceBelow):Math.min(ph,spaceAbove);
- h=Math.max(200,h);
- m.style.height=Math.round(h)+'px';
- if(openBelow){
-  m.style.top=Math.round(br.bottom+gap-ar.top)+'px';
-  m.style.transformOrigin='50% 0%';
- }else{
-  m.style.bottom=Math.round(ar.bottom-(br.top-gap))+'px';
-  m.style.transformOrigin='50% 100%';
- }
-}
 function openModelPop(row){
  dismissOnboardingOverlays();
  closePlusMenus();
@@ -5004,11 +4941,13 @@ function openModelPop(row){
   if((it.provider.key===state.provider||(state.provider==='magpie'&&isMagpieKey(it.provider.key)))&&it.model===state.model)idx=i;
  });
  if(idx>=0)setHl(row,idx);
+ /* 上方空间不足时收窄高度，不顶出视口 */
+ var avail=row.el.getBoundingClientRect().top-12;
+ row.mpop.style.height=Math.min(390,Math.max(240,avail))+'px';
  row.mpop.classList.add('open');
- positionModelPop(row);
  row.modelBtn.classList.add('open');
  row.modelBtn.setAttribute('aria-expanded','true');
- requestAnimationFrame(function(){renderRail(row);positionModelPop(row)});
+ requestAnimationFrame(function(){renderRail(row)});
  row.searchInput.focus();
 }
 function closeModelPop(row,instant){
@@ -5089,18 +5028,8 @@ function modelPopKeys(row,e){
   }
  }
 }
-function mountModelControl(id){
- var wrap=document.getElementById(id);
- if(!wrap)return;
- var bar=wrap.querySelector('.model-wrap');
- if(!bar){buildControls(wrap);return}
- var holder=document.createElement('div');bar.appendChild(holder);buildControls(holder);
-}
-mountModelControl('homeComposerWrap');
-mountModelControl('dockComposerWrap');
-window.addEventListener('resize',function(){
- controlRows.forEach(function(r){if(r&&r.mpop&&r.mpop.classList.contains('open'))positionModelPop(r)});
-});
+buildControls($('#homeControls'));
+buildControls($('#dockControls'));
 
 /* ---------- chat ---------- */
 function addUser(text){
@@ -8271,10 +8200,8 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 <script src="orchestration.js"></script>
 <script src="assistant-hub.js"></script>
 <script>
-/* ZCode 布局层：时段问候语、快捷芯片填入、无边框窗口钮（后端待接 Frameless） */
+/* ZCode 布局层：快捷芯片填入、无边框窗口钮（后端待接 Frameless） */
 (function(){
- var h=new Date().getHours(),g=document.getElementById('greetingTitle');
- if(g)g.textContent=(h<6?'夜深了':h<12?'上午好呀':h<14?'中午好呀':h<18?'下午好呀':'晚上好呀')+'，接下来交给我吧';
  var qc=document.getElementById('quickChips');
  if(qc)qc.addEventListener('click',function(e){
   var b=e.target.closest('.quick-chip');if(!b)return;

@@ -470,13 +470,9 @@
       window.state.provider = ''; window.state.model = '未接通模型 · 去设置添加'; window.state.modelId = ''; window.state.effort = '';
     }
     window.controlRows = [];
-    for (const id of ['homeComposerWrap', 'dockComposerWrap']) {
-      const wrap = document.getElementById(id);
-      const bar = wrap && wrap.querySelector('.model-wrap');
-      if (bar && typeof window.buildControls === 'function') {
-        bar.innerHTML = '';
-        const holder = document.createElement('div'); bar.appendChild(holder); window.buildControls(holder);
-      }
+    for (const id of ['homeControls', 'dockControls']) {
+      const el = document.getElementById(id);
+      if (el && typeof window.buildControls === 'function') { el.innerHTML = ''; window.buildControls(el); }
     }
     if (typeof window.syncControls === 'function') window.syncControls();
     return channels;
