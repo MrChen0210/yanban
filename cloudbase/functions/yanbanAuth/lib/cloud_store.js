@@ -169,8 +169,9 @@ function createCloudStore(db, cloud) {
         }));
       }
     },
-    async msyncPull(userId, kinds, sinceMs) {
-      const where = { user_id: userId, kind: 'msync', deleted: _.neq(true) };
+    async msyncPull(userId, kinds, sinceMs, includeDeleted) {
+      const where = { user_id: userId, kind: 'msync' };
+      if (!includeDeleted) where.deleted = _.neq(true);
       if (Array.isArray(kinds) && kinds.length) where.sync_kind = _.in(kinds);
       if (Number(sinceMs) > 0) where.updated_at_ms = _.gt(Number(sinceMs));
       const result = await memories.where(where).orderBy('updated_at_ms', 'desc').limit(200).get();
@@ -178,7 +179,8 @@ function createCloudStore(db, cloud) {
         kind: doc.sync_kind,
         sync_id: doc.sync_id,
         payload: doc.payload,
-        updated_at_ms: Number(doc.updated_at_ms) || 0
+        updated_at_ms: Number(doc.updated_at_ms) || 0,
+        ...(includeDeleted ? { deleted: doc.deleted === true } : {})
       }));
     },
     async msyncGet(userId, kind, syncId) {

@@ -60,6 +60,8 @@ type miniQRDesktop struct {
 	guard   *miniEmailGuard
 	// BATCH14: 小程序任务执行器（主程序装配；未装配时 POST claim 如实 503）。
 	executor *miniTaskExecutor
+	// 第三阶段：账号隔离云同步服务（POST /migration/mobile/sync-status）。
+	mobileSync *mobileSyncService
 	// 本地 1.3.24 账号资料：头像 data URL 内存缓存（不落盘）、
 	// persisted 表示会话是否已加密落盘、资料拉取与续期重试状态。
 	avatar            string
@@ -173,6 +175,14 @@ func (d *miniQRDesktop) middleware(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			http.Error(w, "forbidden", 403)
+			return
+		}
+		if r.URL.Path == "/migration/mobile/sync-status" && r.Method == "POST" {
+			if d.mobileSync == nil {
+				writeJSONError(w, 503, "sync_unavailable", "云同步服务未接入")
+				return
+			}
+			d.mobileSync.serve(w, r)
 			return
 		}
 		d.mu.Lock()

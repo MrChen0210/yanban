@@ -8,7 +8,7 @@ const mcp = require('./mcp');
 const SYNC_FIELDS = new Set(['sync_id', 'content', 'source', 'level', 'project_id', 'updated_at_ms', 'deleted', 'base_revision']);
 const FORBIDDEN_FIELD_MARKERS = ['password', 'token', 'secret', 'api_key', 'apikey', 'credential', 'openid', 'private_key', 'authorization'];
 // 1.0.7: approval=桌面上报的待审批项；skill/expert/connector/schedule=桌面同步给手机「+」面板的目录。
-const MSYNC_KINDS = new Set(['project', 'conversation', 'artifact', 'device', 'model', 'setting', 'approval', 'skill', 'expert', 'connector', 'schedule']);
+const MSYNC_KINDS = new Set(['project', 'conversation', 'knowledge', 'artifact', 'device', 'model', 'setting', 'approval', 'skill', 'expert', 'connector', 'schedule']);
 const MSYNC_ITEM_FIELDS = new Set(['kind', 'sync_id', 'payload', 'updated_at_ms', 'deleted']);
 const MSYNC_MAX_ITEMS = 100;
 const MSYNC_MAX_PAYLOAD_BYTES = 128 * 1024;
@@ -773,7 +773,8 @@ function createService(deps) {
     if (event.since_ms != null && (!Number.isFinite(since) || since < 0)) {
       throw new CloudError('MSYNC_SINCE_INVALID', 'since_ms 无效');
     }
-    const items = await store.msyncPull(user._id, kinds, Number.isFinite(since) ? since : 0);
+    const includeDeleted = event.include_deleted === true;
+    const items = await store.msyncPull(user._id, kinds, Number.isFinite(since) ? since : 0, includeDeleted);
     return { items, server_time_ms: now() };
   }
 

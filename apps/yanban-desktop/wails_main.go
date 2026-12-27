@@ -68,6 +68,7 @@ func main() {
 		log.Print("Room pairing storage unavailable")
 	}
 	desktopQR := newMiniQRDesktop(filepath.Join(dir, "wechat-session.dpapi"))
+	desktopQR.mobileSync = newMobileSyncService(dir, desktopQR)
 	schedule := &scheduleStore{path: filepath.Join(dir, "scheduled-tasks.json")}
 	artifacts := &artifactStore{path: filepath.Join(dir, "artifacts.json")}
 	experts := &expertStore{prefs: store, path: filepath.Join(dir, "experts-state.json")}
@@ -77,7 +78,7 @@ func main() {
 	knowledge := &knowledgeStore{path: filepath.Join(dir, "knowledge.json")}
 	skills := &skillInstallStore{root: filepath.Join(dir, "installed-skills")}
 	ecosystem := newEcosystemService(dir, experts, connectors, knowledge, skills)
-chat.ecosystem=ecosystem
+	chat.ecosystem = ecosystem
 	// BATCH16: 全局权限偏好与审批/控制装配（任务级权限优先于全局）。
 	ecosystem.prefs = store
 	connectors.prefs = store
@@ -86,6 +87,7 @@ chat.ecosystem=ecosystem
 	ecosystem.artifacts = artifacts
 	ecosystem.delegation.hub = hub
 	ecosystem.delegation.usage = usage
+	projectStore.bots = newProjectBots(dir, ecosystem, desktopQR.accountKey)
 	if pairing != nil {
 		pairing.ecosystem = ecosystem
 		if pairing.windows != nil {

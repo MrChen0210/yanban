@@ -26,10 +26,12 @@ type project struct {
 	TaskCount    int    `json:"task_count"`
 }
 type projects struct {
+	bots *projectBots
 	path string
 	mu   sync.Mutex
 }
 type projectRequest struct {
+	botRequest
 	Action       string `json:"action"`
 	ID           string `json:"id"`
 	Name         string `json:"name"`
@@ -107,7 +109,32 @@ func (p *projects) middleware(next http.Handler) http.Handler {
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*1024*1024))
 		d.DisallowUnknownFields()
 		if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
-			http.Error(w, "invalid request", 400)
+			writeJSONError(w, 400, "invalid_request", "请求字段不合法")
+			return
+		}
+		if strings.HasPrefix(q.Action, "bot_") {
+			if p.bots == nil {
+				writeJSONError(w, 503, "bots_unavailable", "项目助理未接入")
+				return
+			}
+			if q.ID == "" {
+				p.bots.serve(w, r, q)
+				return
+			}
+			p.mu.Lock()
+			rows, err := p.read()
+			p.mu.Unlock()
+			if err != nil {
+				writeJSONError(w, 500, "project_storage_error", "项目读取失败")
+				return
+			}
+			for _, row := range rows {
+				if row.ID == q.ID {
+					p.bots.serve(w, r, q)
+					return
+				}
+			}
+			writeJSONError(w, 404, "project_not_found", "项目不存在")
 			return
 		}
 		p.mu.Lock()
