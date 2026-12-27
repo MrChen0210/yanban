@@ -62,6 +62,7 @@ func TestBatch10CallLedgerConnectorModelAndRotation(t *testing.T) {
 	if w := connectorCall(t, cs, `{"action":"configure","id":"github","values":{"token":"`+connSecret+`"}}`); w.Code != 200 {
 		t.Fatalf("configure github: %d %s", w.Code, w.Body)
 	}
+	enableFixtureConnector(t, cs, "github")
 	resp, err := cs.executeTool(context.Background(), "github", "get_user", json.RawMessage(`{"phone":"13800138000"}`))
 	if err != nil || resp["status"] != "executed" {
 		t.Fatalf("connector success call failed: resp=%+v err=%v", resp, err)
@@ -115,6 +116,7 @@ func TestBatch10CallLedgerConnectorModelAndRotation(t *testing.T) {
 	if w := connectorCall(t, retryStore, `{"action":"configure","id":"github","values":{"token":"`+retrySecret+`"}}`); w.Code != 200 {
 		t.Fatalf("configure retry github: %d %s", w.Code, w.Body)
 	}
+	enableFixtureConnector(t, retryStore, "github")
 	retryResp, _ := retryStore.executeTool(context.Background(), "github", "get_user", json.RawMessage(`{}`))
 	if retryResp["status"] != "failed" || retryResp["attempts"] != 2 || atomic.LoadInt32(&failHits) != 2 {
 		t.Fatalf("retry connector response wrong: %+v hits=%d", retryResp, failHits)

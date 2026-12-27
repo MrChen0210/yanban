@@ -138,6 +138,13 @@ func (r *roomMessages) load() ([]roomStoredMessage, error) {
 		if len(v.Message.Mentions) > 64 {
 			return nil, errors.New("invalid message history")
 		}
+		// 旧版富消息曾将显示名写入 mentions，仅在可解析为真实成员时恢复。
+		if len(v.Message.Recipients) > 0 && len(v.Message.Mentions) > 0 {
+			if ids, err := r.resolveMentions(v.Message.Mentions, v.Message.Sender); err == nil && len(ids) > 0 {
+				all[i].Message.Mentions = ids
+				v.Message.Mentions = ids
+			}
+		}
 		for _, id := range v.Message.Mentions {
 			if !roomID.MatchString(id) {
 				return nil, errors.New("invalid message history")

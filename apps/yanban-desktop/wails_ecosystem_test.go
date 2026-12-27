@@ -203,6 +203,7 @@ func TestEcosystemConnectorPendingAndDeletePersistence(t *testing.T) {
 	if _, e := ecoAction(t, eco, "set_connector_policy", `{"scope":"expert:x","key":"k1","connector_id":"qq-mail","tool":"send","enabled":true}`); e != nil {
 		t.Fatal(e)
 	}
+	enableFixtureConnector(t, eco.connectors, "qq-mail")
 	// QQ 邮箱凭据已保存 → 不再返回 pending_authorization；无参数调用真实工具入口会如实报参数缺失（不发信）
 	v, e = ecoAction(t, eco, "call_connector_tool", `{"scope":"expert:x","key":"k1","connector_id":"qq-mail","tool":"send"}`)
 	if e != nil {
@@ -363,6 +364,9 @@ func TestEcosystemHTTPAndRoomExecution(t *testing.T) {
 	mu.Lock()
 	got := append([]chatMessage(nil), lastModelMessages...)
 	mu.Unlock()
+	if len(got) > 0 && strings.HasPrefix(got[0].Content, eccRuleMarker) {
+		got = got[1:]
+	}
 	if len(got) < 2 || got[0].Role != "system" || !strings.Contains(got[0].Content, "水文地球化学专家") ||
 		!strings.Contains(got[0].Content, "先列数据表再下结论") || !strings.Contains(got[0].Content, "氟富集机制与含氟矿物溶解") {
 		t.Fatalf("system context not sent to model: %+v", got)
@@ -429,6 +433,9 @@ func TestEcosystemHTTPAndRoomExecution(t *testing.T) {
 	mu.Lock()
 	got = append([]chatMessage(nil), lastModelMessages...)
 	mu.Unlock()
+	if len(got) > 0 && strings.HasPrefix(got[0].Content, eccRuleMarker) {
+		got = got[1:]
+	}
 	if len(got) == 0 || !strings.Contains(got[0].Content, "先列数据表再下结论") {
 		t.Fatalf("assistant scoped skill not sent to model: %+v", got)
 	}

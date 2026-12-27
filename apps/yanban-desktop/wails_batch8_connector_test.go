@@ -28,6 +28,7 @@ func TestBatch8ConnectorTimeoutRetryCircuitTruncateRedaction(t *testing.T) {
 	if w := connectorCall(t, slow, `{"action":"configure","id":"github","values":{"token":"ghp_slow_secret_token"}}`); w.Code != 200 {
 		t.Fatalf("configure slow: %d %s", w.Code, w.Body)
 	}
+	enableFixtureConnector(t, slow, "github")
 	start := time.Now()
 	resp, _ := slow.executeTool(context.Background(), "github", "get_user", json.RawMessage(`{}`))
 	if resp["status"] != "failed" || resp["reason"] != "timeout" || resp["error_code"] != "timeout" || resp["executed"] != false {
@@ -55,6 +56,7 @@ func TestBatch8ConnectorTimeoutRetryCircuitTruncateRedaction(t *testing.T) {
 	defer retrySrv.Close()
 	retryStore := &connectorStore{path: filepath.Join(dir, "retry.json"), getenv: func(string) string { return "" }, httpClient: retrySrv.Client(), githubAPIBase: retrySrv.URL, callTimeout: 5 * time.Second, maxRetriesSet: true, maxRetries: 2, retryBackoff: 5 * time.Millisecond}
 	connectorCall(t, retryStore, `{"action":"configure","id":"github","values":{"token":"ghp_retry_secret_token"}}`)
+	enableFixtureConnector(t, retryStore, "github")
 	resp, _ = retryStore.executeTool(context.Background(), "github", "get_user", json.RawMessage(`{}`))
 	if resp["status"] != "executed" || resp["attempts"] != 3 || atomic.LoadInt32(&hits) != 3 || resp["circuit_state"] != "closed" {
 		t.Fatalf("retry success wrong: %+v hits=%d", resp, hits)
@@ -69,6 +71,7 @@ func TestBatch8ConnectorTimeoutRetryCircuitTruncateRedaction(t *testing.T) {
 	defer failSrv.Close()
 	failStore := &connectorStore{path: filepath.Join(dir, "fail.json"), getenv: func(string) string { return "" }, httpClient: failSrv.Client(), githubAPIBase: failSrv.URL, callTimeout: 5 * time.Second, maxRetriesSet: true, maxRetries: 2, retryBackoff: 5 * time.Millisecond, circuitThreshold: 99, circuitOpenFor: time.Minute}
 	connectorCall(t, failStore, `{"action":"configure","id":"github","values":{"token":"ghp_fail_secret_token"}}`)
+	enableFixtureConnector(t, failStore, "github")
 	resp, _ = failStore.executeTool(context.Background(), "github", "get_user", json.RawMessage(`{}`))
 	if resp["status"] != "failed" || resp["attempts"] != 3 || atomic.LoadInt32(&failHits) != 3 {
 		t.Fatalf("retry cap wrong: %+v hits=%d", resp, failHits)
@@ -84,6 +87,7 @@ func TestBatch8ConnectorTimeoutRetryCircuitTruncateRedaction(t *testing.T) {
 	defer writeSrv.Close()
 	writeStore := &connectorStore{path: filepath.Join(dir, "write.json"), getenv: func(string) string { return "" }, httpClient: writeSrv.Client(), tencentDocsAPIBase: writeSrv.URL, callTimeout: 5 * time.Second, maxRetriesSet: true, maxRetries: 2, retryBackoff: 5 * time.Millisecond, circuitThreshold: 99}
 	connectorCall(t, writeStore, `{"action":"configure","id":"tencent-docs","values":{"app_id":"app-1","open_id":"open-1","access_token":"token-write"}}`)
+	enableFixtureConnector(t, writeStore, "tencent-docs")
 	resp, _ = writeStore.executeTool(context.Background(), "tencent-docs", "create_doc", json.RawMessage(`{"title":"文档","type":"doc"}`))
 	if resp["executed"] != false || resp["attempts"] != 1 || atomic.LoadInt32(&writeHits) != 1 || (resp["status"] != "failed" && resp["status"] != "upstream_busy") {
 		t.Fatalf("non-idempotent tool retried unexpectedly: %+v hits=%d", resp, writeHits)
@@ -105,6 +109,7 @@ func TestBatch8ConnectorTimeoutRetryCircuitTruncateRedaction(t *testing.T) {
 	defer cbSrv.Close()
 	cbStore := &connectorStore{path: filepath.Join(dir, "cb.json"), getenv: func(string) string { return "" }, httpClient: cbSrv.Client(), githubAPIBase: cbSrv.URL, callTimeout: 2 * time.Second, maxRetriesSet: true, maxRetries: 0, circuitThreshold: 2, circuitOpenFor: 150 * time.Millisecond}
 	connectorCall(t, cbStore, `{"action":"configure","id":"github","values":{"token":"ghp_cb_secret_token"}}`)
+	enableFixtureConnector(t, cbStore, "github")
 	for i := 0; i < 2; i++ {
 		r, _ := cbStore.executeTool(context.Background(), "github", "get_user", json.RawMessage(`{}`))
 		if r["status"] != "failed" {
@@ -151,6 +156,7 @@ func TestBatch8ConnectorTimeoutRetryCircuitTruncateRedaction(t *testing.T) {
 	defer truncSrv.Close()
 	truncStore := &connectorStore{path: filepath.Join(dir, "trunc.json"), getenv: func(string) string { return "" }, httpClient: truncSrv.Client(), githubAPIBase: truncSrv.URL, callTimeout: 2 * time.Second, maxRetriesSet: true, maxRetries: 0, maxResponseBytes: 64}
 	connectorCall(t, truncStore, `{"action":"configure","id":"github","values":{"token":"ghp_trunc_secret_token"}}`)
+	enableFixtureConnector(t, truncStore, "github")
 	truncResp, _ := truncStore.executeTool(context.Background(), "github", "get_user", json.RawMessage(`{}`))
 	if truncResp["status"] != "executed" {
 		t.Fatalf("truncated response should still return bounded result: %+v", truncResp)
@@ -174,6 +180,7 @@ func TestBatch8ConnectorTimeoutRetryCircuitTruncateRedaction(t *testing.T) {
 	defer errSrv.Close()
 	errStore := &connectorStore{path: filepath.Join(dir, "err.json"), getenv: func(string) string { return "" }, httpClient: errSrv.Client(), githubAPIBase: errSrv.URL, callTimeout: 2 * time.Second, maxRetriesSet: true, maxRetries: 0, circuitThreshold: 99}
 	connectorCall(t, errStore, `{"action":"configure","id":"github","values":{"token":"`+secret+`"}}`)
+	enableFixtureConnector(t, errStore, "github")
 	errResp, _ := errStore.executeTool(context.Background(), "github", "get_user", json.RawMessage(`{}`))
 	errJSON := mustJSONString(errResp)
 	if errResp["status"] != "failed" || gotAuthErr != "Bearer "+secret {

@@ -511,7 +511,7 @@ func (s *browserService) ensureBrowser(ctx context.Context) (*cdpClient, error) 
 	if os.Getenv("YANBAN_BROWSER_NO_SANDBOX") == "1" {
 		args = append([]string{"--no-sandbox", "--disable-dev-shm-usage"}, args...)
 	}
-	cmd := exec.Command(exe, args...)
+	cmd := hiddenCommand(context.Background(), exe, args...)
 	if e := cmd.Start(); e != nil {
 		return nil, errBrowserUnavailable("浏览器启动失败：" + e.Error())
 	}

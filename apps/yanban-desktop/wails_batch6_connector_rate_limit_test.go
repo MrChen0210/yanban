@@ -20,6 +20,7 @@ func batch6ConfigureConnector(t *testing.T, s *connectorStore, id string, values
 	if w.Code != 200 {
 		t.Fatalf("configure %s: code=%d body=%s", id, w.Code, w.Body.String())
 	}
+	enableFixtureConnector(t, s, id)
 }
 
 func TestBatch6GitHubRateLimitMapping(t *testing.T) {

@@ -95,6 +95,7 @@ func TestConnectorGitHubRealAPIMockThroughEcosystem(t *testing.T) {
 		t.Fatalf("configure: %d %s", w.Code, w.Body)
 	}
 	// 直接 call_tool 走真实 HTTP 请求
+	enableFixtureConnector(t, s, "github")
 	w := connectorCall(t, s, `{"action":"call_tool","id":"github","tool":"get_user","args":{}}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"executed"`) || !strings.Contains(w.Body.String(), `"login":"octocat"`) || strings.Contains(w.Body.String(), "ghp_test_token_1234") {
 		t.Fatalf("call_tool get_user: %d %s", w.Code, w.Body)
@@ -442,6 +443,7 @@ func TestConnectorQQMailSMTPAndIMAPRealProtocolMock(t *testing.T) {
 		t.Fatalf("qq-mail view: %+v", c)
 	}
 	// 缺 to：本地校验失败，不连网络、不假成功
+	enableFixtureConnector(t, s, "qq-mail")
 	w := connectorCall(t, s, `{"action":"call_tool","id":"qq-mail","tool":"send_email","args":{"subject":"x"}}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"failed"`) || !strings.Contains(w.Body.String(), `"reason":"invalid_args"`) {
 		t.Fatalf("missing to: %d %s", w.Code, w.Body)
@@ -487,6 +489,7 @@ func TestConnectorCloudBaseTC3SignedRequestMock(t *testing.T) {
 	if w := connectorCall(t, s, `{"action":"configure","id":"tencent-cloudbase","values":{"env_id":"env-123","region":"ap-shanghai","secret_id":"AKIDtest","secret_key":"SECRETKEY_test_9876"}}`); w.Code != 200 {
 		t.Fatalf("configure cloudbase: %d %s", w.Code, w.Body)
 	}
+	enableFixtureConnector(t, s, "tencent-cloudbase")
 	w := connectorCall(t, s, `{"action":"call_tool","id":"tencent-cloudbase","tool":"describe_env","args":{}}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"executed"`) || !strings.Contains(w.Body.String(), `"env-123"`) || strings.Contains(w.Body.String(), "SECRETKEY_test_9876") {
 		t.Fatalf("describe_env: %d %s", w.Code, w.Body)

@@ -202,8 +202,8 @@ func TestBatch15CLILoginPollCredentialDetectionAllThree(t *testing.T) {
 			t.Fatalf("%s expires_at_ms missing/expired: %+v", id, login)
 		}
 		// 登录子进程仍在 ping 睡眠，必须靠独立目录凭据轮询检测到 logged_in（不等进程退出）。
-		view := waitBatch15Session(t, h, sid, "logged_in", 5*time.Second)
-		if view["state"] != "logged_in" || !strings.Contains(mustJSON(view), "登录成功") {
+		view := waitBatch15Session(t, h, sid, "succeeded", 5*time.Second)
+		if view["state"] != "succeeded" || view["server_state"] != "logged_in" || !strings.Contains(mustJSON(view), "登录成功") {
 			t.Fatalf("%s login view wrong: %+v", id, view)
 		}
 		if view["next_action"] != "" || view["next_step"] != "" {
@@ -357,12 +357,12 @@ func TestBatch15CLIRecheckActionStopsPendingSessionAndInvalidInput(t *testing.T)
 		t.Fatalf("recheck after credential failed: %d %+v", code, rc)
 	}
 	sess, _ := rc["session"].(map[string]any)
-	if sess == nil || sess["state"] != "logged_in" {
+	if sess == nil || sess["state"] != "succeeded" || sess["server_state"] != "logged_in" {
 		t.Fatalf("recheck should finish pending session as logged_in: %+v", rc)
 	}
 	// 会话已归位，后续状态查询立即是 logged_in，不应再次转圈。
 	code, v := batch15CLIJSON(t, h, "GET", "/migration/cli/login/status?session_id="+sid, "")
-	if code != 200 || v["state"] != "logged_in" {
+	if code != 200 || v["state"] != "succeeded" || v["server_state"] != "logged_in" {
 		t.Fatalf("session status after recheck wrong: %d %+v", code, v)
 	}
 	// 4) context 取消/超时不会留下 pending；login status 未知 session 仍 404。

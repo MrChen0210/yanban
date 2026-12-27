@@ -415,6 +415,10 @@ func TestBatch13ConnectorCreateDPAPIEnableDisableAndRealCall(t *testing.T) {
 		}
 	}
 	toggle(false)
+	blocked := mustEcoAction(t, eco2, "call_connector_tool", mustJSONString(map[string]any{"connector_id": cid, "tool": "http_request", "args": map[string]any{"path": "/echo"}}))
+	if blocked["executed"] != false || blocked["reason"] != "connector_disabled" || atomic.LoadInt64(&hits) != 0 {
+		t.Fatalf("disabled connector reached upstream: %v", blocked)
+	}
 	toggle(true)
 
 	// 真调用：请求到达 mock TLS 上游，鉴权头使用保存的密钥，返回真结果；payload 参数仍走脱敏但结果正确。

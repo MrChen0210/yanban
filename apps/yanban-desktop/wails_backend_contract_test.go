@@ -38,7 +38,17 @@ func TestBackendContractUsageBothShapes(t *testing.T) {
 }
 
 func TestBackendContractMagpieEndpointKey(t *testing.T) {
-	srv := newTestMagpieServer(t, nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer magpie" {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"demo-chat"}]}`))
+	}))
 	defer srv.Close()
 	g := newMagpieGateway()
 	g.candidates = func() []magpieCandidate { return nil }
@@ -50,6 +60,13 @@ func TestBackendContractMagpieEndpointKey(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"available":true`) ||
 		!strings.Contains(w.Body.String(), `"id":"demo-chat"`) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	hub := newModelHub(nil, nil, g, nil)
+	w = httptest.NewRecorder()
+	hub.middleware(http.NotFoundHandler()).ServeHTTP(w, httptest.NewRequest("GET", "/migration/models?endpoint="+srv.URL+"&key=magpie", nil))
+	var cat modelCatalog
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cat) != nil || len(cat.Models) != 1 || cat.Models[0].ID != "magpie:demo-chat" || cat.Models[0].Efforts == nil || g.baseURL != "" {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	// 远程明文地址如实拒绝，不冒充可用。
@@ -79,6 +96,17 @@ func TestBackendContractPresetFrontendFields(t *testing.T) {
 	// 依赖 DPAPI，Windows 用例在 wails_presets_test.go 覆盖。
 	if code != 400 || !strings.Contains(body, "api key required") {
 		t.Fatal(code, body)
+	}
+	code, body = presetCall(t, s, "POST", `{"action":"save","preset_id":"qwen","name":"通义千问","endpoint":"https://dashscope.aliyuncs.com/compatible-mode/v1","models":["qwen-max"],"api_key":"fixture-test"}`)
+	if code != 200 || strings.Contains(body, "fixture-test") {
+		t.Fatal(code, body)
+	}
+	s.configure = func(endpoint, key, model string) (*compatibleModel, error) {
+		return &compatibleModel{endpoint: endpoint, key: key, name: model}, nil
+	}
+	m, err := s.modelFor("qwen", "")
+	if err != nil || m.name != "qwen-max" || m.key != "fixture-test" || m.effortProfile != "preset:dashscope" {
+		t.Fatal(err)
 	}
 	var view struct {
 		Presets []presetView `json:"presets"`

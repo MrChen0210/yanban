@@ -52,7 +52,7 @@ type collabSettings struct {
 }
 
 func defaultCollabSettings() collabSettings {
-	return collabSettings{DefaultRoute: routeLast, RelayLimit: defaultRelayLimit}
+	return collabSettings{DefaultRoute: routeAll, RelayLimit: defaultRelayLimit}
 }
 
 // roomTurn is one member's current work round: who was woken, by which
@@ -106,7 +106,7 @@ func (r *roomMessages) loadState() (collabState, error) {
 		st.Turns = map[string]roomTurn{}
 	}
 	if st.Settings.DefaultRoute == "" {
-		st.Settings.DefaultRoute = routeLast
+		st.Settings.DefaultRoute = routeAll
 	}
 	if st.Settings.RelayLimit <= 0 {
 		st.Settings.RelayLimit = defaultRelayLimit
@@ -193,7 +193,7 @@ func (r *roomMessages) resolveMentions(names []string, sender string) ([]string,
 		}
 		found := ""
 		for _, id := range r.roster() {
-			if strings.EqualFold(r.nameOf(id), name) {
+			if id == name || strings.EqualFold(r.nameOf(id), name) {
 				if found != "" {
 					return nil, errors.New("ambiguous room recipient: " + name)
 				}
@@ -339,6 +339,15 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 			return roomMessage{}, errors.New("unknown room recipient")
 		}
 	}
+	mentions := append([]string{}, in.Mentions...)
+	if in.MentionAll {
+		mentions = []string{"所有人"}
+	}
+	recipients, err := r.resolveMentions(mentions, actor.ID)
+	if err != nil {
+		return roomMessage{}, err
+	}
+	mentions = append([]string(nil), recipients...)
 	if in.To == actor.ID {
 		return roomMessage{}, errors.New("cannot address yourself")
 	}
@@ -356,7 +365,7 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 	for _, v := range all {
 		if v.Message.Sender == actor.ID && v.Operation == in.Operation {
 			if v.Message.Text != body || v.Message.To != in.To || v.Message.ReplyTo != in.ReplyTo ||
-				!sameStrings(v.Message.Mentions, in.Mentions) {
+				!sameStrings(v.Message.Mentions, mentions) {
 				return roomMessage{}, errors.New("message ID already used")
 			}
 			return v.Message, nil
@@ -368,15 +377,6 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 			return roomMessage{}, errors.New("reply target not found")
 		}
 		replyAuthor = all[in.ReplyTo-1].Message.Sender
-	}
-
-	mentions := append([]string{}, in.Mentions...)
-	if in.MentionAll {
-		mentions = append(mentions, "所有人")
-	}
-	recipients, e := r.resolveMentions(mentions, actor.ID)
-	if e != nil {
-		return roomMessage{}, e
 	}
 
 	m := roomMessage{
@@ -602,7 +602,7 @@ func (r *roomMessages) editMessage(actor roomActor, seq uint64, text string, men
 		recipients = orig.Recipients
 	}
 	orig.Text = body
-	orig.Mentions = mentions
+	orig.Mentions = append([]string(nil), recipients...)
 	orig.Edited = true
 	updated := *orig
 	st, e := r.loadState()

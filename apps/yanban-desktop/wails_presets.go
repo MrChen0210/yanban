@@ -201,7 +201,7 @@ func (s *presetStore) modelFor(id, modelOverride string) (*compatibleModel, erro
 	if e != nil {
 		return nil, errors.New("preset storage unavailable")
 	}
-	cfg := all[id]
+	cfg := all[p.ID]
 	if cfg.Key == "" {
 		return nil, errors.New("preset key not configured")
 	}
@@ -239,15 +239,18 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 			return
 		}
 		var q struct {
-			Action   string `json:"action"`
-			ID       string `json:"id"`
-			Provider string `json:"provider"`
-			Preset   string `json:"preset"`
-			Key      string `json:"key"`
-			APIKey   string `json:"api_key"`
-			BaseURL  string `json:"base_url"`
-			Endpoint string `json:"endpoint"`
-			Model    string `json:"model"`
+			Action   string   `json:"action"`
+			ID       string   `json:"id"`
+			Provider string   `json:"provider"`
+			PresetID string   `json:"preset_id"`
+			Name     string   `json:"name"`
+			Models   []string `json:"models"`
+			Preset   string   `json:"preset"`
+			Key      string   `json:"key"`
+			APIKey   string   `json:"api_key"`
+			BaseURL  string   `json:"base_url"`
+			Endpoint string   `json:"endpoint"`
+			Model    string   `json:"model"`
 		}
 		if r.Method == "POST" {
 			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -288,6 +291,7 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 				return
 			}
 		}
+		q.ID = firstNonEmpty(q.ID, q.PresetID)
 		if q.Action == "custom_provider_fetch_models" {
 			s.handleCustomProviderFetchModels(w, r, q.ID, firstNonEmpty(q.Provider, q.Preset), firstNonEmpty(q.Key, q.APIKey), firstNonEmpty(q.BaseURL, q.Endpoint))
 			return
@@ -326,7 +330,10 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 			emitChat(w, map[string]any{"ok": true, "presets": presetViews(all)})
 		case "save":
 			cfg := all[p.ID]
-			key := strings.TrimSpace(q.Key)
+			key := strings.TrimSpace(firstNonEmpty(q.Key, q.APIKey))
+			if q.Model == "" && len(q.Models) > 0 {
+				q.Model = q.Models[0]
+			}
 			if key != "" {
 				cfg.Key = key
 			}

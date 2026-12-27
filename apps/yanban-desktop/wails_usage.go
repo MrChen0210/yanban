@@ -10,8 +10,10 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -54,7 +56,24 @@ type usageEvent struct {
 func (e usageEvent) totalTokens() int64 { return e.InputTokens + e.OutputTokens }
 
 // usageBucket 是按某个维度（模型/通道/智能体/任务）聚合的一桶。
+// 只有上游明确返回的数字计入真实用量，兼容字段 total_tokens 仍包括历史估算。
+type usageCoverage struct {
+	Available      bool  `json:"usage_available"`
+	Complete       bool  `json:"usage_complete"`
+	ProviderTokens int64 `json:"provider_tokens"`
+}
+
+func (c *usageCoverage) add(ev usageEvent, n int64) {
+	known := ev.UsageSource == "provider"
+	c.Complete = known && (n == 1 || c.Complete)
+	if known {
+		c.Available = true
+		c.ProviderTokens += ev.totalTokens()
+	}
+}
+
 type usageBucket struct {
+	usageCoverage
 	Name              string `json:"name"`
 	Requests          int64  `json:"requests"`
 	Success           int64  `json:"success_requests"`
@@ -71,6 +90,7 @@ type usageBucket struct {
 
 // usageDay 是按天序列的一天，ByModel 供堆叠柱按模型堆叠；无调用的天零值补齐。
 type usageDay struct {
+	usageCoverage
 	Date         string        `json:"date"` // 本地时区 YYYY-MM-DD
 	Requests     int64         `json:"requests"`
 	Success      int64         `json:"success_requests"`
@@ -83,6 +103,8 @@ type usageDay struct {
 
 // usageSummary 是 summary 动作的返回：总量 KPI + 三个维度聚合 + 按天序列。
 type usageSummary struct {
+	usageCoverage
+	Period            string        `json:"period,omitempty"`
 	FromMS            int64         `json:"from_ms"` // 聚合范围起（含），0 表示不限
 	ToMS              int64         `json:"to_ms"`   // 聚合范围止（不含），0 表示不限
 	Requests          int64         `json:"total_requests"`
@@ -124,27 +146,28 @@ type usageStore struct {
 }
 
 type usageRequest struct {
-	Action       string `json:"action"`
-	At           int64  `json:"at_ms"`
-	Model        string `json:"model"`
-	Channel      string `json:"channel"`
-	Agent        string `json:"agent"`
-	Task         string `json:"task"`
-	InputTokens  int64  `json:"input_tokens"`
-	OutputTokens int64  `json:"output_tokens"`
-	DurationMS   int64  `json:"duration_ms"`
-	Success      *bool  `json:"success"` // 省略按成功记；失败必须显式传 false
-	Truncated    *bool  `json:"truncated,omitempty"`
-	ErrorKind    string `json:"error_kind"`
-	UsageSource  string `json:"usage_source,omitempty"` // provider | estimated | unknown（省略按 unknown）
+	Period           string `json:"period"`
+	Action           string `json:"action"`
+	At               int64  `json:"at_ms"`
+	Model            string `json:"model"`
+	Channel          string `json:"channel"`
+	Agent            string `json:"agent"`
+	Task             string `json:"task"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	DurationMS       int64  `json:"duration_ms"`
+	Success          *bool  `json:"success"` // 省略按成功记；失败必须显式传 false
+	Truncated        *bool  `json:"truncated,omitempty"`
+	ErrorKind        string `json:"error_kind"`
+	UsageSource      string `json:"usage_source,omitempty"` // provider | estimated | unknown（省略按 unknown）
 	ReasoningEffort  string `json:"reasoning_effort,omitempty"`
 	ReasoningApplied string `json:"reasoning_applied,omitempty"`
 	ReasoningSource  string `json:"reasoning_source,omitempty"`
 	ReasoningNote    string `json:"reasoning_note,omitempty"`
-	FromMS       int64  `json:"from_ms"`
-	ToMS         int64  `json:"to_ms"`
-	Days         int    `json:"days"`  // summary：最近 N 个自然日（含今天），与 from/to 互斥
-	Limit        int    `json:"limit"` // list：最近 N 条，0 用默认，上限 usageMaxListLimit
+	FromMS           *int64 `json:"from_ms"`
+	ToMS             *int64 `json:"to_ms"`
+	Days             *int   `json:"days"`  // summary：最近 N 个自然日（含今天），与 from/to 互斥
+	Limit            int    `json:"limit"` // list：最近 N 条，0 用默认，上限 usageMaxListLimit
 }
 
 func usageNameValid(s string, required bool) bool {
@@ -342,6 +365,7 @@ func usageBucketAdd(m map[string]*usageBucket, name string, e usageEvent) {
 		m[name] = b
 	}
 	b.Requests++
+	b.add(e, b.Requests)
 	if e.Success {
 		b.Success++
 	} else {
@@ -443,6 +467,7 @@ func (s *usageStore) summaryFiltered(fromMS, toMS int64, days int, fModel, fChan
 			lastAt = ev.At
 		}
 		sum.Requests++
+		sum.add(ev, sum.Requests)
 		if ev.Success {
 			sum.Success++
 		} else {
@@ -471,6 +496,7 @@ func (s *usageStore) summaryFiltered(fromMS, toMS int64, days int, fModel, fChan
 			dayMap[date] = d
 		}
 		d.day.Requests++
+		d.day.add(ev, d.day.Requests)
 		if ev.Success {
 			d.day.Success++
 		} else {
@@ -557,21 +583,79 @@ func (s *usageStore) middleware(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		if r.Method != "POST" {
-			w.Header().Set("Allow", "POST")
+		var q usageRequest
+		switch r.Method {
+		case "GET":
+			q.Action = "summary"
+			values, err := url.ParseQuery(r.URL.RawQuery)
+			if err != nil {
+				http.Error(w, "invalid query", 400)
+				return
+			}
+			for k, vs := range values {
+				if len(vs) != 1 {
+					http.Error(w, "duplicate parameter", 400)
+					return
+				}
+				v := vs[0]
+				switch k {
+				case "action":
+					if v != "summary" {
+						http.Error(w, "summary only", 400)
+						return
+					}
+				case "period":
+					q.Period = v
+				case "days":
+					n, e := strconv.Atoi(v)
+					if e != nil {
+						http.Error(w, "invalid days", 400)
+						return
+					}
+					q.Days = &n
+				case "from_ms", "to_ms":
+					n, e := strconv.ParseInt(v, 10, 64)
+					if e != nil {
+						http.Error(w, "invalid range", 400)
+						return
+					}
+					if k == "from_ms" {
+						q.FromMS = &n
+					} else {
+						q.ToMS = &n
+					}
+				case "model":
+					q.Model = v
+				case "channel":
+					q.Channel = v
+				case "agent":
+					q.Agent = v
+				case "task":
+					q.Task = v
+				default:
+					http.Error(w, "unknown parameter", 400)
+					return
+				}
+			}
+		case "POST":
+			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if media != "application/json" {
+				http.Error(w, "expected JSON", 415)
+				return
+			}
+			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024))
+			d.DisallowUnknownFields()
+			if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
+				http.Error(w, "invalid request", 400)
+				return
+			}
+		default:
+			w.Header().Set("Allow", "GET, POST")
 			http.Error(w, "method not allowed", 405)
 			return
 		}
-		media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if media != "application/json" {
-			http.Error(w, "expected JSON", 415)
-			return
-		}
-		var q usageRequest
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024))
-		d.DisallowUnknownFields()
-		if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF {
-			http.Error(w, "invalid request", 400)
+		if q.Period != "" && (q.Action != "summary" || q.Days != nil || q.FromMS != nil || q.ToMS != nil) {
+			http.Error(w, "period conflicts with range", 400)
 			return
 		}
 		emit := func(v any) {
@@ -612,11 +696,39 @@ func (s *usageStore) middleware(next http.Handler) http.Handler {
 			}
 			emit(map[string]any{"ok": true, "event": ev})
 		case "summary":
-			sum, e := s.summaryFiltered(q.FromMS, q.ToMS, q.Days, strings.TrimSpace(q.Model), strings.TrimSpace(q.Channel), strings.TrimSpace(q.Agent), strings.TrimSpace(q.Task))
+			var from, to int64
+			days := 0
+			if q.FromMS != nil {
+				from = *q.FromMS
+			}
+			if q.ToMS != nil {
+				to = *q.ToMS
+			}
+			if q.Days != nil {
+				days = *q.Days
+			}
+			now := s.clock()
+			start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+			switch q.Period {
+			case "", "all":
+			case "day":
+				from, to = start.UnixMilli(), start.AddDate(0, 0, 1).UnixMilli()
+			case "week":
+				start = start.AddDate(0, 0, -(int(start.Weekday())+6)%7)
+				from, to = start.UnixMilli(), start.AddDate(0, 0, 7).UnixMilli()
+			case "month":
+				start = start.AddDate(0, 0, 1-start.Day())
+				from, to = start.UnixMilli(), start.AddDate(0, 1, 0).UnixMilli()
+			default:
+				fail(errUsageInvalid)
+				return
+			}
+			sum, e := s.summaryFiltered(from, to, days, strings.TrimSpace(q.Model), strings.TrimSpace(q.Channel), strings.TrimSpace(q.Agent), strings.TrimSpace(q.Task))
 			if e != nil {
 				fail(e)
 				return
 			}
+			sum.Period = q.Period
 			emit(sum)
 		case "list":
 			out, e := s.list(q.Limit)

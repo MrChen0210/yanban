@@ -2361,7 +2361,24 @@ func (s *ecosystemService) middleware(next http.Handler) http.Handler {
 			return
 		}
 		if e != nil {
-			http.Error(w, e.Error(), 400)
+			result, _ := v.(map[string]any)
+			if result == nil {
+				result = map[string]any{}
+			}
+			result["ok"] = false
+			if result["error"] == nil || result["error"] == "" {
+				result["error"] = e.Error()
+			}
+			if result["error_code"] == nil || result["error_code"] == "" {
+				code, _, ok := strings.Cut(e.Error(), ": ")
+				if !ok || len(code) > 64 || code == "" || strings.Trim(code, "abcdefghijklmnopqrstuvwxyz0123456789_") != "" {
+					code = "ecosystem_action_failed"
+				}
+				result["error_code"] = code
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(400)
+			emitChat(w, result)
 			return
 		}
 		emitChat(w, v)

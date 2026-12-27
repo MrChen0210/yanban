@@ -32,27 +32,27 @@ type roomMemberProfile struct {
 // roomMessageView 是返回给前端的房间消息结构：保留旧字段 sender/name/to/text/created，
 // 同时提供展示用发送者名称、头像/图标、收件人名单与 ID 列表。
 type roomMessageView struct {
-	Seq            uint64    `json:"seq"`
-	ID             uint64    `json:"id"`
-	Sender         string    `json:"sender"`
-	SenderID       string    `json:"sender_id"`
-	Name           string    `json:"name"`
-	From           string    `json:"from"`
-	SenderName     string    `json:"sender_name"`
-	Avatar         string    `json:"avatar"`
-	SenderAvatar   string    `json:"sender_avatar"`
-	AvatarText     string    `json:"avatar_text"`
-	AvatarColor    string    `json:"avatar_color"`
-	IconKey        string    `json:"icon_key"`
-	SenderIconKey  string    `json:"sender_icon_key"`
-	To             string    `json:"to"`
-	ToNames        []string  `json:"to_names"`
-	ToIDs          []string  `json:"to_ids"`
-	Mentions       []string  `json:"mentions"`
-	MentionIDs     []string  `json:"mention_ids"`
-	Text           string    `json:"text"`
-	Created        string    `json:"created"`
-	TSMS           int64     `json:"ts_ms"`
+	Seq           uint64   `json:"seq"`
+	ID            uint64   `json:"id"`
+	Sender        string   `json:"sender"`
+	SenderID      string   `json:"sender_id"`
+	Name          string   `json:"name"`
+	From          string   `json:"from"`
+	SenderName    string   `json:"sender_name"`
+	Avatar        string   `json:"avatar"`
+	SenderAvatar  string   `json:"sender_avatar"`
+	AvatarText    string   `json:"avatar_text"`
+	AvatarColor   string   `json:"avatar_color"`
+	IconKey       string   `json:"icon_key"`
+	SenderIconKey string   `json:"sender_icon_key"`
+	To            string   `json:"to"`
+	ToNames       []string `json:"to_names"`
+	ToIDs         []string `json:"to_ids"`
+	Mentions      []string `json:"mentions"`
+	MentionIDs    []string `json:"mention_ids"`
+	Text          string   `json:"text"`
+	Created       string   `json:"created"`
+	TSMS          int64    `json:"ts_ms"`
 }
 
 var roomAutoNames = []string{"松风", "青禾", "知远", "明理", "若水", "星桥", "景行", "听雨", "云帆", "清和", "嘉木", "思齐"}
@@ -152,6 +152,9 @@ func roomMessageRecipientIDs(m roomMessage) []string {
 // roomMessageVisibleTo 判断消息是否对 actor 可见：
 // 主人可见全部；发送者可见自己发出的；广播消息所有成员可见；定向消息仅收件人可见。
 func roomMessageVisibleTo(m roomMessage, actor roomActor) bool {
+	if m.Hidden {
+		return m.Sender == actor.ID
+	}
 	if actor.Owner || m.Sender == actor.ID {
 		return true
 	}

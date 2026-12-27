@@ -34,7 +34,7 @@ func p0Send(t *testing.T, r *roomMessages, a roomActor, in roomSendInput) roomMe
 	return m
 }
 
-func TestCollabP0DefaultRouteLastSpeaker(t *testing.T) {
+func TestCollabP0DefaultRouteAll(t *testing.T) {
 	r, owner, muse, dot := p0Room(t)
 	// Nobody has spoken: no-@ wakes everyone.
 	m := p0Send(t, r, owner, roomSendInput{Operation: "o1", Text: "合了发"})
@@ -42,10 +42,10 @@ func TestCollabP0DefaultRouteLastSpeaker(t *testing.T) {
 		t.Fatalf("first no-@ should wake all, got %v", m.Recipients)
 	}
 	p0Send(t, r, muse, roomSendInput{Operation: "m1", Text: "Muse 回复"})
-	// Now no-@ continues with Muse only — the anti-misfire rule.
+	// 无 @ 始终广播，上一位发言者不改变默认路由。
 	m = p0Send(t, r, owner, roomSendInput{Operation: "o2", Text: "继续"})
-	if len(m.Recipients) != 1 || m.Recipients[0] != muse.ID {
-		t.Fatalf("no-@ should continue with last speaker Muse, got %v", m.Recipients)
+	if len(m.Recipients) != 2 {
+		t.Fatalf("no-@ should wake all, got %v", m.Recipients)
 	}
 	// @所有人 wakes everyone again; explicit @ wakes only that member.
 	m = p0Send(t, r, owner, roomSendInput{Operation: "o3", Text: "@所有人 对一下", MentionAll: true})
@@ -58,6 +58,15 @@ func TestCollabP0DefaultRouteLastSpeaker(t *testing.T) {
 	}
 	if _, e := r.sendRich(owner, roomSendInput{Operation: "o5", Text: "@不存在 在吗", Mentions: []string{"不存在"}}); e == nil {
 		t.Fatal("unknown mention silently accepted")
+	}
+	if len(m.Mentions) != 1 || m.Mentions[0] != dot.ID {
+		t.Fatalf("not stored as ID: %+v", m)
+	}
+	for _, actor := range []roomActor{dot, muse} {
+		page, err := r.page(actor, m.Seq-1)
+		if err != nil || (len(page.Messages) > 0) != (actor.ID == dot.ID) {
+			t.Fatalf("wrong recipient after reload: %+v %v", page, err)
+		}
 	}
 	// Specified default route.
 	if _, e := r.setSettings(owner, collabSettings{DefaultRoute: routeSpecified, SpecifiedName: "Dot", RelayLimit: 6}); e != nil {
