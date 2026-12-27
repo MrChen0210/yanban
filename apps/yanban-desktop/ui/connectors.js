@@ -7,7 +7,7 @@
  * 尺寸见 connectors.css，与插件页专家/技能同一套。 */
 (() => {
   'use strict';
-  if (window.__TAURI__ || new URLSearchParams(location.search).get('runtime') !== 'wails') return;
+  if (window.__TAURI__) return;
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g,
     (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const ICON_KEY = { 'github': 'github', 'tencent-docs': 'txdoc', 'qq-mail': 'qqmail', 'tencent-cloudbase': 'cloudbase', 'rea-reverse': 'rea' };
@@ -57,8 +57,9 @@
     return '<span class="conn-soon">未配置</span>';
   };
 
-  async function load() {
-    if (loading) return loading;
+  async function load(force) {
+    if (loading && !force) return loading;
+    if (loading) await loading.catch(() => {});
     loading = (async () => {
       try {
         const data = await api({ action: 'list' });
@@ -76,6 +77,7 @@
     })();
     return loading;
   }
+  window.__reloadConnectors = () => load(true);
 
   function hasSavedConfig(c) {
     return Object.values(c.values || {}).some((v) => String(v).trim() !== '');
@@ -91,12 +93,12 @@
     const icon = iconOf(c);
     const soon = c.availability !== 'available'
       ? '<span class="cn-soon">即将推出</span>' : '';
-    return '<article class="plug-item cn-item" data-connector-id="' + esc(c.id) +
+    return '<article class="plug-item cn-item cn-card-v2' + (c.enabled && c.authorized ? ' cn-connected' : '') + '" data-connector-id="' + esc(c.id) +
       '" tabindex="0" role="button" aria-label="配置连接器「' + esc(c.name) + '」">' +
       '<span class="conn-tile" aria-hidden="true">' + icon + '</span>' +
       '<div class="plug-info"><div class="plug-name"><span>' + esc(c.name) + '</span>' + soon + '</div>' +
       '<div class="plug-desc">' + esc(c.description) + '</div>' +
-      '<div class="plug-meta">' + esc(metaText(c)) + '</div></div>' +
+      '<div class="plug-meta">' + esc(metaText(c)) + (c.custom ? ' · 自定义' : '') + '</div></div>' +
       '<div class="cn-side"><button type="button" class="cn-config-btn" data-conn-config="' +
       esc(c.id) + '">配置</button></div></article>';
   }
@@ -173,8 +175,17 @@
         : '') +
       '<form id="cnConfigForm">' + (c.fields || []).map((f) => fieldHtml(c, f)).join('') +
       '<p class="cn-error" id="cnConfigError" role="alert"></p>' +
+      (c.tools && c.tools.length ? '<details class="cn-tools-box" id="cnToolsBox"><summary>测试调用工具（' + c.tools.length + ' 个）</summary>' +
+        '<label class="cn-field"><span>选择工具</span><select id="cnToolSel">' +
+        c.tools.map((t, i) => '<option value="' + i + '">' + esc(t.name) + '</option>').join('') + '</select></label>' +
+        '<p class="cn-note" id="cnToolDesc"></p><div id="cnToolArgs"></div>' +
+        '<div style="display:flex;gap:8px;margin:8px 0"><button type="button" class="btn btn-secondary btn-sm" id="cnToolRun">执行工具</button></div>' +
+        '<pre class="cn-tool-out" id="cnToolOut" role="status">尚未执行</pre></details>' : '') +
       '<div class="plug-modal-actions">' +
       '<button type="button" class="plug-btn-ghost btn btn-secondary" data-plug-close>取消</button>' +
+      (c.enabled || c.configured || hasSavedConfig(c) || Object.values(c.secrets || {}).some((s) => s && s.set)
+        ? '<button type="button" class="plug-btn-ghost btn btn-secondary cn-danger-btn" id="cnDisconnect">断开并清除凭据</button>' : '') +
+      (c.custom ? '<button type="button" class="plug-btn-ghost btn btn-secondary cn-danger-btn" id="cnDeleteCustom">删除自定义</button>' : '') +
       (c.auth_type === 'oauth'
         ? '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnAuthorize">去授权</button>'
         : '') +
@@ -249,6 +260,69 @@
         if (typeof toast === 'function') toast(r.connector && r.connector.enabled ? '已启用「' + c.name + '」' : '已停用「' + c.name + '」');
       } catch (err) { errBox.textContent = String(err && err.message || err); toggleBtn.disabled = false; }
     });
+    // 断开并清除配置/DPAPI 密钥：后端 action=delete 删除配置与凭据，不删内置定义。
+    const discBtn = document.getElementById('cnDisconnect');
+    if (discBtn) discBtn.addEventListener('click', async () => {
+      if (!window.confirm('确认断开「' + c.name + '」并清除本机已保存的配置与加密凭据？')) return;
+      discBtn.disabled = true; errBox.textContent = '';
+      try {
+        await api({ action: 'delete', id: c.id });
+        await load(true);
+        closePlugModal();
+        if (typeof renderPlugins === 'function') renderPlugins();
+        toast('已断开「' + c.name + '」并清除本机凭据');
+      } catch (err) { errBox.textContent = '断开失败：' + String(err && err.message || err); discBtn.disabled = false; }
+    });
+    const delCustomBtn = document.getElementById('cnDeleteCustom');
+    if (delCustomBtn) delCustomBtn.addEventListener('click', async () => {
+      if (!window.confirm('确认删除自定义连接器「' + c.name + '」及其配置与凭据？')) return;
+      delCustomBtn.disabled = true; errBox.textContent = '';
+      try {
+        const r = await fetch('/migration/ecosystem', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'delete_connector', connector_id: c.id })
+        });
+        if (!r.ok) throw new Error((await r.text()).trim() || ('HTTP ' + r.status));
+        await load(true); closePlugModal();
+        if (typeof renderPlugins === 'function') renderPlugins();
+        toast('已删除自定义连接器「' + c.name + '」');
+      } catch (err) { errBox.textContent = '删除失败：' + String(err && err.message || err); delCustomBtn.disabled = false; }
+    });
+    const toolSel = document.getElementById('cnToolSel');
+    if (toolSel) {
+      const renderToolFields = () => {
+        const t = (c.tools || [])[Number(toolSel.value)] || { params: {} };
+        document.getElementById('cnToolDesc').textContent = t.description || '';
+        const params = t.params && typeof t.params === 'object' ? Object.entries(t.params) : [];
+        document.getElementById('cnToolArgs').innerHTML = params.length
+          ? params.map(([k, spec]) => {
+              const desc = spec && typeof spec === 'object' ? (spec.description || JSON.stringify(spec)) : String(spec || '');
+              return '<label class="cn-field"><span>' + esc(k) + '</span><input type="text" data-ct-arg="' + esc(k) + '" placeholder="' + esc(desc) + '" autocomplete="off"></label>';
+            }).join('')
+          : '<p class="cn-note">该工具无需参数，可直接执行。</p>';
+      };
+      toolSel.addEventListener('change', renderToolFields);
+      renderToolFields();
+      document.getElementById('cnToolRun').addEventListener('click', async (ev) => {
+        const runBtn = ev.currentTarget;
+        const t = (c.tools || [])[Number(toolSel.value)];
+        const args = {};
+        document.querySelectorAll('#cnToolArgs [data-ct-arg]').forEach((inp) => {
+          if (inp.value.trim() !== '') args[inp.dataset.ctArg] = inp.value;
+        });
+        runBtn.disabled = true; errBox.textContent = '';
+        document.getElementById('cnToolOut').textContent = '正在调用 ' + (t && t.name || '') + '…';
+        try {
+          const r = await api({ action: 'call_tool', id: c.id, tool: t && t.name, args });
+          const status = r && (r.status || '');
+          const notDone = r && (r.ok === false || status === 'waiting_approval' || r.executed === false || r.pending_authorization);
+          document.getElementById('cnToolOut').textContent =
+            (notDone ? '【未执行完成】' : '【后端返回】') + '\n' + JSON.stringify(r, null, 2);
+        } catch (err) {
+          document.getElementById('cnToolOut').textContent = '调用失败：' + String(err && err.message || err);
+        } finally { runBtn.disabled = false; }
+      });
+    }
     // REA：检测逐项列状态+安装引导；验证真启动 MCP 握手并报工具数。
     const reaOut = document.getElementById('cnReaOut');
     const reaApi = async (action) => {

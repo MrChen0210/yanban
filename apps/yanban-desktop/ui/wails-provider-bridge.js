@@ -67,13 +67,43 @@
       return !['not_installed', 'not_logged_in', 'unavailable', 'disabled', 'not_found', 'unconfigured'].includes(st);
     });
   }
+  function canonEffortId(raw) {
+    const s = String(raw == null ? '' : raw).trim().toLowerCase().replace(/\s+/g, '_');
+    const alias = { extra_high: 'xhigh', 'extra-high': 'xhigh', x_high: 'xhigh', 'x-high': 'xhigh', ultra: 'max' };
+    return alias[s] || s;
+  }
+  function normEffortItem(item) {
+    if (item == null) return null;
+    if (typeof item === 'string') return { id: canonEffortId(item), value: canonEffortId(item), zh: item, label: item };
+    if (typeof item !== 'object') return null;
+    const id = canonEffortId(item.id || item.value || '');
+    const value = canonEffortId(item.value || item.id || '');
+    if (!id && !value) return null;
+    const finalId = id || value;
+    return {
+      id: finalId, value: value || finalId,
+      zh: String(item.zh || item.label || item.name || '').trim(),
+      label: String(item.label || item.zh || item.name || '').trim(),
+      description: item.description ? String(item.description) : '',
+      default: Boolean(item.default),
+    };
+  }
   function channelForEntry(entry, presetNames) {
     const rawId = String(entry.id);
     const label = entry.display_name || entry.label || (entry.name && entry.name !== rawId ? entry.name : '');
-    const efforts = entry.efforts || entry.thinking_levels || [];
+    const rawEfforts = Array.isArray(entry.efforts) && entry.efforts.length ? entry.efforts : (entry.thinking_levels || []);
+    const efforts = (rawEfforts || []).map(normEffortItem).filter(Boolean);
+    const supported = entry.effort_supported !== false && entry.effortSupported !== false && efforts.length > 0;
+    const defaultEffort = canonEffortId(entry.default_effort || entry.defaultEffort || '') ||
+      (efforts.find((e) => e.default) || efforts[0] || {}).id || '';
     const mk = (key, name, icon, modelId, chatId) => ({
       key, name, icon, glyph: '', color: '#1F1F1F', enabled: true, status: 'Available',
-      models: [{ name: label || modelId, id: modelId, chatId, efforts }],
+      models: [{
+        name: label || modelId, id: modelId, chatId, efforts: supported ? efforts : [],
+        effortSupported: supported, effort_supported: supported,
+        effortsSource: entry.efforts_source || '', defaultEffort: supported ? defaultEffort : '',
+        default_effort: supported ? defaultEffort : '',
+      }],
     });
     if (rawId === 'compatible') return mk('compatible', entry.provider_name || '已配置模型', 'cloud', label || 'compatible', 'compatible');
     let m = rawId.match(/^magpie:(.+)$/);
@@ -249,6 +279,10 @@
       case 'model_select': {
         const prefs = store.get('preferences', {});
         prefs.default_channel = args.provider || ''; prefs.default_model = args.modelId || '';
+        if (args.thinkingLevel !== undefined) {
+          prefs.default_effort = canonEffortId(args.thinkingLevel) || '';
+          if (prefs.default_effort) localStorage.setItem('yb-effort', prefs.default_effort);
+        }
         store.set('preferences', prefs);
         return true;
       }
@@ -390,23 +424,39 @@
     const channels = await modelCatalog();
     window.T3_PROVIDERS = channels;
     if (channels.length && window.state) {
-      const matchIn = (c) => c && c.models.find((m) => m.id === window.state.modelId || m.name === window.state.model);
+      const curKey = window.state.provider;
+      const matchIn = (c) => c && c.models.find((m) =>
+        m.id === window.state.modelId || m.name === window.state.model || m.chatId === window.state.modelId);
       let cur = channels.find((c) => c.key === window.state.provider);
       let model = matchIn(cur);
+      if (cur && !model && cur.models.length) { model = cur.models[0]; }
       if (!model) {
         const prefs = store.get('preferences', {});
         cur = channels.find((c) => c.key === prefs.default_channel);
-        model = cur && cur.models.find((m) => m.id === prefs.default_model || m.chatId === prefs.default_model || m.name === prefs.default_model);
+        if (cur) model = cur.models.find((m) => m.id === prefs.default_model || m.chatId === prefs.default_model || m.name === prefs.default_model);
       }
       if (!model) { cur = channels[0]; model = cur.models[0]; }
+      if (cur.key !== curKey || model.name !== window.state.model || model.id !== window.state.modelId) {
+        window.state.effort = '';
+      }
+      if (!window.state.effort) {
+        const prefs = store.get('preferences', {});
+        window.state.effort = prefs.default_effort || model.defaultEffort || '';
+      }
       window.state.provider = cur.key; window.state.model = model.name; window.state.modelId = model.id;
     } else if (window.state) {
       window.state.provider = ''; window.state.model = '未接通模型 · 去设置添加'; window.state.modelId = ''; window.state.effort = '';
     }
     window.controlRows = [];
-    for (const id of ['homeControls', 'dockControls']) {
-      const el = document.getElementById(id);
-      if (el && typeof window.buildControls === 'function') { el.innerHTML = ''; window.buildControls(el); }
+    for (const id of ['homeComposerWrap', 'dockComposerWrap']) {
+      const wrap = document.getElementById(id);
+      const bar = wrap && wrap.querySelector('.model-wrap');
+      const el = bar || document.getElementById(id === 'homeComposerWrap' ? 'homeControls' : 'dockControls');
+      if (el && typeof window.buildControls === 'function') {
+        el.innerHTML = '';
+        if (el === bar) { const holder = document.createElement('div'); el.appendChild(holder); window.buildControls(holder); }
+        else window.buildControls(el);
+      }
     }
     if (typeof window.syncControls === 'function') window.syncControls();
     return channels;
