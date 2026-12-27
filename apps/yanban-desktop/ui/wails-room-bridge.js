@@ -7,6 +7,8 @@
 // relay cap, [PASS], reply routing, stop/resume) are adapted from
 // Lenka0605/ClawChat under PolyForm Noncommercial License 1.0.0
 // (https://github.com/Lenka0605/ClawChat); see THIRD_PARTY_NOTICES.md.
+// Required Notice: Copyright (c) 2026 Lenka0605 (https://github.com/Lenka0605/ClawChat)
+// Upstream version: tag win-v1.1.1 (commit ef55a4c83c4fbd71cb3c6477f923a3abcb5e7855)
 // bridge implements those commands against the real Go endpoints
 // (/migration/room-pair, /migration/collaboration, /migration/room-task,
 // /migration/cli). Commands that are not migrated yet reject with an

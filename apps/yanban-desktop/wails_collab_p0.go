@@ -1,5 +1,8 @@
 package main
 
+// Required Notice: Copyright (c) 2026 Lenka0605 (https://github.com/Lenka0605/ClawChat)
+// Upstream version: ClawChat tag win-v1.1.1 (commit ef55a4c83c4fbd71cb3c6477f923a3abcb5e7855)
+//
 // Collaboration-window P0 scheduling.
 //
 // Attribution / license note (owner decision 2026-12-26: 研伴 is

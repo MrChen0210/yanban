@@ -31,4 +31,4 @@ Yanban is the control plane for your AI agents. Bring your own agents and models
 
 ## 协议
 
-本项目采用 [Apache License 2.0](LICENSE)。仓库内第三方组件保留各自原协议。
+本项目采用 [PolyForm Noncommercial 1.0.0](LICENSE)（SPDX：`PolyForm-Noncommercial-1.0.0`），仅限非商业用途。仓库内第三方组件保留各自原协议，详见 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md)。

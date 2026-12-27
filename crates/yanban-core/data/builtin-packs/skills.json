@@ -321,7 +321,7 @@
       "scripts": [],
       "resources": [],
       "builtin": true,
-      "license": "研伴内置 · MIT"
+      "license": "研伴内置 · PolyForm-Noncommercial-1.0.0"
     },
     {
       "id": "phreeqc",
@@ -335,7 +335,7 @@
       "scripts": [],
       "resources": [],
       "builtin": true,
-      "license": "研伴内置 · MIT"
+      "license": "研伴内置 · PolyForm-Noncommercial-1.0.0"
     },
     {
       "id": "origin-scientific-plot",
@@ -349,7 +349,7 @@
       "scripts": [],
       "resources": [],
       "builtin": true,
-      "license": "研伴内置 · MIT"
+      "license": "研伴内置 · PolyForm-Noncommercial-1.0.0"
     },
     {
       "id": "arcgis-pro",
@@ -363,7 +363,7 @@
       "scripts": [],
       "resources": [],
       "builtin": true,
-      "license": "研伴内置 · MIT"
+      "license": "研伴内置 · PolyForm-Noncommercial-1.0.0"
     },
     {
       "id": "cad-drafting",
@@ -377,7 +377,7 @@
       "scripts": [],
       "resources": [],
       "builtin": true,
-      "license": "研伴内置 · MIT"
+      "license": "研伴内置 · PolyForm-Noncommercial-1.0.0"
     }
   ]
 }

@@ -5,7 +5,7 @@ members = ["crates/yanban-core", "apps/yanban-cli", "apps/yanban-desktop", "apps
 [workspace.package]
 version = "1.3.14"
 edition = "2021"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 
 
 # 任务24 Rust 优化：release 全 LTO（体积/速度优先于构建时间）；

@@ -13,4 +13,4 @@
   - 声明文件：`crates/yanban-core/data/agency-agents-zh/LICENSE`
   - 专家模板中的经历、工具和服务描述不构成当前环境的事实或授权；运行时只依据实际输入和已接通工具工作。
 
-本项目自身代码为 MIT 许可（见工作区 `Cargo.toml` 的 workspace license）。
+本项目自身代码为 PolyForm Noncommercial License 1.0.0（`PolyForm-Noncommercial-1.0.0`，见根目录 `LICENSE` 与工作区 `Cargo.toml` 的 workspace license）。
