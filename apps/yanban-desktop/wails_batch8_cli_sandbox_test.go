@@ -43,6 +43,12 @@ func TestBatch8CLIHiddenFlagAuditAndIsolationStates(t *testing.T) {
 			t.Fatalf("%s: not hidden/no-window: %+v", name, cmd.SysProcAttr)
 		}
 	}
+	// GUI 定位（explorer /select）只禁控制台、不藏窗口：CREATE_NO_WINDOW 置位且 HideWindow 不置位。
+	guiCmd := exec.Command("explorer.exe", "/select,C:\\tmp\\x")
+	noConsoleWindow(guiCmd)
+	if guiCmd.SysProcAttr == nil || guiCmd.SysProcAttr.CreationFlags&0x08000000 == 0 || guiCmd.SysProcAttr.HideWindow {
+		t.Fatalf("noConsoleWindow flags wrong: %+v", guiCmd.SysProcAttr)
+	}
 	checkHidden("hiddenCommand(.cmd)", hiddenCommand(ctx, cmdFile))
 	checkHidden("hiddenCommand(.exe)", hiddenCommand(ctx, `C:\Windows\System32\cmd.exe`, "/c", "exit 0"))
 	cd := &windowsControlDriver{powershell: "powershell.exe"}
@@ -61,6 +67,7 @@ func TestBatch8CLIHiddenFlagAuditAndIsolationStates(t *testing.T) {
 		"wails_exec_sandbox.go":         true,
 		"wails_update_start_windows.go": true, "wails_update_launch_windows.go": true,
 		"installer/platform_windows.go": true, "wails_cli_other.go": true, "installer/platform_other.go": true,
+		"wails_artifacts_ui.go": true, "wails_personal_productivity.go": true, // git/cargo --version：noConsoleWindow // explorer/open/xdg-open GUI 定位：noConsoleWindow 只加 CREATE_NO_WINDOW，不 HideWindow 藏文件夹窗口
 	}
 	entries, e := os.ReadDir(".")
 	if e != nil {
@@ -79,6 +86,7 @@ func TestBatch8CLIHiddenFlagAuditAndIsolationStates(t *testing.T) {
 			end := min(len(lines), i+7)
 			window := strings.Join(lines[i:end], "\n")
 			ok := strings.Contains(window, "hideConsole") || strings.Contains(window, "hiddenCommand") ||
+				strings.Contains(window, "noConsoleWindow") ||
 				strings.Contains(window, "HideWindow") || strings.Contains(window, "0x08000000") ||
 				strings.Contains(window, "CREATE_NO_WINDOW") || file == "wails_cli_other.go" || file == "installer/platform_other.go"
 			if !ok {

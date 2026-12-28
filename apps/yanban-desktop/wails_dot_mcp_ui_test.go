@@ -10,7 +10,7 @@ import (
 // 引导页和设置·助理都一样：不出现 MCP 文案/地址字段/复制 URL 按钮，
 // 只留连接 + 复制提示词 + 允许连接。
 func TestAssistantConnectPromptOnlyContract(t *testing.T) {
-	for _, file := range []string{"ui/index.html", "ui/wails-room-bridge.js", "ui/pairing.js"} {
+	for _, file := range []string{"ui/index.html", "ui/wails-room-bridge.js"} {
 		body, e := os.ReadFile(file)
 		if e != nil {
 			t.Fatal(e)

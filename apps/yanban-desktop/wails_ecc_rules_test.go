@@ -110,9 +110,16 @@ func TestECCInjectedOnChatSendPath(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(capture.got) != 2 || capture.got[0].Role != "system" ||
+	// ECC 常驻在最前；代码类请求另有 coding directive 条件注入、
+	// personal 上下文随后（wails_rustgo_follow.go），用户消息在最后。
+	joined := ""
+	for _, m := range capture.got {
+		joined += m.Role + ":" + m.Content + "\n"
+	}
+	if len(capture.got) < 2 || capture.got[0].Role != "system" ||
 		!strings.Contains(capture.got[0].Content, eccRuleMarker) ||
-		capture.got[1].Content != "帮我写个接口" {
+		capture.got[len(capture.got)-1].Content != "帮我写个接口" ||
+		!strings.Contains(joined, codingDirectiveMarker) {
 		t.Fatalf("模型未收到常驻规则: %+v", capture.got)
 	}
 	if len(saved.Messages) != 2 || strings.Contains(saved.Messages[0].Content, eccRuleMarker) {
@@ -154,11 +161,7 @@ func TestECCSettingsUIWired(t *testing.T) {
 	if strings.Count(string(index), "data-ecc-field") != 3 {
 		t.Fatal("index.html 智能体页应有三个 ECC 开关")
 	}
-	task11, e := frontend.ReadFile("ui/task11-bridge.js")
-	if e != nil {
-		t.Fatal(e)
-	}
-	if !strings.Contains(string(task11), "已内置常驻自动生效，不用召唤") {
-		t.Fatal("技能页 ECC 文案未改常驻")
+	if !strings.Contains(string(index), "已内置为系统规则，每次任务自动注入") {
+		t.Fatal("智能体页 ECC 常驻文案缺失")
 	}
 }

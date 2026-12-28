@@ -412,12 +412,13 @@ func (u *onlineUpdater) check(ctx context.Context) {
 		u.fail(failKind, err)
 		return
 	}
-	var m onlineUpdateManifest
-	if json.Unmarshal(raw, &m) != nil {
-		u.fail("manifest_invalid", errors.New("更新信息格式不对，已拒绝，请稍后再试"))
+	// 签名形态清单（manifest+proof）先用生产信任根验签再转换，
+	// 验不过拒绝且不降级；简单清单维持原解析（wails_update_wire.go）。
+	m, perr := parseOnlineManifestBytes(raw, isLoopbackURL(manifestURL), uint64(time.Now().UnixMilli()))
+	if perr != nil {
+		u.fail("manifest_invalid", perr)
 		return
 	}
-	m.Windows.SHA256 = strings.ToLower(m.Windows.SHA256)
 	if err := validateOnlineManifest(m, isLoopbackURL(manifestURL)); err != nil {
 		u.fail("manifest_invalid", err)
 		return

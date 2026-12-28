@@ -395,6 +395,14 @@ html[data-theme="dark"] .settings-btn .nickname{color:#f5f5f7}
 .orch-flow li.done{color:#1d1d1f}
 .orch-accept{font-size:13px;line-height:1.7;padding:8px}
 .orch-bot-main small{display:block}
+/* 项目群顶栏（主人定版：终端/浏览器/文件/diff/分屏/群成员/用量） */
+.orch-topbar{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 10px}
+.orch-tool{height:32px;padding:0 14px;border:0;border-radius:999px;background:rgba(120,120,128,.12);color:#1d1d1f;font-size:13px;cursor:pointer}
+.orch-tool:hover{background:rgba(120,120,128,.2)}
+.orch-tool[aria-pressed="true"]{background:rgba(14,107,92,.14);color:#0e6b5c;font-weight:600}
+.orch-layout.no-members{grid-template-columns:1fr}
+.orch-panes.no-split{grid-template-columns:1fr}
+.orch-diff-pre{white-space:pre-wrap;word-break:break-word;font:12px/1.6 Consolas,"Cascadia Mono",monospace;background:#f5f5f7;border-radius:10px;padding:10px 12px;margin:6px 0 12px}
 /* 14:10 主人截图：问话气泡/输入框圆角，上下文圆环常驻可见 */
 .msg-user{border-radius:18px!important;padding:10px 16px}
 .composer{border-radius:24px!important}
@@ -680,3 +688,52 @@ html[data-theme="dark"] .ctrl.perm.perm-full{color:#ff9f0a}
   .sidebar.hidden ~ .side-backdrop{display:none}
   .login-wrap.bind-only,.login-wrap:has(.login-modal.bind-only){width:100%}
 }
+
+/* 跨文档动效 opt-in（reduced-motion 不启用） */
+@media (prefers-reduced-motion:no-preference){
+  @view-transition{navigation:auto}
+  ::view-transition-old(root){animation:none;display:none}
+  ::view-transition-new(root){animation:none}
+}
+
+/* ===== 2026-12-28 五处拦路修复：磨砂胶囊全站 / 插件 ZCode 市场 / 助理提示词 ===== */
+:root{--btn-primary:rgba(255,255,255,.78);--btn-primary-hover:rgba(255,255,255,.94);--btn-primary-active:rgba(235,242,255,.96);--btn-primary-text:#1D1D1F;--btn-radius:999px;--primary:#EAF2FF;--primary-hover:#DCE9FF;--on-primary:#1D1D1F}
+.btn-primary,.plug-add,.proj-new,.proj-create,.asst-btn-primary,.plug-btn-primary,.login-submit,.setup-finish,.cl-ok,.pair-primary,.t11-add,.art-new,.art-empty-btn,.proj-empty-btn,.wb-btn-dark,.t20-btn.black,.art-modal-actions .solid,.prov-btn.primary,.kn-btn.primary,.t11-btn.primary,.close-choice-primary,.send-btn,.collab-send{
+  background:linear-gradient(180deg,rgba(255,255,255,.88),rgba(255,255,255,.62))!important;
+  -webkit-backdrop-filter:blur(16px) saturate(1.6);backdrop-filter:blur(16px) saturate(1.6);
+  color:#1D1D1F!important;border:1px solid rgba(255,255,255,.75)!important;border-radius:999px!important;
+  box-shadow:0 6px 18px rgba(60,80,120,.14),inset 0 1px 0 rgba(255,255,255,.9)!important}
+.btn-primary:hover,.plug-add:hover,.asst-btn-primary:hover,.send-btn:hover,.collab-send:hover{background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(240,246,255,.82))!important;transform:translateY(-1px)}
+.btn-primary:active,.plug-add:active,.asst-btn-primary:active{transform:scale(.97)}
+.btn-primary:disabled,.asst-btn-primary:disabled{opacity:.45;transform:none}
+.btn-secondary,.wb-btn-outline,.sm-btn,.plug-pill,.art-chip,.plug-install,.plug-uninstall{border-radius:999px!important}
+.plug-pill.active,.art-chip.active,.plug-switch.on{background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(225,238,255,.85))!important;color:#1D1D1F!important;border-color:rgba(120,160,230,.45)!important}
+html[data-theme="dark"] .btn-primary,html[data-theme="dark"] .plug-add,html[data-theme="dark"] .asst-btn-primary,html[data-theme="dark"] .send-btn,html[data-theme="dark"] .collab-send{background:linear-gradient(180deg,rgba(70,76,88,.82),rgba(48,54,66,.72))!important;color:#F5F5F7!important;border-color:rgba(255,255,255,.22)!important}
+/* 插件页 ZCode 统一市场：浅灰底、白卡大圆角、无 sticky 裁切 */
+.plugins-page{background:#F2F2F3!important}
+.plug-inner{width:min(1120px,calc(100% - 48px))}
+.plug-sticky{position:static!important;background:transparent!important;padding-top:28px}
+.plug-tools{background:#fff;border-radius:24px;padding:14px;box-shadow:0 2px 14px rgba(0,0,0,.04);align-items:center}
+.plug-seg{background:#F2F2F3!important;border-radius:999px!important}
+.plug-search{background:#F2F2F3;border-radius:999px!important;border:none!important}
+.plug-sections{margin-top:18px;gap:18px}
+.plug-grid{column-gap:16px;row-gap:16px}
+.plug-item{background:#fff;border:none!important;border-radius:24px!important;padding:18px;min-height:0;box-shadow:0 2px 14px rgba(0,0,0,.04);overflow:visible}
+.plug-desc{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.plug-cats-row{flex-wrap:wrap;overflow:visible;padding:4px 2px}
+.expert-avatar,.plug-icon,.conn-tile{border-radius:14px!important}
+html[data-theme="dark"] .plugins-page{background:#16181D!important}
+html[data-theme="dark"] .plug-tools,html[data-theme="dark"] .plug-item{background:#23262E}
+/* 助理连接闭环 */
+.asst-approval{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#F2F2F3;border-radius:18px;padding:12px 14px;margin:10px 0}
+.asst-approval span{flex:1;min-width:200px;font-size:13px;color:var(--sub)}
+.asst-prompt-text{width:100%;box-sizing:border-box;border:none;background:#F2F2F3;border-radius:16px;padding:12px;font:inherit;font-size:13px;line-height:1.6;color:var(--ink);resize:vertical;margin:8px 0}
+.asst-code-meta{display:block;font-size:13px;color:var(--sub);margin:6px 0}
+.collab-connect-btn{margin-left:8px;border:none;background:#fff;border-radius:999px;padding:5px 12px;font:inherit;font-size:12.5px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.collab-stop-all[hidden]{display:none!important}
+.cp-btn.primary,.cp-preset-check,.gs-step.cur i,html body .send-btn.stop,html body .send-btn.t20-pause{background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(225,238,255,.85))!important;color:#1D1D1F!important;border-radius:999px!important}
+
+/* 2026-12-28 三处真 bug: 分段控件选中文字色。--btn-primary 已改近白磨砂底色,
+   buttons.css 拿它当文字色会白底白字, 这里统一改深色字(深色主题浅色字)。 */
+.plug-seg button.active,.plug-subseg button.active,.t11-plug-seg button.active,.theme-seg button.active,.mag-seg button.sel,.usage-seg button.on,.speed-seg button.sel,.t18-mode-seg button.on,.vs-seg button.on,.pair-tabs [aria-pressed=true],html body .pair-card .pair-tabs button[aria-pressed=true],html body .cp-seg button.sel,.setup-btn.downloading,html body .setup-btn.downloading,.brand-name,.chip,.prov-sub-head{color:#1D1D1F!important}
+html[data-theme="dark"] .plug-seg button.active,html[data-theme="dark"] .plug-subseg button.active,html[data-theme="dark"] .t11-plug-seg button.active,html[data-theme="dark"] .theme-seg button.active,html[data-theme="dark"] .mag-seg button.sel,html[data-theme="dark"] .usage-seg button.on,html[data-theme="dark"] .speed-seg button.sel,html[data-theme="dark"] .t18-mode-seg button.on,html[data-theme="dark"] .vs-seg button.on,html[data-theme="dark"] .pair-tabs [aria-pressed=true],html[data-theme="dark"] .brand-name,html[data-theme="dark"] .chip,html[data-theme="dark"] .prov-sub-head{color:#F5F5F7!important}

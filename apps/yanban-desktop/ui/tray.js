@@ -1,9 +1,8 @@
 // 系统托盘关闭确认（Go/Wails 版）：点关闭按钮时后端拦下，
 // 本脚本轮询 /migration/window 弹选择框：最小化到托盘 / 直接关闭，
-// 可勾选以后都按此选择。Tauri 旧版由 task15-bridge.js 处理。
+// 可勾选以后都按此选择。
 (() => {
   'use strict';
-  if (window.__TAURI__) return;
   let showing = false;
 
   function ensureDialog() {

@@ -1,20 +1,16 @@
-/* 任务23：项目分工设置、定时任务真实运行记录与 Toast、记忆维护状态。
- * 只调用 Rust IPC；不写死状态、不伪造数据。 */
+/* 任务23：项目分工设置、定时任务真实运行记录、记忆维护状态。
+ * 只调用 Go 后端命令；不写死状态、不伪造数据。 */
 (() => {
   'use strict';
-  const tauri = window.__TAURI__;
-  const isWails = !tauri && new URLSearchParams(location.search).get('runtime') === 'wails';
-  if ((!tauri || !tauri.core || !tauri.core.invoke) && !isWails) return;
-  const invoke = (tauri && tauri.core && tauri.core.invoke)
-    ? (cmd, args) => tauri.core.invoke(cmd, args)
-    : (cmd, args) => window.__yanbanInvoke(cmd, args);
+  if (new URLSearchParams(location.search).get('runtime') !== 'wails') return;
+  const invoke = (cmd, args) => window.__yanbanInvoke(cmd, args);
   const esc = window.escHtml || ((t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   const fmtTime = (ms) => { if (!ms) return '—'; try { return new Date(ms).toLocaleString('zh-CN', { hour12: false }); } catch (_) { return String(ms); } };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 
   /* ---------- B45 项目分工设置 ---------- */
   let rolesOverlay = null;
-  window.__t20ProjectRoles = async function (project) {
+  window.__yanbanProjectRoles = async function (project) {
     if (rolesOverlay) rolesOverlay.remove();
     const projectId = String(project.id);
     const roles = ['规划', '写作', '审阅', '执行'];
@@ -219,61 +215,22 @@
     } catch (error) { root.replaceChildren(el('p', 't11-muted', '读取运行记录失败：' + String(error))); }
   }
 
-  /* 定时任务完成：notify=true 时才弹应用内 Toast；关闭时不弹。 */
-  if (tauri && tauri.event && tauri.event.listen) {
-    tauri.event.listen('yanban://schedule/run-finished', (event) => {
-      const payload = event.payload || {};
-      if (!payload.notify) return;
-      const text = '定时任务「' + (payload.title || payload.schedule_id || '') + '」' + (payload.status === 'success' ? '已完成' : '执行失败') + (payload.artifact_path ? '，结果已落盘' : '');
-      const toast = document.getElementById('toast');
-      if (toast) { toast.dataset.scheduleId = payload.schedule_id || ''; toast.dataset.scheduleStatus = payload.status || ''; }
-      window.__t23LastScheduleToast = { schedule_id: payload.schedule_id || '', status: payload.status || '', text, at: Date.now() };
-      if (typeof window.toast === 'function') window.toast(text);
-    }).catch(() => {});
-    tauri.event.listen('yanban://memory/maintenance', (event) => {
-      const payload = event.payload || {};
-      window.__t23Maintenance = payload;
-      const status = document.getElementById('t23MemoryMaintenanceStatus');
-      if (status) status.textContent = '上次维护 ' + fmtTime(payload.last_run_ms) + ' · 去重 ' + (payload.removed || 0) + ' · 过期清理 ' + (payload.expired_purged || 0);
-    }).catch(() => {});
-    tauri.event.listen('yanban://memory/ecc-extracted', (event) => {
-      const payload = event.payload || {};
-      const toast = document.getElementById('toast');
-      if (toast) { toast.dataset.eccAdded = String(payload.added || 0); }
-      if (typeof window.toast === 'function') window.toast('ECC 持续学习：已抽取 ' + (payload.added || 0) + ' 条经验记忆（来源已标注）');
-    }).catch(() => {});
-    tauri.event.listen('yanban://memory/recalled', (event) => {
-      const payload = event.payload || {};
-      const hits = payload.hits || [];
-      let panel = document.getElementById('t23RecallPanel');
-      if (!panel) {
-        panel = el('div');
-        panel.id = 't23RecallPanel';
-        panel.style.cssText = 'position:fixed;right:16px;top:72px;z-index:92;width:360px;max-height:50vh;overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 16px 44px rgba(15,35,70,.16);padding:13px;font-size:13px;color:#111';
-        document.body.appendChild(panel);
-      }
-      panel.dataset.taskId = String(payload.task_id || '');
-      panel.dataset.hits = String(hits.length);
-      panel.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong>本次召回 ' + hits.length + ' 条记忆</strong><button id="t23RecallClose" class="sm-btn btn btn-secondary" type="button">关闭</button></div>' +
-        hits.map((hit) => '<div style="padding:7px 0;border-top:1px solid #eef1f5"><div>' + esc(hit.content) + '</div><small style="color:#667085">' + esc(hit.layer) + ' · 来源 ' + esc(hit.source) + ' · ' + esc(hit.reason || '') + '</small></div>').join('');
-      panel.querySelector('#t23RecallClose').onclick = () => panel.remove();
-      setTimeout(() => { if (panel) panel.dataset.visibleMs = String(Date.now()); }, 50);
-    }).catch(() => {});
-  }
-
-  // 在记忆设置页追加每日维护状态（只读真实 IPC）。
+  // 在记忆设置页追加每日维护状态（只读真实后端状态）。
   async function decorateMemoryPage() {
     const main = document.getElementById('settingsMain');
     if (!main || !main.querySelector('#preferences-memory') && !main.querySelector('[aria-label="记忆与进化"]')) return;
     if (document.getElementById('t23MemoryMaintenanceStatus')) return;
     const card = el('div', 'sm-section');
-    card.innerHTML = '<h3>每日记忆维护</h3><p class="preferences-description">去重与临时层过期清理每天自动运行；启动时若逾期补跑，last-run 落盘可查。</p><p id="t23MemoryMaintenanceStatus" class="t11-muted">读取中…</p><button id="t23MemoryRunNow" class="sm-btn btn btn-secondary" type="button">立即运行一次</button>';
+    card.innerHTML = '<h3>记忆维护</h3><p class="preferences-description">手动运行一次知识库整理：记忆精确去重合并、重抽实体与摘要。当前没有每日自动维护。</p><p id="t23MemoryMaintenanceStatus" class="t11-muted">读取中…</p><button id="t23MemoryRunNow" class="sm-btn btn btn-secondary" type="button">立即运行一次</button>';
     main.append(card);
     try {
       const status = await invoke('memory_maintenance_status');
       const node = document.getElementById('t23MemoryMaintenanceStatus');
       if (node) node.textContent = status.last_run_ms ? ('上次维护 ' + fmtTime(status.last_run_ms) + ' · ' + JSON.stringify(status.last_result || {})) : '尚未运行';
-    } catch (_) {}
+    } catch (error) {
+      const node = document.getElementById('t23MemoryMaintenanceStatus');
+      if (node) node.textContent = '状态读取失败：' + String(error);
+    }
     const run = document.getElementById('t23MemoryRunNow');
     if (run) run.onclick = async () => { try { const report = await invoke('memory_maintenance_run'); const node = document.getElementById('t23MemoryMaintenanceStatus'); if (node) node.textContent = '已运行 ' + fmtTime(report.last_run_ms) + ' · 去重 ' + report.removed + ' · 过期清理 ' + report.expired_purged; } catch (error) { window.toast && window.toast(String(error)); } };
   }

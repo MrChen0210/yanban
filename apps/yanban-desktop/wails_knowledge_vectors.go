@@ -245,6 +245,25 @@ func (s *knowledgeStore) ensureEmbeddingLocked() (endpoint, model string, client
 		return "", s.embedModelName, nil, 0, false, s.embedErr
 	}
 	candidates, explicit, model := s.embeddingResolutionLocked()
+	onnxReason := ""
+	if !explicit {
+		// 未显式配置 HTTP embedding：内置 ONNX 模型就位则优先神经嵌入
+		// （对齐 Rust knowledge_store 的 onnx 优先于 n-gram）；未就位或
+		// 加载失败如实记录原因并继续本机 HTTP 自动探测。
+		if endpoint, onnxModel, dim, reason, ok := s.tryOnnxEmbeddingLocked(); ok {
+			s.embedProbeDone = true
+			s.embedReady = true
+			s.embedEndpoint = endpoint
+			s.embedModelName = onnxModel
+			s.embedDim = dim
+			s.embedErr = ""
+			s.embedRetryAfter = time.Time{}
+			s.embedClient = s.embeddingHTTPClientLocked()
+			return endpoint, onnxModel, s.embedClient, dim, true, ""
+		} else {
+			onnxReason = reason
+		}
+	}
 	client = s.embeddingHTTPClientLocked()
 	lastErr := ""
 	if len(candidates) == 0 {
@@ -285,6 +304,9 @@ func (s *knowledgeStore) ensureEmbeddingLocked() (endpoint, model string, client
 	}
 	if lastErr == "" {
 		lastErr = "未配置或未检测到本地 embedding 服务"
+	}
+	if onnxReason != "" {
+		lastErr = "ONNX 嵌入不可用（" + onnxReason + "）；" + lastErr
 	}
 	lastErr = connectorTruncate(lastErr, 240)
 	s.embedProbeDone = true
@@ -391,6 +413,9 @@ func parseEmbeddingResponse(body []byte, want int) ([][]float32, error) {
 func (s *knowledgeStore) embedCallWithClient(ctx context.Context, client *http.Client, endpoint, model string, texts []string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return [][]float32{}, nil
+	}
+	if endpoint == onnxEmbeddingEndpoint {
+		return s.onnxEmbedTexts(texts)
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 8 * time.Second}
@@ -649,7 +674,11 @@ func (s *knowledgeStore) vectorMetaLocked(res knowledgeVectorSyncResult) map[str
 		meta["semantic_model"] = res.Model
 		meta["semantic_endpoint"] = res.Endpoint
 		meta["semantic_dim"] = res.Dim
-		meta["semantic_note"] = "本地真向量模式：通过本机 llama.cpp/OpenAI 兼容 embedding 接口计算向量并单位化落盘到 knowledge-vectors.json，与 BM25/TF-IDF 结果混合检索；模型=" + res.Model + "；服务不可用时自动回退本地 TF-IDF+同义扩展混合检索"
+		if res.Endpoint == onnxEmbeddingEndpoint {
+			meta["semantic_note"] = "本地真向量模式：内置 BGE ONNX 神经嵌入（纯 Go 运行时真推理）计算向量并单位化落盘到 knowledge-vectors.json，与 BM25/TF-IDF 结果混合检索；模型=" + res.Model + "；模型不可用时自动回退本地 TF-IDF+同义扩展混合检索"
+		} else {
+			meta["semantic_note"] = "本地真向量模式：通过本机 llama.cpp/OpenAI 兼容 embedding 接口计算向量并单位化落盘到 knowledge-vectors.json，与 BM25/TF-IDF 结果混合检索；模型=" + res.Model + "；服务不可用时自动回退本地 TF-IDF+同义扩展混合检索"
+		}
 		if res.Err != "" {
 			meta["semantic_error"] = res.Err
 		}

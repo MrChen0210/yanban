@@ -1,14 +1,11 @@
 // 语音输入（听写）+ 语音通话桥（Go/Wails 版）。
 //
-// 旧链路为什么全死：task18-bridge.js 依赖 Tauri 的 voice_* 命令与
-// yanban://voice/stt 事件，Wails 里没有 __TAURI__，它开头就 return；
-// 主输入框麦克风只弹「语音功能（占位）」，通话按钮点了没反应，协作听写
-// 被 wails-room-bridge 写死不可用。本桥改走 Go 后端 /migration/voice
+// 本桥走 Go 后端 /migration/voice
 // （Windows 系统语音 SAPI 离线识别/合成，见 wails_voice_call.go），
 // STT 事件用 stt-poll 轮询取。大肥鱼走点击下载可选包（不塞安装包）：
 // 说话包/唱歌包分开下、进度/取消/删除真接后端，下载就绪后音色可选、
 // 说话真走 IndexTTS-2 克隆、唱歌真走 RVC 音色转换（需已有演唱干声）。
-// VoxCPM2 仍未打包，明标即将推出，不假装可用。
+// VoxCPM2 模型/引擎未就绪时明标未下载，不假装可用。
 (() => {
   'use strict';
   if (new URLSearchParams(location.search).get('runtime') !== 'wails') return;
@@ -144,14 +141,28 @@
   function fillSettings() {
     ensurePackControls();
     const st = call.status;
-    if (!st) return;
+    if (!st) {
+      // 状态没读到:下载/取消/删除先禁用并明说,不假装「即将推出」,
+      // 也不让唱歌包按钮单独亮着。关掉语音设置重开会重新读取。
+      const modelState = $('#vsModelState');
+      if (modelState) modelState.textContent = '状态读取失败 · 当前用系统语音';
+      const meta = $('#vsModelMeta');
+      if (meta) meta.textContent = '没读到克隆音色模型状态，下载按钮先停用；关掉语音对话再打开可重试。';
+      const dl = $('#vsModelDownload');
+      if (dl) { dl.disabled = true; dl.textContent = '下载说话包'; }
+      const dlSing = $('#vsModelDownloadSing');
+      if (dlSing) { dlSing.disabled = true; dlSing.textContent = '下载唱歌包'; }
+      const cancel = $('#vsModelCancel'); if (cancel) cancel.disabled = true;
+      const del = $('#vsModelDelete'); if (del) del.disabled = true;
+      return;
+    }
     $$('#vsMode button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.mode));
     $$('#vsRate button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === Number(st.rate)));
     const select = $('#vsVoice');
     if (select) {
       select.innerHTML = (st.presets || []).map((p) =>
         '<option value="' + esc(p.id) + '"' + (p.id === st.voice_id ? ' selected' : '') +
-        (p.available ? '' : ' disabled') + '>' + esc(p.label) + (p.available ? '' : p.id === 'dafeiyu' ? '（未下载）' : '（即将推出）') + '</option>').join('');
+        (p.available ? '' : ' disabled') + '>' + esc(p.label) + (p.available ? '' : '（未下载）') + '</option>').join('');
     }
     const stt = $('#vsSttEngine');
     if (stt) stt.textContent = st.recognition_engine + (st.recognition_note ? ' · ' + st.recognition_note : '');
@@ -229,7 +240,7 @@
     const actions = $('.vs-model-actions', box);
     if (actions) {
       const dlSing = document.createElement('button');
-      dlSing.id = 'vsModelDownloadSing'; dlSing.textContent = '下载唱歌包';
+      dlSing.id = 'vsModelDownloadSing'; dlSing.textContent = '下载唱歌包'; dlSing.disabled = true;
       actions.insertBefore(dlSing, actions.children[1] || null);
     }
     if (!$('#vsDafeiyuStyle')) {

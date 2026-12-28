@@ -1,7 +1,6 @@
 /* Go/Wails 版新手引导 + 账号登录桥（登录 → 连接助理 → 设置模型）。
  *
- * 旧 Tauri 版由 task12-bridge.js 提供 __t12；Go 版没有 __TAURI__，
- * 这里按同一契约补上，并接真登录后端 /migration/wechat/qr：
+ * 这里提供 __t12 账号契约，并接真登录后端 /migration/wechat/qr：
  *   - 微信扫码：向云端申请小程序码（JPEG）、轮询确认、会话由 Go
  *     后端加密落盘并自动刷新续期，前端永远拿不到令牌；
  *   - 账号密码登录/注册走同一会话；
@@ -16,7 +15,7 @@
  */
 (() => {
   'use strict';
-  if (window.__TAURI__ || new URLSearchParams(location.search).get('runtime') !== 'wails') return;
+  if (new URLSearchParams(location.search).get('runtime') !== 'wails') return;
 
   const $ = (selector) => document.querySelector(selector);
   const $$ = (selector) => Array.from(document.querySelectorAll(selector));

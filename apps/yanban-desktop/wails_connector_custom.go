@@ -196,6 +196,15 @@ func (s *connectorStore) createCustomConnector(name, rawURL, desc, apiKey, authH
 	if authHeader == "Authorization" && strings.TrimSpace(authPrefix) == "" && !strings.Contains(authPrefix, " ") {
 		authPrefix = "Bearer "
 	}
+	// AgentShield 保存前扫描（Rust connector_store::save 同口径）：只扫
+	// 定义面（名称/URL/鉴权头），api_key 本身不进扫描文本；block 拒绝保存。
+	shield := agentShieldScanConnectorConfig(agentShieldConnectorConfig{
+		Name: name, Transport: "http", URL: base,
+		Args: []string{method, authHeader, authPrefix, desc},
+	})
+	if err := agentShieldBlockError(shield); err != nil {
+		return connectorView{}, rec, err
+	}
 	rows, err := s.readCustomRecords()
 	if err != nil {
 		return connectorView{}, rec, err

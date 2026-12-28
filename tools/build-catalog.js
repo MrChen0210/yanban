@@ -2,7 +2,7 @@
 /*
  * 生成研伴「云端目录」样例：release/catalog-v1.json + release/catalog-v1/<id>.md
  *
- * 数据来源：crates/yanban-core/data/agency-agents-zh/experts.json（MIT 许可）。
+ * 数据来源：apps/yanban-desktop/data/agency-agents-zh/experts.json（MIT 许可）。
  * 仅收录白名单许可（MIT）条目；每个专家生成一份可直接被 experts::import_markdown 解析的
  * .md 载荷，catalog 条目的 sha256/size 与载荷字节严格一致，便于本地 HTTP 回环真实下载测试。
  *
@@ -14,7 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.join(ROOT, 'crates/yanban-core/data/agency-agents-zh/experts.json');
+const SRC = path.join(ROOT, 'apps/yanban-desktop/data/agency-agents-zh/experts.json');
 const OUT_DIR = path.join(ROOT, 'release');
 const PAYLOAD_DIR = path.join(OUT_DIR, 'catalog-v1');
 const OUT_FILE = path.join(OUT_DIR, 'catalog-v1.json');

@@ -539,12 +539,18 @@ func Redact(text string) (string, map[string]string, error) {
 		b.WriteString(masked[last:])
 		masked = b.String()
 	}
+	// 自定义脱敏词（数据管理页维护）：与内置规则同一占位体系。
+	masked = applyCustomWords(masked, placeholder)
 	// 自检：脱敏后仍有任一规则命中说明有漏网（如重叠样式），宁可报错拦下，不可带原值发出。
 	for _, rule := range redactRules {
 		if len(redactFind(masked, rule)) > 0 {
 			return "", nil, errRedactInvalid
 		}
 	}
+	if customWordRemaining(masked) {
+		return "", nil, errRedactInvalid
+	}
+	recordRedaction(mapping)
 	return masked, mapping, nil
 }
 
@@ -581,6 +587,8 @@ type redactRequest struct {
 	Action  string            `json:"action"`
 	Text    string            `json:"text"`
 	Mapping map[string]string `json:"mapping"` // 仅 restore 带，内存传递，界面不得落盘或外发
+	Words   []string          `json:"words"`   // words_set 带
+	Limit   int               `json:"limit"`   // log_list 带
 }
 
 // redactMiddleware 处理 POST /migration/redact，动作 mask / restore，供界面联调。
@@ -639,6 +647,17 @@ func redactMiddleware(next http.Handler) http.Handler {
 				}
 			}
 			emit(map[string]any{"text": Restore(q.Text, q.Mapping)})
+		case "words_get":
+			emit(redactWords.get())
+		case "words_set":
+			saved, e := redactWords.set(q.Words)
+			if e != nil {
+				http.Error(w, "自定义脱敏词保存失败："+e.Error(), 500)
+				return
+			}
+			emit(saved)
+		case "log_list":
+			emit(redactionLogList(q.Limit))
 		default:
 			http.Error(w, fmt.Sprintf("unknown action %q", q.Action), 400)
 		}

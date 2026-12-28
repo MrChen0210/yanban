@@ -66,6 +66,10 @@ func (s *skillInstallStore) install(identity skillIdentity, manifest []byte) (in
 	if len(manifest) > maxSkillManifest || !utf8.Valid(manifest) {
 		return none, errors.New("invalid skill text")
 	}
+	// AgentShield 安装前扫描：密钥/注入 block 直接拒绝（warn 放行）。
+	if err := agentShieldBlockError(agentShieldScanText("SKILL.md", string(manifest))); err != nil {
+		return none, err
+	}
 	text := strings.ReplaceAll(string(manifest), "\r\n", "\n")
 	first, rest, found := strings.Cut(text, "\n---\n")
 	if !found || !strings.HasPrefix(first, "---\n") || strings.TrimSpace(rest) == "" {

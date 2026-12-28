@@ -1,13 +1,14 @@
 /* 连接器页（Go/Wails 版）：数据与状态全部来自后端 /migration/connectors，
  * 不再用 index.html 里写死的假状态（假「已连接」、900ms 假连接）。
- * GitHub/QQ 邮箱/CloudBase/REA 已真接通（availability=available）：密钥字段
- * 可填、DPAPI 加密保存（留空不改已存密钥），可启用/停用，能授权的点
- * 「去授权」真打开授权页。腾讯文档业务工具未登记，标 coming_soon 明示
- * 「即将推出」、不能启用（OAuth client_secret/access_token 后端放行保存）。
+ * 内置五家（GitHub/腾讯文档/QQ 邮箱/CloudBase/REA）后端均已真接通
+ * （availability=available）：密钥字段可填、DPAPI 加密保存（留空不改
+ * 已存密钥），可启用/停用，能授权的点「去授权」真打开授权页。
+ * 后端若把某家标 coming_soon，前端明示「即将推出」、不能启用、
+ * 密钥不收集（后端同样拒收）；目录还没读到时只标读取中/读取失败，
+ * 不冒充「即将推出」。
  * 尺寸见 connectors.css，与插件页专家/技能同一套。 */
 (() => {
   'use strict';
-  if (window.__TAURI__) return;
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g,
     (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const ICON_KEY = { 'github': 'github', 'tencent-docs': 'txdoc', 'qq-mail': 'qqmail', 'tencent-cloudbase': 'cloudbase', 'rea-reverse': 'rea' };
@@ -51,7 +52,8 @@
   window.connStatusHtml = (entry) => {
     const norm = (s) => String(s || '').replace(/\s+/g, '');
     const c = (cache || []).find((x) => norm(x.name) === norm(entry && entry.name));
-    if (!c || c.availability !== 'available') return '<span class="conn-soon">即将推出</span>';
+    if (!c) return '<span class="conn-soon">' + (loadError ? '读取失败' : '读取中…') + '</span>';
+    if (c.availability !== 'available') return '<span class="conn-soon">即将推出</span>';
     if (c.enabled && c.authorized) return '<span class="conn-soon">已连接</span>';
     if (c.configured) return '<span class="conn-soon">已配置</span>';
     return '<span class="conn-soon">未配置</span>';
@@ -134,9 +136,8 @@
           esc(o) + '</option>').join('') + '</select>';
     } else if (f.secret) {
       // 已真接通的连接器密钥可填（DPAPI 加密保存，留空不改已存密钥）；
-      // 即将推出的后端拒收密钥（腾讯文档 OAuth 两项后端放行除外），禁用明说。
-      const collectable = c.availability === 'available' ||
-        (c.id === 'tencent-docs' && (f.key === 'client_secret' || f.key === 'access_token'));
+      // 即将推出的后端拒收一切密钥（coming_soon_secret），前端同步禁用明说。
+      const collectable = c.availability === 'available';
       const st = (c.secrets || {})[f.key];
       control = collectable
         ? '<input type="password" data-cn-field="' + esc(f.key) + '" data-cn-secret="1"' +
@@ -170,7 +171,8 @@
       (c.availability_note ? '<p class="cn-note">' + esc(c.availability_note) + '</p>' : '') +
       (c.id === 'rea-reverse'
         ? '<div class="cn-rea"><button type="button" class="plug-btn-ghost btn btn-secondary" id="cnReaDetect">检测工具</button> ' +
-          '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnReaProbe">验证 MCP 连接</button>' +
+          '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnReaProbe">验证 MCP 连接</button> ' +
+          '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnReaSkillInstall">安装内置技能</button>' +
           '<div class="cn-meta" id="cnReaOut" role="status">先确认用途并保存，再检测工具；只分析自有或已授权软件。</div></div>'
         : '') +
       '<form id="cnConfigForm">' + (c.fields || []).map((f) => fieldHtml(c, f)).join('') +
@@ -348,6 +350,16 @@
           ).join('');
       } catch (err) { reaOut.textContent = '检测失败：' + err.message; }
       finally { detectBtn.disabled = false; }
+    });
+    // 内置 REA 技能装进技能库（原独立旧页入口迁到这里，旧页已删）。
+    const skillBtn = document.getElementById('cnReaSkillInstall');
+    if (skillBtn) skillBtn.addEventListener('click', async () => {
+      skillBtn.disabled = true; reaOut.textContent = '正在安装内置技能…';
+      try {
+        const r = await reaApi('skill-install');
+        reaOut.textContent = (r.already_installed ? '已安装过。' : '已安装。') + (r.note || '');
+      } catch (err) { reaOut.textContent = '安装失败：' + err.message; }
+      finally { skillBtn.disabled = false; }
     });
     const probeBtn = document.getElementById('cnReaProbe');
     if (probeBtn) probeBtn.addEventListener('click', async () => {

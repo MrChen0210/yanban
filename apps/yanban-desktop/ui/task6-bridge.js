@@ -1,20 +1,20 @@
 // Task 6 settings, memory, data-management and project-page bridge.
-// All persistence and enforcement live in Rust; this file only binds the
-// existing reference UI to the real Tauri commands.
+// All persistence and enforcement live in Go; this file only binds the
+// reference UI to the real backend commands (via __yanbanWails).
 (() => {
   'use strict';
-  const tauri = window.__TAURI__;
-  const wails = !tauri?.core && window.__yanbanWails;   if (!tauri?.core && !wails) return;
-  const invoke = (cmd, args) => wails ? wails.invoke(cmd, args) : tauri.core.invoke(cmd, args);
+  const wails = window.__yanbanWails;
+  if (!wails) return;
+  const invoke = (cmd, args) => wails.invoke(cmd, args);
   const $ = (selector, root) => (root || document).querySelector(selector);
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
   const toast = (message) => { if (typeof window.toast === 'function') window.toast(String(message)); };
   const status = (message) => { const node = $('#settings-save-status'); if (node) node.textContent = String(message); };
 
   let prefs = null;
+  let importFileState = null; // 已选备份文件存模块级: 设置页重渲染/重初始化不丢
   let saveChain = Promise.resolve();
   let realProjects = [];
-  let taskSnapshot = null;
   let memoryRecords = [];
   let memoryEditing = -1;
   const queue = [];
@@ -142,6 +142,7 @@
           prefs = await invoke('preferences_set', { value: draft });
         }
         applyPrefsToWb();
+        window.dispatchEvent(new CustomEvent('yanban:prefs-changed', { detail: { prefs } }));
         if (!quiet) setStatus('已保存到本机 · 重启后保持');
       } catch (error) {
         toast(String(error));
@@ -176,6 +177,32 @@
     if (typeof wbGeneral === 'undefined') return;
     if (BOOL_FIELDS[key]) {
       const on = typeof forcedValue === 'boolean' ? forcedValue : !!wbGeneral[key];
+      if (key === 'agentControl') {
+        // 电脑操控开关接 Go /migration/computer-control 真授权：
+        // 开启前确认，失败回滚界面，不只存偏好冒充已授权。
+        const apply = async () => {
+          try {
+            const st = await window.__yanbanInvoke('agent_control_authorize', { enabled: on });
+            await persistPref((draft) => { draft.agent_control = on; });
+            toast(on
+              ? (st && st.driver_available ? '电脑操控已授权（待命，未开始捕获）' : '电脑操控已授权，但当前驱动不可用：' + ((st && st.driver_reason) || '后端未报告原因'))
+              : '电脑操控已取消授权');
+            refreshAgentControlStatus();
+          } catch (error) {
+            wbGeneral.agentControl = !on;
+            applyPrefsToWb();
+            toast('电脑操控授权失败，已恢复原设置：' + String(error && error.message || error));
+          }
+        };
+        if (on && typeof window.showModal === 'function') {
+          window.showModal({
+            title: '开启电脑操控？',
+            text: '开启后研伴获得电脑操控授权：任务执行时可能会截屏或读取窗口内容，危险动作会先请你确认，你可以随时在这里关闭。',
+            okText: '开启授权',
+          }).then((ok) => { if (ok) apply(); else { wbGeneral.agentControl = false; applyPrefsToWb(); } });
+        } else apply();
+        return;
+      }
       persistPref((draft) => { draft[BOOL_FIELDS[key]] = on; }).then(async () => {
         if (key === 'agentEconomy' && on) {
           try {
@@ -188,8 +215,15 @@
       }).catch(() => {});
       return;
     }
-    if (key === 'file' && typeof window.__task16SetFileAssociation === 'function') {
-      window.__task16SetFileAssociation(wbGeneral.file);
+    if (key === 'file') {
+      // 保存偏好后 Go 写 HKCU 注册表注册可选打开方式；设为默认
+      // 须在 Windows 默认应用设置里确认，文案如实给下一步。
+      const mutation = mappedMutation('file', wbGeneral.file);
+      persistPref((draft) => Object.assign(draft, mutation))
+        .then(() => toast(mutation.file_open === 'none'
+          ? '已移除研伴的文件打开方式注册'
+          : '已注册为可选打开方式；设为默认请到 Windows 设置 · 应用 · 默认应用里选研伴'))
+        .catch(() => {});
       return;
     }
     if (key === 'proxy' && wbGeneral.proxy === '手动代理') {
@@ -221,14 +255,9 @@
 
   async function loadPreferences() {
     prefs = await invoke('preferences_get');
-    if (!wails) { applyPrefsToWb(); return; }
-    // Wails 的 preferences 只含 appearance/font_scale，不能走 applyPrefsToWb
-    // （会把其余设置冲成默认值）；但字号必须在启动时就全局生效，
-    // 滑杆位置也要跟已存档位对齐。
-    if (prefs) {
-      if (typeof wbGeneral !== 'undefined') wbGeneral.fontStep = Math.max(0, Math.min(5, (prefs.font_scale || 3) - 1));
-      applyFontScale(prefs.font_scale);
-    }
+    // Go 版 preferences 已含设置页全部字段（旧存档由后端补默认值），
+    // 整包回填，开关/选项重启后保持。
+    applyPrefsToWb();
   }
 
   /* ---------- generic settings persistence ---------- */
@@ -304,17 +333,13 @@
     if (typeof wbGeneral === 'undefined') return;
     const step = Math.max(1, Math.min(6, (wbGeneral.fontStep || 0) + 1));
     applyFontScale(step);
-    if (wails) {
-      // Wails 没有 preferences_set 命令，走与外观设置页相同的保存接口，
-      // 并保留当前主题，避免只改字号把 appearance 冲掉。
-      const appearance = (prefs && prefs.appearance) || 'system';
-      fetch('/migration/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appearance, font_scale: step }) })
-        .then((reply) => { if (!reply.ok) throw new Error('HTTP ' + reply.status); return reply.json(); })
-        .then((saved) => { prefs = Object.assign({}, prefs, saved); setStatus('字体大小已保存'); })
-        .catch((error) => toast('字体大小保存失败：' + String(error && error.message ? error.message : error)));
-      return;
-    }
-    persistPref((draft) => { draft.font_scale = step; }, true).then(() => setStatus('字体大小已保存')).catch(() => {});
+    // 字号走与外观设置页相同的保存接口，并保留当前主题，
+    // 避免只改字号把 appearance 冲掉。
+    const appearance = (prefs && prefs.appearance) || 'system';
+    fetch('/migration/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appearance, font_scale: step }) })
+      .then((reply) => { if (!reply.ok) throw new Error('HTTP ' + reply.status); return reply.json(); })
+      .then((saved) => { prefs = Object.assign({}, prefs, saved); setStatus('字体大小已保存'); })
+      .catch((error) => toast('字体大小保存失败：' + String(error && error.message ? error.message : error)));
   }
   document.addEventListener('pointerup', (event) => {
     if (event.target.closest('#wbFontSlider') || event.target.closest('#settingsMain .wb-slider')) setTimeout(persistFontStep, 0);
@@ -343,8 +368,8 @@
       smRow('电子邮件', '', '<input class="sm-input" id="accountEmail" type="email" maxlength="120" value="' + escHtml(email) + '" placeholder="未设置" aria-label="电子邮件">') +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">绑定的账号</div><div class="wb-card">' +
-      '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定</div></div>' +
-      '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" data-toast="手机号绑定即将推出">更换</button></div></div>' +
+      '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定 · 手机号绑定即将推出，当前可用微信或邮箱登录</div></div>' +
+      '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" disabled title="手机号绑定即将推出">绑定即将推出</button></div></div>' +
       '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">' +
       (session ? '已连接' + (nickname ? ' · ' + escHtml(nickname) : '') + '，无需重新登录' : '未登录') + '</div></div>' +
       '<div class="wb-ctrl">' +
@@ -429,7 +454,7 @@
         const record = memoryRecords[+button.dataset.memResolve];
         if (!record) return;
         try {
-          await invoke('memory_conflict_resolve', { id: record.id });
+          await invoke('memory_conflict_resolve', { id: record.id, content: record.content });
           await reloadMemories();
           toast('已保留此版本，冲突已解决');
         } catch (error) { toast(String(error)); }
@@ -503,18 +528,36 @@
       wbRowHtml('研究优先', '内置常驻，不用召唤：动手前先查本仓库、包注册表、技能/MCP 与开源实现，有现成的先采用或扩展。', eccSwitchHtml('ecc_research_first', 'ECC 研究优先')) +
       '<div class="agent-installed">来源：ECC（MrChen0210/ECC fork，MIT）安全审查 / 持续学习 / 研究优先规则，已内置为系统规则，每次任务自动注入；关掉哪条，哪条就不再注入。</div>' +
       '</div>' +
-      '<div class="wb-card">' + wbRowHtml('智能体团队管理', '开启后，复杂任务会自动拆给多个智能体协作完成。专家团任务不受此设置影响。（自动编排依赖 6.1，本任务仅保存开关）', wbSelectHtml('agentTeam', ['开启','关闭'])) + '</div>' +
       '<div class="wb-card">' + wbRowHtml('经济模式', '开启后在模型选择时优先低价通道，并把默认模型切到实际可用的低价模型。', wbSwitchHtml('agentEconomy', '经济模式')) + '</div>' +
-      '<div class="wb-card">' + wbRowHtml('Agent全应用搜索', '统一搜索本地知识库、资料库与已连接连接器（如腾讯文档）的资料内容，汇总相关信息并标注来源。 <span class="agent-learn" data-agent-learn role="button" tabindex="0">了解更多</span>', wbSelectHtml('agentSearch', ['开启','关闭'])) + '<div class="agent-apps">' + icons + '</div></div>' +
       '<div class="agent-cap"><span>电脑操控</span><span class="agent-beta">Beta</span></div>' +
       '<div class="wb-card">' +
-      wbRowHtml('电脑应用操控', '安装成功后，研伴可使用电脑操控能力，你可以随时停止。使用过程中可能会截屏或读取窗口内容，相关权限可在系统设置中收回。', wbSwitchHtml('agentControl', '电脑应用操控')) +
-      '<div class="agent-installed">电脑操控插件未接入 · 待接入（本任务提供禁止列表强制拦截层，不伪装已安装版本）</div>' +
-      wbRowHtml('禁止研伴操作的应用', '执行层会强制拒绝列表内应用的操控请求。', '<button class="wb-btn-outline btn btn-secondary" data-agent-add>添加应用</button>') +
+      wbRowHtml('电脑应用操控', '开启即向 Go 后端授权电脑操控（待命不捕获，危险动作先确认）。使用过程中可能会截屏或读取窗口内容，可随时关闭收回授权。', wbSwitchHtml('agentControl', '电脑应用操控')) +
+      '<div class="agent-installed" data-agent-control-status>正在读取电脑操控后端状态…</div>' +
+      wbRowHtml('禁止研伴操作的应用', '电脑操控截屏或操作前会核对前台应用，命中列表直接拒绝。', '<button class="wb-btn-outline btn btn-secondary" data-agent-add>添加应用</button>') +
       '<div class="agent-blocked-add" id="agentBlockedAdd" hidden><input id="agentBlockedName" maxlength="80" placeholder="输入应用名称，例如：微信" aria-label="禁止操作的应用名称"><button class="wb-btn-outline btn btn-secondary" id="agentBlockedConfirm">添加</button></div>' +
       '<div data-agent-blocked>' + agentBlockedHtml() + '</div>' +
       '</div></div>';
   };
+
+  // 智能体页电脑操控状态行：读 Go 真状态（授权/阶段/驱动），
+  // 读不到如实显示，不写「插件未接入」旧文案。
+  function refreshAgentControlStatus() {
+    const node = document.querySelector('[data-agent-control-status]');
+    if (!node) return;
+    window.__yanbanInvoke('agent_control_status').then((st) => {
+      node.textContent = '后端状态：' + (st.authorized ? '已授权' : '未授权') +
+        ' · 阶段 ' + (st.phase || '未知') +
+        ' · 驱动' + (st.driver_available ? '可用' : '不可用' + (st.driver_reason ? '（' + st.driver_reason + '）' : '')) +
+        ' · ' + (st.capturing ? '正在捕获' : '未捕获') +
+        ' · 模式 ' + ({plan:'只规划',background:'后台',foreground:'真鼠标键盘',explain:'只讲解'}[st.mode] || st.mode || '真鼠标键盘') +
+        (st.paused ? ' · 已暂停接管' : '') + '。';
+      if (typeof wbGeneral !== 'undefined' && wbGeneral.agentControl !== !!st.authorized) {
+        wbGeneral.agentControl = !!st.authorized;
+      }
+    }).catch((error) => {
+      node.textContent = '电脑操控状态读取失败：' + String(error && error.message || error);
+    });
+  }
 
   window.initAgentUI = function (root) {
     const rerenderBlocked = () => {
@@ -556,7 +599,7 @@
         dialog.innerHTML = '<h2>Agent全应用搜索</h2>' +
           '<p><strong>搜索范围</strong>：本地知识库、资料库与已连接的连接器（例如腾讯文档）中的资料内容，结果会标注来源。</p>' +
           '<p><strong>隐私</strong>：本地索引只保存在本机、不出本机；连接器内容按该连接器的授权范围访问。未连接的来源会被跳过并标注原因。</p>' +
-          '<p>关闭此开关后，统一搜索工具不可用。</p>' +
+          '<p>搜索范围以已连接来源为准。</p>' +
           '<div class="agent-search-info-foot"><button type="button">知道了</button></div>';
         document.body.appendChild(dialog);
         dialog.querySelector('button').onclick = () => { dialog.close(); dialog.remove(); };
@@ -568,6 +611,7 @@
     }
     rerenderBlocked();
     bindECCSwitches(root);
+    refreshAgentControlStatus();
   };
 
   // ECC 开关真落盘：读当前 preferences 后整包 PUT（保留外观/字号与其余
@@ -609,6 +653,16 @@
   window.smDataHtml = function () {
     return '<div class="sm-section"><h3>数据管理</h3>' +
       smRow('备份数据', '将设置、个性化与全部对话导出为压缩包，可自行解压查看。', '<button class="sm-btn btn btn-secondary" id="task6DataExport">导出数据</button>') +
+      smRow('清除对话历史', '删除全部对话；清除前自动备份，项目、设置、记忆与知识库保留。', '<button class="sm-btn danger btn btn-danger" id="task6HistoryClear">清除</button>') +
+      '<div class="wb-card"><div class="wb-cap">导入数据</div><div class="wb-row"><div style="flex:1">' +
+      '<div class="wb-desc">选择导出的备份压缩包（.zip）；先校验预览，确认后恢复，恢复前自动备份当前数据。</div>' +
+      '<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="sm-btn btn btn-secondary" id="task6ImportPick">选择备份文件</button>' +
+      '<span id="task6ImportName" class="wb-desc">还没选择文件</span>' +
+      '<input type="file" id="task6ImportFile" accept=".zip,application/zip" hidden aria-label="选择备份文件"></div>' +
+      '<details style="margin-top:8px"><summary class="wb-desc">也可以填本机路径</summary>' +
+      '<input id="task6ImportPath" style="width:100%;margin-top:8px" placeholder="例如 D:\\备份\\研伴数据-20261228.zip" aria-label="备份文件路径"></details>' +
+      '<div style="margin-top:8px"><button class="sm-btn btn btn-secondary" id="task6ImportBtn">校验并导入</button></div>' +
+      '<div id="task6ImportOut" class="wb-desc" style="margin-top:8px;white-space:pre-wrap;word-break:break-all"></div></div></div></div>' +
       smRow('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger btn btn-danger" id="task6DataClear">清空数据</button>') +
       '</div>' +
       '<div class="sm-section"><h3>隐私脱敏</h3>' +
@@ -681,6 +735,69 @@
       catch (error) { toast(String(error)); }
       finally { exportButton.disabled = false; }
     };
+    const historyClear = $('#task6HistoryClear', root);
+    if (historyClear) historyClear.onclick = async () => {
+      const answer = typeof window.showModal === 'function'
+        ? await window.showModal({ title: '清除对话历史？', text: '将删除全部对话，并先自动备份。请输入「清除」确认。', input: true, placeholder: '输入「清除」确认', okText: '确认清除', danger: true })
+        : null;
+      if (answer === null || answer === undefined) return;
+      if (String(answer).trim() !== '清除') { toast('未输入「清除」，已取消'); return; }
+      historyClear.disabled = true;
+      try {
+        const result = await window.__yanbanInvoke('history_clear', { scope: 'all', confirm: '清除' });
+        toast('已清除 ' + result.removed_tasks + ' 个对话；备份：' + result.backup_path);
+        window.archivedTasks = [];
+        refreshArchivedList(document);
+        setTimeout(() => window.location.reload(), 800);
+      } catch (error) { toast(String(error && error.message || error)); historyClear.disabled = false; }
+    };
+    const pickBtn = $('#task6ImportPick', root), fileInput = $('#task6ImportFile', root);
+    const paintImportName = () => {
+      const nameEl = $('#task6ImportName', root);
+      if (nameEl) nameEl.textContent = importFileState ? ('已选择：' + importFileState.name) : '还没选择文件';
+    };
+    if (pickBtn && fileInput) {
+      pickBtn.onclick = () => fileInput.click();
+      fileInput.onchange = () => {
+        importFileState = (fileInput.files && fileInput.files[0]) || null;
+        paintImportName();
+      };
+      paintImportName();
+    }
+    const fileToBase64 = async (file) => {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      return btoa(bin);
+    };
+    const importBtn = $('#task6ImportBtn', root);
+    if (importBtn) importBtn.onclick = async () => {
+      const path = ($('#task6ImportPath', root).value || '').trim();
+      const out = $('#task6ImportOut', root);
+      const importFile = importFileState || (fileInput && fileInput.files && fileInput.files[0]) || null;
+      if (!importFile && !path) { toast('请先点「选择备份文件」选一个 .zip 备份'); return; }
+      importBtn.disabled = true;
+      try {
+        const bytesArgs = importFile ? { name: importFile.name, base64: await fileToBase64(importFile) } : null;
+        const preview = bytesArgs
+          ? await window.__yanbanInvoke('data_import_preview_bytes', bytesArgs)
+          : await window.__yanbanInvoke('data_import_validate', { path });
+        const detail = preview && typeof preview === 'object'
+          ? Object.entries(preview).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))
+              .map(([k, v]) => k + '：' + v).join('\n')
+          : String(preview || '');
+        out.textContent = '校验结果：\n' + (detail || '后端未返回明细');
+        const ok = typeof window.showModal === 'function'
+          ? await window.showModal({ title: '导入并恢复？', text: '将按该备份恢复数据并覆盖当前数据，恢复前自动备份。', okText: '导入恢复', danger: true })
+          : false;
+        if (!ok) { out.textContent += '\n已取消导入。'; return; }
+        const result = bytesArgs ? await window.__yanbanInvoke('data_import_apply', bytesArgs) : await window.__yanbanInvoke('data_import_restore', { path });
+        toast('导入恢复完成：恢复 ' + ((result && result.restored_count) || 0) + ' 个文件（失败会自动回滚）');
+        setTimeout(() => window.location.reload(), 800);
+      } catch (error) {
+        out.textContent = '导入失败：' + String(error && error.message || error);
+      } finally { importBtn.disabled = false; }
+    };
     const clearButton = $('#task6DataClear', root);
     if (clearButton) clearButton.onclick = () => {
       $('#confirmTitle').textContent = '清除全部数据？';
@@ -701,13 +818,8 @@
 
   /* ---------- project page ---------- */
   async function refreshProjects() {
-    const [projects, snapshot] = await Promise.all([invoke('project_list'), wails ? Promise.resolve(null) : invoke('session_state')]);
+    const projects = await invoke('project_list');
     realProjects = projects.filter((project) => project.id !== 'default-project');
-    taskSnapshot = snapshot;
-  }
-
-  function projectSessions(projectId) {
-    return (taskSnapshot && taskSnapshot.tasks ? taskSnapshot.tasks : []).filter((task) => task.project_id === projectId && !task.archived);
   }
 
   function projectDate(ms) {
@@ -721,7 +833,7 @@
     if (!realProjects.length) {
       body.innerHTML = '<div class="proj-empty"><span class="proj-illus">' + PROJ_ILLUS + '</span>' +
         '<h2>想要创建项目吗？</h2>' +
-        (wails ? '<p>创建项目并配置描述与项目指令。</p>' : '<p>在一个空间内上传素材、设置自定义指令并整理会话。</p>') +
+        '<p>创建项目并配置描述与项目指令。</p>' +
         '<button class="proj-empty-btn btn btn-primary" data-proj-new>新建项目</button></div>';
       return;
     }
@@ -730,28 +842,25 @@
     list.sort((a, b) => projState.sort === 'name' ? a.name.localeCompare(b.name, 'zh-Hans-CN') : (b.updated_at_ms - a.updated_at_ms));
     if (!list.length) { body.innerHTML = '<div class="proj-no-result">没有找到匹配的项目</div>'; return; }
     body.innerHTML = '<div class="proj-grid">' + list.map((project) => {
-      const sessions = projectSessions(project.id);
       const open = projState.openId === project.id;
       const sessionHtml = open ? '<div class="task6-proj-detail">' +
         '<div class="task6-proj-instructions"><strong>项目指令</strong><p>' + escHtml(project.instructions || '未设置自定义指令') + '</p></div>' +
-        (wails ? '' : '<div class="task6-proj-session-head"><strong>项目会话（' + sessions.length + '）</strong><button class="wb-btn-outline btn btn-secondary" data-proj-new-chat="' + project.id + '">在项目中新建会话</button></div>' +
-        (sessions.length ? sessions.map((task) => '<button class="task6-proj-session" data-proj-task="' + task.id + '" data-proj-task-title="' + escHtml(task.title) + '"><span>' + escHtml(task.title) + '</span><small>' + escHtml(task.state_label || task.state) + '</small></button>').join('') : '<div class="task6-proj-empty">暂无会话，点击右上角开始或在最近列表「添加到项目」。</div>')) +
         '</div>' : '';
       return '<article class="proj-card' + (open ? ' open' : '') + '" data-proj-card="' + project.id + '" tabindex="0">' +
         '<button class="proj-more' + (projState.menuId === project.id ? ' open' : '') + '" data-proj-more="' + project.id + '" title="更多选项" aria-label="「' + escHtml(project.name) + '」的更多选项" aria-haspopup="menu" aria-expanded="' + (projState.menuId === project.id ? 'true' : 'false') + '">' + ICONS.dots + '</button>' +
         '<div class="proj-menu' + (projState.menuId === project.id ? ' open' : '') + '" role="menu">' +
-        (wails ? '' : '<button data-proj-roles="' + project.id + '" role="menuitem">项目分工</button>') +
+        '<button data-proj-orch="' + project.id + '" role="menuitem">项目编排</button>' +
         '<button data-proj-rename="' + project.id + '" role="menuitem">重命名</button>' +
         '<button class="danger" data-proj-delete="' + project.id + '" role="menuitem">删除</button></div>' +
         '<div class="proj-card-top"><span class="proj-folder">' + ICONS.folder + '</span><h3>' + escHtml(project.name) + '</h3></div>' +
         '<p class="proj-desc">' + escHtml(project.description || '暂无描述') + '</p>' +
-        '<div class="proj-meta">更新于 ' + projectDate(project.updated_at_ms) + (wails ? '' : ' · ' + sessions.length + ' 个会话') + '</div>' + sessionHtml + '</article>';
+        '<div class="proj-meta">更新于 ' + projectDate(project.updated_at_ms) + '</div>' + sessionHtml + '</article>';
     }).join('') + '</div>';
   };
 
   window.openProjects = async function () {
     setActiveNav('projects');
-    try { await refreshProjects(); } catch (error) { toast(String(error)); if (wails) { showView("projects"); $("#projBody").textContent = String(error); return; } }
+    try { await refreshProjects(); } catch (error) { toast(String(error)); showView("projects"); $("#projBody").textContent = String(error); return; }
     renderProjects();
     showView('projects');
     $('#scroll').scrollTop = 0;
@@ -782,12 +891,31 @@
       projState.menuId = projState.menuId === id ? null : id;
       renderProjects(); return;
     }
+    const orch = event.target.closest('[data-proj-orch]');
+    if (orch) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      const project = realProjects.find((item) => item.id === orch.dataset.projOrch);
+      projState.menuId = null; renderProjects();
+      if (project && window.__orchOpen) {
+        // 角色 bot 本地保存（按项目分键），派活走后端 delegate_task。
+        try { project.bots = JSON.parse(localStorage.getItem('yanban-orch-bots-' + project.id) || '[]'); } catch { project.bots = []; }
+        window.__orchProjects = realProjects;
+        window.__orchSaveProjects = () => {
+          try { localStorage.setItem('yanban-orch-bots-' + project.id, JSON.stringify(project.bots || [])); } catch {}
+        };
+        window.__orchRenderProjects = renderProjects;
+        window.__orchOpen(project);
+      } else {
+        toast('编排模块未加载');
+      }
+      return;
+    }
     const roles = event.target.closest('[data-proj-roles]');
     if (roles) {
       event.preventDefault(); event.stopImmediatePropagation();
       const project = realProjects.find((item) => item.id === roles.dataset.projRoles);
       projState.menuId = null; renderProjects();
-      if (project && window.__t20ProjectRoles) window.__t20ProjectRoles(project);
+      if (project && window.__yanbanProjectRoles) window.__yanbanProjectRoles(project);
       return;
     }
     const rename = event.target.closest('[data-proj-rename]');
@@ -870,14 +998,14 @@
   /* ---------- chat flow behaviors ---------- */
   const baseSend = window.sendMessage;
   if (typeof baseSend === 'function') {
-    window.sendMessage = async function (text, chips) {
+    window.sendMessage = async function (text, chips, attachments) {
       const flow = window.__yanbanFlow || {};
       let snapshot = null;
       try { snapshot = await invoke('session_state'); } catch (error) { /* send below reports */ }
       const current = snapshot && snapshot.tasks ? snapshot.tasks.find((task) => task.id === snapshot.current_task_id) : null;
       const running = current && ['running','queued'].includes(current.state); // paused: baseSend starts a new task; queueing would never flush
       if (running && flow.queue === 'queue') {
-        queue.push(String(text || ''));
+        queue.push({ text: String(text || ''), chips, attachments });
         renderQueueNote();
         toast('已加入发送队列，当前任务完成后自动发送');
         return true;
@@ -886,7 +1014,7 @@
         try { await invoke('cancel_task', { taskId: current.id }); } catch (error) { toast(String(error)); return false; }
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      return baseSend(text, chips);
+      return baseSend(text, chips, attachments);
     };
   }
 
@@ -903,16 +1031,13 @@
   }
   window.__task6Queue = queue;
 
-  // Wails 下没有 Tauri 事件通道；不守卫会在这里抛错，后面的 boot
-  // （含字号启动应用）就永远跑不到。
-  if (tauri && tauri.event) tauri.event.listen('yanban://task/state', (event) => {
-    const payload = event && event.payload;
-    if (!payload || !['done','failed','interrupted','cancelled'].includes(payload.state)) return;
+  // 排队消息在当前对话结束（index 派发 yanban:task-done）后逐条发出。
+  window.addEventListener('yanban:task-done', () => {
     if (!queue.length) return;
     const next = queue.shift();
     renderQueueNote();
-    setTimeout(() => { if (typeof window.sendMessage === 'function') window.sendMessage(next); }, 300);
-  }).catch(() => {});
+    setTimeout(() => { if (typeof window.sendMessage === 'function') window.sendMessage(next.text, next.chips, next.attachments); }, 300);
+  });
 
   window.__yanbanOnTool = function (payload) {
     if (!payload || !payload.task_id) return;
@@ -968,7 +1093,6 @@
   (async () => {
     try {
       await loadPreferences();
-      if (!wails && typeof window.selectSettings === 'function') window.selectSettings(window.smCurrent || 'general');
     } catch (error) {
       toast('读取设置失败：' + String(error));
     }

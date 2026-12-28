@@ -1,9 +1,8 @@
 // 在线升级（Go/Wails 版）：检查 -> 下载验哈希 -> 静默覆盖 -> 自动重启。
 // 只经后端 POST /migration/update 驱动；版本号由后端单一来源提供，
-// 前端不写死。Tauri 旧版由 task15-bridge.js 处理，本文件自动让路。
+// 前端不写死。
 (() => {
   'use strict';
-  if (window.__TAURI__) return;
   const $ = (s, root) => (root || document).querySelector(s);
   const toast = (m) => { if (typeof window.toast === 'function') window.toast(String(m)); };
   const escape = (v) => String(v == null ? '' : v).replace(/[&<>"']/g,
@@ -155,8 +154,26 @@
     }, 600);
   }
   async function act(action) {
-    try { render(await api(action)); startPolling(); }
-    catch (e) { toast(String(e.message || e)); }
+    const resultEl = $('#yanbanAboutUpdateResult');
+    const btnEl = $('#yanbanAboutUpdateBtn');
+    if (action === 'check') {
+      if (resultEl) resultEl.textContent = '正在检查更新…';
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = '检查中…'; }
+      toast('正在检查更新…');
+    }
+    try {
+      render(await api(action)); startPolling();
+      if (action === 'check' && status) {
+        if (status.phase === 'latest') toast('已是最新版本（' + status.current_version + '）');
+        else if (status.phase === 'available') toast('发现新版本 ' + status.available_version);
+        else if (status.phase === 'failed') toast(status.error || '检查更新失败');
+      }
+    } catch (e) {
+      const msg = '检查更新失败：' + String(e.message || e);
+      if (resultEl) resultEl.textContent = msg;
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = '检查更新'; }
+      toast(msg);
+    }
   }
   async function activate(event) {
     if (event) { event.stopPropagation(); event.preventDefault(); }
@@ -185,7 +202,7 @@
 
   window.__yanbanAboutHtml = function () {
     const version = (status && status.current_version) || window.__yanbanVersion || '读取中…';
-    return '<div class="sm-section"><h3>关于</h3>' +
+    return '<div class="sm-section"><h3>检查更新</h3>' +
       '<div class="wb-card">' +
       '<div class="wb-row"><div><div class="wb-label">研伴</div>' +
       '<div class="wb-desc">当前版本由程序提供，不写死在界面里。</div></div>' +

@@ -1,8 +1,6 @@
 // Wails bridge for the assistant pages in index.html.
 //
-// The reference UI talks to the old Tauri backend through invokeAsst(cmd).
-// In the Wails build there is no __TAURI__, so every assistant command used
-// to throw and the 助理协作 page / pairing settings were dead ends. This
+// The reference UI talks to the backend through invokeAsst(cmd). This
 // Collaboration scheduling mechanisms (@ tags, default-to-last-speaker,
 // relay cap, [PASS], reply routing, stop/resume) are adapted from
 // Lenka0605/ClawChat under PolyForm Noncommercial License 1.0.0
@@ -15,7 +13,7 @@
 // honest message instead of pretending to work.
 (() => {
   'use strict';
-  if (window.__TAURI__ || new URLSearchParams(location.search).get('runtime') !== 'wails') return;
+  if (new URLSearchParams(location.search).get('runtime') !== 'wails') return;
 
   const AGENTS = [
     { id: 'muse', name: 'Muse' },
@@ -96,13 +94,13 @@
         active: connected,
         paused: !!(member && member.paused),
         status: connected
-          ? (member.paused ? '已暂停 · ' : '已连接 · 同时生效 · ') + stats(a.name)
+          ? (member.paused ? '已暂停 · ' : '已连接 · ') + stats(a.name)
           : '未连接',
       };
     });
     for (const m of view.bound) {
       if (!AGENTS.some((a) => a.name.toLowerCase() === m.name.toLowerCase())) {
-        assistants.push({ id: 'custom-' + m.name, name: m.name, connected: true, active: true, paused: !!m.paused, status: (m.paused ? '已暂停 · ' : '已连接 · 同时生效 · ') + stats(m.name) });
+        assistants.push({ id: 'custom-' + m.name, name: m.name, connected: true, active: true, paused: !!m.paused, status: (m.paused ? '已暂停 · ' : '已连接 · ') + stats(m.name) });
       }
     }
     const first = assistants.find((a) => a.connected);
@@ -116,7 +114,7 @@
       active_id: first ? first.id : null,
       any_connected: !!first,
       collaboration: {
-        active: view.bound.length ? view.bound.map((m) => m.name).join('、') + '（同时生效）' : '无',
+        active: view.bound.length ? view.bound.map((m) => m.name).join('、') : '无',
         members: view.bound.map((m) => m.name),
         tasks: view.tasks,
         events: [],
@@ -252,11 +250,18 @@
       return assistantList(await overview());
     },
     async assistant_activate() {
-      throw new Error('当前版本已连接的助理同时生效，不需要切换；如需收回某位助理的权限，请撤销它的连接');
+      throw new Error('已连接的助理都可以直接布置任务，不需要切换；如需收回某位助理的权限，请撤销它的连接');
     },
     async profile_avatar_data() { return ''; },
-    async attachment_add() {
-      throw new Error('协作附件尚未迁移到 Go 版，请把内容粘贴到消息里发送');
+    async attachment_add(args) {
+      // 真落盘 Go /migration/attachment-add：文本提取正文、图片给
+      // 本机路径（发送时带给助理），同内容哈希去重。
+      const data = await post('/migration/attachment-add', {
+        name: String((args && args.name) || '附件'),
+        base64: String((args && args.base64) || ''),
+      });
+      if (data && data.ok === false) throw new Error(data.error || '附件添加失败');
+      return data;
     },
     // 语音已迁移：走 /migration/voice 系统语音引擎（voice-bridge.js 驱动界面）。
     async voice_status() {
@@ -333,10 +338,26 @@
 
   window.invokeAsst = function invokeAsst(cmd, args) {
     const handler = commands[cmd];
-    if (!handler) {
-      return Promise.reject(new Error('「' + cmd + '」尚未迁移到 Go 版'));
-    }
-    return handler(args || {});
+    if (handler) return handler(args || {});
+    // 本桥覆盖了 index.html 的 invokeAsst；插件页的生态命令
+    // （skill_create / save_expert / import_expert / install_skill_* /
+    // connector_create / expert_team_create 等）后端 /migration/ecosystem
+    // 已注册，必须回落真后端，不能误报「尚未迁移」。
+    return fetch('/migration/ecosystem', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ action: cmd }, args || {})),
+      cache: 'no-store',
+    }).then(async (reply) => {
+      const text = await reply.text();
+      let data = null;
+      try { data = JSON.parse(text); } catch (e) { /* 纯文本错误 */ }
+      if (!reply.ok) {
+        throw new Error((data && (data.error || data.reason || data.message)) ||
+          text.trim() || ('请求失败 HTTP ' + reply.status));
+      }
+      if (data && data.ok === false && data.error) throw new Error(String(data.error));
+      return data;
+    });
   };
   document.documentElement.dataset.yanbanRoomBridge = 'ready';
 })();

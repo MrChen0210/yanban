@@ -1,0 +1,31 @@
+﻿scroll start 2026-12-28T14:13:04.8156880+08:00
+yanban pid=17056
+elements=142
+target rect=296,731,56,20 offscreen=True
+ScrollItemPattern found
+ScrollIntoView ok
+target rect2=296,430,56,20 offscreen=False
+shot 127-assistant-collabwindow.png
+scrollable  type=ControlType.Group pct=0 view=66.2211421628189
+SetScrollPercent 100 ok
+scrollable  type=ControlType.Group pct=100 view=64.4208037825059
+SetScrollPercent 100 ok
+scrolled=2
+target rect3=296,430,56,20 offscreen=False
+shot 128-assistant-collabwindow2.png
+KW 只一个生效 hits=0
+KW 切换由系统 hits=0
+KW 当前生效 hits=0
+KW 多个助理可同时接入 hits=1
+HIT 多个助理可同时接入 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。
+KW 都可以直接布置任务 hits=1
+HIT 都可以直接布置任务 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。
+KW 协作窗口 hits=2
+HIT 协作窗口 :: 协作窗口
+HIT 协作窗口 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。
+KW 未连接 hits=4
+HIT 未连接 :: 未连接
+HIT 未连接 :: 未连接
+HIT 未连接 :: 未连接
+HIT 未连接 :: 未连接
+scroll done 2026-12-28T14:13:08.2331100+08:00

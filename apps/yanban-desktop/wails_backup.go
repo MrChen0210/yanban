@@ -14,6 +14,7 @@ import (
 	"archive/zip"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1167,4 +1168,154 @@ func (s *ecosystemService) actionRestoreUserBackup(raw json.RawMessage) (any, bo
 		"manifest": res.Manifest,
 	}
 	return out, true, nil
+}
+
+// actionClearUserData 数据管理页「清空全部数据」：删全部对话、项目与
+// 本地记忆（设置/备份/审计日志保留），写一条清理日志并回计数。
+// 此前 data_clear 在 Go 版没有后端，按钮点了只报「尚未迁移」。
+func (s *ecosystemService) actionClearUserData(raw json.RawMessage) (any, bool, error) {
+	var in struct {
+		Confirm bool `json:"confirm"`
+	}
+	if len(raw) > 0 && strings.TrimSpace(string(raw)) != "null" {
+		if e := s.decode(raw, &in); e != nil {
+			return nil, true, e
+		}
+	}
+	if !in.Confirm {
+		e := backupErr("clear_not_confirmed", "清空数据需要先确认")
+		return map[string]any{"ok": false, "error": e.Error()}, true, e
+	}
+	root := backupDataRoot(s)
+	if root == "" {
+		e := backupErr("backup_storage_unavailable", "用户数据目录不可用")
+		return map[string]any{"ok": false, "error": e.Error()}, true, e
+	}
+	counts := map[string]int{}
+	for _, name := range []string{"conversations.json", "projects.json", "shared-memory.json"} {
+		path := filepath.Join(root, name)
+		n := 0
+		if data, err := os.ReadFile(path); err == nil {
+			var arr []json.RawMessage
+			if json.Unmarshal(data, &arr) == nil {
+				n = len(arr)
+			}
+		} else if !os.IsNotExist(err) {
+			e := backupErr("clear_failed", "读取 "+name+" 失败："+err.Error())
+			return map[string]any{"ok": false, "error": e.Error()}, true, e
+		}
+		if err := durableAtomicWrite(path, []byte("[]"), 0600); err != nil {
+			e := backupErr("clear_failed", "清空 "+name+" 失败："+err.Error())
+			return map[string]any{"ok": false, "error": e.Error()}, true, e
+		}
+		counts[name] = n
+	}
+	logPath := filepath.Join(root, "data-clear-log.json")
+	entry := map[string]any{
+		"at_ms":            time.Now().UnixMilli(),
+		"removed_tasks":    counts["conversations.json"],
+		"removed_projects": counts["projects.json"],
+		"removed_memories": counts["shared-memory.json"],
+	}
+	var entries []map[string]any
+	if data, err := os.ReadFile(logPath); err == nil {
+		_ = json.Unmarshal(data, &entries)
+	}
+	entries = append(entries, entry)
+	if len(entries) > 100 {
+		entries = entries[len(entries)-100:]
+	}
+	if err := durableWriteJSON(logPath, entries, 0600); err != nil {
+		e := backupErr("clear_failed", "清理日志写入失败："+err.Error())
+		return map[string]any{"ok": false, "error": e.Error()}, true, e
+	}
+	return map[string]any{
+		"ok": true, "removed_tasks": counts["conversations.json"],
+		"removed_projects": counts["projects.json"],
+		"removed_memories": counts["shared-memory.json"], "path": logPath,
+	}, true, nil
+}
+
+
+// 选择器导入：前端文件选择器读到的 zip 字节落到数据目录临时文件，
+// 再走与路径导入完全相同的校验/恢复管线，临时文件用后即删。
+func (s *ecosystemService) backupBytesToTemp(name, b64 string) (string, func(), error) {
+	if strings.TrimSpace(b64) == "" {
+		return "", nil, backupErr("backup_file_required", "请先选择备份文件")
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil {
+		return "", nil, backupErr("backup_file_invalid", "备份文件读取失败，请重新选择")
+	}
+	if int64(len(raw)) > backupMaxPackageBytes {
+		return "", nil, backupErr("backup_too_large", "备份文件超过大小上限")
+	}
+	root := backupDataRoot(s)
+	if root == "" {
+		return "", nil, backupErr("backup_storage_unavailable", "用户数据目录不可用")
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", nil, backupErr("backup_storage_unavailable", "无法访问用户数据目录")
+	}
+	f, err := os.CreateTemp(root, ".import-*.zip")
+	if err != nil {
+		return "", nil, backupErr("backup_storage_unavailable", "无法暂存所选备份文件")
+	}
+	tmp := f.Name()
+	cleanup := func() { _ = os.Remove(tmp) }
+	if _, err := f.Write(raw); err != nil {
+		_ = f.Close(); cleanup()
+		return "", nil, backupErr("backup_storage_unavailable", "无法暂存所选备份文件")
+	}
+	if err := f.Close(); err != nil {
+		cleanup()
+		return "", nil, backupErr("backup_storage_unavailable", "无法暂存所选备份文件")
+	}
+	_ = name
+	return tmp, cleanup, nil
+}
+
+func (s *ecosystemService) actionValidateUserBackupBytes(raw json.RawMessage) (any, bool, error) {
+	var in struct {
+		Name   string `json:"name"`
+		Base64 string `json:"base64"`
+	}
+	if e := s.decode(raw, &in); e != nil {
+		return nil, true, e
+	}
+	tmp, cleanup, e := s.backupBytesToTemp(in.Name, in.Base64)
+	if e != nil {
+		return map[string]any{"ok": false, "valid": false, "error": e.Error()}, true, e
+	}
+	defer cleanup()
+	res, e := s.validateUserBackup(tmp)
+	if e != nil {
+		return map[string]any{"ok": false, "valid": false, "error": e.Error()}, true, e
+	}
+	res["path"] = in.Name
+	return res, true, nil
+}
+
+func (s *ecosystemService) actionRestoreUserBackupBytes(raw json.RawMessage) (any, bool, error) {
+	var in struct {
+		Name   string `json:"name"`
+		Base64 string `json:"base64"`
+	}
+	if e := s.decode(raw, &in); e != nil {
+		return nil, true, e
+	}
+	tmp, cleanup, e := s.backupBytesToTemp(in.Name, in.Base64)
+	if e != nil {
+		return map[string]any{"ok": false, "error": e.Error()}, true, e
+	}
+	defer cleanup()
+	res, e := s.restoreUserBackup(tmp)
+	if e != nil {
+		return res, true, e
+	}
+	return map[string]any{
+		"ok": true, "status": res.Status, "restored_count": res.RestoredCount,
+		"restored_files": res.RestoredFiles, "rolled_back": res.RolledBack,
+		"manifest": res.Manifest,
+	}, true, nil
 }

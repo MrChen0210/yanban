@@ -38,7 +38,7 @@
         loadError = '';
         window.__YANBAN_EXPERTS__ = data.experts;
       } catch (e) { loadError = String(e && e.message || e); }
-      finally { loading = null; rerender(); }
+      finally { loading = null; rerender(); if (window.__refreshPlusMenus) window.__refreshPlusMenus(); }
     })();
     return loading;
   }

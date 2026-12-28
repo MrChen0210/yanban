@@ -78,6 +78,9 @@ func modelStreamHTTPError(status int, retryAfter string) *modelStreamError {
 
 func (m *compatibleModel) stream(ctx context.Context, messages []chatMessage, delta func(string) error) error {
 	m.resetUsage()
+	if m.usesCPChat() {
+		return m.streamCP(ctx, messages, delta)
+	}
 	out := m.baseChatBody(messages)
 	out["stream"] = true
 	out["stream_options"] = map[string]any{"include_usage": true}
@@ -245,4 +248,65 @@ func consumeModelSSEWithUsage(source io.Reader, delta func(string) error, onUsag
 		return nil
 	}
 	return &modelStreamError{Code: "stream_truncated", Err: errors.New("model stream ended before completion")}
+}
+
+// streamCP 是非 OpenAI 协议的流式主路径：cpChat 按协议真流式请求，
+// text 增量逐片交给聊天流（与旧 OpenAI 流式一致，reasoning 增量不混入
+// 正文；富调用 chatRich 的 publish 可拿到 reasoning）。用量由 chatRich
+// 从归一 usage 落到模型上，聊天流照常读 usageDetailed。
+func (m *compatibleModel) streamCP(ctx context.Context, messages []chatMessage, delta func(string) error) error {
+	n := 0
+	_, e := m.chatRich(ctx, chatMessagesToCPInput(messages), nil, true, func(d cpDelta) error {
+		if d.Text == "" {
+			return nil
+		}
+		n += len(d.Text)
+		if n > 16384 {
+			return &modelStreamError{Code: "response_too_long", Err: errors.New("model reply too large")}
+		}
+		return delta(d.Text)
+	})
+	if e == nil {
+		return nil
+	}
+	var mse *modelStreamError
+	if errors.As(e, &mse) {
+		return e
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if status := cpHTTPStatusFromError(e); status > 0 {
+		return modelStreamHTTPError(status, "")
+	}
+	if strings.Contains(e.Error(), "连接超时") {
+		return &modelStreamError{Code: "upstream_timeout", Err: errors.New("model stream connection failed")}
+	}
+	if strings.Contains(e.Error(), "在完成前结束") {
+		return &modelStreamError{Code: "stream_truncated", Err: errors.New("model stream ended before completion")}
+	}
+	return &modelStreamError{Code: "upstream_error", Err: errors.New("model did not return a stream")}
+}
+
+// cpHTTPStatusFromError 从 cpChat 的人话错误（「模型调用 HTTP 429（…）」）
+// 里取状态码，供流式错误分类保留限流/鉴权语义；取不到返回 0。
+func cpHTTPStatusFromError(e error) int {
+	text := e.Error()
+	i := strings.Index(text, "HTTP ")
+	if i < 0 {
+		return 0
+	}
+	rest := text[i+len("HTTP "):]
+	end := 0
+	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return 0
+	}
+	status, err := strconv.Atoi(rest[:end])
+	if err != nil || status < 100 || status > 599 {
+		return 0
+	}
+	return status
 }

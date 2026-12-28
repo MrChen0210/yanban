@@ -1,10 +1,9 @@
 # VoxCPM2 语音推理引擎（随包目录）
 
 本目录存放官方 llama.cpp-omni 源码构建的 `voxcpm2-cli.exe` 及运行所需动态库。
-应用启动时 `voice_engine::find_cli` 会按「环境变量 `YANBAN_VOXCPM2_CLI` → 应用数据目录
+应用启动时 Go 侧 `wails_voice_engine.go` 会按「环境变量 `YANBAN_VOXCPM2_CLI` → 应用数据目录
 `voice-models` / `voice-engine` → 程序目录 / 程序目录 `voice-engine`」真实查找；安装包
-通过 `tauri.conf.json` 的 `voice-engine/*` resources 与 `apps/yanban-setup` 载荷一并安装到
-安装目录 `voice-engine/`。
+通过 Go 安装核心的 ExtraFiles 把 `voice-engine/*` 一并安装到安装目录 `voice-engine/`。
 
 ## 文件清单
 

@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "研伴浏览器桥",
+  "version": "1.0.0",
+  "description": "把当前浏览器的标签页信息通过本机回环 WebSocket 心跳连接到研伴。",
+  "minimum_chrome_version": "100",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["tabs"],
+  "action": {
+    "default_title": "研伴浏览器桥"
+  }
+}

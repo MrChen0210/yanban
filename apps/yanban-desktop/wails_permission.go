@@ -84,11 +84,14 @@ func permissionActionReadOnly(name string) bool {
 		"search_library_hits", "search_unified", "pinyin_coverage", "redact_eval", "call_ledger",
 		"expert_sample", "scan_local_experts", "preview_local_expert", "export_expert",
 		"delegation_status", "list_delegation_runs",
+		"orchestration_agents", "orchestration_run_list", "orchestration_run_get", "orchestration_task_output",
 		"sandbox_task_status", "list_sandbox_tasks",
 		"update_status", "probe_filesystem", "desktop_session",
 		"browser_search", "browser_read_page", "embedding_config",
-		"validate_user_backup", "read_document", "mini_task_approval_list", "mini_task_approval_decide",
+		"validate_user_backup", "validate_user_backup_bytes", "read_document", "mini_task_approval_list", "mini_task_approval_decide",
 		"cancel_expert_team", "cancel_sandbox_task", "cancel_sandbox_run", "update_cancel_download",
+		"plugin_view",                                            // 只读插件注册表
+		"follow_recommend_generate",                              // 本地预测只读生成（不写用户数据）
 		"connector_create",                                       // 只创建连接器配置，不执行外部写操作；密钥只加密保存
 		"save_expert_team", "expert_team_create", "skill_create", // 本地配置/文件创建属于工具写，但保留 UI 配置能力
 		"select_expert", "select_skill", "select_agent_skill", "select_connector", "select_library_item",
@@ -247,6 +250,9 @@ func (s *ecosystemService) action(actor, name string, raw json.RawMessage) (any,
 
 // actionExecute 是不含权限门的实际 action 分发（供已批准/驳回后的真实执行）。
 func (s *ecosystemService) actionExecute(_ context.Context, actor, name string, raw json.RawMessage) (any, bool, error) {
+	if strings.HasPrefix(name, "orchestration_") {
+		return s.actionOrchestration(name, raw)
+	}
 	switch name {
 	case "query_experts":
 		return s.actionQueryExperts(raw)
@@ -410,6 +416,34 @@ func (s *ecosystemService) actionExecute(_ context.Context, actor, name string, 
 		return s.actionValidateUserBackup(raw)
 	case "restore_user_backup":
 		return s.actionRestoreUserBackup(raw)
+	case "validate_user_backup_bytes":
+		return s.actionValidateUserBackupBytes(raw)
+	case "restore_user_backup_bytes":
+		return s.actionRestoreUserBackupBytes(raw)
+	case "clear_user_data":
+		return s.actionClearUserData(raw)
+	case "plugin_view":
+		return s.actionPluginView(raw)
+	case "plugin_upload":
+		return s.actionPluginUpload(raw)
+	case "plugin_remove":
+		return s.actionPluginRemove(raw)
+	case "get_personal_context", "query_prompt_layers", "get_home_recommendations",
+		"query_follow_prompt", "query_follow_suggestion", "follow_recommend_generate", "follow_recommend_feedback",
+		"get_follow_recommend_stats", "query_agent_complexity", "get_voice_presets",
+		"search_references", "read_reference_source", "query_bibtex",
+		"query_citation_target", "query_data_analysis", "get_productivity_state",
+		"productivity_template_save", "query_template_render", "productivity_star_toggle",
+		"productivity_plan_create", "query_productivity_plan_ready",
+		"productivity_plan_replan", "productivity_plan_update", "query_token_estimate",
+		"query_productivity_options", "productivity_options_set",
+		"query_productivity_preview", "productivity_diff_stage", "productivity_diff_hunk",
+		"productivity_diff_apply", "productivity_checkpoint_rollback",
+		"productivity_terminal", "query_thread_export", "productivity_webhook_verify",
+		"query_productivity_backup_validate":
+		// Rust→Go：personal/prompt/recommendations/agent_page/research/
+		// analysis/productivity（wails_personal_*.go）
+		return s.personalCtxAction(name, raw)
 	default:
 		return nil, false, nil
 	}

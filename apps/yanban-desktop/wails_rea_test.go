@@ -193,7 +193,8 @@ func TestReaMiddlewareActions(t *testing.T) {
 	}
 }
 
-// 界面契约：技能页有内置 REA 安装入口，连接器两处都有检测/验证按钮，
+// 界面契约：主界面连接器 REA 区有检测/验证/安装内置技能入口
+// （原独立旧页 wails-plugins.html 已删，入口迁到 connectors.js），
 // 且不出现假「已连接」文案冒充 REA 状态。
 func TestReaUIWiring(t *testing.T) {
 	read := func(name string) string {
@@ -203,20 +204,8 @@ func TestReaUIWiring(t *testing.T) {
 		}
 		return string(data)
 	}
-	pluginsHTML := read("ui/wails-plugins.html")
-	pluginsJS := read("ui/wails-plugins-data.js")
 	connectorsJS := read("ui/connectors.js")
-	for _, want := range []string{"reaSkillInstall", "REA 逆向调查", "只分析自有或已授权软件"} {
-		if !strings.Contains(pluginsHTML, want) {
-			t.Errorf("wails-plugins.html missing %q", want)
-		}
-	}
-	for _, want := range []string{"action:'detect'", "action:'mcp-probe'", "action:'skill-install'", "检测工具", "验证 MCP 连接", "安装引导"} {
-		if !strings.Contains(pluginsJS, want) {
-			t.Errorf("wails-plugins-data.js missing %q", want)
-		}
-	}
-	for _, want := range []string{"cnReaDetect", "cnReaProbe", "cnToggle", "/migration/rea", "MCP 已真接通"} {
+	for _, want := range []string{"cnReaDetect", "cnReaProbe", "cnReaSkillInstall", "skill-install", "安装内置技能", "只分析自有或已授权软件", "cnToggle", "/migration/rea", "MCP 已真接通"} {
 		if !strings.Contains(connectorsJS, want) {
 			t.Errorf("connectors.js missing %q", want)
 		}

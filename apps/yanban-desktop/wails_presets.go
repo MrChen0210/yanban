@@ -56,6 +56,11 @@ func (p vendorPreset) chatEndpoint() string {
 type presetConfig struct {
 	Key   string `json:"key"`
 	Model string `json:"model"`
+	// Protocol 是保存自定义供应商时所选五协议；旧配置无此字段默认
+	// openai_chat。Endpoint 是用户填的 Base URL（改过厂商默认地址时
+	// 以它为准，如百炼其他地域/自建网关）；为空用厂商预设地址。
+	Protocol string `json:"protocol,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
 }
 
 type presetStore struct {
@@ -101,7 +106,8 @@ func (s *presetStore) recoveryStatus() map[string]any {
 func presetRecoveryFail(w http.ResponseWriter, msg string, rec map[string]any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(500)
-	m := map[string]any{"error": msg}
+	m := map[string]any{"ok": false, "error_code": "preset_storage_unavailable", "error": msg,
+		"next_action": "检查本地状态目录权限，或重新保存 API Key 后重试", "models": []string{}}
 	for k, v := range rec {
 		m[k] = v
 	}
@@ -123,7 +129,39 @@ func validPresetConfig(cfg presetConfig) bool {
 	if len(cfg.Key) > 4096 || len(cfg.Model) > 200 || strings.ContainsAny(cfg.Key+cfg.Model, "\r\n") {
 		return false
 	}
-	return strings.TrimSpace(cfg.Model) == cfg.Model && strings.TrimSpace(cfg.Key) == cfg.Key
+	if strings.TrimSpace(cfg.Model) != cfg.Model || strings.TrimSpace(cfg.Key) != cfg.Key {
+		return false
+	}
+	if _, e := cpParseProtocol(firstNonEmpty(cfg.Protocol, cpOpenAIChat.key())); e != nil {
+		return false
+	}
+	if cfg.Endpoint != "" {
+		if _, e := cpTrimBase(cfg.Endpoint); e != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// presetProtocol 解析已保存预设的协议（旧配置默认 OpenAI 兼容）。
+func presetProtocol(cfg presetConfig) cpProtocol {
+	protocol, e := cpParseProtocol(firstNonEmpty(cfg.Protocol, cpOpenAIChat.key()))
+	if e != nil {
+		return cpProtocol(cfg.Protocol) // 未知协议原样保留，分发时 fail-closed
+	}
+	return protocol
+}
+
+// presetBaseURL 是该预设实际使用的 Base URL：用户保存的地址优先，
+// 否则厂商预设地址；测试钩子 endpointBase 仍最优先（本地 mock 上游）。
+func (s *presetStore) presetBaseURL(p vendorPreset, cfg presetConfig) string {
+	if base := strings.TrimRight(strings.TrimSpace(s.endpointBase), "/"); base != "" {
+		return base
+	}
+	if strings.TrimSpace(cfg.Endpoint) != "" {
+		return cpBaseURLFromEndpoint(cfg.Endpoint)
+	}
+	return strings.TrimRight(p.Endpoint, "/")
 }
 
 // readLocked returns the saved preset credentials. A missing file is an empty
@@ -176,16 +214,24 @@ func (s *presetStore) storeLocked(all map[string]presetConfig) error {
 
 type presetView struct {
 	vendorPreset
-	Configured bool   `json:"configured"`
-	HasKey     bool   `json:"has_key"`
-	Model      string `json:"model"`
+	Configured    bool   `json:"configured"`
+	HasKey        bool   `json:"has_key"`
+	Model         string `json:"model"`
+	Protocol      string `json:"protocol"`
+	ProtocolLabel string `json:"protocol_label"`
 }
 
 func presetViews(all map[string]presetConfig) []presetView {
 	out := make([]presetView, 0, len(vendorPresetList))
 	for _, p := range vendorPresetList {
 		cfg := all[p.ID]
-		out = append(out, presetView{vendorPreset: p, Configured: cfg.Key != "", HasKey: cfg.Key != "", Model: cfg.Model})
+		protocol := presetProtocol(cfg)
+		view := presetView{vendorPreset: p, Configured: cfg.Key != "", HasKey: cfg.Key != "", Model: cfg.Model,
+			Protocol: protocol.key(), ProtocolLabel: protocol.label()}
+		if strings.TrimSpace(cfg.Endpoint) != "" {
+			view.Endpoint = cpBaseURLFromEndpoint(cfg.Endpoint)
+		}
+		out = append(out, view)
 	}
 	return out
 }
@@ -212,12 +258,20 @@ func (s *presetStore) modelFor(id, modelOverride string) (*compatibleModel, erro
 	if model == "" || len(model) > 200 {
 		return nil, errors.New("preset model not selected")
 	}
-	m, e := s.configure(s.endpointFor(p), cfg.Key, model)
+	protocol := presetProtocol(cfg)
+	base := s.presetBaseURL(p, cfg)
+	endpoint := base
+	if protocol == cpOpenAIChat {
+		endpoint = normalizeProviderChatEndpoint(base)
+	}
+	m, e := s.configure(endpoint, cfg.Key, model)
 	if e != nil {
 		return nil, e
 	}
 	if m != nil {
-		// BATCH16: 厂商预设模型按厂商协议映射思考等级（DeepSeek/Kimi/GLM/百炼/火山/MiniMax）。
+		m.withProtocol(protocol.key(), base)
+		// BATCH16: 厂商预设模型按厂商协议映射思考等级（DeepSeek/Kimi/GLM/百炼/火山/MiniMax）；
+		// 非 OpenAI 协议时思考档位改按协议（见 protocolEffortProfile）。
 		m.effortProfile = "preset:" + p.ID
 	}
 	return m, nil
@@ -251,6 +305,7 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 			BaseURL  string   `json:"base_url"`
 			Endpoint string   `json:"endpoint"`
 			Model    string   `json:"model"`
+			Protocol string   `json:"protocol"`
 		}
 		if r.Method == "POST" {
 			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -293,7 +348,7 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 		}
 		q.ID = firstNonEmpty(q.ID, q.PresetID)
 		if q.Action == "custom_provider_fetch_models" {
-			s.handleCustomProviderFetchModels(w, r, q.ID, firstNonEmpty(q.Provider, q.Preset), firstNonEmpty(q.Key, q.APIKey), firstNonEmpty(q.BaseURL, q.Endpoint))
+			s.handleCustomProviderFetchModels(w, r, q.ID, firstNonEmpty(q.Provider, q.Preset), firstNonEmpty(q.Key, q.APIKey), firstNonEmpty(q.BaseURL, q.Endpoint), q.Protocol)
 			return
 		}
 		s.mu.Lock()
@@ -312,7 +367,9 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 		p, ok := vendorPresetByID(q.ID)
 		if !ok {
 			s.mu.Unlock()
-			http.Error(w, "unknown provider preset", 400)
+			writeModelFetchError(w, strings.ToLower(strings.TrimSpace(q.ID)), &modelFetchError{
+				Code: "invalid_provider", Message: "未知的厂商预设",
+				NextAction: "请选择列表中的厂商；自定义地址请在「自定义供应商」里填写 Base URL 与 API Key"}, nil)
 			return
 		}
 		switch q.Action {
@@ -330,7 +387,7 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 			emitChat(w, map[string]any{"ok": true, "presets": presetViews(all)})
 		case "save":
 			cfg := all[p.ID]
-			key := strings.TrimSpace(firstNonEmpty(q.Key, q.APIKey))
+			key := normalizeAPIKeyInput(firstNonEmpty(q.Key, q.APIKey))
 			if q.Model == "" && len(q.Models) > 0 {
 				q.Model = q.Models[0]
 			}
@@ -340,9 +397,35 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 			if m := strings.TrimSpace(q.Model); m != "" {
 				cfg.Model = m
 			}
+			// 协议与 Base URL 随保存落盘：显式给出才覆盖（只改 Key 的保存
+			// 不把已选协议冲回 OpenAI）；未知协议/非法地址不落盘。
+			if strings.TrimSpace(q.Protocol) != "" {
+				protocol, e := cpParseProtocol(q.Protocol)
+				if e != nil {
+					s.mu.Unlock()
+					writeModelFetchError(w, p.ID, &modelFetchError{Code: "invalid_provider",
+						Message:    e.Error(),
+						NextAction: "在协议选项里选择一种协议后重试"}, nil)
+					return
+				}
+				cfg.Protocol = protocol.key()
+			}
+			if base := strings.TrimSpace(firstNonEmpty(q.BaseURL, q.Endpoint)); base != "" {
+				base = cpBaseURLFromEndpoint(base)
+				if _, e := cpTrimBase(base); e != nil {
+					s.mu.Unlock()
+					writeModelFetchError(w, p.ID, &modelFetchError{Code: "invalid_base_url",
+						Message:    "Base URL 必须是合法的 https:// 地址，且不能包含账号信息、查询参数或片段",
+						NextAction: "检查 Base URL，例如 https://api.deepseek.com/v1"}, nil)
+					return
+				}
+				cfg.Endpoint = base
+			}
 			if !validPresetConfig(cfg) || cfg.Key == "" {
 				s.mu.Unlock()
-				http.Error(w, "api key required", 400)
+				writeModelFetchError(w, p.ID, &modelFetchError{Code: "missing_api_key",
+					Message:    "请填写 API Key（只粘贴 Key 本身，不要带 Bearer 前缀、引号或空格）",
+					NextAction: "到厂商控制台复制 API Key 后重新保存"}, nil)
 				return
 			}
 			all[p.ID] = cfg
@@ -358,13 +441,20 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 			emitChat(w, map[string]any{"ok": true, "preset": presetViews(all)[presetIndex(p.ID)]})
 		case "test", "models":
 			cfg := all[p.ID]
-			key := strings.TrimSpace(q.Key)
+			key := normalizeAPIKeyInput(firstNonEmpty(q.Key, q.APIKey))
 			if key == "" {
-				key = cfg.Key
+				key = normalizeAPIKeyInput(cfg.Key)
 			}
 			if key == "" {
 				s.mu.Unlock()
-				http.Error(w, "api key required", 400)
+				writeModelFetchError(w, p.ID, &modelFetchError{Code: "missing_api_key",
+					Message:    "尚未配置 API Key，无法拉取模型目录",
+					NextAction: "请先填写并保存该厂商的 API Key，再点击获取模型"}, nil)
+				return
+			}
+			if fe := apiKeyFormatError(key); fe != nil {
+				s.mu.Unlock()
+				writeModelFetchError(w, p.ID, fe, nil)
 				return
 			}
 			modelID := strings.TrimSpace(q.Model)
@@ -376,16 +466,74 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 			}
 			if modelID == "" {
 				s.mu.Unlock()
-				http.Error(w, "model required", 400)
+				writeModelFetchError(w, p.ID, &modelFetchError{Code: "invalid_config",
+					Message:    "请先选择或填写模型 ID 再测试连接",
+					NextAction: "点击「获取模型」勾选模型，或手动填写厂商官方模型 ID"}, nil)
 				return
+			}
+			// 测试/拉目录按本次所选协议（没给用已保存协议）与地址真请求，
+			// 不再一律 OpenAI 形状。
+			protocol := presetProtocol(cfg)
+			if strings.TrimSpace(q.Protocol) != "" {
+				parsed, e := cpParseProtocol(q.Protocol)
+				if e != nil {
+					s.mu.Unlock()
+					writeModelFetchError(w, p.ID, &modelFetchError{Code: "invalid_provider",
+						Message:    e.Error(),
+						NextAction: "在协议选项里选择一种协议后重试"}, nil)
+					return
+				}
+				protocol = parsed
+			}
+			base := s.presetBaseURL(p, cfg)
+			if given := strings.TrimSpace(firstNonEmpty(q.BaseURL, q.Endpoint)); given != "" && s.endpointBase == "" {
+				base = cpBaseURLFromEndpoint(given)
 			}
 			s.mu.Unlock()
-			model, e := s.configure(s.endpointFor(p), key, modelID)
+			endpoint := base
+			if protocol == cpOpenAIChat {
+				endpoint = normalizeProviderChatEndpoint(base)
+			}
+			model, e := s.configure(endpoint, key, modelID)
 			if e != nil {
-				http.Error(w, "invalid configuration", 400)
+				writeModelFetchError(w, p.ID, &modelFetchError{Code: "invalid_config",
+					Message:    "厂商配置无法生效：请检查 API Key 与模型 ID 格式",
+					NextAction: "API Key 只粘贴 Key 本身（不要带 Bearer 前缀），模型 ID 用厂商官方名称"}, nil)
 				return
 			}
+			if model != nil {
+				model.withProtocol(protocol.key(), base)
+				model.effortProfile = "preset:" + p.ID
+				if s.fetchClient != nil && model.client == nil {
+					model.client = s.fetchClient
+				}
+			}
 			if q.Action == "models" {
+				if protocol != cpOpenAIChat {
+					client := &cpClient{}
+					if s.fetchClient != nil {
+						client.http = s.fetchClient
+					} else if model != nil && model.client != nil {
+						clone := *model.client
+						clone.Timeout = 0
+						client.http = &clone
+					}
+					models, e := client.cpFetchModels(r.Context(), base, protocol, key)
+					if e != nil {
+						writeModelFetchError(w, p.ID, &modelFetchError{Code: "upstream_error",
+							Message:    e.Error(),
+							NextAction: "核对 Base URL、API Key 与所选协议后重试，或点「检测协议」自动识别"},
+							map[string]any{"preset": p.ID, "provider_name": p.Name})
+						return
+					}
+					ids := make([]string, 0, len(models))
+					for _, item := range models {
+						ids = append(ids, item.ID)
+					}
+					writeModelFetchSuccess(w, p.ID, p.Name, ids, map[string]any{
+						"protocol": protocol.key(), "protocol_label": protocol.label()})
+					return
+				}
 				fetchKey := strings.TrimSpace(key)
 				fc := s.fetchClient
 				if fc == nil && model != nil {
@@ -400,7 +548,9 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 				return
 			}
 			if _, e := model.reply(r.Context(), []chatMessage{{"user", "Reply only OK."}}); e != nil {
-				http.Error(w, "model connection test failed", 502)
+				writeModelFetchError(w, p.ID, &modelFetchError{Code: "model_test_failed",
+					Message:    "模型连接测试失败：厂商未返回有效回复",
+					NextAction: "检查 API Key、模型 ID 与账户余额/权限后重试；也可先点「获取模型」确认目录可达"}, nil)
 				return
 			}
 			emitChat(w, map[string]any{"ok": true, "preset": p.ID, "model": modelID})

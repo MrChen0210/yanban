@@ -2,18 +2,17 @@ package main
 
 // 语音输入（听写）+ 语音通话的真实现：Windows 系统语音（SAPI，离线）。
 //
-// 背景：旧 Tauri 版靠 voice_status/voice_tts/voice_stt_* 命令 + yanban://voice/stt
-// 事件，Go/Wails 版没有 __TAURI__ 运行时，task18-bridge.js 开头就 return，
-// 麦克风只弹「语音功能（占位）」、通话按钮点了没反应。本文件把两条链路接回
-// /migration/voice，前端由 ui/voice-bridge.js 驱动（轮询 stt-poll 取事件）。
+// 两条链路走 /migration/voice，前端由 ui/voice-bridge.js 驱动
+// （轮询 stt-poll 取事件）。
 //
 // 引擎选择（2026-12-26 服务器实测）：System.Speech zh-CN 识别器 +
 // Microsoft Huihui Desktop 合成，TTS 生成 WAV、STT 转写 WAV 闭环已验。
 // 大肥鱼走点击下载可选包（不塞安装包，见 wails_voice_pack.go）：说话包
 // 约 8.9GB 权重 + 运行时，下载就绪后音色可选、通话 TTS 真走 IndexTTS-2
 // 克隆；CPU 生成一句话约十几分钟（RTF 约 220）、有 NVIDIA 显卡快得多，
-// 界面明说速度，不冒充实时。未下载时不可选并指引下载。VoxCPM2 仍未
-// 打包，明标即将推出，不假装可用。
+// 界面明说速度，不冒充实时。未下载时不可选并指引下载。VoxCPM2 走
+// wails_voice_engine.go（voxcpm2-cli 本地推理），模型+引擎真就绪
+// 才可选，缺失时明说缺啥并回退系统语音，不假装可用。
 
 import (
 	"bufio"
@@ -225,11 +224,19 @@ func (s *voiceService) callStatus(ctx context.Context) voiceCallStatus {
 			st.TTSEngineNote = "大肥鱼 IndexTTS-2 本地克隆（离线）"
 		}
 	}
+	voxAvailable, voxNote := s.voxCPM2Availability()
+	if voxAvailable {
+		st.TTSAvailable = true
+		if st.VoiceID == "voxcpm2" {
+			st.TTSEngine = "voxcpm2"
+			st.TTSEngineNote = voxNote
+		}
+	}
 	st.Presets = append(st.Presets,
 		voicePreset{ID: "dafeiyu", Label: "大肥鱼（离线克隆音色）", Available: pack.SpeakingReady,
 			Note: dafeiyuNote},
-		voicePreset{ID: "voxcpm2", Label: "生活静姐（VoxCPM2）", Available: false,
-			Note: "即将推出：模型尚未打包进 Go 版"},
+		voicePreset{ID: "voxcpm2", Label: "生活静姐（VoxCPM2）", Available: voxAvailable,
+			Note: voxNote},
 	)
 	st.Model = map[string]any{
 		"state": pack.State, "ready": pack.SpeakingReady || pack.SingingReady,
@@ -271,7 +278,9 @@ func (s *voiceService) callSet(ctx context.Context, mode string, rate *float64, 
 	}
 	if voiceID != nil {
 		if *voiceID == "voxcpm2" {
-			return errors.New("该音色即将推出，当前通话请用系统音色")
+			if ok, note := s.voxCPM2Availability(); !ok {
+				return errors.New(note)
+			}
 		}
 		if *voiceID == "dafeiyu" && !s.packStatus().SpeakingReady {
 			return errors.New("大肥鱼可选包还没下载就绪，先在下方点下载说话包")
@@ -331,6 +340,10 @@ func (s *voiceService) callTTS(ctx context.Context, text string) (map[string]any
 			"base64": base64.StdEncoding.EncodeToString(wav),
 			"engine": "dafeiyu_indextts2", "voice": "dafeiyu",
 		}, nil
+	}
+	if st.VoiceID == "voxcpm2" {
+		// 真 VoxCPM2 本地推理；模型/引擎缺失时如实报错，不拿系统语音冒充。
+		return s.synthesizeVoxCPM2(ctx, text, "life_jiejie", st.Rate)
 	}
 	wav, voiceUsed, err := s.call.driver.synthesize(ctx, text, st.VoiceID, st.Rate)
 	if err != nil {

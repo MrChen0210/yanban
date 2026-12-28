@@ -1,4 +1,4 @@
-/* 产物（Artifacts）：产物库 + 预览面板。所有数据来自 Rust 命令，无示例假数据。 */
+/* 产物（Artifacts）：产物库 + 预览面板。走 __yanbanInvoke 映射到 Go /migration/artifacts，无示例假数据。 */
 'use strict';
 /* ---------- 产物（Artifacts）：产物库 + 预览面板，参考 Claude，中国大陆使用习惯 ---------- */
 var ART_TYPES={
@@ -19,7 +19,7 @@ var artPanelState={id:null,ver:0,mode:'preview',slideIdx:0,pinned:false,fromView
 var artRenameId=null,artShareId=null;
 var artReady=false;
 var ART_SORTS=[['updated','最近修改'],['created','最近创建'],['name','按名称'],['size','按大小']];
-const artInvoke=(cmd,args)=>window.__TAURI__&&window.__TAURI__.core?window.__TAURI__.core.invoke(cmd,args):Promise.reject(new Error('桌面核心未连接'));
+const artInvoke=(cmd,args)=>window.__yanbanInvoke?window.__yanbanInvoke(cmd,args||{}):Promise.reject(new Error('桌面核心未连接'));
 async function refreshArtifacts(){
  var data=await artInvoke('artifact_list');
  artifacts=data.items||[];
@@ -1002,7 +1002,7 @@ function artBlankTemplate(type){
  if(type==='doc')return '# 未命名文档\n\n在这里写正文。支持标题、列表、引用和表格，切到「预览」看排版效果。\n\n## 第一节\n\n- 要点一\n- 要点二\n';
  if(type==='sheet')return '项目\t内容\t备注\n示例行\t在这里填\t可增删行列\n第二行\t\t';
  if(type==='chart')return JSON.stringify({title:'未命名图表',unit:'',threshold:null,thresholdLabel:'',data:[['类别一',12],['类别二',26],['类别三',18],['类别四',31]]},null,2);
- if(type==='web')return '<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8">\n<title>未命名网页</title>\n<style>body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;margin:40px auto;max-width:560px;padding:0 20px;color:#1F1F1F}button{height:38px;padding:0 18px;border:none;border-radius:10px;background:#274B73;color:#fff;font-size:14px;cursor:pointer}</style>\n</head><body>\n<h1>未命名网页</h1>\n<p>切到「源码」改这里，预览会实时更新。</p>\n<button onclick="this.textContent=\'点过了\'">点我试试</button>\n</body></html>';
+ if(type==='web')return '<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8">\n<title>未命名网页</title>\n<style>body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;margin:40px auto;max-width:560px;padding:0 20px;color:#1F1F1F}p{color:#555;line-height:1.7}</style>\n</head><body>\n<h1>未命名网页</h1>\n<p>在这里写网页内容。切到「源码」改这里，预览会实时更新。</p>\n</body></html>';
  if(type==='code')return '# 未命名脚本\n# 切到「编辑」写代码，保存后生成新版本\n\ndef main():\n    print("你好，研伴")\n\nif __name__ == "__main__":\n    main()\n';
  if(type==='slides')return '演示文稿\n# 未命名演示\n副标题写在这里\n---\n第一部分\n## 这一页讲什么\n- 要点一\n- 要点二\n---\n总结\n## 结论\n- 结论一\n- 下一步';
  return '';
@@ -1117,30 +1117,19 @@ function editArtifactRoot(){
    return original(view);
   };
  }
- if(window.__TAURI__&&window.__TAURI__.event&&window.__TAURI__.event.listen){
-  window.__TAURI__.event.listen('yanban://artifact/created',function(event){
-   var payload=event&&event.payload?event.payload:{};
-   setTimeout(async function(){
-    try{
-     await refreshArtifacts();
-     renderArtifacts();
-     var chat=document.querySelector('#chat');
-     var active=window.YanbanChat&&window.YanbanChat.currentTaskId?window.YanbanChat.currentTaskId():null;
-     if(chat&&(active==null||String(active)===String(payload.task_id)))attachTaskCards(payload.task_id,chat);
-     if(payload.artifact_id)openArtifact(payload.artifact_id);
-    }catch(error){console.error(error);}
-   },450);
-  }).catch(function(){});
-  window.__TAURI__.event.listen('yanban://artifact/updated',function(){
-   refreshArtifacts().then(function(){
-    renderArtifacts();
-    var chat=document.querySelector('#chat');
-    var active=window.YanbanChat&&window.YanbanChat.currentTaskId?window.YanbanChat.currentTaskId():null;
-    if(chat&&active!=null)attachTaskCards(active,chat);
-    if(artPanelState.id!=null&&artById(artPanelState.id))renderArtPanel(false);
-   }).catch(function(){});
+ /* 对话结束/打开对话后刷新产物账本，把本对话产物卡片贴回消息流；
+    产物库页打开时也会 refresh，不靠事件推送。 */
+ function syncArtCards(){
+  var convId=window.__yanbanConvId;
+  refreshArtifacts().then(function(){
+   renderArtifacts();
+   var chat=document.querySelector('#chat');
+   if(chat&&convId!=null)attachTaskCards(convId,chat);
+   if(artPanelState.id!=null&&artById(artPanelState.id))renderArtPanel(false);
   }).catch(function(){});
  }
+ window.addEventListener('yanban:task-done',function(){setTimeout(syncArtCards,450);});
+ window.addEventListener('yanban:chat-opened',syncArtCards);
  document.addEventListener('click',function(event){
   if(event.target.closest('[data-art-root-change]')){event.preventDefault();editArtifactRoot();}
  });

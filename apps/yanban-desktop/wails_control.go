@@ -95,6 +95,8 @@ type controlSnapshot struct {
 	DriverAvailable bool                `json:"driver_available"`
 	DriverReason    string              `json:"driver_reason,omitempty"`
 	Capturing       bool                `json:"capturing"` // 恒为 false：本实现无持续捕获/视频流，截屏是单次动作
+	Mode            string              `json:"mode"` // plan|background|foreground|explain
+	Paused          bool                `json:"paused"`
 	Pending         *controlPending     `json:"pending,omitempty"`
 	Audit           []controlAuditEvent `json:"audit,omitempty"`
 }
@@ -103,6 +105,8 @@ type controlService struct {
 	mu         sync.Mutex
 	driver     controlDriver
 	authorized bool // 默认关
+	mode       string // plan|background|foreground|explain，默认 foreground
+	paused     bool   // 接管暂停：暂停期间截屏/键鼠一律拒绝
 	phase      controlPhase
 	taskID     string
 	pending    *controlPending
@@ -186,6 +190,7 @@ func (s *controlService) stopLocked(reason string) {
 		s.stopEsc = nil
 	}
 	s.pending = nil
+	s.paused = false
 	if s.phase == controlActive {
 		s.logLocked("stop", reason)
 	}
@@ -207,9 +212,21 @@ func (s *controlService) Stop(reason string) controlSnapshot {
 
 // Capture 单次截屏。待命态直接拒绝且不调用驱动——这是零捕获的硬保证。
 func (s *controlService) Capture(ctx context.Context) ([]byte, int, int, error) {
+	if platformLockBlocksControl(s.prefs) {
+		return nil, 0, 0, errors.New("会话已锁屏且「允许锁屏运行」为关闭，电脑操控已暂停")
+	}
+	if hit := platformBlockedAppHit(s.prefs); hit != "" {
+		return nil, 0, 0, errors.New("前台应用「" + hit + "」在禁止列表中，研伴不会截屏或操作它")
+	}
 	s.mu.Lock()
-	phase, authorized := s.phase, s.authorized
+	phase, authorized, mode, paused := s.phase, s.authorized, s.mode, s.paused
 	s.mu.Unlock()
+	if paused {
+		return nil, 0, 0, errors.New("电脑操控已暂停接管；恢复后再截屏")
+	}
+	if mode == "explain" {
+		return nil, 0, 0, errors.New("当前为「只讲解」模式，不截屏；切到只规划/后台/真鼠标键盘模式后再截屏")
+	}
 	if !authorized {
 		return nil, 0, 0, errControlNotAuthorized
 	}
@@ -306,10 +323,29 @@ func actionSummary(a controlAction) string {
 // Perform 执行一个动作。危险动作不执行，生成待确认项并返回
 // errControlNeedsConfirm + pending；驱动层在确认前零调用。
 func (s *controlService) Perform(ctx context.Context, a controlAction) (*controlPending, error) {
+	if platformLockBlocksControl(s.prefs) {
+		return nil, errors.New("会话已锁屏且「允许锁屏运行」为关闭，电脑操控已暂停")
+	}
+	if hit := platformBlockedAppHit(s.prefs); hit != "" {
+		return nil, errors.New("前台应用「" + hit + "」在禁止列表中，研伴不会操作它")
+	}
 	if err := validateControlAction(a); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
+	if s.paused {
+		s.mu.Unlock()
+		return nil, errors.New("电脑操控已暂停接管；恢复后再执行动作")
+	}
+	if s.mode == "plan" || s.mode == "explain" {
+		mode := s.mode
+		s.mu.Unlock()
+		label := "只规划"
+		if mode == "explain" {
+			label = "只讲解"
+		}
+		return nil, errors.New("当前为「" + label + "」模式，不执行键鼠动作；切到后台/真鼠标键盘模式后再执行")
+	}
 	if !s.authorized {
 		s.mu.Unlock()
 		return nil, errControlNotAuthorized
@@ -378,8 +414,13 @@ func (s *controlService) Confirm(ctx context.Context, id string, approve bool) e
 
 func (s *controlService) snapshotLocked() controlSnapshot {
 	ok, reason := s.driver.Available()
+	mode := s.mode
+	if mode == "" {
+		mode = "foreground"
+	}
 	snap := controlSnapshot{
 		Authorized: s.authorized, Phase: s.phase, TaskID: s.taskID,
+		Mode: mode, Paused: s.paused,
 		DriverAvailable: ok, DriverReason: reason, Capturing: false,
 		Audit: append([]controlAuditEvent(nil), s.audit...),
 	}
@@ -405,6 +446,8 @@ type controlRequest struct {
 	Perform controlAction `json:"perform,omitempty"`
 	ID      string        `json:"id,omitempty"`
 	Approve *bool         `json:"approve,omitempty"`
+	Mode    string        `json:"mode,omitempty"`
+	Paused  *bool         `json:"paused,omitempty"`
 }
 
 func (s *controlService) middleware(next http.Handler) http.Handler {
@@ -441,7 +484,7 @@ func (s *controlService) middleware(next http.Handler) http.Handler {
 		// BATCH16: 除只读 state、停止 stop、撤销授权、拒绝确认外，其余控制动作受权限档约束：
 		// readonly 直接拒绝（驱动零调用）；ask 挂起审批，批准后才执行。
 		act := strings.ToLower(strings.TrimSpace(q.Action))
-		safeAlways := act == "state" || act == "stop" || (act == "authorize" && q.Enabled != nil && !*q.Enabled) || (act == "confirm" && q.Approve != nil && !*q.Approve)
+		safeAlways := act == "state" || act == "stop" || act == "pause" || act == "stream_status" || act == "windows" || (act == "authorize" && q.Enabled != nil && !*q.Enabled) || (act == "confirm" && q.Approve != nil && !*q.Approve)
 		if !safeAlways {
 			mode, source := permAllowAll, "default"
 			if s.prefs != nil {
@@ -539,6 +582,29 @@ func (s *controlService) middleware(next http.Handler) http.Handler {
 				return
 			}
 			emit(map[string]any{"ok": true, "state": s.Snapshot()})
+		case "set_mode":
+			snap, err := s.SetMode(q.Mode)
+			if err != nil {
+				fail(err)
+				return
+			}
+			emit(map[string]any{"ok": true, "state": snap})
+		case "pause":
+			emit(map[string]any{"ok": true, "state": s.SetPaused(true)})
+		case "resume":
+			emit(map[string]any{"ok": true, "state": s.SetPaused(false)})
+		case "stream_status":
+			snap := s.Snapshot()
+			emit(map[string]any{"ok": true, "streaming": false, "capturing": false,
+				"phase": snap.Phase, "mode": snap.Mode, "paused": snap.Paused,
+				"note": "无持续捕获/视频流；截屏是任务操控中的单次动作"})
+		case "windows":
+			windows, err := s.ListWindows(r.Context())
+			if err != nil {
+				fail(err)
+				return
+			}
+			emit(map[string]any{"ok": true, "windows": windows})
 		default:
 			http.Error(w, "unknown action", http.StatusBadRequest)
 		}

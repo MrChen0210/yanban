@@ -64,7 +64,7 @@ func (c *cliChatModel) stream(ctx context.Context, messages []chatMessage, emit 
 	if !ok {
 		return errors.New("unsupported cli")
 	}
-	path, err := c.mgr.look(spec.cmd)
+	path, err := c.mgr.resolvePath(spec)
 	if err != nil || path == "" {
 		return errors.New("cli not installed")
 	}

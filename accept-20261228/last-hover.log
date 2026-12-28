@@ -1,0 +1,6 @@
+﻿hover start 2026-12-28T14:14:16.8254063+08:00
+tooltip-elem rect=357,431,17,17 name=协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。
+hover at 366,440
+shot 129-assistant-collabwindow-hover.png
+shot 130-assistant-collabwindow-hover2.png
+hover done 2026-12-28T14:14:20.9477570+08:00

@@ -1,5 +1,5 @@
 ﻿/* 助理与 Bot 编排中心 + 微信小程序数据同步（对接后端第三阶段 commit ebe6cd8）。
- * Bot：POST /migration/projects 的 bot_list / bot_plan / bot_save / bot_confirm / bot_dispatch / bot_ack_usage。
+ * Bot：POST /migration/projects 的 bot_list / bot_plan / bot_save / bot_confirm / bot_dispatch / bot_ack_usage / bot_delete。
  *   - 列表唯一数据源为后端 bot_list（落盘 project-bots-<账号键>.json），不用 localStorage 冒充持久化；
  *   - 后端同项目同时只允许一个 Bot running（bot_busy），批量派发为单 Bot 派发；不做并发齐发；
  *   - 派发只传 {action, bot_id, request_id}（后端拒绝任何 goal/model 覆盖字段）；
@@ -10,7 +10,6 @@
  */
 (() => {
   'use strict';
-  if (window.__TAURI__) return;
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const DEFAULT_ROLES = ['协调者', '前端', '后端', '测试验收', '研究', '产品', '设计', '评审'];
   const STATUS_TEXT = { ready: '待命', running: '执行中', completed: '已完成', failed: '失败', interrupted: '已中断' };
@@ -211,6 +210,7 @@
         '<div class="ah-bar" style="margin-top:10px;margin-bottom:0">' +
         '<button type="button" class="btn btn-secondary btn-sm" data-bot-save="' + esc(b.bot_id) + '"' + (busy ? ' disabled' : '') + '>保存修改</button>' +
         '<button type="button" class="btn btn-primary btn-sm" data-bot-run="' + esc(b.bot_id) + '"' + (dispatchDisabled ? ' disabled' : '') + '>派发此 Bot</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-bot-delete="' + esc(b.bot_id) + '"' + (busy || b.status === 'running' ? ' disabled title="Bot 运行中，等它跑完再删除"' : '') + '>删除 Bot</button>' +
         '</div></article>';
     }).join('');
 
@@ -234,7 +234,7 @@
       '<input type="text" id="ahNewGoal" placeholder="该 Bot 的职责与任务目标（必填）">' +
       '<select id="ahNewModel">' + modelOptionsHtml('', true) + '</select>' +
       '<button type="button" class="btn btn-primary btn-sm" id="ahNewBtn"' + (actionBusy ? ' disabled' : '') + '>手动新建</button></div>' +
-      '<p class="ah-note" style="margin:6px 0 0">说明：规划生成即写入后端列表；省略模型时取已确认角色映射，无映射会标 needs_model。后端暂未提供删除单个 Bot 的 action，界面不提供假删除按钮。</p></section>' +
+      '<p class="ah-note" style="margin:6px 0 0">说明：规划生成即写入后端列表；省略模型时取已确认角色映射，无映射会标 needs_model。每张 Bot 卡片可删除（运行中的要等它跑完），删除后不可恢复。</p></section>' +
       (actionBusy ? '<div class="ah-warn">正在执行：' + esc(actionBusy) + '</div>' : '') +
       '<div class="ah-bot-grid">' + (cards || '<div class="ah-empty">' + (loadingBots ? '正在从后端读取…' : '当前模板下还没有 Bot，可用上方「规划生成」或「手动新建」。') + '</div>') + '</div>';
   }
@@ -329,6 +329,20 @@
       };
     });
     body.querySelectorAll('[data-bot-run]').forEach((btn) => { btn.onclick = () => runBotById(btn.dataset.botRun); });
+    body.querySelectorAll('[data-bot-delete]').forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.dataset.botDelete;
+        const b = bots.find((x) => x.bot_id === id);
+        if (!window.confirm('删除 Bot「' + ((b && (b.name || b.role)) || id) + '」？删除后不可恢复。')) return;
+        actionBusy = '正在删除 Bot'; render();
+        try {
+          await projApi({ action: 'bot_delete', bot_id: id });
+          await loadBots(true);
+          if (typeof toast === 'function') toast('Bot 已删除');
+        } catch (e) { botErr = '删除失败：' + (e.message || e); }
+        finally { actionBusy = ''; render(); }
+      };
+    });
     body.querySelectorAll('[data-bot-ack]').forEach((btn) => {
       btn.onclick = async () => {
         const id = btn.dataset.botAck;

@@ -20,8 +20,6 @@ func TestConnectorPageSizesAndHonestWiring(t *testing.T) {
 	index := read("ui/index.html")
 	css := read("ui/connectors.css")
 	js := read("ui/connectors.js")
-	pluginsCSS := read("ui/wails-plugins.css")
-	pluginsJS := read("ui/wails-plugins-data.js")
 
 	// 主界面必须加载连接器模块（否则又回到 index 写死的假状态）。
 	for _, want := range []string{
@@ -48,16 +46,6 @@ func TestConnectorPageSizesAndHonestWiring(t *testing.T) {
 			t.Errorf("connectors.css missing %q", want)
 		}
 	}
-	// 子页连接器列表同套字号，不用正文大字。
-	for _, want := range []string{
-		"#connectorList .cn-name{font-size:14.5px",
-		"#connectorList .cn-desc{font-size:13px",
-		"#connectorList .cn-meta{font-size:12.5px",
-	} {
-		if !strings.Contains(pluginsCSS, want) {
-			t.Errorf("wails-plugins.css missing %q", want)
-		}
-	}
 	// 真接通：列表/配置/授权都走后端；点卡进配置；授权真打开 URL。
 	for _, want := range []string{
 		"fetch('/migration/connectors'",
@@ -71,14 +59,6 @@ func TestConnectorPageSizesAndHonestWiring(t *testing.T) {
 			t.Errorf("connectors.js missing %q", want)
 		}
 	}
-	for _, want := range []string{
-		"action:'authorize'", "window.open(r.authorize_url, '_blank')",
-		"即将推出", "input.disabled = true",
-	} {
-		if !strings.Contains(pluginsJS, want) {
-			t.Errorf("wails-plugins-data.js missing %q", want)
-		}
-	}
 	// 不装假：连接器模块不许出现定时假连接与旧 Tauri IPC。
 	for _, banned := range []string{"setTimeout", "connector_directory", "__TAURI__.core.invoke"} {
 		if strings.Contains(js, banned) {
@@ -86,7 +66,7 @@ func TestConnectorPageSizesAndHonestWiring(t *testing.T) {
 		}
 	}
 	// 密钥字段：已真接通（available）可填并 DPAPI 保存；即将推出期间禁用
-	// 并明说暂不收集（腾讯文档 OAuth 两项后端放行除外）。留空不改已存
+	// 并明说暂不收集（后端 coming_soon_secret 拒收一切密钥）。留空不改已存
 	// 密钥——collect 必须跳过空密钥，绝不发空串把已存密钥清掉。
 	for _, want := range []string{
 		"disabled placeholder=\"即将推出，暂不收集\"",
@@ -97,14 +77,6 @@ func TestConnectorPageSizesAndHonestWiring(t *testing.T) {
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("connectors.js missing %q", want)
-		}
-	}
-	for _, want := range []string{
-		"input.dataset.cnSecret && v === ''",
-		"dataset.cnSecret",
-	} {
-		if !strings.Contains(pluginsJS, want) {
-			t.Errorf("wails-plugins-data.js missing %q", want)
 		}
 	}
 }

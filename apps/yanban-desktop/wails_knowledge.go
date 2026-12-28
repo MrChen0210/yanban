@@ -147,6 +147,13 @@ type knowledgeStore struct {
 	embedClient     *http.Client
 	embedRetryAfter time.Time
 
+	// 内置 ONNX 神经嵌入（wails_onnx_embed.go）：未显式配置 HTTP embedding
+	// 且 models/bge-small-zh-v1.5 模型就位时启用；加载失败记原因、文件
+	// 变化后重试（均由 s.mu 保护）。
+	onnxEmbedder *onnxEmbedder
+	onnxEmbedKey string
+	onnxEmbedErr string
+
 	// BATCH6: embedding-config.json 持久化配置与损坏隔离标记（均由 s.mu 保护）。
 	embeddingConfigLoaded    bool
 	embeddingConfigRecovered bool
@@ -553,6 +560,16 @@ func (s *knowledgeStore) middleware(next http.Handler) http.Handler {
 				return
 			}
 			emit(res)
+		case "auto_ingest_set":
+			if q.Enabled == nil {
+				knowledgeFail(w, 400, "enabled_required", "enabled 必填")
+				return
+			}
+			if err := s.setAutoIngest(*q.Enabled); err != nil {
+				knowledgeFail(w, 500, "auto_ingest_save_failed", err.Error())
+				return
+			}
+			emit(map[string]any{"ok": true, "auto_ingest": s.autoIngestEnabled()})
 		case "status":
 			ready, failed, chunks, chars := 0, 0, 0, 0
 			for _, doc := range all {
@@ -567,6 +584,7 @@ func (s *knowledgeStore) middleware(next http.Handler) http.Handler {
 			status := map[string]any{
 				"documents": len(all), "ready": ready, "failed": failed,
 				"chunks": chunks, "chars": chars,
+				"auto_ingest": s.autoIngestEnabled(),
 			}
 			syncRes := s.syncVectorsLocked(all)
 			for k, v := range s.vectorMetaLocked(syncRes) {
@@ -669,12 +687,17 @@ func (s *knowledgeStore) middleware(next http.Handler) http.Handler {
 			hits = knowledgeFilterHitsScope(db, hits, q)
 			if knowledgeSearchMode(q.Mode) == "hybrid" && len(hits) > 0 {
 				seen := map[string]bool{}
-				for _, h := range hits { seen[h.ChunkID] = true }
+				for _, h := range hits {
+					seen[h.ChunkID] = true
+				}
 				for _, doc := range db.Docs {
 					for _, c := range doc.Chunks {
 						if c.ID == hits[0].ChunkID {
 							for _, rel := range knowledgeRelatedChunks(db, doc, c, 5) {
-								if !seen[rel.ChunkID] && len(knowledgeFilterHitsScope(db, []knowledgeHit{rel}, q)) > 0 { hits = append(hits, rel); seen[rel.ChunkID] = true }
+								if !seen[rel.ChunkID] && len(knowledgeFilterHitsScope(db, []knowledgeHit{rel}, q)) > 0 {
+									hits = append(hits, rel)
+									seen[rel.ChunkID] = true
+								}
 							}
 						}
 					}

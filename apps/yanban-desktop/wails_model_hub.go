@@ -45,6 +45,10 @@ type catalogModel struct {
 	Provider     string `json:"provider"`
 	ProviderName string `json:"provider_name"`
 	Source       string `json:"source"`
+	// Protocol 是该模型保存时所选五协议（旧配置默认 openai_chat），
+	// 聊天按它分发（非 OpenAI 走 cpChat）。
+	Protocol      string `json:"protocol,omitempty"`
+	ProtocolLabel string `json:"protocol_label,omitempty"`
 	// BATCH16: 思考等级真实档位与来源（前端读取 efforts；thinking_levels 为旧字段别名）。
 	Efforts         []modelEffort `json:"efforts"`
 	ThinkingLevels  []modelEffort `json:"thinking_levels"`
@@ -129,9 +133,15 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 		if err == nil && cfg.Endpoint != "" && cfg.Model != "" {
 			p.Configured, p.Available = true, true
 			p.Models = []string{cfg.Model}
+			protocol, _ := cpParseProtocol(firstNonEmpty(cfg.Protocol, cpOpenAIChat.key()))
 			cm := catalogModel{ID: "compatible", Model: cfg.Model, Name: cfg.Model,
-				Provider: "compatible", ProviderName: p.Name, Source: "compatible"}
-			fillCatalogEffort(&cm, customEffortProfile())
+				Provider: "compatible", ProviderName: p.Name, Source: "compatible",
+				Protocol: protocol.key(), ProtocolLabel: protocol.label()}
+			if protocol != cpOpenAIChat {
+				fillCatalogEffort(&cm, protocolEffortProfile(protocol, cfg.Model))
+			} else {
+				fillCatalogEffort(&cm, customEffortProfile())
+			}
 			out.Models = append(out.Models, cm)
 		}
 		out.Providers = append(out.Providers, p)
@@ -160,6 +170,7 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 					cp.Error = liveErr
 				}
 				seen := map[string]bool{}
+				protocol := presetProtocol(cfg)
 				add := func(model string) {
 					if model == "" || seen[model] {
 						return
@@ -168,8 +179,13 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 					cp.Models = append(cp.Models, model)
 					id := "preset:" + p.ID + ":" + model
 					cm := catalogModel{ID: id, Model: model, Name: model,
-						Provider: "preset:" + p.ID, ProviderName: p.Name, Source: "preset"}
-					fillCatalogEffort(&cm, vendorEffortProfile(p.ID, model))
+						Provider: "preset:" + p.ID, ProviderName: p.Name, Source: "preset",
+						Protocol: protocol.key(), ProtocolLabel: protocol.label()}
+					if protocol != cpOpenAIChat {
+						fillCatalogEffort(&cm, protocolEffortProfile(protocol, model))
+					} else {
+						fillCatalogEffort(&cm, vendorEffortProfile(p.ID, model))
+					}
 					out.Models = append(out.Models, cm)
 				}
 				// If the real directory endpoint works, list only real returned IDs;
@@ -190,11 +206,7 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 					}
 					if !found {
 						// Selected model should be selectable even if the directory is long.
-						cp.Models = append(cp.Models, selected)
-						cm := catalogModel{ID: "preset:" + p.ID + ":" + selected, Model: selected,
-							Name: selected, Provider: "preset:" + p.ID, ProviderName: p.Name, Source: "preset"}
-						fillCatalogEffort(&cm, vendorEffortProfile(p.ID, selected))
-						out.Models = append(out.Models, cm)
+						add(selected)
 					}
 				}
 				cp.Available = len(cp.Models) > 0

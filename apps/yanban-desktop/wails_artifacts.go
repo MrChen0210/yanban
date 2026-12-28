@@ -34,6 +34,9 @@ type artifactVersion struct {
 	Content string `json:"content"`
 	Created int64  `json:"created_at_ms"`
 	Version int    `json:"version,omitempty"` // BATCH7；旧数据缺失按序号
+	Note    string `json:"note,omitempty"`
+	// 来源对话消息序号（产物卡片挂回对话用）；指针区分无来源与第 0 条。
+	SourceMessageSeq *int `json:"source_message_seq,omitempty"`
 }
 type artifactShare struct {
 	ID        string `json:"id"`
@@ -54,6 +57,17 @@ type artifact struct {
 	DeletedAt    int64             `json:"deleted_at_ms,omitempty"`
 	Versions     []artifactVersion `json:"versions"`
 	Shares       []artifactShare   `json:"shares,omitempty"` // BATCH7
+	Lang         string            `json:"lang,omitempty"`
+	Source       string            `json:"source,omitempty"`
+	InKB         bool              `json:"in_kb,omitempty"`
+	// CloudBase 公开分享状态（主页面分享弹窗）；ShareToken 不回前端。
+	Shared         bool   `json:"shared,omitempty"`
+	ShareURL       string `json:"share_url,omitempty"`
+	ShareCode      string `json:"share_code,omitempty"`
+	ShareCodeOn    bool   `json:"share_code_on,omitempty"`
+	ShareDays      int    `json:"share_days,omitempty"`
+	ShareExpiresAt int64  `json:"share_expires_at_ms,omitempty"`
+	ShareToken     string `json:"share_token,omitempty"`
 	// BATCH9: 仅搜索结果视图填充，不落盘（omitempty）
 	MatchKind    string `json:"match_kind,omitempty"`
 	MatchField   string `json:"match_field,omitempty"`
@@ -63,6 +77,8 @@ type artifactStore struct {
 	path string
 	mu   sync.Mutex
 	now  func() time.Time
+	// shareCreds 由主程序装配登录会话（endpoint/token/是否已登录）。
+	shareCreds func() (string, string, bool)
 }
 type artifactRequest struct {
 	Action           string `json:"action"`
@@ -82,9 +98,18 @@ type artifactRequest struct {
 	ExpiresAtMS      int64  `json:"expires_at_ms"`
 	Dir              string `json:"dir"`
 	Filename         string `json:"filename"`
+	Favorite         *bool  `json:"favorite"`
+	Note             string `json:"note"`
+	Format           string `json:"format"`
+	Days             int    `json:"days"`
+	CodeOn           bool   `json:"code_on"`
+	Path             string `json:"path"`
+	All              bool   `json:"all"`
+	Lang             string `json:"lang"`
+	Source           string `json:"source"`
 }
 
-var artifactKinds = map[string]bool{"markdown": true, "html": true, "code": true, "text": true, "csv": true, "json": true}
+var artifactKinds = map[string]bool{"markdown": true, "html": true, "code": true, "text": true, "csv": true, "json": true, "doc": true, "sheet": true, "chart": true, "web": true, "slides": true}
 
 func artifactValid(a artifact) bool {
 	if strings.TrimSpace(a.Title) != a.Title || a.Title == "" || utf8.RuneCountInString(a.Title) > 120 ||
@@ -194,6 +219,7 @@ func artifactNextVersion(a artifact) int {
 // artifactPublic 返回给前端的视图：补齐旧版本号，隐藏提取码哈希/盐。
 func artifactPublic(a artifact) artifact {
 	out := a
+	out.ShareToken = ""
 	out.Versions = make([]artifactVersion, len(a.Versions))
 	for i, v := range a.Versions {
 		v.Version = artifactVersionNumber(v, i)
@@ -307,6 +333,14 @@ func artifactExportExt(kind string) string {
 		return ".json"
 	case "code", "text":
 		return ".txt"
+	case "doc", "slides":
+		return ".md"
+	case "sheet":
+		return ".csv"
+	case "chart":
+		return ".json"
+	case "web":
+		return ".html"
 	}
 	return ".txt"
 }
@@ -378,7 +412,7 @@ func (s *artifactStore) middleware(next http.Handler) http.Handler {
 			out := []artifact{}
 			scores := map[string]int{}
 			for _, a := range all {
-				if q.Trash != (a.DeletedAt > 0) {
+				if !q.All && q.Trash != (a.DeletedAt > 0) {
 					continue
 				}
 				if q.FavoriteOnly && !a.Favorite {
@@ -425,8 +459,13 @@ func (s *artifactStore) middleware(next http.Handler) http.Handler {
 				}
 				return
 			}
+			content := q.Content
+			if content == "" {
+				content = artifactBlankTemplate(q.Kind)
+			}
 			a := artifact{Title: title, Kind: q.Kind, Conversation: q.Conversation,
-				Created: now, Updated: now, Versions: []artifactVersion{{Content: q.Content, Created: now, Version: 1}}}
+				Lang: q.Lang, Source: q.Source,
+				Created: now, Updated: now, Versions: []artifactVersion{{Content: content, Created: now, Version: 1, Note: q.Note}}}
 			if !artifactValid(a) {
 				http.Error(w, "invalid artifact fields", 400)
 				return
@@ -455,7 +494,7 @@ func (s *artifactStore) middleware(next http.Handler) http.Handler {
 				return
 			}
 			vn := artifactNextVersion(all[idx])
-			all[idx].Versions = append(all[idx].Versions, artifactVersion{Content: q.Content, Created: now, Version: vn})
+			all[idx].Versions = append(all[idx].Versions, artifactVersion{Content: q.Content, Created: now, Version: vn, Note: q.Note})
 			all[idx].Updated = now
 			if save() {
 				emit(map[string]any{"artifact": artifactPublic(all[idx]), "version": vn})
@@ -503,7 +542,11 @@ func (s *artifactStore) middleware(next http.Handler) http.Handler {
 				http.Error(w, "artifact not found", 404)
 				return
 			}
-			all[idx].Favorite = !all[idx].Favorite
+			if q.Favorite != nil {
+				all[idx].Favorite = *q.Favorite
+			} else {
+				all[idx].Favorite = !all[idx].Favorite
+			}
 			all[idx].Updated = now
 			if save() {
 				emit(map[string]any{"artifact": artifactPublic(all[idx])})
@@ -789,6 +832,254 @@ func (s *artifactStore) middleware(next http.Handler) http.Handler {
 			emit(map[string]any{"ok": true, "path": chosen, "filename": filepath.Base(chosen), "dir": dir,
 				"version": artifactVersionNumber(a.Versions[found], found), "conflict_resolved": conflict,
 				"bytes": len(a.Versions[found].Content)})
+
+		case "rename":
+			if idx < 0 {
+				http.Error(w, "artifact not found", 404)
+				return
+			}
+			title := strings.TrimSpace(q.Title)
+			if title == "" || utf8.RuneCountInString(title) > 120 || strings.IndexFunc(title, unicode.IsControl) >= 0 {
+				artifactFail(w, 400, "invalid_title", "产物名称不能为空且不超过 120 字")
+				return
+			}
+			all[idx].Title = title
+			all[idx].Updated = now
+			if save() {
+				emit(map[string]any{"ok": true, "artifact": artifactPublic(all[idx])})
+			}
+		case "duplicate":
+			if idx < 0 || all[idx].DeletedAt > 0 {
+				http.Error(w, "artifact not found", 404)
+				return
+			}
+			if len(all) >= 2000 {
+				http.Error(w, "artifact limit reached", 409)
+				return
+			}
+			cp := all[idx]
+			cp.Title = cp.Title + " 副本"
+			if utf8.RuneCountInString(cp.Title) > 120 {
+				cp.Title = string([]rune(cp.Title)[:120])
+			}
+			cp.Favorite = false
+			cp.DeletedAt = 0
+			cp.InKB = false
+			cp.Shared, cp.ShareURL, cp.ShareCode, cp.ShareToken = false, "", "", ""
+			cp.ShareCodeOn, cp.ShareDays, cp.ShareExpiresAt = false, 0, 0
+			cp.Shares = nil
+			cp.Created, cp.Updated = now, now
+			cp.Versions = append([]artifactVersion{}, all[idx].Versions...)
+			var id [16]byte
+			if _, e = rand.Read(id[:]); e != nil {
+				http.Error(w, "cannot assign artifact id", 500)
+				return
+			}
+			cp.ID = hex.EncodeToString(id[:])
+			all = append(all, cp)
+			if save() {
+				emit(map[string]any{"ok": true, "artifact": artifactPublic(cp)})
+			}
+		case "empty-trash":
+			keep := make([]artifact, 0, len(all))
+			removed := 0
+			for _, a := range all {
+				if a.DeletedAt > 0 {
+					removed++
+					continue
+				}
+				keep = append(keep, a)
+			}
+			all = keep
+			if save() {
+				emit(map[string]any{"ok": true, "removed_count": removed})
+			}
+		case "restore-version":
+			if idx < 0 || all[idx].DeletedAt > 0 {
+				http.Error(w, "artifact not found", 404)
+				return
+			}
+			found := -1
+			for i, v := range all[idx].Versions {
+				if artifactVersionNumber(v, i) == q.Version {
+					found = i
+					break
+				}
+			}
+			if found < 0 {
+				http.Error(w, "artifact version not found", 404)
+				return
+			}
+			if len(all[idx].Versions) >= 100 {
+				http.Error(w, "invalid artifact version", 400)
+				return
+			}
+			vn := artifactNextVersion(all[idx])
+			all[idx].Versions = append(all[idx].Versions, artifactVersion{
+				Content: all[idx].Versions[found].Content, Created: now, Version: vn,
+				Note: fmt.Sprintf("恢复版本 %d", q.Version),
+			})
+			all[idx].Updated = now
+			if save() {
+				emit(map[string]any{"ok": true, "artifact": artifactPublic(all[idx]), "version": vn})
+			}
+		case "mark-kb":
+			if idx < 0 {
+				http.Error(w, "artifact not found", 404)
+				return
+			}
+			all[idx].InKB = true
+			all[idx].Updated = now
+			if save() {
+				emit(map[string]any{"ok": true, "artifact": artifactPublic(all[idx])})
+			}
+		case "root":
+			emit(s.rootInfo())
+		case "root-set":
+			info, err := s.setRoot(q.Path)
+			if err != nil {
+				artifactFail(w, 400, "invalid_root", err.Error())
+				return
+			}
+			emit(info)
+		case "reveal", "export-format":
+			if idx < 0 || all[idx].DeletedAt > 0 {
+				artifactFail(w, 404, "artifact_not_found", "产物不存在或已在回收站")
+				return
+			}
+			a := all[idx]
+			want := q.Version
+			if want == 0 {
+				want = artifactNextVersion(a) - 1
+			}
+			found := -1
+			for i, v := range a.Versions {
+				if artifactVersionNumber(v, i) == want {
+					found = i
+					break
+				}
+			}
+			if found < 0 {
+				artifactFail(w, 404, "artifact_version_not_found", "产物版本不存在")
+				return
+			}
+			format := q.Format
+			if q.Action == "reveal" {
+				format = strings.TrimPrefix(artifactExportExt(a.Kind), ".")
+			}
+			data, ext, err := artifactExportBytes(a, a.Versions[found].Content, format)
+			if err != nil {
+				artifactFail(w, 400, "export_failed", err.Error())
+				return
+			}
+			path, err := s.writeArtifactFile(a.Title, ext, data)
+			if err != nil {
+				artifactFail(w, 500, "export_write_failed", "导出写入失败："+err.Error())
+				return
+			}
+			if q.Action == "reveal" {
+				if err := revealArtifactFile(path); err != nil {
+					artifactFail(w, 500, "reveal_failed", "已导出到 "+path+"，但打开文件夹失败："+err.Error())
+					return
+				}
+			}
+			emit(map[string]any{"ok": true, "path": path, "filename": filepath.Base(path), "bytes": len(data)})
+		case "share-get":
+			if idx < 0 {
+				artifactFail(w, 404, "artifact_not_found", "产物不存在")
+				return
+			}
+			a := all[idx]
+			endpoint, _, loggedIn := s.shareCredentials()
+			emit(map[string]any{
+				"configured": endpoint != "", "logged_in": loggedIn,
+				"enabled": a.Shared, "days": a.ShareDays, "code_on": a.ShareCodeOn,
+				"code": a.ShareCode, "url": a.ShareURL, "expires_at": a.ShareExpiresAt,
+				"qr_data": nil,
+			})
+		case "share-enable":
+			if idx < 0 || all[idx].DeletedAt > 0 {
+				artifactFail(w, 404, "artifact_not_found", "产物不存在或已在回收站")
+				return
+			}
+			if q.Days != 0 && q.Days != 7 && q.Days != 30 {
+				artifactFail(w, 400, "invalid_days", "分享有效期仅支持 7 天、30 天或长期")
+				return
+			}
+			a := all[idx]
+			latest := a.Versions[len(a.Versions)-1]
+			if _, mapping, err := Redact(latest.Content); err != nil || len(mapping) > 0 {
+				artifactFail(w, 400, "share_sensitive", "分享内容含有密钥、密码等敏感信息，已拦下；请先清理后再分享")
+				return
+			}
+			code := ""
+			if q.CodeOn {
+				if a.ShareCodeOn && len([]rune(a.ShareCode)) == 4 {
+					code = a.ShareCode
+				} else {
+					code = artifactShareCode4()
+				}
+			}
+			data, err := s.shareRequest(r.Context(), "share_create", map[string]any{
+				"artifact": map[string]any{
+					"id": a.ID, "title": a.Title, "kind": a.Kind,
+					"version": artifactVersionNumber(latest, len(a.Versions)-1),
+					"content": latest.Content,
+				},
+				"days": q.Days, "code": code,
+			})
+			if err != nil {
+				artifactFail(w, 502, "share_relay_failed", err.Error())
+				return
+			}
+			url, _ := data["url"].(string)
+			token, _ := data["share_token"].(string)
+			if strings.TrimSpace(url) == "" || strings.TrimSpace(token) == "" {
+				artifactFail(w, 502, "share_relay_failed", "CloudBase 未返回有效分享链接，本次未开启分享")
+				return
+			}
+			expires := int64(0)
+			if v, ok := data["expires_at_ms"].(float64); ok {
+				expires = int64(v)
+			} else if q.Days > 0 {
+				expires = now + int64(q.Days)*24*3600*1000
+			}
+			all[idx].Shared = true
+			all[idx].ShareURL = url
+			all[idx].ShareCode = code
+			all[idx].ShareCodeOn = q.CodeOn
+			all[idx].ShareDays = q.Days
+			all[idx].ShareExpiresAt = expires
+			all[idx].ShareToken = token
+			all[idx].Updated = now
+			if save() {
+				emit(map[string]any{
+					"ok": true, "enabled": true, "days": q.Days, "code_on": q.CodeOn,
+					"code": code, "url": url, "expires_at": expires, "qr_data": nil,
+					"artifact": artifactPublic(all[idx]),
+				})
+			}
+		case "share-disable":
+			if idx < 0 {
+				artifactFail(w, 404, "artifact_not_found", "产物不存在")
+				return
+			}
+			if all[idx].Shared && all[idx].ShareURL != "" {
+				if _, err := s.shareRequest(r.Context(), "share_revoke", map[string]any{"artifact_id": all[idx].ID}); err != nil {
+					artifactFail(w, 502, "share_relay_failed", "无法关闭 CloudBase 上的分享链接："+err.Error())
+					return
+				}
+			}
+			all[idx].Shared = false
+			all[idx].ShareURL = ""
+			all[idx].ShareCode = ""
+			all[idx].ShareCodeOn = false
+			all[idx].ShareToken = ""
+			all[idx].ShareExpiresAt = 0
+			all[idx].Updated = now
+			if save() {
+				emit(map[string]any{"ok": true, "enabled": false, "artifact": artifactPublic(all[idx])})
+			}
 		default:
 			http.Error(w, "unknown action", 400)
 		}

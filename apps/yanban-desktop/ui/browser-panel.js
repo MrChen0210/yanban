@@ -44,6 +44,7 @@
         '<button class="bp-tbtn" id="bpFwd" aria-label="前进" title="前进"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></button>' +
         '<form class="bp-addr" id="bpAddrForm"><input id="bpAddr" type="text" placeholder="用 Bing 搜索，或输入网址" autocomplete="off" spellcheck="false" aria-label="用 Bing 搜索，或输入网址"></form>' +
         '<button class="bp-tbtn" id="bpReload" aria-label="刷新" title="刷新"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 3.5V8h-4.5"/></svg></button>' +
+        '<button class="bp-tbtn" id="bpClose" aria-label="关闭浏览器面板，返回研伴" title="关闭浏览器面板，返回研伴"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
       '</div>' +
       '<div class="bp-spacebar" id="bpSpaces" role="tablist" aria-label="浏览器 Space"></div>' +
       '<div class="bp-tabs" id="bpTabs" role="tablist" aria-label="Space 标签页"></div>' +
@@ -196,9 +197,28 @@
     if (v) { refresh().then(snapshot); poll = setInterval(refresh, 3000); }
   }
   toggle.onclick = () => setOpen(!open);
+  $('#bpClose').onclick = () => setOpen(false);
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'B' || e.key === 'b')) { e.preventDefault(); setOpen(!open); }
+    else if (e.key === 'Escape' && open) { setOpen(false); }
   });
 
-  window.__yanbanBrowserPanel = { open: () => setOpen(true), close: () => setOpen(false), refresh, snapshot };
+  // 链接「应用内打开」：打开面板并在 Space 里真导航（无 Space 先建）。
+  async function navigate(url) {
+    setOpen(true);
+    const target = String(url || '').trim();
+    if (!target) return;
+    await refresh();
+    const cur = current();
+    if (!cur) {
+      $('#bpAddr').value = target;
+      await createSpace(false);
+      return;
+    }
+    $('#bpAddr').value = target;
+    await call('navigate', { space_id: cur.id, url: target });
+    snapshot();
+  }
+
+  window.__yanbanBrowserPanel = { open: () => setOpen(true), close: () => setOpen(false), refresh, snapshot, navigate };
 })();

@@ -14,10 +14,8 @@ func TestFontScaleAppliesGlobally(t *testing.T) {
 	const scaleTable = "[0.87,0.94,1,1.07,1.16,1.29]"
 	appliers := []string{
 		"ui/task6-bridge.js",    // 主界面：启动应用 + 滑杆保存
-		"ui/task16-bridge.js",   // 旧 Tauri 桥，与主界面同表
-		"ui/wails-projects.js",  // 主界面早期应用
-		"ui/wails-workbench.js", // 子页侧栏与内容
-		"ui/wails-cloud.html",   // 外观设置页
+		"ui/task16-bridge.js",   // 语言/视觉桥，与主界面同表
+		"ui/wails-projects.js", // 主界面早期应用
 	}
 	for _, name := range appliers {
 		data, err := fs.ReadFile(frontend, name)

@@ -1,6 +1,6 @@
 ; 研伴图形安装向导（NSIS）
 ; 选型：NSIS 为当前最流行 Windows 安装器（WinGet 目录统计 25.3% 第一，
-; electron-builder/Tauri/cc-haha 均用 NSIS 多用户选择页）。
+; electron-builder/cc-haha 均用 NSIS 多用户选择页）。
 ; 向导只负责界面，安装逻辑复用已验收的 Go 安装核心（覆盖升级判定、
 ; 陌生目录拦截、卸载保数据、受限更新服务），不重复实现。
 ; 构建：makensis /DVERSION=1.3.18 /DPAYLOAD=<主程序exe> /DCORE=<Go安装核心exe>

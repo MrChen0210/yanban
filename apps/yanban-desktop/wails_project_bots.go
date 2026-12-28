@@ -116,7 +116,7 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 		return
 	}
 	models, err := b.eco.delegation.connectedModels(r.Context())
-	if err != nil && q.Action != "bot_list" {
+	if err != nil && q.Action != "bot_list" && q.Action != "bot_delete" {
 		writeJSONError(w, 503, "models_unavailable", err.Error())
 		return
 	}
@@ -172,6 +172,13 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 		return
 	}
 	respond := func() {
+		count, spent = 0, 0
+		for _, bot := range f.Bots {
+			if bot.Project == q.ID {
+				count += bot.Dispatched
+				spent += bot.Tokens
+			}
+		}
 		rows := []projectBot{}
 		stale := []string{}
 		for role, model := range mapping {
@@ -293,6 +300,18 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 			writeJSONError(w, 409, "bot_limit", "助理数量已达上限")
 			return
 		}
+	case "bot_delete":
+		// 此前没有删除 action，建错的 bot 只能留着。运行中不删，
+		// 避免派活账本与状态文件对不上；其余真删并落盘。
+		if idx < 0 {
+			writeJSONError(w, 404, "bot_not_found", "助理不存在")
+			return
+		}
+		if f.Bots[idx].Status == "running" || b.active[f.Bots[idx].ID] {
+			writeJSONError(w, 409, "bot_busy", "助理运行中，先等它跑完再删除")
+			return
+		}
+		f.Bots = append(f.Bots[:idx], f.Bots[idx+1:]...)
 	case "bot_ack_usage":
 		if idx < 0 {
 			writeJSONError(w, 404, "bot_not_found", "助理不存在")

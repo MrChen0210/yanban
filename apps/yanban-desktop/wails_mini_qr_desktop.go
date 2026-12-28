@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 )
 
-// 默认微信登录/小程序后端入口（与原版 Tauri 端 DEFAULT_AUTH_ENDPOINT 一致）。
+// 默认微信登录/小程序后端入口。
 // 可用 YANBAN_WECHAT_AUTH_URL、YANBAN_AUTH_ENDPOINT 或数据目录 auth-endpoint.txt 覆盖。
 const defaultWechatAuthEndpoint = "https://horizontal-louse-d8e6fdbf5c6bd9d-1317231487.ap-shanghai.app.tcloudbase.com/yanbanAuth"
 

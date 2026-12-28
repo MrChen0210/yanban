@@ -1,14 +1,14 @@
-// Wails 桌面核心桥：旧 Tauri invoke 命令映射到 Go /migration 真后端。
+// Wails 桌面核心桥：invoke 命令映射到 Go /migration 真后端。
 // 模型页/厂商预设/自定义连接在 Go 版靠它接通，不再报「桌面核心未连接」。
 (() => {
   'use strict';
-  if (window.__TAURI__ || new URLSearchParams(location.search).get('runtime') !== 'wails') return;
+  if (new URLSearchParams(location.search).get('runtime') !== 'wails') return;
 
   const PRESETS = [
     { id: 'openai', name: 'OpenAI', icon: 'openai', endpoint: 'https://api.openai.com/v1', note: '官方 OpenAI 兼容端点', docs: 'https://platform.openai.com/api-keys' },
     { id: 'anthropic', name: 'Anthropic', icon: 'claude', endpoint: 'https://api.anthropic.com/v1', note: '官方端点', docs: 'https://console.anthropic.com' },
     { id: 'gemini', name: 'Gemini', icon: 'gemini', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', note: 'Google OpenAI 兼容端点', docs: 'https://aistudio.google.com/apikey' },
-    { id: 'deepseek', name: 'DeepSeek', icon: 'deepseek', endpoint: 'https://api.deepseek.com', note: '深度求索官方端点', docs: 'https://platform.deepseek.com' },
+    { id: 'deepseek', name: 'DeepSeek', icon: 'deepseek', endpoint: 'https://api.deepseek.com/v1', note: '深度求索官方端点', docs: 'https://platform.deepseek.com' },
     { id: 'kimi', name: 'Kimi', icon: 'kimi', endpoint: 'https://api.moonshot.cn/v1', note: '月之暗面官方端点', docs: 'https://platform.moonshot.cn' },
     { id: 'qwen', name: '通义千问', icon: 'qwen', endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1', note: '阿里云百炼兼容端点', docs: 'https://bailian.console.aliyun.com' },
     { id: 'zhipu', name: '智谱 GLM', icon: 'zhipu', endpoint: 'https://open.bigmodel.cn/api/paas/v4', note: '智谱官方端点', docs: 'https://open.bigmodel.cn' },
@@ -25,19 +25,91 @@
     get(k, d) { try { const v = localStorage.getItem('yanban-' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem('yanban-' + k, JSON.stringify(v)); } catch {} },
   };
+  // 后端结构化错误（error/error_code/upstream_message/next_action）与旧纯文本
+  // 错误都要原样带到界面：以前纯文本被 r.json() 吞掉，只剩「请求失败 HTTP 400」，
+  // 用户根本不知道是 Key、地址还是权限的问题。
+  function backendError(data, status, text) {
+    const d = data && typeof data === 'object' ? data : {};
+    const parts = [];
+    const main = [d.error, d.message, d.detail].find((x) => typeof x === 'string' && x.trim() && x.trim() !== 'undefined' && x.trim() !== '[object Object]');
+    if (main) parts.push(main.trim());
+    else if (text && text.trim() && !text.trim().startsWith('<')) parts.push(text.trim().slice(0, 300));
+    if (typeof d.upstream_message === 'string' && d.upstream_message.trim() && !parts.join(' ').includes(d.upstream_message.trim())) {
+      parts.push('厂商返回：' + d.upstream_message.trim());
+    }
+    if (typeof d.next_action === 'string' && d.next_action.trim()) parts.push(d.next_action.trim());
+    if (!parts.length) parts.push('请求失败（HTTP ' + status + '），请检查 Base URL 与 API Key 后重试');
+    const err = new Error(parts.join('。'));
+    err.code = d.error_code || '';
+    err.status = status;
+    err.nextAction = d.next_action || '';
+    err.upstreamMessage = d.upstream_message || '';
+    return err;
+  }
   async function req(path, body) {
-    const r = await fetch(path, body === undefined ? { cache: 'no-store' } : {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store',
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.message || data.error || ('请求失败 HTTP ' + r.status));
+    let r;
+    try {
+      r = await fetch(path, body === undefined ? { cache: 'no-store' } : {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store',
+      });
+    } catch (e) {
+      throw new Error('连不上研伴桌面核心，请确认应用正在运行后重试');
+    }
+    const text = await r.text().catch(() => '');
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
+    if (!r.ok) throw backendError(data, r.status, text);
     return data;
   }
   const chatEndpoint = (base) => {
     let b = String(base || '').trim().replace(/\/+$/, '');
     if (/\/chat\/completions$/i.test(b)) return b;
+    b = b.replace(/\/models$/i, '');
     return b + '/chat/completions';
   };
+  // 厂商预设/自定义统一走后端结构化拉取接口：预设可复用已保存 Key，
+  // 成功返回 {models:[{id,name}], message}（表单期望的形状），
+  // 失败抛带 next_action 的人话错误。以前桥返回裸数组，表单读
+  // result.models 得到 undefined，模型永远拉不出来。
+  const BACKEND_PRESET_IDS = ['deepseek', 'kimi', 'zhipu', 'dashscope', 'volcengine', 'minimax', 'qwen', 'doubao'];
+  async function fetchModelsViaBackend(args) {
+    const presetId = String(args.presetId || args.preset_id || '').trim().toLowerCase();
+    const providerId = String(args.providerId || '').trim().toLowerCase();
+    const provider = presetId || (BACKEND_PRESET_IDS.includes(providerId) ? providerId : 'custom');
+    const protocol = String(args.protocol || 'openai_chat').trim().toLowerCase();
+    // OpenAI 兼容走厂商预设结构化拉取（复用已保存 Key）；其余四协议走
+    // 五协议后端真拉目录（Anthropic/Gemini 目录形状不同，含思考等级）。
+    const data = protocol === 'openai_chat'
+      ? await req('/migration/custom_provider_fetch_models', {
+        provider, base_url: String(args.baseUrl || '').trim(), api_key: args.apiKey || '',
+      })
+      : await req('/migration/custom-provider-protocol', {
+        action: 'custom_provider_fetch_models', protocol,
+        base_url: String(args.baseUrl || '').trim(), api_key: args.apiKey || '',
+        preset_id: presetId, provider_id: providerId,
+      });
+    const raw = Array.isArray(data) ? data : (data && (data.models || data.data || data.items)) || [];
+    const models = [];
+    for (const item of raw) {
+      const id = String(typeof item === 'string' ? item : (item && (item.id || item.model_id || item.model || item.name)) || '').trim();
+      if (id && !models.some((m) => m.id === id)) {
+        const model = { id, name: (item && typeof item === 'object' && item.name) || id };
+        if (item && typeof item === 'object') {
+          for (const k of ['brand_icon', 'context_window', 'max_output', 'thinking_levels', 'default_thinking_level']) {
+            if (item[k] !== undefined) model[k] = item[k];
+          }
+        }
+        models.push(model);
+      }
+    }
+    if (!models.length) {
+      throw new Error('厂商返回了空模型列表（没有可用模型）。确认该 API Key 已开通模型权限，或手动填写官方模型 ID');
+    }
+    return {
+      models, count: models.length, provider: (data && data.provider) || provider,
+      message: '已拉取 ' + models.length + ' 个真实模型',
+    };
+  }
   // 豆包后端模型 ID 约定：compatible / preset:<厂商id>:<模型> /
   // magpie:<模型> / cli:<codex|claude|antigravity>:<模型>。
   // /migration/models 返回形状容错解析：字符串数组、对象数组
@@ -177,11 +249,13 @@
     }
   }
   async function providerSnapshot() {
-    const [rows, magpie, backendChannels] = await Promise.all([
+    const [rows, magpie, backendChannels, cliConfigs] = await Promise.all([
       req('/migration/cli').catch(() => []),
       magpieFetch(),
       backendModelChannels().catch(() => null),
+      req('/migration/cli/config').then((r) => (r && r.providers) || {}).catch(() => ({})),
     ]);
+    const labelOverrides = store.get('provider-labels', {});
     const backendByKey = Object.fromEntries((backendChannels || []).map((c) => [c.key, c]));
     const byId = Object.fromEntries((rows || []).map((r) => [r.id, r]));
     const enabled = store.get('provider-enabled', {});
@@ -190,7 +264,7 @@
         if (d.kind === 'magpie') {
           const ok = !!(magpie && magpie.available) || !!((backendByKey.magpie || {}).models || []).length;
           return {
-            instance_id: d.kind, kind: d.kind, label: d.label, name: d.name, icon: d.icon,
+            instance_id: d.kind, kind: d.kind, label: labelOverrides.magpie || d.label, name: d.name, icon: d.icon,
             accent_color: d.accent_color, version: '', env: [],
             models: ok ? (magpie.models || []).map((m) => ({ ...m, channel_id: 'magpie:' + (m.id || m.name), provider: 'magpie' })) : ((backendByKey.magpie || {}).models || []).map((m) => ({ name: m.name, id: m.id, channel_id: m.chatId, provider: 'magpie' })),
             enabled: enabled[d.kind] !== false,
@@ -210,9 +284,13 @@
         const cliModels = ((backendByKey[d.kind] || {}).models || []).map((m) => ({
           name: m.name, id: m.id, channel_id: m.chatId, provider: d.kind,
         }));
+        const cfg = cliConfigs[d.kind] || {};
         return {
-          instance_id: d.kind, kind: d.kind, label: d.label, name: d.name, icon: d.icon,
-          accent_color: d.accent_color, version: '', env: [], models: cliModels,
+          instance_id: d.kind, kind: d.kind, label: cfg.label || d.label, name: d.name, icon: d.icon,
+          accent_color: d.accent_color, version: (byId[d.kind] && byId[d.kind].version) || '',
+          env: cfg.env || [], executable: cfg.executable || '',
+          path_source: cfg.executable ? '已指定可执行文件路径（探测/登录/对话都用它）' : '留空则从 PATH 与已知安装目录查找',
+          models: cliModels,
           enabled: enabled[d.kind] !== false,
           status: cliModels.length ? 'available' : detected ? 'installed_unchecked' : 'not_found',
           failure: null,
@@ -221,9 +299,13 @@
     };
   }
   const customList = () => store.get('custom-providers', []);
+  const PROTOCOL_LABELS = {
+    openai_chat: 'OpenAI 兼容', openai_responses: 'OpenAI Responses',
+    anthropic: 'Anthropic 兼容', gemini: 'Gemini 兼容', system_one: 'System One',
+  };
   const customView = (item) => ({
     id: item.id, name: item.name, endpoint: item.endpoint, protocol: item.protocol || 'openai_chat',
-    protocol_label: 'OpenAI 兼容', icon: item.icon || 'cloud', models: item.models || [],
+    protocol_label: PROTOCOL_LABELS[item.protocol] || 'OpenAI 兼容', icon: item.icon || 'cloud', models: item.models || [],
     usable: !!item.usable, has_key: !!item.has_key, key_masked: item.has_key ? '••••' : '',
     key_name: item.keyName || '', trial_model: item.trialModel || '',
     route_errors: item.routeErrors || 'retry', streaming: item.streaming !== false,
@@ -234,6 +316,81 @@
     balance_url: item.balanceUrl || '', balance_method: item.balanceMethod || 'GET',
     extra_endpoints: item.extraEndpoints || '', preset_id: item.preset_id || '',
   });
+
+  // 后端 scheduledTask -> task23 定时页期望形状（字段逐个真映射）。
+  const scheduleView = (t) => ({
+    schedule_id: t.id, name: t.name || '', prompt: t.prompt || '',
+    cron: t.kind === 'cron' ? (t.cron_expr || '') : '',
+    interval_ms: t.kind === 'interval' ? (t.every_minutes || 0) * 60000 : 0,
+    timezone: t.timezone || '', next_run_ms: t.next_run_at_ms || 0,
+    last_status: t.last_run_status || '', enabled: !!t.enabled,
+  });
+
+
+  // ---- 产物主页面（artifacts.js）命令映射 ----
+  // Go /migration/artifacts 形状与主页面期望形状在此互转：
+  // kind markdown/html/csv/json/text -> doc/web/sheet/chart/doc，
+  // favorite->star，deleted_at_ms->trashed，版本补 at/note/size_bytes。
+  const ART_KIND_TO_UI = { markdown:'doc', text:'doc', html:'web', csv:'sheet', json:'chart', doc:'doc', sheet:'sheet', chart:'chart', web:'web', code:'code', slides:'slides' };
+  const artView = (a) => {
+    if (!a || typeof a !== 'object') return a;
+    return {
+      id: a.id, title: a.title, type: ART_KIND_TO_UI[a.kind] || 'doc', kind: a.kind,
+      lang: a.lang || '', star: !!a.favorite, trashed: !!(a.deleted_at_ms > 0),
+      inKb: !!a.in_kb, source: a.source || (a.conversation_id ? '对话生成' : '手动新建'),
+      source_conversation_id: a.conversation_id || '',
+      createdAt: a.created_at_ms || 0, updatedAt: a.updated_at_ms || 0,
+      shared: !!a.shared, shareUrl: a.share_url || '', shareCode: a.share_code || '',
+      shareCodeOn: !!a.share_code_on, shareDays: a.share_days ?? null,
+      shareExpiresAt: a.share_expires_at_ms || 0,
+      versions: (a.versions || []).map((v, i) => ({
+        content: v.content || '', version: v.version || (i + 1),
+        at: v.created_at_ms || 0, note: v.note || '',
+        size_bytes: new TextEncoder().encode(v.content || '').length,
+        source_message_seq: v.source_message_seq ?? null,
+      })),
+    };
+  };
+  const artApi = (body) => req('/migration/artifacts', body);
+  const artOne = async (body) => {
+    const r = await artApi(body);
+    return artView((r && r.artifact) || r);
+  };
+
+  // 模型选择器星标（state.favs，键 通道key|模型名）与设置页收藏
+  // （preferences.favorite_models，channel_id=chatId）双向同步落盘，
+  // 重启后都在。
+  function selectorKeyFor(channel, model) {
+    let m = String(channel).match(/^magpie:(.+)$/);
+    if (m) return 'magpie|' + model;
+    m = String(channel).match(/^cli:(codex|claude|antigravity):/);
+    if (m) return m[1] + '|' + model;
+    m = String(channel).match(/^(preset:[^:]+):/);
+    if (m) return m[1] + '|' + model;
+    return channel + '|' + model;
+  }
+  function syncSelectorFavs(prefs) {
+    if (!window.state) return;
+    if (!window.state.favs) window.state.favs = {};
+    const wanted = new Set(((prefs && prefs.favorite_models) || [])
+      .map((f) => selectorKeyFor(f.channel_id, f.model)));
+    for (const key of Object.keys(window.state.favs)) {
+      if (!wanted.has(key)) delete window.state.favs[key];
+    }
+    wanted.forEach((key) => { window.state.favs[key] = true; });
+  }
+  window.favoriteChanged = function (channelKey, modelName) {
+    // index 已先切换 state.favs，这里把结果落盘到同一份收藏表。
+    const on = !!(window.state && window.state.favs && window.state.favs[channelKey + '|' + modelName]);
+    const prefs = store.get('preferences', { favorite_models: [], default_channel: '', default_model: '' });
+    const favs = Array.isArray(prefs.favorite_models) ? prefs.favorite_models : [];
+    const at = favs.findIndex((f) => selectorKeyFor(f.channel_id, f.model) === channelKey + '|' + modelName);
+    if (on && at < 0) favs.push({ channel_id: channelKey, model: modelName });
+    if (!on && at >= 0) favs.splice(at, 1);
+    prefs.favorite_models = favs;
+    store.set('preferences', prefs);
+  };
+  syncSelectorFavs(store.get('preferences', { favorite_models: [] }));
 
   async function invoke(cmd, args = {}) {
     switch (cmd) {
@@ -255,8 +412,63 @@
         store.set('provider-enabled', enabled);
         return providerSnapshot();
       }
-      case 'provider_update': return providerSnapshot();
-      case 'provider_delete': return providerSnapshot();
+      // 名称/路径/环境变量真接 Go /migration/cli/config：路径参与
+      // 探测/登录/对话命令查找，环境变量注入子进程，密钥加密落盘
+      // 且不回显。Magpie 无子进程：名称存本机、路径即网关地址，
+      // 环境变量如实拒绝并给下一步。
+      case 'provider_update': {
+        const id = String(args.instanceId || '');
+        if (id === 'magpie') {
+          if (args.env && args.env.length) {
+            throw new Error('Magpie 是网关连接、没有子进程，环境变量无处注入，未保存；网关密钥请在添加 Magpie 时填写');
+          }
+          if (args.label !== undefined) {
+            const labels = store.get('provider-labels', {});
+            const label = String(args.label || '').trim();
+            if (!label) throw new Error('显示名称不能为空');
+            labels.magpie = label;
+            store.set('provider-labels', labels);
+          }
+          if (args.executable !== undefined) {
+            const endpoint = String(args.executable || '').trim();
+            if (endpoint && !/^https?:\/\//i.test(endpoint)) {
+              throw new Error('Magpie 网关地址须以 http:// 或 https:// 开头');
+            }
+            store.set('magpie-config', { endpoint: endpoint || 'http://127.0.0.1:3425' });
+          }
+          return providerSnapshot();
+        }
+        const patch = { id };
+        if (args.label !== undefined) patch.label = args.label;
+        if (args.executable !== undefined) patch.executable = args.executable;
+        if (args.env !== undefined) patch.env = args.env;
+        await req('/migration/cli/config', patch);
+        return providerSnapshot();
+      }
+      case 'provider_delete': {
+        // 内置提供方（CLI/Magpie）是单例通道，没有可删的实例；
+        // 真动作是停用，界面据此不会再在模型选择里出现。
+        const id = String(args.instanceId || '');
+        if (!DEFS.some((d) => d.kind === id)) throw new Error('提供方不存在：' + id);
+        const enabled = store.get('provider-enabled', {});
+        enabled[id] = false;
+        store.set('provider-enabled', enabled);
+        return providerSnapshot();
+      }
+      case 'model_favorite_toggle': {
+        const prefs = store.get('preferences', { favorite_models: [], default_channel: '', default_model: '' });
+        const channel = String(args.provider || '');
+        const model = String(args.modelId || '');
+        if (!channel || !model) throw new Error('收藏缺少模型标识，未保存');
+        const favs = Array.isArray(prefs.favorite_models) ? prefs.favorite_models : [];
+        const at = favs.findIndex((f) => f.channel_id === channel && f.model === model);
+        if (at >= 0) favs.splice(at, 1);
+        else favs.push({ channel_id: channel, model });
+        prefs.favorite_models = favs;
+        store.set('preferences', prefs);
+        syncSelectorFavs(prefs);
+        return prefs;
+      }
       case 'preferences': return store.get('preferences', { favorite_models: [], default_channel: '', default_model: '' });
       case 'save_preferences': store.set('preferences', args.value || {}); return args.value || {};
       case 'cli_probe_all': {
@@ -312,9 +524,34 @@
         return { models: r.models || [], imported_count: r.imported_count ?? (r.models || []).length, accounts: r.accounts || [], base_url: r.base_url || '', message: r.message || '' };
       }
       case 'provider_add': {
-        if (args.kind !== 'magpie') throw new Error('「provider_add」尚未迁移到 Go 版');
-        const cfg = magpieConfig();
-        if (!cfg.endpoint) store.set('magpie-config', { endpoint: 'http://127.0.0.1:3425' });
+        if (args.kind === 'magpie') {
+          const cfg = magpieConfig();
+          if (!cfg.endpoint) store.set('magpie-config', { endpoint: 'http://127.0.0.1:3425' });
+          if (args.label) {
+            const labels = store.get('provider-labels', {});
+            labels.magpie = String(args.label).trim();
+            store.set('provider-labels', labels);
+          }
+          const enabled = store.get('provider-enabled', {});
+          enabled.magpie = true;
+          store.set('provider-enabled', enabled);
+          return providerSnapshot();
+        }
+        // CLI 每种只有一个实例（独立授权目录按 kind 隔离）：添加 =
+        // 启用该实例并应用名称/路径；填了别的实例标识如实说明，
+        // 不造第二个假实例。
+        const kind = String(args.kind || '');
+        if (!DEFS.some((d) => d.kind === kind)) throw new Error('不支持的提供方类型：' + kind);
+        if (args.instanceId && String(args.instanceId) !== kind) {
+          throw new Error('每种 CLI 只支持一个实例（标识固定为 ' + kind + '），不能再建「' + args.instanceId + '」；请把实例标识改回 ' + kind + '，或在现有实例的高级设置里改名称与路径');
+        }
+        const patch = { id: kind };
+        if (args.label) patch.label = args.label;
+        if (args.executable) patch.executable = args.executable;
+        if (patch.label || patch.executable) await req('/migration/cli/config', patch);
+        const enabled = store.get('provider-enabled', {});
+        enabled[kind] = true;
+        store.set('provider-enabled', enabled);
         return providerSnapshot();
       }
       case 'custom_provider_list': return customList().map(customView);
@@ -332,20 +569,31 @@
         // （发送时 preset:<id>:<模型>）；后端不认或没选预设时回退旧
         // compatible 保存（首个勾选模型为当前模型）。
         if (models.length) {
+          // 所选协议随保存落盘进后端 provider 配置，聊天按协议分发；
+          // 非 OpenAI 协议传 Base URL 原样，不补 /chat/completions。
+          const protocol = String(input.protocol || 'openai_chat').trim().toLowerCase();
+          item.protocol = protocol;
           let saved = false;
           if (input.preset_id) {
             try {
               await req('/migration/provider-presets', {
                 action: 'save', id: input.preset_id, preset_id: input.preset_id,
                 name: input.name, endpoint: input.endpoint, model: models[0], models,
-                key: args.apiKey || '', api_key: args.apiKey || '',
+                protocol, key: args.apiKey || '', api_key: args.apiKey || '',
               });
               saved = true;
-            } catch {}
+            } catch (e) {
+              // 后端认识的厂商预设保存失败要把原因告诉用户，不能悄悄
+              // 降级成自定义连接掩盖问题；后端不认识的预设（OpenAI 等）
+              // 才回退 compatible 保存。
+              if (BACKEND_PRESET_IDS.includes(String(input.preset_id).toLowerCase())) throw e;
+            }
           }
           if (!saved) {
             await req('/migration/provider', {
-              action: 'save', endpoint: chatEndpoint(input.endpoint), model: models[0], key: args.apiKey || '',
+              action: 'save', protocol,
+              endpoint: protocol === 'openai_chat' ? chatEndpoint(input.endpoint) : String(input.endpoint || '').trim().replace(/\/+$/, ''),
+              model: models[0], key: args.apiKey || '',
             });
             if (input.preset_id) item.preset_id = ''; // 没存进预设通道就不冒充 preset 身份
           }
@@ -358,42 +606,95 @@
       case 'custom_provider_remove': {
         const gone = customList().find((x) => x.id === args.id);
         if (gone && gone.preset_id) {
-          try { await req('/migration/provider-presets', { action: 'delete', id: gone.preset_id, preset_id: gone.preset_id }); } catch {}
+          // 后端删除失败时不删本地记录，避免模型还在后端却报已删除。
+          await req('/migration/provider-presets', { action: 'delete', id: gone.preset_id, preset_id: gone.preset_id });
         }
         store.set('custom-providers', customList().filter((x) => x.id !== args.id));
         return true;
       }
-      case 'custom_provider_fetch_models': {
-        const ids = await req('/migration/provider', {
-          action: 'models', endpoint: chatEndpoint(args.baseUrl), model: 'list-only', key: args.apiKey || '',
-        });
-        return (ids || []).map((id) => ({ id, name: id }));
-      }
+      case 'custom_provider_fetch_models': return fetchModelsViaBackend(args);
       case 'custom_provider_detect': {
+        // 五协议逐个真实请求探测（目录 + 试用模型），后端回
+        // {attempts:[{protocol,label,ok,message,latency_ms}], detected,
+        // detected_label, models}，不再只假装检测 OpenAI 兼容。
+        // 归一化兜底：旧形状 {ok,models:[id]} 也补齐 detected/attempts，
+        // 请求失败回报告形状而不是抛 undefined，表单总能渲染结果行。
+        const normModels = (raw) => (Array.isArray(raw) ? raw : []).map((item) => (
+          typeof item === 'string' ? { id: item, name: item } : { ...item, id: item.id || item.model || item.name, name: item.name || item.id || item.model }
+        )).filter((item) => item.id);
         try {
-          const ids = await req('/migration/provider', {
-            action: 'models', endpoint: chatEndpoint(args.baseUrl), model: 'list-only', key: args.apiKey || '',
+          const report = await req('/migration/custom-provider-protocol', {
+            action: 'custom_provider_detect',
+            base_url: String(args.baseUrl || '').trim(), api_key: args.apiKey || '',
+            preset_id: String(args.presetId || ''), provider_id: String(args.providerId || ''),
+            trial_model: String(args.trialModel || ''),
           });
-          return { protocol: 'openai_chat', ok: true, message: 'OpenAI 兼容协议可用，模型 ' + (ids || []).length + ' 个', candidates: [{ protocol: 'openai_chat', ok: true, message: '模型目录可达' }] };
+          const models = normModels(report && report.models);
+          if (report && Array.isArray(report.attempts)) {
+            return { ...report, detected: report.detected || null, models };
+          }
+          const ok = !!(report && (report.ok || models.length));
+          return {
+            detected: ok ? 'openai_chat' : null,
+            detected_label: ok ? 'OpenAI 兼容' : '',
+            attempts: [{ protocol: 'openai_chat', label: 'OpenAI 兼容', ok, message: ok ? '目录接口返回 ' + models.length + ' 个模型' : '未检测到可用协议', latency_ms: 0 }],
+            models,
+          };
         } catch (e) {
-          return { protocol: 'openai_chat', ok: false, message: String(e.message || e), candidates: [{ protocol: 'openai_chat', ok: false, message: String(e.message || e) }] };
+          return {
+            detected: null, detected_label: '',
+            attempts: [{ protocol: 'openai_chat', label: 'OpenAI 兼容', ok: false, message: (e && e.message) || '检测失败', latency_ms: 0 }],
+            models: [],
+          };
         }
       }
       case 'custom_provider_test_models': {
-        const results = [];
-        for (const model of args.models || []) {
-          const t0 = Date.now();
-          try {
-            await req('/migration/provider', { action: 'test', endpoint: chatEndpoint(args.baseUrl), model, key: args.apiKey || '' });
-            results.push({ id: model, ok: true, latency_ms: Date.now() - t0, message: '可用' });
-          } catch (e) {
-            results.push({ id: model, ok: false, latency_ms: Date.now() - t0, message: String(e.message || e) });
-          }
+        // 按所选协议逐模型真实探测；已保存 Key 的厂商预设由后端复用本机
+        // Key，不要求重填。结果按 result.model 对号。
+        const results = await req('/migration/custom-provider-protocol', {
+          action: 'custom_provider_test_models',
+          protocol: String(args.protocol || 'openai_chat'),
+          base_url: String(args.baseUrl || '').trim(), api_key: args.apiKey || '',
+          preset_id: String(args.presetId || ''), provider_id: String(args.providerId || ''),
+          models: args.models || [],
+        });
+        if (!Array.isArray(results)) {
+          // 后端旧形状 {ok} 兜底：按请求模型逐个对号，不抛 .map undefined。
+          return (args.models || []).map((model) => ({
+            model, id: model, ok: !!(results && results.ok),
+            message: (results && results.message) || (results && results.ok ? '可用' : '检测失败'),
+          }));
         }
-        return results;
+        return results.map((r) => ({ ...r, id: r.model }));
       }
-      case 'custom_provider_fetch_icon': return { icon: '', source: 'tile', message: '未获取到图标，已用首字母字砖' };
-      case 'custom_provider_balance_preview': throw new Error('余额查询尚未接通');
+      case 'custom_provider_fetch_icon': {
+        // 真接 Go /migration/provider-icon：按站点 origin 拉
+        // /favicon.ico|png 并校验图片；拿不到回空，界面用首字母字砖兜底。
+        const target = String(args.iconUrl || args.website || args.baseUrl || '').trim();
+        if (!target) return { icon: '', data_url: '', source: 'tile', is_tile: true, message: '未填写地址，已用首字母字砖' };
+        const endpoint = /^https?:\/\//i.test(target) ? target : 'https://' + target;
+        try {
+          const r = await req('/migration/provider-icon', { endpoint });
+          if (r && r.icon) return { icon: r.icon, data_url: r.icon, source: 'favicon', is_tile: false, message: '已获取站点图标' };
+        } catch {}
+        return { icon: '', data_url: '', source: 'tile', is_tile: true, message: '未获取到图标，已用首字母字砖；可手动填写图标 URL 或官网地址重试' };
+      }
+      case 'custom_provider_balance_preview':
+        return req('/migration/custom-provider-protocol', {
+          action: 'custom_provider_balance_preview',
+          url: String(args.url || '').trim(), method: String(args.method || 'GET'),
+          api_key: args.apiKey || '',
+        });
+      // 云端目录：目录获取/按需下载/移除/注入走 Go 目录层。
+      case 'catalog_settings':
+      case 'catalog_view':
+        return req('/migration/catalog', { action: cmd });
+      case 'catalog_fetch':
+        return req('/migration/catalog', { action: cmd, url: String(args.url || '') });
+      case 'catalog_download':
+      case 'catalog_remove':
+      case 'catalog_use':
+        return req('/migration/catalog', { action: cmd, entry_id: String(args.entryId || args.entry_id || '') });
       case 'project_role_list':
         return req('/migration/project-roles', { command: 'project_role_list', project_id: args.projectId || '' });
       case 'project_role_set':
@@ -405,6 +706,116 @@
         return req('/migration/project-roles', { command: 'project_role_delete', project_id: args.projectId || '', role: args.role || '' });
       case 'project_role_dispatch':
         return req('/migration/project-roles', { command: 'project_role_dispatch', project_id: args.projectId || '', role: args.role || '', task: args.task || '' });
+      // 定时任务设置页（task23）命令映射到 Go /migration/scheduled-tasks
+      // 真后端；此前未注册，整页只能报「尚未迁移」。后端只支持
+      // daily/weekly/interval/cron，单次如实拒绝不假装已创建。
+      case 'list_scheduled_tasks': {
+        const rows = await req('/migration/scheduled-tasks', { action: 'list' });
+        return (rows || []).map(scheduleView);
+      }
+      case 'schedule_create_v2': {
+        if (args.runAtMs) throw new Error('单次定时尚未接通后端，请改用 cron 或间隔');
+        const body = { action: 'create', name: args.name || '', prompt: args.prompt || '', enabled: true };
+        if (args.cron) { body.kind = 'cron'; body.cron_expr = args.cron; }
+        else if (args.intervalMs) { body.kind = 'interval'; body.every_minutes = Math.max(1, Math.round(args.intervalMs / 60000)); }
+        else throw new Error('请选择 cron 或间隔计划');
+        const r = await req('/migration/scheduled-tasks', body);
+        return scheduleView(r.task || r);
+      }
+      case 'set_scheduled_task_enabled': {
+        const rows = await req('/migration/scheduled-tasks', { action: 'list' });
+        const cur = (rows || []).find((t) => t.id === args.scheduleId);
+        if (!cur) throw new Error('定时任务不存在');
+        const r = await req('/migration/scheduled-tasks', {
+          action: 'update', id: cur.id, name: cur.name, prompt: cur.prompt, kind: cur.kind,
+          time_of_day: cur.time_of_day || '', weekday: cur.weekday || 0,
+          every_minutes: cur.every_minutes || 0, cron_expr: cur.cron_expr || '',
+          enabled: !!args.enabled,
+        });
+        return scheduleView(r.task || r);
+      }
+      case 'delete_scheduled_task':
+        return req('/migration/scheduled-tasks', { action: 'delete', id: args.scheduleId || '' });
+      case 'schedule_runs_list': {
+        // 后端只持久化最近一次运行状态，如实回这一条，不编造历史。
+        const rows = await req('/migration/scheduled-tasks', { action: 'list' });
+        const cur = (rows || []).find((t) => t.id === args.scheduleId);
+        if (!cur || !cur.last_run_at_ms) return [];
+        return [{
+          started_at_ms: cur.last_run_at_ms,
+          finished_at_ms: cur.last_finished_at_ms || 0,
+          status: cur.last_run_status || 'unknown',
+          note: cur.last_error || '',
+        }];
+      }
+      // 记忆维护：后端无每日自动维护与 last-run 落盘；手动运行接
+      // 知识库真整理（记忆精确去重），状态如实报尚未运行。
+      case 'memory_maintenance_status':
+        return { last_run_ms: 0, last_result: {} };
+      case 'memory_maintenance_run': {
+        const r = await req('/migration/knowledge', { action: 'organize' });
+        const report = (r && r.report) || {};
+        return {
+          last_run_ms: Date.now(),
+          removed: report.duplicate_memories_removed || 0,
+          expired_purged: 0,
+        };
+      }
+
+      // 产物主页面命令
+      case 'artifact_list': {
+        const [items, root] = await Promise.all([
+          artApi({ action: 'list', all: true }),
+          artApi({ action: 'root' }).catch(() => ({ base: '', artifacts_dir: '', configurable: true })),
+        ]);
+        return { items: (Array.isArray(items) ? items : []).map(artView), root };
+      }
+      case 'artifact_create':
+        return artOne({ action: 'create', kind: args.kind || 'doc', title: args.title || '未命名产物', content: args.content || '' });
+      case 'artifact_save_version':
+        return artOne({ action: 'add-version', id: args.artifactId, content: args.content || '', note: args.note || '' });
+      case 'artifact_restore_version':
+        return artOne({ action: 'restore-version', id: args.artifactId, version: args.version });
+      case 'artifact_favorite':
+        return artOne({ action: 'favorite', id: args.artifactId, favorite: !!args.favorite });
+      case 'artifact_delete':
+        return artApi({ action: 'delete', id: args.artifactId });
+      case 'artifact_restore':
+        return artOne({ action: 'restore', id: args.artifactId });
+      case 'artifact_purge':
+        return artApi({ action: 'purge', id: args.artifactId });
+      case 'artifact_empty_trash':
+        return artApi({ action: 'empty-trash' });
+      case 'artifact_rename':
+        return artOne({ action: 'rename', id: args.artifactId, title: args.title || '' });
+      case 'artifact_duplicate':
+        return artOne({ action: 'duplicate', id: args.artifactId });
+      case 'artifact_reveal':
+        return artApi({ action: 'reveal', id: args.artifactId });
+      case 'artifact_export_dialog':
+        return artApi({ action: 'export-format', id: args.artifactId, format: args.format || '', version: args.version || 0 });
+      case 'artifact_root_set':
+        return artApi({ action: 'root-set', path: args.path || '' });
+      case 'artifact_share_get':
+        return artApi({ action: 'share-get', id: args.artifactId });
+      case 'artifact_share_enable':
+        return artApi({ action: 'share-enable', id: args.artifactId, days: args.days || 0, code_on: !!args.codeOn });
+      case 'artifact_share_disable':
+        return artApi({ action: 'share-disable', id: args.artifactId });
+      case 'artifact_add_to_kb': {
+        // 真存入知识库：读产物最新版 -> knowledge import -> 标记 in_kb。
+        const items = await artApi({ action: 'list', all: true });
+        const a = (Array.isArray(items) ? items : []).find((x) => x.id === args.artifactId);
+        if (!a) throw new Error('产物不存在');
+        const latest = (a.versions || [])[a.versions.length - 1] || {};
+        const ext = { doc:'md', markdown:'md', text:'txt', sheet:'csv', csv:'csv', chart:'json', json:'json', web:'html', html:'html', code:'txt', slides:'md' }[a.kind] || 'md';
+        const name = String(a.title || '产物').replace(/[\\/:*?"<>|]/g, '').trim() + '.' + ext;
+        const bytes = new TextEncoder().encode(latest.content || '');
+        let bin = '';
+        bytes.forEach((b) => { bin += String.fromCharCode(b); });
+        await req('/migration/knowledge', { action: 'import', name, data_base64: btoa(bin) });
+        return artOne({ action: 'mark-kb', id: args.artifactId });
+      }
       default:
         throw new Error('「' + cmd + '」尚未迁移到 Go 版');
     }
@@ -417,8 +828,12 @@
   // + Magpie 网关真读。回退时自定义连接只在后端 chat models 报告
   // compatible（或 preset 通道）时才显示，本地记录不冒充已接通。
   async function modelCatalog() {
+    // 设置里停用的提供方（provider_toggle）必须真从目录消失，
+    // 不能只存开关、模型照样可选。
+    const disabled = store.get('provider-enabled', {});
+    const visible = (list) => (list || []).filter((c) => disabled[c.key] !== false);
     const backend = await backendModelChannels().catch(() => null);
-    if (backend && backend.length) return backend;
+    if (backend && backend.length) return visible(backend);
     const channels = [];
     let chatIds = null;
     try {
@@ -440,7 +855,7 @@
       const list = ids.map((m) => ({ name: m.name || m.id, id: m.id || m.name, chatId: 'magpie:' + (m.id || m.name), efforts: m.efforts || m.thinking_levels || [] }));
       if (list.length) channels.push({ key: 'magpie', name: 'Magpie', icon: 'magpie', glyph: 'M', color: '#16283F', enabled: true, status: 'Available', models: list });
     } catch {}
-    return channels;
+    return visible(channels);
   }
   window.__refreshModelCatalog = async function () {
     const channels = await modelCatalog();

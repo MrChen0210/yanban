@@ -1,18 +1,20 @@
 // Task 16 front-end bridge: B01–B11, B33, B34.
-// Rust owns every effect and persistent state; this layer only reflects the
-// backend's real results and never invents "success" states.
+// Go 后端拥有全部效果与持久状态；本层只反映后端真实结果，不编造成功。
+// 命令走 wails-task-bridge.js 映射到 /migration 真后端，事件走其
+// listen 等价（主题/偏好变化）；文件关联保存偏好后由 Go 写注册表，
+// 数据页用 task6 版（见下方）。
 (() => {
   'use strict';
-  const tauri = window.__TAURI__;
-  if (!tauri || !tauri.core) return;
-  const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
+  const bridge = window.__yanbanTaskBridge;
+  if (!bridge) return;
+  const invoke = (cmd, args) => bridge.invoke(cmd, args);
+  const listen = (name, cb) => bridge.listen(name, cb);
   const $ = (selector, root) => (root || document).querySelector(selector);
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
   const toast = (message) => { if (typeof window.toast === 'function') window.toast(String(message)); };
 
   const prefs = () => (window.__task6 && window.__task6.prefs ? window.__task6.prefs() : null);
   let systemDark = null;
-  let currentFileStatus = null;
   let recommendationTimer = null;
   let recommendationShown = false;
   let lastRecommendationKey = '';
@@ -80,6 +82,25 @@
     '前往系统设置': 'Open system settings',
     '重新运行「登录 → 助理 → 模型」引导流程；已保存的数据不会删除。': 'Rerun the sign-in → assistant → model onboarding. Saved data is kept.'
   };
+  Object.assign(EN, {
+    '写入 Windows 文件关联：已设置 1 类为 .md，全部文件类型含 .md/.txt/.json/.csv/.log；双击文件会用研伴打开并引用为附件，未设置则移除研伴的关联。': 'Writes Windows file associations: 1 type is .md; all types add .txt/.json/.csv/.log. Double-clicking opens Yanban and attaches the file; Not set removes Yanban associations.',
+    '关闭时，锁屏期间新任务会等待解锁后再开始，电脑操控暂停；已开始的任务继续完成。允许时锁屏也不暂停。': 'When off, new tasks wait for unlock while the screen is locked and computer control pauses; running tasks finish. When allowed, locking does not pause work.',
+    '开启后，研伴运行任务时让电脑保持唤醒，任务结束自动释放。': 'Keeps the computer awake while Yanban runs a task, then releases it.',
+    '开启后研伴会在你登录电脑后自动启动，关闭即移除开机启动项。': 'Starts Yanban after you sign in; turning it off removes the startup entry.',
+    '模型与联网请求按此连接：直接连接不走代理，系统代理跟随 Windows，手动代理填写地址保存后立即生效（本机地址永不走代理；在线更新保持直连）。': 'Model and network requests follow this: direct, Windows system proxy, or a manual proxy applied on save. Local addresses never use a proxy; updates stay direct.',
+    '开启后每天至多自动检查一次，把 Git/市场来源的技能更新到最新版；本地导入的技能不自动更新，技能页也可手动更新全部。': 'Checks at most once a day and updates Git/market skills; locally imported skills are not auto-updated. Manual update-all stays on the Skills page.',
+    '定时任务完成时通过 Windows 系统通知提醒（由下方开关控制）；在此管理 Windows 的通知权限。': 'Scheduled tasks notify through Windows notifications (controlled by the switch below); manage Windows notification permission here.',
+    '定时任务跑完（成功或失败）后弹窗提醒你查看产物与运行记录。': 'Shows a popup when a scheduled task finishes, success or failure.',
+    '在首页显示场景推荐，并根据真实对话标题推荐继续推进；点击只填入输入框。': 'Show scenario suggestions and continue-from-title suggestions on Home; clicking only fills the input.',
+    '下载下方本地预测模型后，任务完成时结合对话上下文预测你接下来想问什么，以灰字显示在输入框中，按 Tab 采纳、Esc 取消；未下载模型时不生成。': 'After downloading the local model below, predicts your next request as ghost text; Tab accepts, Esc dismisses. Nothing is generated before download.',
+    '电脑操控截屏或操作前会核对前台应用，命中列表直接拒绝。': 'Computer control checks the foreground app before capture or actions and refuses listed apps.',
+    '开启即向 Go 后端授权电脑操控（待命不捕获，危险动作先确认）。使用过程中可能会截屏或读取窗口内容，可随时关闭收回授权。': 'Enabling authorizes computer control in the Go backend (idle, no capture; dangerous actions ask first).',
+    '清除对话历史': 'Clear conversation history',
+    '删除全部对话；清除前自动备份，项目、设置、记忆与知识库保留。': 'Delete all conversations after an automatic backup; projects, settings, memory and knowledge stay.',
+    '导入数据': 'Import data',
+    '填本机备份压缩包的完整路径（文件选择器导入尚未接通）；先校验预览，确认后恢复，恢复前自动备份当前数据。': 'Enter the full path of a local backup zip (file-picker import is not connected); validate, preview, then restore.',
+    '校验并导入': 'Validate and import',
+  });
   Object.assign(EN, {
     '新建': 'New', '项目': 'Projects', '知识库': 'Knowledge', '插件': 'Plugins', '最近使用': 'Recent',
     '查看全部': 'View all', '搜索': 'Search', '还没有对话': 'No conversations yet',
@@ -289,22 +310,21 @@
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }
 
-  // Keep the prototype's global hook working even when system mode is driven by
-  // the Rust registry watcher rather than matchMedia.
+  // Keep the prototype's global hook working for system theme mode.
   const originalApplyTheme = window.applyTheme;
   window.applyTheme = function () {
     if (prefs()) applyThemePrecise();
     else if (typeof originalApplyTheme === 'function') originalApplyTheme();
   };
 
-  tauri.event.listen('yanban://theme/changed', (event) => {
+  listen('yanban://theme/changed', (event) => {
     const payload = event && event.payload;
     if (!payload) return;
     systemDark = !!payload.dark;
     applyThemePrecise();
   }).catch(() => {});
 
-  tauri.event.listen('yanban://system/lock-changed', (event) => {
+  listen('yanban://system/lock-changed', (event) => {
     const p = prefs();
     if (!p) return;
     const locked = !!(event && event.payload && event.payload.locked);
@@ -331,7 +351,7 @@ if (locked && p.lock_run === 'off') {
     try {
       if (window.__yanbanBrowserPanel && window.__yanbanBrowserPanel.open) {
         await window.__yanbanBrowserPanel.open();
-        window.__yanbanBrowserPanel.navigate(url);
+        if (window.__yanbanBrowserPanel.navigate) await window.__yanbanBrowserPanel.navigate(url);
       } else {
         await invoke('link_open_browser', { url });
       }
@@ -366,44 +386,23 @@ if (locked && p.lock_run === 'off') {
   /* ---------------- B05: file association ---------------- */
 
   async function refreshFileAssociation() {
-    try {
-      currentFileStatus = await invoke('file_assoc_status');
-      if (typeof wbGeneral !== 'undefined') {
-        const p = prefs();
-        const stored = p && p.file_open;
-        if (!stored || stored === 'one_type' && currentFileStatus.registered_count !== 1) {
-          wbGeneral.file = currentFileStatus.registered_count === 0 ? '未设置'
-            : currentFileStatus.registered_count >= currentFileStatus.supported.length ? '全部文件类型'
-              : '已设置 1 类';
-        }
-      }
-      return currentFileStatus;
-    } catch (error) {
-      toast(String(error));
-      return null;
-    }
+    // 关联状态以偏好 file_open 为准（保存时 Go 已写注册表），不另刷假状态。
+    return null;
   }
 
   window.__task16SetFileAssociation = setFileAssociation;
   async function setFileAssociation(displayValue) {
-    const scope = displayValue === '全部文件类型' ? 'all' : displayValue === '未设置' ? 'none' : 'one_type';
+    const modes = { '已设置 1 类': 'one_type', '全部文件类型': 'all', '未设置': 'none' };
+    const mode = modes[displayValue] || 'one_type';
     try {
-const status = await invoke('file_assoc_set', { scope });
-      currentFileStatus = status;
-      const label = status.registered_count === 0 ? '未设置' : status.registered_count >= status.supported.length ? '全部文件类型' : '已设置 ' + status.registered_count + ' 类';
-      if (typeof wbGeneral !== 'undefined') wbGeneral.file = label;
-      const selected = $(`#settingsMain .wb-opt[data-wb-key="file"][data-wb-val="${displayValue}"]`);
-      $$('#settingsMain .wb-opt[data-wb-key="file"]').forEach((node) => node.classList.toggle('sel', node === selected));
-      toast(status.conflicts.length ? '文件关联已写入；部分类型已被其他程序占用：' + status.conflicts.join('；') : '文件默认打开方式已更新');
+      await invoke('file_assoc_set', { mode });
+      toast(mode === 'none' ? '已移除研伴的文件关联' : '已注册为可选打开方式；设为默认请到 Windows 设置 · 应用 · 默认应用里选研伴');
     } catch (error) { toast(String(error)); }
   }
 
-// The generic settings layer routes the file-association row through
-  // `window.__task16SetFileAssociation` (real HKCU registration + status).
-
   /* ---------------- B11: notification + recommendation + startup files ---------------- */
 
-  tauri.event.listen('yanban://notification/action', (event) => {
+  listen('yanban://notification/action', (event) => {
     const taskId = event && event.payload && event.payload.task_id;
     if (!taskId) return;
     const row = document.querySelector('.recent-row[data-id="' + Number(taskId) + '"] .task-item');
@@ -411,7 +410,7 @@ const status = await invoke('file_assoc_set', { scope });
     else if (window.openRecent) window.openRecent('');
   }).catch(() => {});
 
-  tauri.event.listen('yanban://file/open', (event) => {
+  listen('yanban://file/open', (event) => {
     const paths = (event && event.payload && event.payload.paths) || [];
     if (!paths.length) return;
     attachFilePaths(paths);
@@ -468,6 +467,13 @@ const status = await invoke('file_assoc_set', { scope });
             if (item.kind === 'expert') window.__yanbanSelection.expertId = item.id;
             else if (!window.__yanbanSelection.skillIds.includes(item.id)) window.__yanbanSelection.skillIds.push(item.id);
           }
+          // Wails 选择是输入框 chip（发送时带 expert_id/skill_ids），
+          // 真加到当前输入框，不只弹 toast。
+          const wrap = bar.closest('.composer-wrap');
+          const ta = wrap && wrap.querySelector('textarea');
+          if (ta && ta._toggleSelect && !(ta._selectedChips && ta._selectedChips()[item.name])) {
+            ta._toggleSelect(item.name, item.kind === 'expert' ? 'robot' : 'wand', item.kind, item.description || '');
+          }
           hideRecommendations();
           toast(item.kind === 'expert' ? '已召唤专家：' + item.name : '已选择技能：' + item.name);
         } catch (error) { toast(String(error)); }
@@ -510,98 +516,12 @@ const status = await invoke('file_assoc_set', { scope });
 
   /* ---------------- data page B33/B34 ---------------- */
 
-  const baseDataHtml = window.smDataHtml;
-  const baseInitDataUI = window.initDataUI;
-  window.smDataHtml = function () {
-    return '<div class="sm-section"><h3>数据管理</h3>' +
-      smRow('清除对话历史', '删除全部对话历史；清除前会自动备份，项目、设置、记忆与知识库保留。', '<button class="sm-btn danger btn btn-danger" id="task16HistoryClear">清除</button>') +
-      '</div>' +
-      '<div class="sm-section"><div class="wb-cap">归档任务</div>' +
-      '<div class="wb-card" id="archList">' + archivedListHtml() + '</div></div>' +
-      '<div class="sm-section data-migrate"><div class="wb-cap">数据迁移</div><div class="wb-card">' +
-      wbRowHtml('导出数据', '将设置、个性化、记忆、项目、会话、技能与知识库导出为压缩包，可迁移到另一台电脑。点击后自选保存位置和文件名。', '<button class="wb-btn-outline btn btn-secondary" id="task16DataExport">导出数据</button>') +
-      wbRowHtml('导入数据', '从导出的压缩包恢复数据；导入先校验、预览覆盖项并自动备份当前数据。', '<button class="wb-btn-outline btn btn-secondary" id="task16DataImport">导入数据</button>' +
-        '<input type="file" id="task16ImportFile" accept=".zip" hidden aria-label="选择要导入的数据文件">') +
-      '</div></div>' +
-      '<div class="sm-section"><h3>隐私脱敏</h3>' +
-      smRow('发送前脱敏', '所有出站模型请求强制在本机识别并替换密钥、密码、手机号、邮箱、身份证号、银行卡号；原文不出本机，没有关闭开关。', '<span class="sm-value">已强制开启</span>') +
-      '<div class="wb-card" id="redactionLogCard"><div class="wb-cap">脱敏记录</div><div id="redactionLogList"><div class="wb-row"><div><div class="wb-label">读取中</div><div class="wb-desc">只显示类型、数量和时间。</div></div></div></div></div>' +
-      '</div>' +
-      '<div class="sm-section"><div class="wb-cap">高级</div><div class="wb-card">' +
-      wbRowHtml('清空全部数据', '删除全部对话、项目与本地记忆；设置、备份与审计日志写在本地。', '<button class="sm-btn danger btn btn-danger" id="task6DataClear">清空数据</button>') +
-      '<div class="wb-row"><div><div class="wb-label">备份数据（原始格式）</div><div class="wb-desc">将设置与全部对话导出为压缩包，可自行解压查看。点击后自选保存位置。</div></div>' +
-      '<div class="wb-ctrl"><button class="sm-btn btn btn-secondary" id="task6DataExport">导出数据</button></div></div>' +
-      '</div></div>';
-  };
-
-  window.initDataUI = function (root) {
-    if (typeof baseInitDataUI === 'function') baseInitDataUI(root);
-    const clear = $('#task16HistoryClear', root);
-    if (clear) clear.onclick = async () => {
-      const answer = typeof window.showModal === 'function'
-        ? await window.showModal({ title: '清除对话历史？', text: '将删除全部对话与附件引用，并先自动备份。请输入「清除」确认。', input: true, placeholder: '输入「清除」确认', okText: '确认清除', danger: true })
-        : null;
-      if (answer === null || answer === undefined) return;
-      if (String(answer).trim() !== '清除') { toast('未输入「清除」，已取消'); return; }
-      try {
-        const result = await invoke('history_clear', { scope: 'all', confirm: '清除', deleteAttachments: true });
-        toast('已清除 ' + result.removed_tasks + ' 个对话；备份：' + result.backup_path);
-        window.archivedTasks = [];
-        refreshArchivedList(document);
-        setTimeout(() => window.location.reload(), 800);
-      } catch (error) { toast(String(error)); }
-    };
-    const exportButton = $('#task16DataExport', root);
-    if (exportButton) exportButton.onclick = async () => {
-      exportButton.disabled = true;
-      try {
-        const now = new Date(); const pad = (n) => String(n).padStart(2, '0');
-        const defaultFileName = '研伴数据-' + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) + '.zip';
-        let path;
-        try { path = await invoke('data_export_full_dialog', { defaultFileName }); }
-        catch (error) {
-          if (String(error).includes('未选择')) { toast('已取消导出'); return; }
-          if (!/not found|unknown|未找到|不存在/i.test(String(error))) throw error;
-          path = await invoke('data_export_full');
-          toast('数据已导出到默认位置：' + path + '（自选位置需后端保存对话框命令）');
-          return;
-        }
-        toast('数据已导出：' + path);
-      }
-      catch (error) { toast(String(error)); }
-      finally { exportButton.disabled = false; }
-    };
-    const importButton = $('#task16DataImport', root);
-    const importFile = $('#task16ImportFile', root);
-    if (importButton && importFile) {
-      importButton.onclick = () => importFile.click();
-      importFile.onchange = async () => {
-        const file = importFile.files && importFile.files[0];
-        importFile.value = '';
-        if (!file) return;
-        try {
-          const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
-          const preview = await invoke('data_import_preview_bytes', { bytes });
-          const cover = (preview.overwrite || []).join('、') || '无';
-          const accepted = typeof window.showModal === 'function'
-            ? await window.showModal({
-              title: '导入数据？',
-              text: '文件版本：' + preview.source_version + '；包含 ' + preview.file_count + ' 个文件。将覆盖：' + cover + '。导入前会自动备份当前数据，导入后研伴将自动重启。',
-              okText: '导入并重启', danger: true
-            })
-            : false;
-          if (!accepted) return;
-          const result = await invoke('data_import_apply', { token: preview.token });
-          toast('已备份当前数据：' + result.backup_path + '；正在重启导入…');
-        } catch (error) { toast(String(error)); }
-      };
-    }
-  };
+  // 数据页用 task6 版（脱敏试一试/自定义词/记录 + 清除历史/路径导入）。
 
   /* ---------------- skill update status (B09) ---------------- */
 
   window.__task16SkillUpdate = async () => {
-    try { const rows = await invoke('skill_update_check', { force: true }); toast('技能更新检查完成：' + rows.length + ' 个'); return rows; }
+    try { const rows = await invoke('skill_update_check', { force: true }); toast('技能更新完成：处理 ' + rows.length + ' 个（逐项结果见技能页）'); return rows; }
     catch (error) { toast(String(error)); throw error; }
   };
 
@@ -669,7 +589,7 @@ function refreshAll() {
 waitTask6();
   setInterval(() => { if (prefs()) applyVisuals(); }, 2000);
 
-  tauri.event.listen('yanban://preferences/changed', () => {
+  listen('yanban://preferences/changed', () => {
     if (window.__task6 && window.__task6.reloadPreferences) {
       setTimeout(() => { window.__task6.reloadPreferences().catch(() => {}); }, 40);
     } else {

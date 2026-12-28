@@ -279,6 +279,11 @@ func (m *cliManager) isolatedEnv(id string) []string {
 		_ = os.MkdirAll(filepath.Join(home, "AppData", "Roaming"), 0700)
 		_ = os.MkdirAll(filepath.Join(home, "AppData", "Local"), 0700)
 	}
+	// 设置·模型里配置的环境变量最后注入（覆盖同名系统变量；
+	// 隔离目录类变量在保存时已被拒绝，不会挤掉本机登录）。
+	for _, e := range m.cliConfig(id).Env {
+		env = append(env, e.Key+"="+e.Value)
+	}
 	return env
 }
 
@@ -457,7 +462,7 @@ func parseAgyModels(out string) []cliModel {
 func (m *cliManager) probe(ctx context.Context, spec cliSpec) supportedCLI {
 	res := supportedCLI{ID: spec.id, Name: spec.name, Login: "not_installed", Models: []cliModel{},
 		NextAction: "install", NextStep: "点击安装 " + spec.name}
-	path, e := m.look(spec.cmd)
+	path, e := m.resolvePath(spec)
 	if e != nil || !filepath.IsAbs(path) {
 		return res
 	}
@@ -861,7 +866,7 @@ func (m *cliManager) startLogin(ctx context.Context, id string) (map[string]any,
 	if !ok {
 		return nil, errors.New("unsupported cli")
 	}
-	path, e := m.look(spec.cmd)
+	path, e := m.resolvePath(spec)
 	if e != nil || path == "" {
 		return nil, fmt.Errorf("%s 尚未安装，请先点安装", spec.name)
 	}
@@ -1140,7 +1145,7 @@ func (m *cliManager) credentialFresh(id string, since time.Time) bool {
 
 // loginOnlyLoggedIn 是轻量登录状态探测（不拉模型目录），供登录轮询与重新检测复用。
 func (m *cliManager) loginOnlyLoggedIn(ctx context.Context, spec cliSpec) bool {
-	path, e := m.look(spec.cmd)
+	path, e := m.resolvePath(spec)
 	if e != nil || path == "" {
 		return false
 	}
@@ -1430,6 +1435,47 @@ func cliDiscoveryWithManager(next http.Handler, m *cliManager) http.Handler {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(s.view())
+		case "/migration/cli/config":
+			// 提供方实例配置：GET 读全部（密钥不回显），POST 合并保存一个。
+			if r.Method == http.MethodGet {
+				all, err := m.readCLIConfigs()
+				if err != nil {
+					w.WriteHeader(500)
+					_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": "提供方配置存储不可用"})
+					return
+				}
+				views := map[string]cliProviderConfig{}
+				for id, cfg := range all.Providers {
+					views[id] = cliConfigView(cfg)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "providers": views})
+				return
+			}
+			if r.Method != http.MethodPost {
+				http.Error(w, "GET or POST required", 405)
+				return
+			}
+			if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
+				http.Error(w, "expected JSON", 415)
+				return
+			}
+			var body struct {
+				ID string `json:"id"`
+				cliConfigPatch
+			}
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024))
+			dec.DisallowUnknownFields()
+			if dec.Decode(&body) != nil {
+				http.Error(w, "invalid request", 400)
+				return
+			}
+			view, err := m.updateCLIConfig(strings.ToLower(strings.TrimSpace(body.ID)), body.cliConfigPatch)
+			if err != nil {
+				w.WriteHeader(400)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "config": view})
 		default:
 			next.ServeHTTP(w, r)
 		}

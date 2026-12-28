@@ -315,6 +315,18 @@ func (s *chatStore) streamChat(w http.ResponseWriter, r *http.Request, q chatReq
 		model = appliedModel
 	}
 	effMeta := usageEffortMeta{Requested: effInfo.Requested, Applied: effInfo.Applied, Source: effInfo.Source, Note: effInfo.Note}
+	// 锁屏运行=关闭且会话锁定时，新任务等解锁再开始；等待期间放开
+	// chat 锁不堵其他会话，回来后照常走 busy 检查。
+	s.mu.Unlock()
+	if err := platformWaitForUnlock(r.Context(), s.prefs); err != nil {
+		return
+	}
+	s.mu.Lock()
+	if all, readErr := s.read(); readErr == nil {
+		if idx := findConversation(all, c.ID); idx >= 0 {
+			c = all[idx]
+		}
+	}
 	if s.busy[c.ID] || len(c.Messages) >= 80 {
 		s.mu.Unlock()
 		http.Error(w, "conversation busy or full", 409)
@@ -365,7 +377,7 @@ func (s *chatStore) streamChat(w http.ResponseWriter, r *http.Request, q chatReq
 	messages := append(c.Messages, chatMessage{"user", q.Text})
 	// 发送前强制脱敏（与 send 同路）：失败发 error 事件并以 interrupted 收尾，
 	// 不调用模型、不落盘，用户草稿保留可重试。
-	modelMessages, mapping, redactErr := s.modelInputMessages(messages, c.Attachments, q.SystemContext)
+	modelMessages, mapping, redactErr := s.modelInputMessagesForModel(q.Model, messages, c.Attachments, q.SystemContext)
 	if redactErr != nil {
 		s.mu.Lock()
 		delete(s.active, c.ID)
@@ -376,8 +388,8 @@ func (s *chatStore) streamChat(w http.ResponseWriter, r *http.Request, q chatReq
 		_ = write(streamChatEvent{Type: "end", State: "interrupted", Error: "redaction failed; message not sent", ErrorCode: "redaction_failed", Effort: &effInfo})
 		return
 	}
-	modelMessages = injectECCRules(s.prefs, modelMessages) // ECC 常驻注入（与 send 同路）
-	var text strings.Builder                               // 还原后累积文本，展示与落盘都用它
+	modelMessages = s.injectCodingDirective(q.Text, injectECCRules(s.prefs, modelMessages)) // ECC 常驻 + 代码类 directive 条件注入（与 send 同路）
+	var text strings.Builder                                                                // 还原后累积文本，展示与落盘都用它
 	// 流式还原：占位符可能被 delta 切碎（如 "[手机" + "号_1]"）。每片先拼到
 	// pending，只发出尾部不可能是已知占位符前缀的安全部分，疑似片段留待
 	// 下一片拼齐；流结束（完成/中断/停止）时 flush 尾部再还原。
@@ -435,6 +447,9 @@ func (s *chatStore) streamChat(w http.ResponseWriter, r *http.Request, q chatReq
 	}
 	e := write(streamChatEvent{Type: "start", Effort: &effInfo})
 	started := time.Now()
+	// 防休眠：流式任务真在跑期间持有 OS 唤醒请求（开关关时不生效）。
+	platformTaskStarted()
+	defer platformTaskFinished()
 	if e == nil {
 		if streamed, ok := model.(streamingChatModel); ok {
 			e = streamed.stream(ctx, modelMessages, emit)

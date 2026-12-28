@@ -14,9 +14,13 @@ import (
 )
 
 type providerConfig struct {
-	Endpoint        string `json:"endpoint"`
-	Model           string `json:"model"`
-	Key             string `json:"key"`
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Key      string `json:"key"`
+	// Protocol 是保存时所选五协议（openai_chat/openai_responses/anthropic/
+	// gemini/system_one）；旧配置无此字段，读时默认 openai_chat。
+	// Endpoint 口径：openai_chat 存聊天接口地址，其余协议存 Base URL。
+	Protocol        string `json:"protocol,omitempty"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 type providerSettings struct {
@@ -77,6 +81,13 @@ func (s *providerSettings) read() (providerConfig, error) {
 	if json.Unmarshal(raw, &cfg) != nil || cfg.Key == "" || cfg.Endpoint == "" || cfg.Model == "" {
 		return cfg, s.failCorrupt(errors.New("invalid configuration"))
 	}
+	// 旧配置无 protocol 字段默认 OpenAI 兼容；写了未知协议 fail-closed，
+	// 不悄悄按 OpenAI 形状发请求。
+	protocol, e := cpParseProtocol(firstNonEmpty(cfg.Protocol, cpOpenAIChat.key()))
+	if e != nil {
+		return cfg, s.failCorrupt(errors.New("invalid configuration"))
+	}
+	cfg.Protocol = protocol.key()
 	s.recoveredBackup = false
 	s.recoveredFile = ""
 	s.backupErr = ""
@@ -106,6 +117,7 @@ func (s *providerSettings) model() chatModel {
 		return nil
 	}
 	if model != nil {
+		model.withProtocol(cfg.Protocol, cfg.Endpoint)
 		model.effortProfile = "custom"
 		if cfg.ReasoningEffort != "" {
 			model.reasoningEffort = cfg.ReasoningEffort
@@ -137,8 +149,8 @@ func humanProviderConfigError(endpoint, model, key, effort string, allowListOnly
 	if strings.TrimSpace(key) == "" {
 		return "API 密钥不能为空（保存后只加密存储在本机凭据库，不会回显）"
 	}
-	if len(key) > 4096 || strings.ContainsAny(key, "\r\n") {
-		return "API 密钥格式不合法（不能包含换行且最长 4096 字符）"
+	if len(key) > 4096 || strings.ContainsAny(key, " \t\r\n") {
+		return "API 密钥格式不合法（不能包含空格或换行且最长 4096 字符；请只粘贴 Key 本身，不要带 Bearer 前缀或说明文字）"
 	}
 	if !allowListOnly {
 		m := strings.TrimSpace(model)
@@ -171,6 +183,7 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 			APIKey          string `json:"api_key"`
 			ReasoningEffort string `json:"reasoning_effort"`
 			ThinkingLevel   string `json:"thinking_level"`
+			Protocol        string `json:"protocol"`
 		}
 		if r.Method == "POST" {
 			media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -212,8 +225,10 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 		effortSet := strings.TrimSpace(q.ReasoningEffort) != "" || strings.TrimSpace(q.ThinkingLevel) != ""
 		s.mu.Lock()
 		view := func(cfg providerConfig) {
+			protocol, _ := cpParseProtocol(firstNonEmpty(cfg.Protocol, cpOpenAIChat.key()))
 			emitChat(w, map[string]any{"endpoint": cfg.Endpoint, "model": cfg.Model, "has_key": cfg.Key != "",
-				"reasoning_effort": cfg.ReasoningEffort})
+				"reasoning_effort": cfg.ReasoningEffort,
+				"protocol":         protocol.key(), "protocol_label": protocol.label()})
 		}
 		if q.Action == "delete" {
 			// 删除不依赖旧配置可读：配置损坏时也能清掉重填。
@@ -239,10 +254,40 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 			return
 		}
 		cfg := providerConfig{Endpoint: q.Endpoint, Model: q.Model, Key: q.Key}
-		cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
 		cfg.Model = strings.TrimSpace(cfg.Model)
-		cfg.Key = strings.TrimSpace(cfg.Key)
-		if cfg.Key == "" && cfg.Endpoint == old.Endpoint {
+		cfg.Key = normalizeAPIKeyInput(cfg.Key)
+		// 协议：本次显式给出就按它落盘；没给且地址没变沿用已保存协议
+		// （旧配置无字段时 old.Protocol 已默认 openai_chat）；换地址又没给
+		// 协议按 OpenAI 兼容。未知协议直接报错，不存一个聊天必错的配置。
+		sameEndpoint := cpBaseURLFromEndpoint(cfg.Endpoint) == cpBaseURLFromEndpoint(old.Endpoint) &&
+			strings.TrimSpace(cfg.Endpoint) != ""
+		protocolRaw := strings.TrimSpace(q.Protocol)
+		if protocolRaw == "" && sameEndpoint {
+			protocolRaw = old.Protocol
+		}
+		protocol, protocolErr := cpParseProtocol(firstNonEmpty(protocolRaw, cpOpenAIChat.key()))
+		if protocolErr != nil {
+			s.mu.Unlock()
+			if q.Action == "fetch_models" || q.Action == "models" {
+				writeModelFetchError(w, "custom", &modelFetchError{Code: "invalid_provider",
+					Message:    protocolErr.Error(),
+					NextAction: "在协议选项里选择一种协议后重试"}, nil)
+				return
+			}
+			http.Error(w, protocolErr.Error(), 400)
+			return
+		}
+		cfg.Protocol = protocol.key()
+		if protocol == cpOpenAIChat {
+			// 用户按厂商文档填 Base URL（…/v1）或目录地址（…/models）时
+			// 统一补成聊天接口，不再存一个聊天必失败的地址。
+			cfg.Endpoint = normalizeProviderChatEndpoint(cfg.Endpoint)
+		} else {
+			// 非 OpenAI 协议存 Base URL：剥掉旧桥误补的 /chat/completions
+			// 等协议后缀，聊天/目录由 cpChat 按协议拼真实路径。
+			cfg.Endpoint = cpBaseURLFromEndpoint(cfg.Endpoint)
+		}
+		if cfg.Key == "" && sameEndpoint {
 			cfg.Key = old.Key
 		}
 		effort, ok := normalizeReasoningEffort(effortRaw)
@@ -251,7 +296,7 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 			http.Error(w, "思考等级不合法：仅支持 auto / none / minimal / low / medium / high / xhigh / max", 400)
 			return
 		}
-		if !effortSet && cfg.Endpoint == old.Endpoint {
+		if !effortSet && sameEndpoint {
 			effort = old.ReasoningEffort
 		}
 		cfg.ReasoningEffort = effort
@@ -261,7 +306,7 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 		}
 		if msg := humanProviderConfigError(cfg.Endpoint, cfg.Model, cfg.Key, cfg.ReasoningEffort, q.Action == "models" || q.Action == "fetch_models"); msg != "" {
 			s.mu.Unlock()
-			if q.Action == "fetch_models" {
+			if q.Action == "fetch_models" || q.Action == "models" {
 				code := "invalid_config"
 				if strings.Contains(msg, "Base URL") {
 					code = "invalid_base_url"
@@ -278,10 +323,17 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 		model, e := s.configure(cfg.Endpoint, cfg.Key, modelID)
 		if e != nil {
 			s.mu.Unlock()
+			if q.Action == "fetch_models" || q.Action == "models" {
+				writeModelFetchError(w, "custom", &modelFetchError{Code: "invalid_config",
+					Message:    "模型配置无法生效：请检查 Base URL、模型名称与 API 密钥格式",
+					NextAction: "Base URL 请填 https 厂商地址（例如 https://api.deepseek.com/v1），API Key 不要带 Bearer 前缀"}, nil)
+				return
+			}
 			http.Error(w, "模型配置无法生效：请检查 Base URL、模型名称与 API 密钥格式", 400)
 			return
 		}
 		if model != nil {
+			model.withProtocol(cfg.Protocol, cfg.Endpoint)
 			model.effortProfile = "custom"
 			if cfg.ReasoningEffort != "" {
 				model.reasoningEffort = cfg.ReasoningEffort
@@ -299,6 +351,33 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 		}
 		s.mu.Unlock()
 		if q.Action == "models" || q.Action == "fetch_models" {
+			if protocol != cpOpenAIChat {
+				// 按所选协议真拉目录（Anthropic/Gemini 形状与鉴权不同）。
+				client := &cpClient{}
+				if model != nil && model.client != nil {
+					clone := *model.client
+					clone.Timeout = 0
+					client.http = &clone
+				}
+				models, e := client.cpFetchModels(r.Context(), cfg.Endpoint, protocol, cfg.Key)
+				if e != nil {
+					writeModelFetchError(w, "custom", &modelFetchError{Code: "upstream_error",
+						Message:    e.Error(),
+						NextAction: "核对 Base URL、API Key 与所选协议后重试，或点「检测协议」自动识别"}, nil)
+					return
+				}
+				ids := make([]string, 0, len(models))
+				for _, item := range models {
+					ids = append(ids, item.ID)
+				}
+				if q.Action == "fetch_models" {
+					writeModelFetchSuccess(w, "custom", "自定义模型", ids, map[string]any{
+						"base_url": cfg.Endpoint, "protocol": protocol.key(), "protocol_label": protocol.label()})
+					return
+				}
+				emitChat(w, ids)
+				return
+			}
 			ids, fe := fetchModelListDetailed(r.Context(), model.client, model.endpoint, cfg.Key, "custom")
 			if fe != nil {
 				writeModelFetchError(w, "custom", fe, nil)
@@ -312,7 +391,9 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 			return
 		}
 		if _, e = model.reply(r.Context(), []chatMessage{{"user", "Reply only OK."}}); e != nil {
-			http.Error(w, "model connection test failed", 502)
+			writeModelFetchError(w, "custom", &modelFetchError{Code: "model_test_failed",
+				Message:    "模型连接测试失败：厂商未返回有效回复",
+				NextAction: "检查 Base URL、模型 ID 与 API Key 是否对应同一厂商，确认账户余额/权限后重试"}, nil)
 			return
 		}
 		emitChat(w, map[string]bool{"ok": true})

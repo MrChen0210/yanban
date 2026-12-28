@@ -1,12 +1,30 @@
 // Shared full-field custom provider form used by 设置·模型 and the model onboarding page.
 (() => {
   'use strict';
-  const tauri = window.__TAURI__;
-  const invoke = (tauri && tauri.core && tauri.core.invoke) || window.__yanbanInvoke;
+  const invoke = window.__yanbanInvoke;
   if (!invoke) return;
   const $ = (selector) => document.querySelector(selector);
   const esc = window.escHtml || ((text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
   const toast = (message) => { if (typeof window.toast === 'function') window.toast(String(message)); };
+  // 错误一律提炼成人话：后端结构化错误取 error/message + next_action，
+  // 绝不把 undefined / [object Object] / TypeError 原文甩给用户。
+  function errText(error) {
+    if (!error) return '操作失败，请重试';
+    if (typeof error === 'string') {
+      const t = error.trim();
+      return t && t !== 'undefined' && t !== '[object Object]' ? t.replace(/^Error:\s*/, '') : '操作失败，请重试';
+    }
+    const parts = [];
+    const main = [error.message, error.error, error.detail].find((x) => typeof x === 'string' && x.trim() && x.trim() !== 'undefined' && x.trim() !== '[object Object]');
+    if (main) parts.push(main.trim().replace(/^Error:\s*/, ''));
+    if (typeof error.next_action === 'string' && error.next_action.trim() && !parts.join(' ').includes(error.next_action.trim())) parts.push(error.next_action.trim());
+    if (typeof error.nextAction === 'string' && error.nextAction.trim() && !parts.join(' ').includes(error.nextAction.trim())) parts.push(error.nextAction.trim());
+    return parts.length ? parts.join('。') : '操作失败，请检查 Base URL 与 API Key 后重试';
+  }
+  function currentPresetId() {
+    const sel = $('#cpPreset');
+    return (sel && sel.value) || (state && state.provider && state.provider.preset_id) || null;
+  }
   const PROTOCOLS = [
     ['openai_chat', 'OpenAI 兼容'],
     ['openai_responses', 'OpenAI Responses'],
@@ -144,13 +162,13 @@
     const hadSaved = saved.size > 0;
     const existing = new Map((state.models || []).map((model) => [model.id, model]));
     const next = [];
-    (fetched || []).forEach((raw) => {
-      const id = String((raw && raw.id) || '').trim();
+    (Array.isArray(fetched) ? fetched : []).forEach((raw) => {
+      const id = String(typeof raw === 'string' ? raw : (raw && (raw.id || raw.model_id || raw.model)) || '').trim();
       if (!id) return;
       if (next.some((model) => model.id === id)) return;
       const prev = existing.get(id);
-      const name = String((raw && raw.name) || id).trim() || id;
-      const brandIcon = String((raw && raw.brand_icon) || '');
+      const name = String((raw && typeof raw === 'object' && raw.name) || id).trim() || id;
+      const brandIcon = String((raw && typeof raw === 'object' && raw.brand_icon) || '');
       const isNew = hadSaved && !saved.has(id) && !prev;
       const checked = prev ? prev.checked : (hadSaved ? saved.has(id) : true);
       const model = newModel(id, name, brandIcon, checked, isNew);
@@ -301,9 +319,10 @@
       setStatus('cpDetectStatus', '正在逐个协议真实请求探测…');
       $('#cpDetectList').innerHTML = '';
       try {
-        const report = await invoke('custom_provider_detect', { baseUrl: base, apiKey: key || null, providerId: state.providerId || null, trialModel: $('#cpTrial').value.trim() || null });
-        $('#cpDetectList').innerHTML = report.attempts.map((attempt) => '<div class="cp-detect-row ' + (attempt.ok ? 'ok' : 'bad') + '"><span class="cp-dot"></span><strong>' + esc(attempt.label) + '</strong><span>' + esc(attempt.message) + '</span><em>' + attempt.latency_ms + ' ms</em></div>').join('');
-        if (report.detected) {
+        const report = await invoke('custom_provider_detect', { baseUrl: base, apiKey: key || null, providerId: state.providerId || null, presetId: currentPresetId(), trialModel: $('#cpTrial').value.trim() || null });
+        const attempts = (report && Array.isArray(report.attempts)) ? report.attempts : [];
+        $('#cpDetectList').innerHTML = attempts.map((attempt) => '<div class="cp-detect-row ' + (attempt.ok ? 'ok' : 'bad') + '"><span class="cp-dot"></span><strong>' + esc(attempt.label || 'OpenAI 兼容') + '</strong><span>' + esc(attempt.message || '') + '</span><em>' + (attempt.latency_ms ?? 0) + ' ms</em></div>').join('');
+        if (report && report.detected) {
           setProtocol(report.detected);
           setStatus('cpDetectStatus', '检测成功：' + (report.detected_label || report.detected), true);
           if (report.models && report.models.length && !(state.models || []).length) {
@@ -313,7 +332,7 @@
         } else {
           setStatus('cpDetectStatus', '未检测到可用协议：请核对 Base URL / 密钥 / 试用模型', false);
         }
-      } catch (error) { setStatus('cpDetectStatus', String(error), false); }
+      } catch (error) { setStatus('cpDetectStatus', errText(error), false); }
     };
     $('#cpFetchModels').onclick = async () => {
       const base = $('#cpBase').value.trim();
@@ -326,11 +345,11 @@
       }
       setStatus('cpModelStatus', '正在拉取真实模型列表…');
       try {
-        const result = await invoke('custom_provider_fetch_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, providerId: state.providerId || null });
-        setModelsFromFetched(result.models);
+        const result = await invoke('custom_provider_fetch_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, providerId: state.providerId || null, presetId: currentPresetId() });
+        setModelsFromFetched(Array.isArray(result) ? result : (result && result.models));
         const selected = (state.models || []).filter((model) => model.checked).length;
         setStatus('cpModelStatus', ((result&&result.message)||(selected?'已拉取模型':'没拉到模型：请核对密钥和网络，或手动输入模型 ID')) + ' · 已勾选 ' + selected + ' 个，保存只存已选', !!selected);
-      } catch (error) { setStatus('cpModelStatus', String(error), false); }
+      } catch (error) { setStatus('cpModelStatus', errText(error), false); }
     };
     $('#cpTestModels').onclick = async () => {
       const base = $('#cpBase').value.trim();
@@ -345,8 +364,8 @@
       renderModelList();
       setStatus('cpModelStatus', '正在逐个真实检测 ' + selected.length + ' 个已选模型…');
       try {
-        const results = await invoke('custom_provider_test_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, providerId: state.providerId || null, models: selected.map((model) => model.id) });
-        const byId = new Map((results || []).map((result) => [result.model, result]));
+        const results = await invoke('custom_provider_test_models', { baseUrl: base, protocol: state.protocol, apiKey: $('#cpKey').value.trim() || null, providerId: state.providerId || null, presetId: currentPresetId(), models: selected.map((model) => model.id) });
+        const byId = new Map((results || []).map((result) => [result.model || result.id, result]));
         selected.forEach((model) => {
           const result = byId.get(model.id);
           if (result) {
@@ -367,10 +386,10 @@
           if (model.statusKind === 'checking') {
             model.statusKind = 'bad';
             model.status = '失败';
-            model.message = String(error);
+            model.message = errText(error);
           }
         });
-        setStatus('cpModelStatus', String(error), false);
+        setStatus('cpModelStatus', errText(error), false);
       }
       renderModelList();
     };
@@ -482,7 +501,7 @@
       try {
         const result = await invoke('custom_provider_balance_preview', { url, method: $('#cpBalanceMethod').value, apiKey: $('#cpKey').value.trim() || null });
         setStatus('cpBalanceStatus', result.message, true);
-      } catch (error) { setStatus('cpBalanceStatus', String(error), false); }
+      } catch (error) { setStatus('cpBalanceStatus', errText(error), false); }
     };
     overlay.querySelectorAll('[data-cp-context]').forEach((button) => { button.onclick = () => { $('#cpContextWindow').value = button.dataset.cpContext; }; });
     overlay.querySelectorAll('[data-cp-max]').forEach((button) => { button.onclick = () => { $('#cpMaxOutput').value = button.dataset.cpMax; }; });
@@ -619,7 +638,7 @@
         if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
         if (callback) callback(saved);
         if (window.__customProviderOnSaved) window.__customProviderOnSaved(saved);
-      } catch (error) { setStatus('cpSaveStatus', String(error), false); }
+      } catch (error) { setStatus('cpSaveStatus', errText(error), false); }
       finally { $('#cpSave').disabled = false; }
     };
   }
@@ -790,7 +809,7 @@
       try {
         state.provider = await invoke('custom_provider_get', { id: options.providerId });
         fill(state.provider);
-      } catch (error) { setStatus('cpSaveStatus', String(error), false); }
+      } catch (error) { setStatus('cpSaveStatus', errText(error), false); }
     }
     setTimeout(() => { const target = presetOnly ? $('#cpPresetSearch') : $('#cpName'); if (target) target.focus(); }, 30);
   }
@@ -845,11 +864,11 @@
             await refreshCustomProviderSection();
             if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
             toast('自定义供应商已删除');
-          } catch (error) { toast(error); await refreshCustomProviderSection().catch(() => {}); }
+          } catch (error) { toast(errText(error)); await refreshCustomProviderSection().catch(() => {}); }
         };
       });
     } catch (error) {
-      list.innerHTML = '<div class="prov-models-note">' + esc(String(error)) + '</div>';
+      list.innerHTML = '<div class="prov-models-note">' + esc(errText(error)) + '</div>';
     }
   }
   window.refreshCustomProviderSection = refreshCustomProviderSection;

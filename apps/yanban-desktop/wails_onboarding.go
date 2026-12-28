@@ -14,10 +14,7 @@ import (
 
 // 新手引导状态（登录 → 连接助理 → 设置模型）。
 //
-// Go/Wails 版此前没有这层后端：旧 Tauri 版靠 task12-bridge.js 调
-// onboarding_get/mark/skip/restart 命令，Go 版没有 __TAURI__ 运行时，
-// 该桥开头直接 return，引导状态从没被读过，首次启动自然不出引导页。
-// 这里按同一状态形状补上 /migration/onboarding，前端桥见 ui/wails-guide.js。
+// /migration/onboarding 提供引导状态读写，前端桥见 ui/wails-guide.js。
 //
 // 状态单独存 onboarding.json，不并进 preferences.json：外观/字号的
 // PUT /migration/preferences 只带 appearance/font_scale，并进去会被

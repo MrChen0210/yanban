@@ -583,6 +583,9 @@ type voiceRequest struct {
 	InputB64 string   `json:"input_base64,omitempty"`
 	Rate     *float64 `json:"rate,omitempty"`
 	VoiceID  *string  `json:"voice_id,omitempty"`
+	// VoxCPM2 引擎（wails_voice_engine.go）：preset 音色档、path WAV 路径。
+	Preset string `json:"preset,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 
 func (s *voiceService) middleware(next http.Handler) http.Handler {
@@ -870,6 +873,31 @@ func (s *voiceService) middleware(next http.Handler) http.Handler {
 			emit(map[string]any{"ok": true, "job": job})
 		case "job-status":
 			emit(map[string]any{"ok": true, "job": s.voiceJobStatus()})
+		case "voxcpm2-status":
+			emit(s.voxCPM2EngineInfo())
+		case "voxcpm2-tts":
+			rate := 1.0
+			if q.Rate != nil {
+				rate = *q.Rate
+			}
+			out, err := s.synthesizeVoxCPM2(r.Context(), q.Text, q.Preset, rate)
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(out)
+		case "transcribe-wav":
+			path := q.Path
+			if path == "" {
+				path = q.InputWAV
+			}
+			text, err := voiceTranscribeWAV(r.Context(), path, 180*time.Second)
+			if err != nil {
+				emit(map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			emit(map[string]any{"ok": true, "text": text, "engine": "windows_system",
+				"recognition": "Windows 系统语音识别（离线）", "source": path})
 		default:
 			http.Error(w, "unknown action", http.StatusBadRequest)
 		}

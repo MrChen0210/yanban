@@ -1,5 +1,7 @@
 # 已连接助理与接口权限
 
+> 历史文档：下文描述的是已删除的 Rust 版实现（`src/pairing_ipc.rs` 等），保留作机制参考。现行 Go/Wails 实现见 `apps/yanban-desktop/wails_room_*.go`、`wails_pairing_*.go` 与前端 `ui/wails-room-bridge.js`，命令面以代码为准。
+
 设置「助理」页展示真实状态，不写死连接。实现位于 `apps/yanban-desktop/src/pairing_ipc.rs`（命令与配对快照）和 `apps/yanban-desktop/src/assistant.rs`（权限与自定义 MCP 助理）。
 
 ## 互斥生效

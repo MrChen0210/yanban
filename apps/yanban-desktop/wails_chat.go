@@ -45,16 +45,20 @@ type chatModel interface {
 
 type chatStore struct {
 	ecosystem *ecosystemService
-	prefs     *preferences // ECC 常驻规则开关来源；nil = 全部默认开启
-	provider  *providerSettings
-	hub       *modelHub
-	memory    *sharedMemory
-	usage     *usageStore
-	path      string
-	models    map[string]chatModel
-	mu        sync.Mutex
-	busy      map[string]bool
-	active    map[string]*chatFlight
+	prefs     *preferences // ECC 常驻规则开关 + personal 上下文来源；nil = ECC 默认开启、personal 不注入
+	// contextWindowFor 按模型 id 返回上下文窗口（字符口径）；nil/<=0 =
+	// 未知，personal 组装不截断（Rust None 等价）。当前模型目录不带
+	// context_window，装配处暂未注入（见 wails_rustgo_follow.go）。
+	contextWindowFor func(modelID string) int
+	provider         *providerSettings
+	hub              *modelHub
+	memory           *sharedMemory
+	usage            *usageStore
+	path             string
+	models           map[string]chatModel
+	mu               sync.Mutex
+	busy             map[string]bool
+	active           map[string]*chatFlight
 	// BATCH7/9: 聊天流式断线重连缓冲（每会话保留最近一次流的有界事件日志）
 	streamMu                   sync.Mutex
 	streamLogs                 map[string]*chatStreamLog
@@ -502,6 +506,10 @@ func (s *chatStore) performSendWithModel(ctx context.Context, q chatRequest, mod
 	effMeta := usageEffortMeta{Requested: effInfo.Requested, Applied: effInfo.Applied, Source: effInfo.Source, Note: effInfo.Note}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// 锁屏运行=关闭且会话锁定时，新任务等解锁再开始（ctx 取消即退出）。
+	if err := platformWaitForUnlock(runCtx, s.prefs); err != nil {
+		return conversation{}, errChatModel
+	}
 	s.mu.Lock()
 	all, e := s.read()
 	if e != nil {
@@ -528,7 +536,7 @@ func (s *chatStore) performSendWithModel(ctx context.Context, q chatRequest, mod
 	msgs := append(c.Messages, chatMessage{"user", q.Text})
 	// 发送前强制脱敏：用户消息、历史与附件文本只以占位符形式发给模型，
 	// 落盘仍是原文。脱敏失败直接拦下不发、不落假回复，用户消息保留可重试。
-	modelMessages, mapping, e := s.modelInputMessages(msgs, c.Attachments, q.SystemContext)
+	modelMessages, mapping, e := s.modelInputMessagesForModel(q.Model, msgs, c.Attachments, q.SystemContext)
 	if e != nil {
 		s.mu.Lock()
 		delete(s.busy, c.ID)
@@ -538,7 +546,10 @@ func (s *chatStore) performSendWithModel(ctx context.Context, q chatRequest, mod
 		return conversation{}, errChatRedact
 	}
 	started := time.Now()
-	reply, e := model.reply(runCtx, injectECCRules(s.prefs, modelMessages)) // ECC 常驻注入（脱敏后、调用前；不落盘）
+	// 防休眠：任务真在跑期间持有 OS 唤醒请求（开关关时守卫不生效）。
+	platformTaskStarted()
+	defer platformTaskFinished()
+	reply, e := model.reply(runCtx, s.injectCodingDirective(q.Text, injectECCRules(s.prefs, modelMessages))) // ECC 常驻 + 代码类 directive 条件注入（脱敏后、调用前；不落盘）
 	inTok, outTok, usageSrc := modelUsageDetailed(model)
 	if e == nil {
 		reply = Restore(reply, mapping)
@@ -864,18 +875,32 @@ func (s *chatStore) recordModelCallLedger(modelID string, started time.Time, inT
 	_ = appendCallLedger(dir, entry, 0, 0)
 }
 
-// modelInputMessages adds the shared long-term memory as a system message
-// (so facts persist across chat sessions) and applies forced redaction.
+// modelInputMessages adds the personal context (persona/call/name/style/
+// instruction/long-term memory, with shared memory folded in as local
+// memories) as a system message and applies forced redaction. When prefs
+// is not wired it falls back to the shared-memory block alone, so the
+// same memory is never injected twice. See wails_rustgo_follow.go.
 func (s *chatStore) modelInputMessages(msgs []chatMessage, attachments map[int][]chatAttachment, extraSystem ...string) ([]chatMessage, map[string]string, error) {
+	return s.modelInputMessagesForModel("", msgs, attachments, extraSystem...)
+}
+
+func (s *chatStore) modelInputMessagesForModel(modelID string, msgs []chatMessage, attachments map[int][]chatAttachment, extraSystem ...string) ([]chatMessage, map[string]string, error) {
 	in := chatModelMessages(msgs, attachments)
 	prefix := []chatMessage{}
+	// personal 在最前（persona→称呼/名字/风格→指令→记忆），专家/技能
+	// 等叠加层（extraSystem）随后，与 Rust 层序一致；含用户数据，
+	// 随其余消息一并脱敏后才发给模型。
+	if block, handled := s.personalSystemBlock(modelID); handled {
+		if block != "" {
+			prefix = append(prefix, chatMessage{Role: "system", Content: block})
+		}
+	} else if block := memoryPromptBlock(s.memory); block != "" {
+		prefix = append(prefix, chatMessage{Role: "system", Content: block})
+	}
 	for _, block := range extraSystem {
 		if strings.TrimSpace(block) != "" {
 			prefix = append(prefix, chatMessage{Role: "system", Content: block})
 		}
-	}
-	if block := memoryPromptBlock(s.memory); block != "" {
-		prefix = append(prefix, chatMessage{Role: "system", Content: block})
 	}
 	if len(prefix) > 0 {
 		next := make([]chatMessage, 0, len(in)+len(prefix))

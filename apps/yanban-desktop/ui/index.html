@@ -258,7 +258,7 @@ input,select,textarea{font:inherit;color:inherit}
 .update-pct{display:block;font-size:11px;line-height:1.15;font-weight:500;color:var(--icon);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:center}
 /* 根因修复（1.3.13）：.update-pct 的 display:block 盖掉了 UA 的 [hidden]，
    待重启时 pct.hidden=true 不生效，旧百分比/速度两行常驻在绿色重启图标旁。
-   本页未加载带 [hidden]!important 的 style.css，必须在这里显式兜底。 */
+   必须在这里显式兜底 [hidden]，否则内联 display 会盖掉隐藏。 */
 .update-pct[hidden],.update-dot[hidden]{display:none!important}
 /* 黑框宽度（1.3.14）：绝对定位在窄更新按钮内，shrink-to-fit 被按钮宽度封顶，
    pre-line 长文案被挤成逐字竖排。width:max-content 按内容撑开，
@@ -2095,11 +2095,11 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
     <div class="vs-row"><span>合成引擎</span><span id="vsEngineNote" style="color:var(--sub);max-width:210px;text-align:right"></span></div>
     <div class="vs-row"><span>语言</span><span style="color:var(--sub)">中文（简体）</span></div>
     <div class="vs-model-box">
-     <div class="vs-model-title"><span>克隆音色模型</span><span id="vsModelState">即将推出 · 当前用系统语音</span></div>
+     <div class="vs-model-title"><span>克隆音色模型</span><span id="vsModelState">读取中… · 当前用系统语音</span></div>
      <div class="vs-model-meta" id="vsModelMeta"></div>
      <div class="vs-progress"><i id="vsModelBar"></i></div>
      <div class="vs-model-actions">
-      <button id="vsModelDownload" disabled>即将推出</button>
+      <button id="vsModelDownload" disabled>下载说话包</button>
       <button id="vsModelCancel" disabled>取消</button>
       <button id="vsModelDelete" disabled>删除</button>
       <button id="vsPreview">试听</button>
@@ -2243,7 +2243,7 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
 <div class="ctx-panel" id="ctxPanel" role="dialog" aria-modal="false" aria-label="上下文用量">
  <div class="ctx-panel-head"><h3>上下文用量</h3><button class="ctx-panel-close" id="ctxPanelClose" aria-label="关闭">
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
- <div><span class="ctx-big" id="ctxBig">0%</span><span class="ctx-sub" id="ctxSub">已使用 0K / 0K</span></div>
+ <div><span class="ctx-big" id="ctxBig">—</span><span class="ctx-sub" id="ctxSub">正在读取上下文用量…</span></div>
  <div class="ctx-stack" id="ctxStack"></div>
  <div class="ctx-legend" id="ctxLegend"></div>
  <div class="ctx-sep"></div>
@@ -2481,14 +2481,15 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
      </div>
     </div>
     <div class="asst-code" id="asstGuideCodeBox">
+     <textarea class="asst-prompt-text" id="asstGuidePromptText" readonly rows="4" placeholder="点上方助理的「连接」后，提示词会显示在这里"></textarea>
      <span class="asst-code-val" hidden id="asstGuideCodeVal"></span>
-     <span class="asst-code-meta" hidden id="asstGuideCodeMeta"></span>
+     <span class="asst-code-meta" id="asstGuideCodeMeta"></span>
      <button class="wb-btn-outline btn btn-secondary" id="asstGuideCopyBtn">复制提示词</button>
     </div>
-    <div class="asst-approval" id="asstGuideApprovalBox" hidden>
-     <span id="asstGuideApprovalText"></span>
-     <button class="asst-btn-primary btn btn-primary" id="asstGuideAllowBtn">允许连接</button>
-     <button class="wb-btn-outline btn btn-secondary" id="asstGuideRejectBtn">拒绝</button>
+    <div class="asst-approval" id="asstGuideApprovalBox">
+     <span id="asstGuideApprovalText">等待助理回连…助理发起连接后，「允许连接」会亮起。</span>
+     <button class="asst-btn-primary btn btn-primary" id="asstGuideAllowBtn" disabled>允许连接</button>
+     <button class="wb-btn-outline btn btn-secondary" id="asstGuideRejectBtn" disabled>拒绝</button>
     </div>
    </div>
    <div class="setup-foot">
@@ -2635,9 +2636,13 @@ function onNav(n){
 
 /* ---------- 项目页 ---------- */
 var projects=[];
-try{projects=JSON.parse(localStorage.getItem('yanban-projects-v1')||'[]')||[]}catch(e){projects=[]}
+// 项目列表统一走 Go 后端 project_list（wails 版由 task6 接管渲染与增删，
+// 旧 localStorage 项目在 wails-projects.js 启动时迁移进后端后清除）；
+// localStorage 仅作非 wails 前端预览的本地演示存储，正式版不读写。
+var projPreviewLocal=new URLSearchParams(location.search).get('runtime')!=='wails';
+if(projPreviewLocal){try{projects=JSON.parse(localStorage.getItem('yanban-projects-v1')||'[]')||[]}catch(e){projects=[]}}
 var projSeq=projects.reduce(function(max,item){return Math.max(max,Number(item.id)||0)},0)+1;
-function saveProjects(){try{localStorage.setItem('yanban-projects-v1',JSON.stringify(projects))}catch(e){}}
+function saveProjects(){if(!projPreviewLocal)return;try{localStorage.setItem('yanban-projects-v1',JSON.stringify(projects))}catch(e){}}
 var projState={sort:'updated',query:'',menuId:null,editingId:null};
 var PROJ_ILLUS='<svg width="48" height="48" viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
  '<rect x="12" y="12" width="30" height="30" rx="6"/>'+
@@ -2704,7 +2709,7 @@ $('#projBody').addEventListener('click',function(e){
   e.stopPropagation();
   var rpRole=findProject(+roles.dataset.projRoles);
   projState.menuId=null;renderProjects();
-  if(rpRole&&window.__t20ProjectRoles)window.__t20ProjectRoles(rpRole);
+  if(rpRole&&window.__yanbanProjectRoles)window.__yanbanProjectRoles(rpRole);
   return;
  }
  var ren=e.target.closest('[data-proj-rename]');
@@ -3701,7 +3706,7 @@ renderRecents();
  });
  input.addEventListener('blur',function(){if(!input.value.trim()){input.value='';clearBtn.classList.remove('on')}});
 })();
-/* 查看全部由 task20-bridge.js 打开全部对话整页 */
+/* 查看全部由 wails-all-chats.js 打开全部对话整页 */
 var recentFilterMode=0;
 $('#recentFilter').onclick=function(e){e.stopPropagation();
  var modes=[['全部',null],['置顶','.pin-mark'],['运行中','.is-running'],['未读','.unread']];
@@ -3962,7 +3967,7 @@ function openRecent(title){
  if(!isWailsRuntime()){addAssistant('桌面核心未连接，暂时读不到这条对话。');scrollBottom();return}
  addAssistant('正在读取对话…');
  chatApi('list').then(function(all){
-  var conv=(all||[]).filter(function(c){return c.title===title})[0];
+  var conv=(window.__yanbanOpenConvId&&(all||[]).filter(function(c){return c.id===window.__yanbanOpenConvId})[0])||(all||[]).filter(function(c){return c.title===title})[0];
   if(!conv)throw new Error('没有找到这条对话，可能已被删除');
   window.__yanbanConvId=conv.id;
   return chatApi('get',{id:conv.id});
@@ -3973,6 +3978,7 @@ function openRecent(title){
   });
   if(!(conv.messages||[]).length)addAssistant('这条对话还没有消息，在下方输入框继续发送。');
   scrollBottom();
+  window.dispatchEvent(new CustomEvent('yanban:chat-opened',{detail:{convId:window.__yanbanConvId,title:currentChatTitle}}));
  }).catch(function(err){
   chat.innerHTML='';
   addAssistant('读取对话失败：'+String(err&&err.message||err));
@@ -3984,24 +3990,8 @@ function openRecent(title){
 var PLUS_GROUPS=[
  {id:'file',label:'添加文件',icon:'clip',sepAfter:true,subs:[
   {name:'从电脑上传'},{name:'从资料库选择'},{name:'添加文件夹'}]},
- {id:'expert',label:'专家',icon:'robot',alignBottom:true,subs:[
-  {name:'高级开发工程师',desc:'架构设计与复杂代码实现'},
-  {name:'产品经理',desc:'需求拆解与产品方案'},
-  {name:'UX 设计师',desc:'界面与交互体验设计'},
-  {name:'数据分析师',desc:'数据清洗、分析与可视化'},
-  {name:'运营负责人',desc:'增长策略与活动运营'},
-  {name:'市场营销专家',desc:'品牌与渠道推广方案'},
-  {name:'财务顾问',desc:'预算、报表与成本分析'},
-  {name:'法务顾问',desc:'合同审查与合规建议'}]},
- {id:'skill',label:'技能',icon:'wand',alignBottom:true,subs:[
-  {name:'Word 文档处理',desc:'生成与编辑 Word 文档'},
-  {name:'Excel 表格处理',desc:'公式、透视与数据整理'},
-  {name:'PPT 演示制作',desc:'结构化演示文稿生成'},
-  {name:'会议纪要整理',desc:'提炼结论与待办事项'},
-  {name:'代码审查助手',desc:'审查变更并提示风险'},
-  {name:'深度调研',desc:'多来源检索与引用报告'},
-  {name:'翻译润色',desc:'中英互译与文风润色'},
-  {name:'图片生成',desc:'按描述生成配图素材'}]},
+ {id:'expert',label:'专家',icon:'robot',alignBottom:true,subs:[]},
+ {id:'skill',label:'技能',icon:'wand',alignBottom:true,subs:[]},
   {id:'connector',label:'连接器',icon:'link',alignBottom:true,subs:[
    {name:'GitHub',icon:'github',status:'connect'},
    {name:'腾讯文档',icon:'txdoc',status:'connect'},
@@ -4038,6 +4028,7 @@ function fitConnSub(item){
  list.style.maxHeight=Math.max(132,Math.min(352,avail))+'px';
 }
 var plusMenus=[];
+window.__refreshPlusMenus=function(){plusMenus.forEach(function(p){(p.menu._refreshers||[]).forEach(function(f){f()})})};
 function closePlusMenus(){
  plusMenus.forEach(function(p){
   p.menu.classList.remove('open','flip-up');
@@ -4125,6 +4116,8 @@ function buildComposer(wrap,onSend){
    addChip(name,iconKey);refreshChecks()
   }
  }
+ ta._toggleSelect=toggleSelect;
+ ta._selectedChips=function(){return selected};
 
  PLUS_GROUPS.forEach(function(g){
   var item=document.createElement('div');
@@ -4141,7 +4134,33 @@ function buildComposer(wrap,onSend){
   sub.appendChild(search);
   var list=document.createElement('div');list.className='plus-sub-list';
   var empty=document.createElement('div');empty.className='plus-sub-empty';empty.textContent='没有匹配项';empty.style.display='none';
-  g.subs.forEach(function(entry){
+  function plusEntries(){
+   if(g.id==='expert'){
+    var ex=window.__YANBAN_EXPERTS__;
+    if(!ex)return null;
+    return ex.slice().sort(function(a,b){return (b.pinned?1:0)-(a.pinned?1:0)}).map(function(e){return {name:e.name,desc:e.description||e.department||''}});
+   }
+   if(g.id==='skill'){
+    var sk=window.__YANBAN_SKILLS__;
+    if(!sk)return null;
+    return sk.filter(function(x){return x.enabled!==false}).map(function(x){return {name:x.name||x.id,desc:x.description||''}});
+   }
+   return g.subs;
+  }
+  function renderSubs(){
+   list.querySelectorAll('.plus-sub-item').forEach(function(el){el.remove()});
+   for(var i=subItemEls.length-1;i>=0;i--){if(subItemEls[i].group===g.id)subItemEls.splice(i,1)}
+   var entries=plusEntries();
+   if(entries===null){
+    empty.textContent='正在读取'+g.label+'目录…';empty.style.display='block';
+    list.appendChild(empty);return;
+   }
+   if(!entries.length){
+    empty.textContent=g.id==='skill'?'还没有已启用的技能，去「插件 · 技能」安装或启用':'专家目录为空';
+    empty.style.display='block';list.appendChild(empty);return;
+   }
+   empty.textContent='没有匹配项';empty.style.display='none';
+   entries.forEach(function(entry){
    var name=entry.name;
    var s=document.createElement('button');
    s.className='plus-sub-item'+(g.id==='connector'?' conn-item':'');s.setAttribute('role','menuitemcheckbox');s.setAttribute('aria-checked','false');
@@ -4160,7 +4179,7 @@ function buildComposer(wrap,onSend){
     e.stopPropagation();
     if(g.id==='connector'&&(e.target.closest('.conn-switch')||e.target.closest('.conn-connect'))){
      closePlusMenus();
-     toast('「'+name+'」即将推出，可在左侧「插件 · 连接器」里查看状态');
+     toast('「'+name+'」在左侧「插件 · 连接器」里配置连接');
      return;
     }
     if(g.id==='file'){
@@ -4173,9 +4192,14 @@ function buildComposer(wrap,onSend){
     ta.focus();
    };
    list.appendChild(s);
-   subItemEls.push({el:s,name:name});
-  });
-  list.appendChild(empty);
+   subItemEls.push({el:s,name:name,group:g.id});
+   });
+   list.appendChild(empty);
+   refreshChecks();
+  }
+  renderSubs();
+  plusMenu._refreshers=plusMenu._refreshers||[];
+  plusMenu._refreshers.push(renderSubs);
   sub.appendChild(list);
   if(g.id==='connector'){
    var manage=document.createElement('button');
@@ -4259,6 +4283,7 @@ function buildComposer(wrap,onSend){
   e.stopPropagation();
   var was=plusMenu.classList.contains('open');
   closeMenus();
+  if(window.__refreshPlusMenus)window.__refreshPlusMenus();
   if(!was){
    plusMenu.classList.add('open');
    var btnRect=plusBtn.getBoundingClientRect();
@@ -4272,26 +4297,26 @@ function buildComposer(wrap,onSend){
  fileInput.addEventListener('change',async function(){
   var files=Array.prototype.slice.call(fileInput.files);
   fileInput.value='';
-  if(window.__t20AddFiles)await window.__t20AddFiles(files);
+  if(window.__yanbanAttachAddFiles)await window.__yanbanAttachAddFiles(files);
   else files.forEach(function(f){addChip(f.name,'clip')});
   ta.focus();
  });
  folderInput.addEventListener('change',async function(){
   var files=Array.prototype.slice.call(folderInput.files);
   folderInput.value='';
-  if(files.length&&window.__t20AddFiles){
+  if(files.length&&window.__yanbanAttachAddFiles){
    var folder=(files[0].webkitRelativePath||files[0].name).split('/')[0];
-   var added=await window.__t20AddFiles(files);
+   var added=await window.__yanbanAttachAddFiles(files);
    toast('文件夹「'+folder+'」已添加 '+added+'/'+files.length+' 个文件');
   }
   ta.focus();
  });
- /* 粘贴附件（含图片）统一由 task20-bridge 文档级监听处理一次，
+ /* 粘贴附件（含图片）统一由 wails-attachments.js 文档级监听处理一次，
     这里不再单独监听，避免同一张图片被添加两次。 */
 
  ta.addEventListener('input',function(){
   if(followText&&ta.value)clearFollow();
-  var has=ta.value.trim().length>0||!!(window.__t20Refs&&window.__t20Refs.length)||!!(window.__t20PendingCount&&window.__t20PendingCount());
+  var has=ta.value.trim().length>0||!!(window.__yanbanAttachRefs&&window.__yanbanAttachRefs.length)||!!(window.__yanbanAttachPending&&window.__yanbanAttachPending());
   send.classList.toggle('voice-state',!has);
   send.classList.remove('disabled');
   send.disabled=false;
@@ -4315,24 +4340,24 @@ function buildComposer(wrap,onSend){
   if(submitting)return;
   var raw=ta.value;
   var v=raw.trim();
-  var hasRefs=!!(window.__t20Refs&&window.__t20Refs.length);
-  var hasPending=!!(window.__t20PendingCount&&window.__t20PendingCount());
+  var hasRefs=!!(window.__yanbanAttachRefs&&window.__yanbanAttachRefs.length);
+  var hasPending=!!(window.__yanbanAttachPending&&window.__yanbanAttachPending());
   if(!v&&!hasRefs&&!hasPending)return;
-  var preFailed=window.__t20FailedRefs?window.__t20FailedRefs():[];
+  var preFailed=window.__yanbanAttachFailed?window.__yanbanAttachFailed():[];
   if(preFailed.length&&!hasPending){toast('附件解析失败：'+preFailed.join('、')+'。请先移除失败附件（点 chip 上的 ×）再发送，草稿已保留');ta.focus();return;}
   submitting=true;send.classList.add('disabled');send.disabled=true;send.setAttribute('aria-disabled','true');
   /* 附件还在解析：等解析结束再组装提交，按钮/Enter 都不漏当前附件；
      解析失败有失败 chip 可见，失败的附件不随消息发出。 */
-  if(hasPending&&window.__t20WaitIdle){
+  if(hasPending&&window.__yanbanAttachWaitIdle){
    toast('附件正在解析，解析完成后自动发送');
-   await window.__t20WaitIdle();
-   var failedNames=window.__t20FailedRefs?window.__t20FailedRefs():[];
+   await window.__yanbanAttachWaitIdle();
+   var failedNames=window.__yanbanAttachFailed?window.__yanbanAttachFailed():[];
    if(failedNames.length){
     submitting=false;send.disabled=false;send.classList.remove('disabled');send.setAttribute('aria-disabled','false');
     toast('附件解析失败：'+failedNames.join('、')+'。文字和草稿已保留，请移除失败附件后再发送');
     ta.focus();return;
    }
-   hasRefs=!!(window.__t20Refs&&window.__t20Refs.length);
+   hasRefs=!!(window.__yanbanAttachRefs&&window.__yanbanAttachRefs.length);
    if(!v&&!hasRefs){
     submitting=false;
     send.disabled=false;send.classList.remove('disabled');send.setAttribute('aria-disabled','false');
@@ -4341,13 +4366,13 @@ function buildComposer(wrap,onSend){
    }
   }
   if(!v)v='请查看附件内容';
-  var composed=window.__t20Compose?window.__t20Compose(v):{text:v,refs:[]};
+  var composed=window.__yanbanAttachCompose?window.__yanbanAttachCompose(v):{text:v,refs:[]};
   var ok=false;
   var chips=Object.keys(selected).map(function(name){
    var sel=selected[name]||{};
    return {name:name,kind:sel.kind||'',desc:sel.desc||'',expert_id:sel.expert_id||'',skill_id:sel.skill_id||'',persona:sel.persona||''};
   }).filter(function(c){return c.kind==='expert'||c.kind==='skill'});
-  try{ok=(await onSend(composed.text,chips))!==false}catch(err){ok=false}
+  try{ok=(await onSend(composed.text,chips,composed.attachments))!==false}catch(err){ok=false}
   submitting=false;
   if(!ok){
    /* 提交未入队：文本与附件都保留可直接重试，不重复创建。
@@ -4364,12 +4389,12 @@ function buildComposer(wrap,onSend){
    visible.focus();
    return;
   }
-  if(window.__t20CommitRefs)window.__t20CommitRefs(composed.refs);
+  if(window.__yanbanAttachCommit)window.__yanbanAttachCommit(composed.refs);
   ta.value='';ta.style.height='auto';send.classList.add('voice-state');send.innerHTML=ICONS.voiceBars;send.setAttribute('aria-label','语音对话');
   chipRow.querySelectorAll('.chip').forEach(function(c){c.remove()});
   chipRow.classList.toggle('on',chipRow.children.length>0);selected={};refreshChecks();
  }
- send.onclick=function(){if(!ta.value.trim()&&!(window.__t20Refs&&window.__t20Refs.length)){if(window.__yanbanVoice)window.__yanbanVoice.openCall();else toast('语音通话尚未就绪，请打字发送');return;}submit();};
+ send.onclick=function(){if(!ta.value.trim()&&!(window.__yanbanAttachRefs&&window.__yanbanAttachRefs.length)){if(window.__yanbanVoice)window.__yanbanVoice.openCall();else toast('语音通话尚未就绪，请打字发送');return;}submit();};
  ta._addChip=function(label,iconKey,kind,desc,meta){
   if(!selected[label]){
    var m=meta||{};
@@ -5043,7 +5068,7 @@ function addAssistant(text){
  $('#chat').appendChild(d);return d;
 }
 function scrollBottom(){var s=$('#scroll');requestAnimationFrame(function(){s.scrollTop=s.scrollHeight})}
-async function sendMessage(text,chips){
+async function sendMessage(text,chips,attachments){
  var prompt=String(text||'').trim();
  if(!prompt)return false;
  if(!isWailsRuntime()){toast('桌面核心未连接，消息没有发出去');return false}
@@ -5075,6 +5100,7 @@ async function sendMessage(text,chips){
  }
  saveChatModel();
  var run=startRecentRun(title);
+ window.dispatchEvent(new CustomEvent('yanban:task-start',{detail:{convId:window.__yanbanConvId,title:title}}));
  var reply=addAssistant('正在思考…');
  var body=reply.querySelector('.body');
  try{
@@ -5083,6 +5109,7 @@ async function sendMessage(text,chips){
    window.__yanbanConvId=conv.id;
   }
   var permObj=permMode(),sendBody={action:'stream',id:window.__yanbanConvId,model:chatModel,text:sendText,permission:permObj.backend,permission_mode:permObj.backend};
+  if(attachments&&attachments.length)sendBody.attachments=attachments;
   if(currentEffortId())sendBody.reasoning_effort=currentEffortId();
   var exChip=(chips||[]).filter(function(c){return c&&c.kind==='expert'&&c.expert_id})[0];
   var skIds=(chips||[]).filter(function(c){return c&&c.kind==='skill'&&c.skill_id}).map(function(c){return c.skill_id});
@@ -5131,15 +5158,18 @@ async function sendMessage(text,chips){
   }else{
    body.textContent=(acc?acc+'\n':'')+(streamError?('回复失败：'+streamError+'。'):'回复中断，没有自动重试。')+'草稿已保留，可修改后重发。';
    finishRecentRun(run);
+   window.dispatchEvent(new CustomEvent('yanban:task-done',{detail:{convId:window.__yanbanConvId,title:currentChatTitle,ok:false}}));
    return false;
   }
  }catch(err){
   body.textContent='发送失败：'+String(err&&err.message||err)+'。草稿已保留，可重试。';
   finishRecentRun(run);
+  window.dispatchEvent(new CustomEvent('yanban:task-done',{detail:{convId:window.__yanbanConvId,title:currentChatTitle,ok:false}}));
   return false;
  }
  scrollBottom();
  finishRecentRun(run);
+ window.dispatchEvent(new CustomEvent('yanban:task-done',{detail:{convId:window.__yanbanConvId,title:currentChatTitle,ok:true}}));
  focusComposer();
  return true;
 }
@@ -5681,6 +5711,7 @@ var SM_ICONS={
  robot:icon('<path d="M12 8V4.5"/><circle cx="12" cy="3.2" r="1.2"/><rect x="4" y="8" width="16" height="11" rx="3"/><circle cx="9" cy="13" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="13" r="1.1" fill="currentColor" stroke="none"/><path d="M9.5 16.3h5"/>',16),
  model:icon('<rect x="6" y="6" width="12" height="12" rx="2.5"/><rect x="10" y="10" width="4" height="4" rx="1"/><path d="M9 6V3M15 6V3M9 21v-3M15 21v-3M6 9H3M6 15H3M21 9h-3M21 15h-3"/>',16),
  assistant:icon('<path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',16),
+ orchestrate:icon('<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7.5 10.5 16M16 7.5 13.5 16M8.5 6h7"/>',16),
  database:icon('<ellipse cx="12" cy="5.5" rx="7" ry="2.8"/><path d="M5 5.5v13c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-13"/><path d="M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>',16),
  info:icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/>',16),
  help:icon('<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4A2.5 2.5 0 1 1 12 12.3V14"/><circle cx="12" cy="17" r=".7" fill="currentColor" stroke="none"/>',16),
@@ -5700,6 +5731,7 @@ var SM_GROUPS=[
    {id:'agent',label:'智能体',icon:'robot'},
    {id:'providers',label:'模型',icon:'model'},
   {id:'assistant',label:'助理',icon:'assistant'},
+  {id:'orchestrate',label:'编排',icon:'orchestrate'},
   {id:'browser',label:'浏览器',icon:'browser',badge:'Beta'},
   {id:'devices',label:'设备连接',icon:'devices'},
   {id:'flow',label:'对话流',icon:'flow'}]},
@@ -5707,6 +5739,7 @@ var SM_GROUPS=[
   {id:'data',label:'数据管理',icon:'database'}]},
  {title:'',sep:true,items:[
   {id:'about',label:'关于',icon:'info'},
+  {id:'update',label:'检查更新',icon:'info'},
   {id:'help',label:'获取帮助',icon:'help'}]}
 ];
 var SM_PAGES={
@@ -5724,17 +5757,16 @@ function smRow(label,desc,ctrl){
  return '<div class="sm-row"><div><div class="sm-label">'+label+'</div>'+(desc?'<div class="sm-desc">'+desc+'</div>':'')+'</div><div class="sm-ctrl">'+ctrl+'</div></div>';
 }
 function smAccountHtml(){
- return '<div class="sm-section"><h3>个人资料 <span class="wb-beta">即将推出</span></h3><p class="wb-desc" style="margin:0 0 12px">账号资料与绑定正在迁移到 Go 版，当前还不能在这里查看或更换，下面的状态不代表真实绑定情况。</p>'+
-  smRow('照片','', '<span class="sm-photo" aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;color:var(--sub)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></span><button class="sm-btn btn btn-secondary" disabled title="账号资料即将推出">更换</button>')+
+ return '<div class="sm-section"><h3>个人资料</h3><p class="wb-desc" style="margin:0 0 12px">账号服务还没读到，当前不能在这里查看或更换资料；下面的状态不代表真实绑定情况，关掉设置重开可重试。</p>'+
+  smRow('照片','', '<span class="sm-photo" aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;color:var(--sub)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></span><button class="sm-btn btn btn-secondary" disabled title="账号服务还没读到">更换</button>')+
   smRow('昵称','', '<input class="sm-input" type="text" value="" placeholder="未设置" aria-label="昵称" disabled>')+
-  smRow('电子邮件','', '<span class="sm-value">未设置</span><button class="sm-btn btn btn-secondary" disabled title="账号资料即将推出">更改</button>')+
+  smRow('电子邮件','', '<span class="sm-value">未设置</span><button class="sm-btn btn btn-secondary" disabled title="账号服务还没读到">更改</button>')+
   '</div>'+
   '<div class="sm-section"><div class="wb-cap">绑定的账号</div><div class="wb-card">'+
-  '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定</div></div>'+
-  '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" disabled title="账号绑定即将推出">更换</button></div></div>'+
+  '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定 · 手机号绑定即将推出，当前可用微信或邮箱登录</div></div>'+
+  '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" disabled title="手机号绑定即将推出">绑定即将推出</button></div></div>'+
   '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">未绑定</div></div>'+
-  '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" disabled title="账号绑定即将推出">解绑</button>'+
-  '<button class="wb-btn-outline btn btn-secondary" disabled title="账号绑定即将推出">更换</button></div></div>'+
+  '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" disabled title="账号服务还没读到">登录</button></div></div>'+
   '</div></div>';
 }
 /* ---------- 通用页（WorkBuddy 规格） ---------- */
@@ -5798,28 +5830,24 @@ function smGeneralHtml(){
    '</div></div></div>'+
   '<div class="wb-row"><div><div class="wb-label">链接打开方式</div><div class="wb-desc">设置研伴对话中链接的默认打开策略。</div></div>'+
    '<div class="wb-ctrl">'+wbSelectHtml('link',['智能打开','浏览器打开','应用内打开','每次询问'])+'</div></div>'+
-  '<div class="wb-row"><div><div class="wb-label">将研伴设为文件默认打开方式</div></div>'+
+  '<div class="wb-row"><div><div class="wb-label">将研伴设为文件默认打开方式</div><div class="wb-desc">写入 Windows 文件关联：已设置 1 类为 .md，全部文件类型含 .md/.txt/.json/.csv/.log；双击文件会用研伴打开并引用为附件，未设置则移除研伴的关联。</div></div>'+
    '<div class="wb-ctrl">'+wbSelectHtml('file',['已设置 1 类','全部文件类型','未设置'])+'</div></div>'+
   '<div class="wb-row"><div><div class="wb-label">关闭按钮行为</div><div class="wb-desc">关闭主窗口时如何处理：每次询问、最小化到托盘后台继续，或直接退出研伴。</div></div>'+
    '<div class="wb-ctrl">'+wbSelectHtml('closeBehavior',['每次询问','最小化到托盘','直接关闭'])+'</div></div>'+
   '</div></div>'+
   '<div class="sm-section"><div class="wb-cap">权限</div><div class="wb-card">'+
-  wbRowHtml('允许锁屏运行','选择锁屏后的运行方式，保障远程控制与后台 Agent 任务持续执行。',
+  wbRowHtml('允许锁屏运行','关闭时，锁屏期间新任务会等待解锁后再开始，电脑操控暂停；已开始的任务继续完成。允许时锁屏也不暂停。',
    wbSelectHtml('lock',['关闭','允许']))+
-  wbRowHtml('运行时防止系统休眠','在研伴运行任务时，让电脑保持唤醒状态。',
+  wbRowHtml('运行时防止系统休眠','开启后，研伴运行任务时让电脑保持唤醒，任务结束自动释放。',
    wbSwitchHtml('preventSleep','运行时防止系统休眠'))+
-  wbRowHtml('开机自动启动','开启后研伴会在你登录电脑后自动启动。',
+  wbRowHtml('开机自动启动','开启后研伴会在你登录电脑后自动启动，关闭即移除开机启动项。',
    wbSwitchHtml('autoStart','开机自动启动'))+
-  wbRowHtml('网络代理','网络异常时可切换连接方式；手动代理填写地址后保存，保存前会校验地址格式，修改后立即生效。',
+  wbRowHtml('网络代理','模型与联网请求按此连接：直接连接不走代理，系统代理跟随 Windows，手动代理填写地址保存后立即生效（本机地址永不走代理；在线更新保持直连）。',
    '<div class="proxy-ctrl">'+wbSelectHtml('proxy',['直接连接','系统代理','手动代理'])+
    '<input class="sm-input proxy-url" id="proxyUrlInput" type="text" maxlength="2048" placeholder="如 http://127.0.0.1:7890" aria-label="手动代理地址" autocomplete="off" spellcheck="false">'+
    '<button class="wb-btn-outline btn btn-secondary" id="proxyUrlSave">保存代理地址</button></div>')+
-  wbRowHtml('自动安装可信技能','安全检测通过后自动安装，高风险项始终要求手动确认。',
-   wbSwitchHtml('autoInstall','自动安装可信技能'))+
-  wbRowHtml('技能自动更新','开启后将自动更新已安装的技能为最新版本，不会更新你在研伴中编辑过的技能',
+  wbRowHtml('技能自动更新','开启后每天至多自动检查一次，把 Git/市场来源的技能更新到最新版；本地导入的技能不自动更新，技能页也可手动更新全部。',
    wbSwitchHtml('skillUpdate','技能自动更新'))+
-  wbRowHtml('套件自动更新','开启后将自动更新已安装的套件为最新版本。',
-   wbSwitchHtml('kitUpdate','套件自动更新'))+
   wbRowHtml('专家与技能推荐','每次启动新任务时，为你推荐适合完成任务的专家与技能。',
    wbSwitchHtml('recommend','专家与技能推荐'))+
   '</div></div>'+
@@ -5828,13 +5856,13 @@ function smGeneralHtml(){
    '<button class="wb-btn-outline btn btn-secondary" id="onboardingRestartBtn">重新运行引导</button>')+
   '</div></div>'+
   '<div class="sm-section"><div class="wb-cap">通知</div><div class="wb-card">'+
-  wbRowHtml('桌面通知','任务完成或有新消息时，将会通过系统弹窗提醒你。',
+  wbRowHtml('桌面通知','定时任务完成时通过 Windows 系统通知提醒（由下方开关控制）；在此管理 Windows 的通知权限。',
    '<button class="wb-btn-outline btn btn-secondary" id="notificationSettingsBtn">前往系统设置 '+
    icon('<path d="M7 17 17 7M9 7h8v8"/>',15)+'</button>')+
   wbRowHtml('提示音','任务运行完成时播放的提示音。',
    wbSelectHtml('sound',['关闭','清脆','柔和','铃声'],true)+
    '<button class="wb-btn-outline btn btn-secondary" data-sound-preview>试听</button>')+
-  wbRowHtml('定时任务产物通知','定时任务的产物生成后，将会通过系统弹窗提醒你。',
+  wbRowHtml('定时任务产物通知','定时任务跑完（成功或失败）后弹窗提醒你查看产物与运行记录。',
    wbSwitchHtml('timedNotify','定时任务产物通知'))+
   '</div></div>';
 }
@@ -5861,9 +5889,9 @@ function smPersonalHtml(){
    wbSelectHtml('persStyle',['默认','简洁','详细','活泼','严谨']))+
   '</div>'+
   '<div class="wb-card">'+
-  wbRowHtml('首页任务推荐','在首页根据你的使用习惯，推荐可以一键开始的任务。',
+  wbRowHtml('首页任务推荐','在首页显示场景推荐，并根据真实对话标题推荐继续推进；点击只填入输入框。',
    wbSwitchHtml('persHomeRec','首页任务推荐'))+
-  wbRowHtml('对话后续推荐','任务完成后，结合对话上下文预测你接下来想问什么，以灰字显示在输入框中，按 Tab 即可采纳，Esc 取消。',
+  wbRowHtml('对话后续推荐','下载下方本地预测模型后，任务完成时结合对话上下文预测你接下来想问什么，以灰字显示在输入框中，按 Tab 采纳、Esc 取消；未下载模型时不生成。',
    wbSwitchHtml('persFollowRec','对话后续推荐'))+
   '<div class="wb-row local-model-row" data-local-model-row></div>'+
   '</div>'+
@@ -6037,24 +6065,15 @@ function smAgentHtml(){
   '<div class="agent-installed">来源：ECC（MrChen0210/ECC fork，MIT）安全审查 / 持续学习 / 研究优先规则，已内置为系统规则，每次任务自动注入；关掉哪条，哪条就不再注入。</div>'+
   '</div>'+
   '<div class="wb-card">'+
-  wbRowHtml('智能体团队管理','开启后，复杂任务会自动拆给多个智能体协作完成。专家团任务不受此设置影响。',
-   wbSelectHtml('agentTeam',['开启','关闭']))+
-  '</div>'+
-  '<div class="wb-card">'+
   wbRowHtml('经济模式','自动在合适时机触发上下文压缩，减少长对话中重复传输的上下文，降低积分消耗',
    wbSwitchHtml('agentEconomy','经济模式'))+
-  '</div>'+
-  '<div class="wb-card">'+
-  wbRowHtml('Agent全应用搜索','统一搜索本地知识库、资料库与已连接连接器（如腾讯文档）的资料内容，汇总相关信息并标注来源。 <span class="agent-learn" data-agent-learn role="button" tabindex="0">了解更多</span>',
-   wbSelectHtml('agentSearch',['开启','关闭']))+
-  '<div class="agent-apps">'+icons+'</div>'+
   '</div>'+
   '<div class="agent-cap"><span>电脑操控</span><span class="agent-beta">Beta</span></div>'+
   '<div class="wb-card">'+
   wbRowHtml('电脑应用操控','安装成功后，研伴可使用电脑操控能力，你可以随时停止。使用过程中可能会截屏或读取窗口内容，相关权限可在系统设置中收回。',
    wbSwitchHtml('agentControl','电脑应用操控'))+
-  '<div class="agent-installed">已安装 v1.3.468.58276248</div>'+
-  wbRowHtml('禁止研伴操作的应用','',
+  '<div class="agent-installed">授权与驱动状态以电脑版后端为准。</div>'+
+  wbRowHtml('禁止研伴操作的应用','电脑操控截屏或操作前会核对前台应用，命中列表直接拒绝。',
    '<button class="wb-btn-outline btn btn-secondary" data-agent-add>添加应用</button>')+
   '<div data-agent-blocked>'+agentBlockedHtml()+'</div>'+
   '</div></div>';
@@ -6152,9 +6171,8 @@ function asstAgentIcon(a){
  return icon('<path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',20);
 }
 function invokeAsst(cmd,args){
- if(window.__TAURI__&&window.__TAURI__.core)return window.__TAURI__.core.invoke(cmd,args);
- /* Wails 版没有 Tauri invoke：走后端 /migration/ecosystem action 通道，
-    创建技能/上传技能/自定义连接器等都靠它真落盘（此前直接抛错=点了用不了）。 */
+ /* 走后端 /migration/ecosystem action 通道，
+    创建技能/上传技能/自定义连接器等都靠它真落盘。 */
  return fetch('/migration/ecosystem',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify(Object.assign({action:cmd},args||{}))}).then(function(r){
    return r.text().then(function(t){
@@ -6174,8 +6192,8 @@ function asstAgentState(id){
 function asstAgentRowsHtml(){
  return ASST_AGENTS.map(function(a){
   var row=asstAgentState(a.id),connected=!!(row&&row.connected),active=!!(row&&row.active);
-  var status=row?(row.status||(connected?(active?'已连接 · 当前生效':'已连接 · 未生效'):'未连接')):(asstState.data?'未连接':'读取中…');
-  var ctrl=connected?(active?'<button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">撤销</button>':'<span class="asst-note">系统自动切换生效</span><button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">撤销</button>'):'<button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">连接</button>';
+  var status=row?(row.status||(connected?'已连接':'未连接')):(asstState.data?'未连接':'读取中…');
+  var ctrl=connected?'<button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">撤销</button>':'<button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">连接</button>';
   return '<div class="wb-row" data-agent-row="'+a.id+'"><div class="asst-agent">'+
    '<span class="asst-agent-icon'+((a.iconKey==='xiaodou'||a.iconKey==='dot')?' is-img':'')+'">'+asstAgentIcon(a)+'</span>'+
    '<div><div class="wb-label" data-agent-name>'+escHtml(row&&row.name?row.name:a.name)+'</div>'+
@@ -6198,21 +6216,21 @@ function smAssistantHtml(){
   '<div class="wb-card">'+
   wbRowHtml('连接助理','选一个助理，点「连接」生成提示词，复制发给助理；助理回连后在这里点「允许连接」。',
    '<div class="asst-tools"><label id="asstAssistantRow">助理名称<select id="asstAssistantSelect">'+asstOptionsHtml()+'</select></label><div class="asst-tool-btns"><button class="asst-btn-primary btn btn-primary" id="asstGenBtn">连接</button></div></div>')+
-   '<div class="asst-approval" id="asstApprovalBox" hidden>'+
-    '<span id="asstApprovalText"></span>'+
-    '<button class="asst-btn-primary btn btn-primary" id="asstAllowBtn">允许连接</button>'+
-    '<button class="wb-btn-outline btn btn-secondary" id="asstRejectBtn">拒绝</button></div>'+
+   '<div class="asst-approval" id="asstApprovalBox">'+
+    '<span id="asstApprovalText">等待助理回连…助理发起连接后，「允许连接」会亮起。</span>'+
+    '<button class="asst-btn-primary btn btn-primary" id="asstAllowBtn" disabled>允许连接</button>'+
+    '<button class="wb-btn-outline btn btn-secondary" id="asstRejectBtn" disabled>拒绝</button></div>'+
    '<div class="asst-code" id="asstCodeBox">'+
     
-    '<span class="asst-code-val" hidden id="asstCodeVal"></span>'+
-    '<span class="asst-code-meta" hidden id="asstCodeMeta"></span>'+
+    '<textarea class="asst-prompt-text" id="asstPromptText" readonly rows="4" placeholder="点「连接」后，提示词会显示在这里，复制发给助理"></textarea>'+
+    '<span class="asst-code-meta" id="asstCodeMeta"></span>'+
     '<button class="wb-btn-outline btn btn-secondary" id="asstCopyBtn">复制提示词</button>'+
     '<button class="wb-btn-outline btn btn-secondary" id="asstCancelBtn">取消</button>'+
    '</div>'+
   '<div class="asst-page-status" id="asstPageStatus" role="status"></div>'+
   '</div>'+
   '<div class="wb-card">'+
-  wbRowHtml('已连接的助理','连接后，助理可作为总控调度研伴的智能体、专家、技能与连接器。','')+
+  wbRowHtml('助理列表','连接后，助理可作为总控调度研伴的智能体、专家、技能与连接器。','')+
   asstAgentRowsHtml()+
   '<div class="asst-custom-form" id="asstCustomForm" hidden>'+
    '<div class="wb-label">添加自定义助理</div>'+
@@ -6222,7 +6240,7 @@ function smAssistantHtml(){
   '</div>'+
   '</div>'+
   '<div class="wb-card" id="asstCollabCard">'+
-  wbRowHtml('协作窗口','多个助理可同时接入；同一时刻只一个生效，切换由系统自动完成。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。','')+
+  wbRowHtml('协作窗口','多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。','')+
   '<div id="asstCollabBody"><div class="asst-note">正在读取协作状态…</div></div>'+
   '</div>'+
   '<div class="wb-card" id="asstGateCard">'+
@@ -6387,6 +6405,7 @@ function collabUpdateRecipient(){
  else if(mentions.indexOf('所有人')>=0||mentions.indexOf('全体')>=0)who='发给 <b>所有人</b>，同时开工、彼此能看到';
  else if(mentions.length)who='只发给 <b>'+mentions.map(escHtml).join('、')+'</b>';
  else if(collabReplyTo)who='回复 <b>'+escHtml(collabReplyTo.from)+'</b>：没 @ 发给 <b>所有人</b>，@ 一位才只发给它';
+ else if(!collabMembersList.length)who='还没有助理成员，先连接助理再发消息。<button type="button" class="collab-connect-btn" data-collab-connect>去连接助理</button>';
  else who='没 @：发给 <b>所有人</b>，同时开工（@ 一位才只发给它）';
  el.innerHTML=who;
 }
@@ -6398,6 +6417,7 @@ async function refreshCollab(){
   var members=membersRaw.map(function(m){if(m&&typeof m==='object'){var n=m.name||m.id||'助理';collabMemberMeta[n]=m;return n}return String(m)}).filter(Boolean);
   collabMembersList=members;collabState=c.collab||null;
   collabMsgsById={};msgs.forEach(function(m){collabMsgsById[m.id]=m});
+  collabSyncSendBtn();
   $('#collabMembers').textContent=members.length?('成员：'+members.join('、')+'（名称头像自动设置；不 @ 发给所有人，@ 一位只发给它）'):'暂无助理成员，助理接入研伴后自动进入小房间，名称头像自动设置';
   collabRenderTurns();collabSyncSettings();collabUpdateRecipient();
   var stream=$('#collabStream');
@@ -6455,8 +6475,11 @@ var collabSending=false;
 function collabSyncSendBtn(){
  var btn=$('#collabSend');
  var has=collabGetText().trim().length>0||collabFiles.some(function(f){return f.state==='ok'});
- btn.disabled=!has||collabSending;
- btn.classList.toggle('disabled',!has||collabSending);
+ var empty=!collabMembersList.length;
+ btn.disabled=!has||collabSending||empty;
+ btn.classList.toggle('disabled',!has||collabSending||empty);
+ var stop=$('#collabStopAll');
+ if(stop)stop.hidden=empty||!(collabState&&collabState.turns&&collabState.turns.length);
 }
 function collabRenderChips(){
  var row=$('#collabChips');
@@ -6520,6 +6543,7 @@ function collabClearQuote(){
 }
 async function collabSend(){
  if(collabSending)return;
+ if(!collabMembersList.length){toast('还没有助理成员，先连接助理再发消息');openSettingsModal('assistant');return}
  var text=collabGetText().trim();
  var pending=collabFiles.some(function(f){return f.state==='pending'});
  if(pending){toast('附件还在解析，解析完再发送');return}
@@ -6659,6 +6683,7 @@ document.addEventListener('click',function(e){
    .catch(function(err){toast(String(err&&err.message||err))});
   return;
  }
+ if(e.target.closest('[data-collab-connect]')){openSettingsModal('assistant');return}
  if(e.target.closest('#collabSend')){collabSend();return}
  if(e.target.closest('#collabMic')){collabToggleDictation();return}
  if(e.target.closest('#collabPlus')){
@@ -6762,7 +6787,7 @@ function renderCollab(root,data){
  var body=root.querySelector('#asstCollabBody');if(!body)return;
  var c=(data&&data.collaboration)||{tasks:[],events:[],shared_memory:[]};
  var statusMap={running:'进行中',waiting:'排队等待',review:'复验中',done:'已完成',failed:'失败'};
- var html='<div class="asst-status">当前生效：'+escHtml(c.active||'无')+'（系统自动切换）· 共享记忆 '+(c.shared_memory||[]).length+' 条（所有助理共享）</div>';
+ var html='<div class="asst-status">共享记忆 '+(c.shared_memory||[]).length+' 条（所有助理共享）</div>';
  var tasks=c.tasks||[];
  if(!tasks.length)html+='<div class="asst-note">暂无协作任务。助理接入后开始任务、交接复验，这里会实时显示真实记录。</div>';
  tasks.slice(0,20).forEach(function(task){
@@ -6820,7 +6845,7 @@ function initAssistantUI(root){
    var name=row.querySelector('[data-agent-name]');
    if(name)name.textContent=item.name||a.name;
    row.querySelector('.asst-dot').classList.toggle('on',connected);
-   row.querySelector('[data-agent-status]').textContent=item.status||(connected?(active?'已连接 · 当前生效':'已连接 · 未生效'):'未连接');
+   row.querySelector('[data-agent-status]').textContent=item.status||(connected?'已连接':'未连接');
    var ctrl=row.querySelector('.wb-ctrl');
    if(ctrl)ctrl.innerHTML=connected?('<button class="wb-btn-outline btn btn-secondary" data-asst-pause="'+a.id+'">'+(item.paused?'恢复':'暂停')+'</button> <button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">撤销</button>'):'<button class="wb-btn-outline btn btn-secondary" data-asst-agent="'+a.id+'">连接</button>';
   });
@@ -6837,9 +6862,13 @@ function initAssistantUI(root){
    var approvalBox=root.querySelector('#asstApprovalBox');
    var approval=asstState.status&&asstState.status.approval;
 if(approvalBox){
-    approvalBox.hidden=!approval;
-    if(approval)root.querySelector('#asstApprovalText').textContent='助理「'+(approval.assistant||asstState.selectedName||'助理')+'」请求连接研伴，允许后可调用研伴助理工具（状态/窗口任务/小房间/共享记忆）。';
+    approvalBox.hidden=false;
+    root.querySelector('#asstApprovalText').textContent=approval?('助理「'+(approval.assistant||asstState.selectedName||'助理')+'」请求连接研伴，点「允许连接」后生效。'):'等待助理回连…助理发起连接后，「允许连接」会亮起。';
+    var _ab=root.querySelector('#asstAllowBtn'),_rb=root.querySelector('#asstRejectBtn');
+    if(_ab)_ab.disabled=!approval; if(_rb)_rb.disabled=!approval;
    }
+   var _pt=root.querySelector('#asstPromptText');
+   if(_pt)_pt.value=asstState.instruction||asstState.link||'';
    if(!box)return;
    if(!asstState.code){
     box.classList.remove('show');
@@ -6859,7 +6888,7 @@ if(approvalBox){
    meta.textContent=approval?'助理已发起连接，等待你在上方点「允许连接」':'提示词已生成，复制发给 '+(asstState.selectedName||'助理')+' 就行';
    
    if(copyBtn)copyBtn.disabled=false;
-   if(genBtn)genBtn.textContent='重新连接';
+   if(genBtn)genBtn.textContent='重新生成提示词';
  }
  var regenBusy=false,pollTick=0;
  async function regenQr(){
@@ -6934,22 +6963,24 @@ renderCode();
     try{await invokeAsst('pairing_clear',{unbind:false});}catch(e){}
        asstState.code='';asstState.qr='';asstState.link='';asstState.instruction='';asstState.remoteUrl='';asstState.relayMode='';
      clearInterval(asstState.timer);asstState.timer=null;
-    renderCode();setPageStatus('已取消连接，当前生效助理不变。');
+    renderCode();setPageStatus('已取消连接。');
     await refresh(false);
    };
    if(allowBtn)allowBtn.onclick=async function(){
     try{
      await invokeAsst('pairing_approve',{allow:true});
-     asstState.code='';asstState.qr='';asstState.link='';
-     setPageStatus('已允许连接，助理生效后将显示在下方。');
-     setTimeout(function(){refresh(false)},800);
+     asstState.code='';asstState.qr='';asstState.link='';asstState.instruction='';
+     setPageStatus('已允许连接，正在确认助理状态…');
+     toast('已允许连接');
+     await refresh(false);
+     setPageStatus('已允许连接，助理已显示在下方列表。');
     }catch(e){toast(String(e))}
    };
    if(rejectBtn)rejectBtn.onclick=async function(){
     try{
      await invokeAsst('pairing_approve',{allow:false});
      asstState.code='';asstState.qr='';asstState.link='';
-     setPageStatus('已拒绝本次连接，当前生效助理不变。');
+     setPageStatus('已拒绝本次连接。');
      await refresh(false);
     }catch(e){toast(String(e))}
    };
@@ -6981,16 +7012,7 @@ renderCode();
   }
   async function activateClick(id){
    var item=asstAgentState(id)||{};
-   var text='切换后「'+(item.name||id)+'」已连接助理同时生效、无需切换。';
-   var ok=typeof window.showModal==='function'?await window.showModal({title:'切换生效助理',text:text,okText:'设为生效'}):false;
-
-   if(!ok)return;
-   try{
-    var snapshot=await invokeAsst('assistant_activate',{id:id});
-    asstState.data=snapshot;updateDom();
-    if(root.querySelector('#asstPageStatus'))root.querySelector('#asstPageStatus').textContent='已切换：'+(item.name||id)+' 当前生效；原助理保留连接但不再接管。';
-    toast('已切换：'+(item.name||id)+' 当前生效');
-   }catch(e){toast(String(e))}
+   toast('已连接的助理都可以直接布置任务，不需要切换');
   }
   if(!root.__asstDelegated){
    root.__asstDelegated=true;
@@ -7035,8 +7057,10 @@ var status=root.querySelector('#asstCustomStatus');
  clearInterval(asstState.pollTimer);
  asstState.pollTimer=setInterval(function(){
   if(!root.getClientRects().length){clearInterval(asstState.pollTimer);asstState.pollTimer=null;return}
-  invokeAsst('assistant_list').then(function(data){
-   if(JSON.stringify(data)!==JSON.stringify(asstState.data)){asstState.data=data;updateDom();}
+  Promise.all([invokeAsst('assistant_list'),invokeAsst('pairing_status')]).then(function(r){
+   asstState.status=r[1];
+   if(JSON.stringify(r[0])!==JSON.stringify(asstState.data)){asstState.data=r[0];updateDom();}
+   renderCode();
   }).catch(function(){});
  },2000);
 }
@@ -7128,7 +7152,6 @@ function initDataMigrateUI(root){
 }
 /* ---------- 浏览器 / 设备连接 / 对话流 ---------- */
 function smBrowserHtml(){
- if(window.__task7)return window.__task7.browserHtml();
  /* 浏览器页保持简单：打开浏览器、搜索引擎、恢复标签三件事。
     搜索统一走 Bing（后端 normalizeBrowserURL 已接 bing.com/search），
     不再堆外部浏览器扩展行。 */
@@ -7142,7 +7165,6 @@ function smBrowserHtml(){
   '</div></div>';
 }
 function initBrowserUI(root){
- if(window.__task7){window.__task7.initBrowser(root);return;}
  var openBtn=root.querySelector('[data-browser-open]');
  if(openBtn)openBtn.onclick=function(){
   if(window.__yanbanBrowserPanel)window.__yanbanBrowserPanel.open();
@@ -7150,12 +7172,8 @@ function initBrowserUI(root){
  };
 }
 function smDevicesHtml(){
- if(window.__task7)return window.__task7.devicesHtml();
- /* Go/Wails 版没有 Tauri 运行时，task7-bridge.js 开头的 __TAURI__ 门控会
-    直接 return，__task7 永不注册——旧兜底只剩空 div，设置「设备连接」页
-    因此整页空白（与浏览器页同根因）。这里按旧版样式直接渲染同一页：
-    小程序码与手机同步状态在 Go 后端尚未迁移到本页，如实标「即将推出」，
-    不假装已连接/已同步；打开指引是真实可用的说明，照旧显示。 */
+ /* 设备连接页：小程序码与手机同步状态尚未迁移到本页，如实标「即将推出」，
+    不假装已连接/已同步；登录状态读 Go 后端真实会话。 */
  return '<div class="wb-pers devices-page">'+
   '<div class="wb-card">'+
   wbRowHtml('微信小程序「研伴AI助手」 <span class="wb-beta">即将推出</span>',
@@ -7166,7 +7184,6 @@ function smDevicesHtml(){
   '</div></div>';
 }
 function initDevicesUI(root){
- if(window.__task7){window.__task7.initDevices(root);return;}
  /* 已登录直接显示已连接，不重登、不出扫码；未登录小程序入口隐藏标即将推出。 */
  fetch('/migration/wechat/qr',{cache:'no-store'}).then(function(r){return r.json()}).then(function(v){
   var rows=root.querySelectorAll('.wb-row');
@@ -7180,20 +7197,56 @@ function initDevicesUI(root){
   if(rows[1])rows[1].innerHTML='<div><div class="wb-desc">暂时读不到登录状态，不显示假状态。稍后重新打开本页再看。</div></div>';
  });
 }
-function smOrchestrateFallbackHtml(){
- /* task8-bridge.js 同样被 __TAURI__ 门控，Go 版 smOrchestrateHtml 未定义，
-    直接调用会抛错留白。按旧版编排页样式渲染，功能如实标「即将推出」。 */
+function smOrchestrateHtml(){
+ /* 编排走后端 delegate_task 真派活（方案/执行/验收三角色子模型 +
+    主模型汇总），运行记录读 list_delegation_runs 真账本。
+    独立 worktree 尚未接通，不在此伪造。 */
  return '<div class="wb-pers orch-page" id="orchPage">'+
   '<div class="wb-card">'+
-  '<div class="wb-label">编排目标 <span class="wb-beta">即将推出</span></div>'+
-  '<div class="wb-desc" style="margin:4px 0 8px">多智能体编排正在迁移到 Go 版，当前还不能创建编排运行。</div>'+
-  '<textarea class="orch-goal" id="orchGoal" disabled placeholder="一句话描述要完成的目标，例如：修改 alpha.txt 和 beta.txt 中的版本号，两处互不依赖"></textarea>'+
-  '<div class="orch-row"><input class="orch-input" id="orchProject" disabled placeholder="项目目录（默认当前工作区）" spellcheck="false">'+
-  '<button class="orch-btn" id="orchStart" disabled title="编排功能即将推出">开始编排</button></div>'+
+  '<div class="wb-label">编排目标</div>'+
+  '<div class="wb-desc" style="margin:4px 0 8px">主模型拆解目标，方案、执行、验收三个角色子模型并行处理，最后由主模型汇总。需要先接通一个模型。</div>'+
+  '<textarea class="orch-goal" id="orchGoal" placeholder="一句话描述要完成的目标，例如：整理地下水氟数据并给出图表与结论"></textarea>'+
+  '<div class="orch-row"><span class="wb-desc" id="orchModelNote">使用当前已接通模型</span>'+
+  '<button class="orch-btn" id="orchStart">开始编排</button></div>'+
+  '<div class="wb-desc" id="orchResult" style="margin-top:8px;white-space:pre-wrap"></div>'+
   '</div>'+
   '<div><div class="wb-cap-row"><div class="wb-cap">运行记录</div></div>'+
-  '<div class="wb-card" id="orchRuns"><div class="orch-empty">编排功能即将推出，迁移完成后这里会显示运行记录。</div></div></div>'+
+  '<div class="wb-card" id="orchRuns"><div class="orch-empty">正在读取运行记录…</div></div></div>'+
   '</div>';
+}
+function initOrchestrateUI(root){
+ var runsBox=root.querySelector('#orchRuns');
+ function loadRuns(){
+  fetch('/migration/ecosystem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'list_delegation_runs',limit:20})})
+   .then(function(r){return r.json()}).then(function(data){
+    var runs=(data&&data.runs)||[];
+    if(!runs.length){runsBox.innerHTML='<div class="orch-empty">还没有编排运行记录。</div>';return}
+    runsBox.innerHTML=runs.map(function(run){
+     return '<div class="wb-row"><div><div class="wb-label">'+escHtml(run.goal||run.run_id||'编排运行')+'</div>'+
+      '<div class="wb-desc">状态 '+escHtml(run.status||'')+(run.created_at_ms?' · '+new Date(run.created_at_ms).toLocaleString('zh-CN',{hour12:false}):'')+'</div></div></div>';
+    }).join('');
+   }).catch(function(e){runsBox.innerHTML='<div class="orch-empty">运行记录读取失败：'+escHtml(String(e&&e.message||e))+'</div>'});
+ }
+ loadRuns();
+ var start=root.querySelector('#orchStart');
+ if(!start)return;
+ start.onclick=async function(){
+  var goal=(root.querySelector('#orchGoal')||{}).value||'';
+  if(!goal.trim()){toast('请先填写编排目标');return}
+  if(!window.__yanbanDelegateReal){toast('派活模块未加载');return}
+  start.disabled=true;start.textContent='编排执行中…';
+  var out=root.querySelector('#orchResult');
+  try{
+   var bots=[{role:'方案',name:'方案 bot'},{role:'执行',name:'执行 bot'},{role:'测试验收',name:'验收 bot'}];
+   var run=await window.__yanbanDelegateReal(goal.trim(),bots,'');
+   out.textContent='运行 '+(run.run_id||'')+' 状态 '+(run.status||'')+(run.final_output?'\n'+run.final_output:'');
+   toast('编排完成（状态 '+(run.status||'')+'）');
+  }catch(e){
+   out.textContent='编排失败：'+String(e&&e.message||e);
+  }finally{
+   start.disabled=false;start.textContent='开始编排';loadRuns();
+  }
+ };
 }
 function smFlowHtml(){
  return '<div class="sm-section"><div class="wb-cap">基础设置</div><div class="wb-card">'+
@@ -7342,9 +7395,7 @@ function initDataUI(root){
  });
 }
 function smHelpHtml(){
- /* task15-bridge.js 被 __TAURI__ 门控，Go 版 __task15PageHtml 不存在，
-    旧兜底只剩 SM_PAGES 的「（占位）」假按钮。按旧版帮助页样式渲染：
-    帮助中心是随包打包的离线页 help.html，可真打开；诊断包/联系支持
+ /* 帮助中心是随包打包的离线页 help.html，可真打开；诊断包/联系支持
     尚未迁移，如实标「即将推出」。 */
  return '<div class="sm-section"><h3>获取帮助</h3>'+
   '<p class="wb-desc" style="margin:0 0 12px">帮助中心为本地打包文档，断网也可查看。</p>'+
@@ -7383,8 +7434,7 @@ function initHelpUI(root){
  };
 }
 function smPageHtml(id){
- if(id==='about'&&typeof window.__yanbanAboutHtml==='function'){var about=window.__yanbanAboutHtml();if(about)return about;}
- if((id==='about'||id==='help')&&typeof window.__task15PageHtml==='function'){var custom=window.__task15PageHtml(id);if(custom)return custom;}
+ if((id==='about'||id==='update')&&typeof window.__yanbanAboutHtml==='function'){var about=window.__yanbanAboutHtml();if(about)return about;}
  if(id==='data')return smDataHtml();
  if(id==='general')return smGeneralHtml();
  if(id==='account')return smAccountHtml();
@@ -7394,10 +7444,9 @@ function smPageHtml(id){
  if(id==='agent')return smAgentHtml();
  if(id==='providers')return provPageHtml();
  if(id==='assistant')return smAssistantHtml();
- if(id==='pairing')return smAssistantHtml();
  if(id==='browser')return smBrowserHtml();
  if(id==='devices')return smDevicesHtml();
- if(id==='orchestrate')return typeof window.smOrchestrateHtml==='function'?window.smOrchestrateHtml():smOrchestrateFallbackHtml();
+ if(id==='orchestrate')return smOrchestrateHtml();
  if(id==='flow')return smFlowHtml();
  if(id==='help')return smHelpHtml();
  var page=SM_PAGES[id];if(!page)return '';
@@ -7434,9 +7483,8 @@ function selectSettings(id){
  if(id==='memory')initMemoryUI(smMain);
  if(id==='assistant')initAssistantUI(smMain);
  if(id==='browser')initBrowserUI(smMain);
- if(id==='pairing')initAssistantUI(smMain);
  if(id==='devices')initDevicesUI(smMain);
- if(id==='orchestrate'&&typeof window.initOrchestrateUI==='function')initOrchestrateUI(smMain);
+ if(id==='orchestrate'){initOrchestrateUI(smMain);}
  if(id==='appearance')initAppearanceUI(smMain);
  if(id==='data')initDataUI(smMain);
  if(id==='help')initHelpUI(smMain);
@@ -7650,6 +7698,7 @@ async function setupDetect(){
  var probes=[],magpie=null;
  try{probes=await invokeAsst('cli_probe_all');}catch(e){probes=[];}
  try{magpie=await invokeAsst('magpie_detect');}catch(e){magpie=null;}
+ if(typeof window.__refreshModelCatalog==='function'){try{await window.__refreshModelCatalog();}catch(e){}}
  SETUP_CLIS.forEach(function(c){
   if(c.key==='magpie'){
    if(magpie&&magpie.found){c.state='connected';c.detail=magpie.message||'本机运行中';}
@@ -7669,7 +7718,10 @@ var setupDetectTimer=null,setupAuthTimer=null,setupDlTimers={};
 var setupOverlay=$('#setupOverlay'),setupBody=$('#setupBody');
 function setupCli(key){return SETUP_CLIS.filter(function(c){return c.key===key})[0]}
 function setupAnyLogged(){
- return setupCustomUsable||SETUP_CLIS.some(function(c){return c.state==='logged'||c.state==='connected'});
+ if(setupCustomUsable||SETUP_CLIS.some(function(c){return c.state==='logged'||c.state==='connected'}))return true;
+ /* 已在设置里配好的自定义供应商/厂商预设不在 CLI 检测范围里:
+    模型目录里有已启用且带模型的渠道,就算已有可用模型。 */
+ return typeof T3_PROVIDERS!=='undefined'&&T3_PROVIDERS.some(function(p){return p.enabled&&p.models&&p.models.length});
 }
 function setupStatusText(c){
  if(c.state==='unknown')return '检测中…';
@@ -7690,7 +7742,9 @@ function setupSetSteps(phase){
  });
 }
 function setupRefreshFinish(){
- $('#setupFinish').disabled=!(setupView!=='detecting'&&setupAnyLogged());
+ var ok=setupView!=='detecting'&&setupAnyLogged();
+ var btn=$('#setupFinish');btn.disabled=!ok;
+ btn.title=ok?'':'先安装并登录一个智能体，或添加自定义供应商；也可以点「跳过，稍后设置」';
 }
 var SETUP_CHECK='<svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#12A150"/><path d="m8 12.6 2.7 2.7L16.2 9.4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 var SETUP_DL='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4.5-4.5M12 14 7.5 9.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
@@ -7945,8 +7999,7 @@ function renderAsstGuide(){
  list.innerHTML=ASST_AGENTS.map(function(a){
   var row=asstGuideRow(a.id),connected=!!(row&&row.connected),active=!!(row&&row.active),busy=!!asstGuideConnecting[a.id],right='';
   var status=row?row.status:(asstGuideData?'未连接':'读取中…');
-  if(active)right='<span class="setup-done-badge">'+SETUP_CHECK+'已连接 · 当前生效</span>';
-  else if(connected)right='<span class="asst-note">系统自动切换生效</span><button class="setup-skip btn btn-ghost" data-asst-guide-revoke="'+a.id+'">撤销</button>';
+  if(connected)right='<span class="setup-done-badge">'+SETUP_CHECK+'已连接</span><button class="setup-skip btn btn-ghost" data-asst-guide-revoke="'+a.id+'">撤销</button>';
   else if(busy)right='<button class="setup-btn connecting" disabled aria-label="正在连接 '+a.name+'"><span class="setup-spin" aria-hidden="true"></span>连接中…</button>';
   else right='<button class="setup-btn install btn btn-secondary" data-asst-guide-connect="'+a.id+'">连接</button>';
   return '<div class="setup-row'+(connected?' done':'')+'">'+asstGuideIcon(a)+
@@ -8001,14 +8054,11 @@ async function refreshAsstGuide(){
  }
 async function asstGuideActivate(id){
  var item=asstGuideRow(id)||{};
- var text='切换后「'+(item.name||id)+'」已连接助理同时生效、无需切换。';
- var ok=typeof window.showModal==='function'?await window.showModal({title:'切换生效助理',text:text,okText:'设为生效'}):false;
- if(!ok)return;
- try{asstGuideData=await invokeAsst('assistant_activate',{id:id});asstState.data=asstGuideData;renderAsstGuide();toast('已切换：'+(item.name||id)+' 当前生效');}catch(e){toast(String(e))}
+ toast('已连接的助理都可以直接布置任务，不需要切换');
 }
 async function asstGuideRevoke(id){
  var item=asstGuideRow(id)||{};
- var ok=typeof window.showModal==='function'?await window.showModal({title:'撤销助理连接',text:'撤销「'+(item.name||id)+'」？撤销后不会自动由其他助理接管。',okText:'撤销',danger:true}):false;
+ var ok=typeof window.showModal==='function'?await window.showModal({title:'撤销助理连接',text:'撤销「'+(item.name||id)+'」？撤销后它将不能再接收任务。',okText:'撤销',danger:true}):false;
  if(!ok)return;
  try{asstGuideData=await invokeAsst('assistant_revoke',{id:id});asstState.data=asstGuideData;renderAsstGuide();toast('已撤销 '+(item.name||id));}catch(e){toast(String(e))}
 }
@@ -8022,9 +8072,11 @@ function asstGuideRenderCode(){
  var approvalBox=$('#asstGuideApprovalBox');
  var approval=asstState.status&&asstState.status.approval;
  if(approvalBox){
-  approvalBox.hidden=!approval;
-  if(approval)$('#asstGuideApprovalText').textContent='助理「'+(approval.assistant||asstGuideCurrentName())+'」请求连接研伴，允许后可调用研伴助理工具（状态/窗口任务/小房间/共享记忆）。';
+  approvalBox.hidden=false;
+  $('#asstGuideApprovalText').textContent=approval?('助理「'+(approval.assistant||asstGuideCurrentName())+'」请求连接研伴，点「允许连接」后生效。'):'等待助理回连…助理发起连接后，「允许连接」会亮起。';
+  $('#asstGuideAllowBtn').disabled=!approval;$('#asstGuideRejectBtn').disabled=!approval;
  }
+ var _gpt=$('#asstGuidePromptText');if(_gpt)_gpt.value=asstState.instruction||asstState.link||'';
  if(remoteInput)remoteInput.value=asstState.remoteUrl||'';
  if(!asstState.code){
   box.classList.remove('show');
@@ -8038,7 +8090,7 @@ function asstGuideRenderCode(){
  meta.textContent=approval?'助理已发起连接，等待你在上方点「允许连接」':'提示词已生成，复制发给 '+asstGuideCurrentName()+' 就行';
  
  if(copyBtn)copyBtn.disabled=false;
- if(genBtn)genBtn.textContent='重新连接';
+ if(genBtn)genBtn.textContent='重新生成提示词';
 }
 var asstGuideRegenBusy=false;
 async function asstGuideRegen(){
@@ -8158,32 +8210,25 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 </script>
 <script src="brand-icons.js"></script>
 <script src="model-badges.js"></script>
-<script src="chat-bridge.js?v=20261221t19"></script>
 <script src="wails-provider-bridge.js"></script>
+<script src="wails-task-bridge.js"></script>
 <script src="models-ui.js"></script>
 <script src="custom-provider-ui.js"></script>
 <script src="usage-panel.js"></script>
 <script src="wails-projects.js"></script>
 <script src="task6-bridge.js?v=20261221t23b"></script>
-<script src="task7-bridge.js?v=20261221t19"></script>
-<script src="task8-bridge.js"></script>
-<script src="knowledge-bridge.js"></script>
 <script src="knowledge-go.js"></script>
 <script>document.addEventListener('click',e=>{const t=e.target.closest('button,a,[role="button"]');if(t&&t.textContent.trim()==='知识库'&&window.YanbanKnowledgeGo)setTimeout(()=>window.YanbanKnowledgeGo.show(),50);});</script>
-<script src="task11-bridge.js?v=20261221t23b"></script>
-<script src="task12-bridge.js?v=20261219c"></script>
 <script src="browser-panel.js?v=20261226ego"></script>
- <script src="task15-bridge.js?v=20261219a"></script>
  <script src="update.js"></script>
  <script src="tray.js"></script>
  <script src="task16-bridge.js?v=20261221t19"></script>
  <script src="task17-bridge.js?v=20261220t17c"></script>
-<script src="task18-bridge.js?v=20261221t18h"></script>
 <script src="artifacts.js?v=20261221t22"></script>
-<script src="task20-bridge.js?v=20261221t20"></script>
+<script src="wails-attachments.js"></script>
+<script src="wails-all-chats.js"></script>
 <script src="task21-bridge.js?v=20261221t21"></script>
 <script src="task23-bridge.js?v=20261221t23b"></script>
-<script src="pairing.js"></script>
 <script src="wails-room-bridge.js"></script>
 <script src="voice-bridge.js"></script>
 <script src="wails-guide.js"></script>

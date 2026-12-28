@@ -74,12 +74,12 @@ func TestVoiceCallStatusHonestPresets(t *testing.T) {
 		byID[p.ID] = p
 	}
 	// 大肥鱼未下载可选包：不可选且明说下载入口，不许冒充通话音色；
-	// VoxCPM2 未打包：明标即将推出。
+	// VoxCPM2 模型/引擎未就绪：明说未下载+回退系统语音，不冒充可用。
 	if p := byID["dafeiyu"]; p.Available || !strings.Contains(p.Note, "可选包未下载") {
 		t.Fatalf("dafeiyu preset must be download-gated: %+v", p)
 	}
-	if p := byID["voxcpm2"]; p.Available || !strings.Contains(p.Note, "即将推出") {
-		t.Fatalf("voxcpm2 preset must be coming-soon disabled: %+v", p)
+	if p := byID["voxcpm2"]; p.Available || !strings.Contains(p.Note, "模型未下载") || !strings.Contains(p.Note, "回退") {
+		t.Fatalf("voxcpm2 preset must be honestly unavailable: %+v", p)
 	}
 	if st.Model["ready"] != false || st.Model["speaking_ready"] != false {
 		t.Fatalf("model box must be honest: %+v", st.Model)
@@ -197,7 +197,7 @@ func TestVoiceCallMiddlewareActions(t *testing.T) {
 		return rec.Body.String()
 	}
 	if body := post(`{"action":"call-status"}`); !strings.Contains(body, `"recognition_available":true`) ||
-		!strings.Contains(body, "即将推出") {
+		!strings.Contains(body, "模型未下载") {
 		t.Fatalf("call-status: %s", body)
 	}
 	if body := post(`{"action":"tts","text":"你好"}`); !strings.Contains(body, `"mime":"audio/wav"`) {

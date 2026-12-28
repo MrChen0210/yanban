@@ -94,7 +94,7 @@ func TestBackendContractPresetFrontendFields(t *testing.T) {
 		`{"action":"save","id":"qwen","preset_id":"qwen","name":"通义千问","endpoint":"https://dashscope.aliyuncs.com/compatible-mode/v1","model":"qwen-max","models":["qwen-max"],"key":"","api_key":""}`)
 	// 无 key 如实 400（不是未知字段 400 也不是假成功）；有 key 的保存
 	// 依赖 DPAPI，Windows 用例在 wails_presets_test.go 覆盖。
-	if code != 400 || !strings.Contains(body, "api key required") {
+	if code != 400 || !strings.Contains(body, `"error_code":"missing_api_key"`) || !strings.Contains(body, "请填写 API Key") {
 		t.Fatal(code, body)
 	}
 	code, body = presetCall(t, s, "POST", `{"action":"save","preset_id":"qwen","name":"通义千问","endpoint":"https://dashscope.aliyuncs.com/compatible-mode/v1","models":["qwen-max"],"api_key":"fixture-test"}`)

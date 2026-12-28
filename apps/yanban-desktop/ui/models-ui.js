@@ -1,9 +1,8 @@
 // Model settings, provider page, Magpie connection and the real update indicator.
-// Rendering only; CLI probing, provider persistence and secrets live in Rust.
+// Rendering only; CLI probing, provider persistence and secrets live in Go.
 (() => {
   'use strict';
-  const tauri = window.__TAURI__;
-  const invoke = (tauri && tauri.core && tauri.core.invoke) || window.__yanbanInvoke;
+  const invoke = window.__yanbanInvoke;
   if (!invoke) return;
   const $ = (selector) => document.querySelector(selector);
   const esc = window.escHtml || ((text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
@@ -587,7 +586,7 @@
       }
     } catch (error) {
       st.magpie.detect = 'fail';
-      st.magpie.error = String(error);
+      st.magpie.error = (error && error.message) || 'Magpie 检测失败，请确认 Magpie 已启动后重试';
     }
     renderProvModal();
   }
@@ -626,7 +625,7 @@
         if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
       } catch (error) {
         mg.test = 'fail';
-        mg.error = String(error);
+        mg.error = (error && error.message) || 'Magpie 连接失败，请检查地址与密钥后重试';
       }
       renderProvModal();
     };
@@ -821,6 +820,6 @@
     };
   }
 
-  // 更新指示器由 task15-bridge.js 单独渲染（两行百分比+速度），此处不再重复绑定，避免覆盖。
+  // 更新指示器由 update.js 单独渲染（两行百分比+速度），此处不再重复绑定，避免覆盖。
 
 })();

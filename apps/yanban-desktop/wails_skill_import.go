@@ -206,6 +206,15 @@ func (s *skillInstallStore) installSkillPackage(pkg skillPackageInfo) (installed
 	if e != nil {
 		return installedSkillInfo{}, e
 	}
+	// AgentShield 安装前扫描（Rust skill_store::put 同口径）：block 直接拒绝，
+	// 不落盘、不执行包内代码。
+	shieldFiles := make([]agentShieldFile, 0, len(files))
+	for path, body := range files {
+		shieldFiles = append(shieldFiles, agentShieldFile{Path: path, Bytes: body})
+	}
+	if err := agentShieldBlockError(agentShieldScanSkillFiles(shieldFiles, agentShieldOptions{})); err != nil {
+		return installedSkillInfo{}, err
+	}
 	manifest := files["SKILL.md"]
 	name, desc, e := validateSkillManifestText(manifest)
 	if e != nil {

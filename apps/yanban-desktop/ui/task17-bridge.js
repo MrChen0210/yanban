@@ -1,12 +1,15 @@
 // Task 17 bridge: B19 memory tidy report, B20 home recommendations,
 // B21 follow-up ghost suggestion and B22 local prediction-model lifecycle.
-// Rust owns every state change; this file only renders real command results.
+// Go 后端拥有全部状态变更；本文件只渲染真实命令结果。
+// 记忆整理/首页推荐/本地预测模型走 wails-task-bridge 真后端
+// （本地模型下载/引擎/档位经 /migration/local-model，进度轮询真实状态）；
+// 续写生成未接通，界面如实标注。
 (() => {
   'use strict';
-  const tauri = window.__TAURI__;
-  if (!tauri || !tauri.core) return;
-  const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
-  const listen = tauri.event && tauri.event.listen;
+  const bridge = window.__yanbanTaskBridge;
+  if (!bridge) return;
+  const invoke = (cmd, args) => bridge.invoke(cmd, args);
+  const listen = (name, cb) => bridge.listen(name, cb);
   const $ = (selector, root) => (root || document).querySelector(selector);
   const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
   const toast = (message) => { if (typeof window.toast === 'function') window.toast(String(message)); };
@@ -71,6 +74,11 @@
   function localModelRowInner() {
     const status = localStatus;
     if (!status) return '<div><div class="wb-label local-model-label">本地预测模型<span class="local-model-badge">读取中</span></div><div class="wb-desc" aria-live="polite">正在读取本地模型状态…</div></div><div class="wb-ctrl"></div>';
+    if (status.state === 'unavailable') {
+      return '<div><div class="wb-label local-model-label">本地预测模型<span class="local-model-badge">尚未接通</span></div>' +
+        '<div class="wb-desc" aria-live="polite">本地预测模型当前不可用，暂不能下载，对话后续推荐也不会生成。关掉设置重开可重试。</div></div>' +
+        '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" disabled aria-disabled="true">暂不可用</button></div>';
+    }
     const tier = status.tier;
     const model = tierView(tier);
     const tiers = '<div class="theme-seg local-model-tiers" role="group" aria-label="本地预测模型档位">' +
@@ -271,11 +279,11 @@
     followTimer = setTimeout(async () => {
       try {
         const snapshot = await invoke('session_state');
-        if (Number(snapshot.current_task_id) !== Number(taskId)) return;
+        if (String(snapshot.current_task_id) !== String(taskId)) return;
         const reply = await invoke('follow_recommend_generate', { taskId });
         if (!reply || !reply.enabled || !reply.available || !reply.suggestion) return;
         const current = await invoke('session_state');
-        if (Number(current.current_task_id) !== Number(taskId)) return;
+        if (String(current.current_task_id) !== String(taskId)) return;
         if (window.state && window.state.view !== 'chat') return;
         showFollow(taskId, reply.suggestion);
       } catch (error) { /* local prediction is best-effort; never toast at typing time */ }
@@ -286,7 +294,7 @@
     listen('yanban://task/state', (event) => {
       const payload = event && event.payload;
       if (!payload || payload.state !== 'done') return;
-      scheduleFollow(Number(payload.task_id));
+      scheduleFollow(payload.task_id);
     }).catch(() => {});
     listen('yanban://local-model/progress', (event) => {
       const payload = event && event.payload;
@@ -331,7 +339,7 @@
       if (!payload || !Array.isArray(payload.notices) || !payload.notices.length) return;
       if (payload.task_id != null) {
         invoke('session_state').then((snapshot) => {
-          if (Number(snapshot.current_task_id) !== Number(payload.task_id)) return;
+          if (String(snapshot.current_task_id) !== String(payload.task_id)) return;
           showContextNotices(payload.notices);
         }).catch(() => {});
       } else {
@@ -424,6 +432,8 @@
     }
     const home = $('#home');
     if (home) home.classList.remove('has-home-rec');
+    const chips = $('#quickChips');
+    if (chips) chips.style.display = '';
   }
 
   const HOME_SCENES = [
@@ -496,6 +506,9 @@
     listBox.hidden = false;
     const home = $('#home');
     if (home) home.classList.add('has-home-rec');
+    // 首页推荐开着时藏起静态快捷芯片，避免两套推荐并排重复。
+    const chips = $('#quickChips');
+    if (chips) chips.style.display = 'none';
   }
 
   async function refreshHomeRecommendations() {

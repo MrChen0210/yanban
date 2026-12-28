@@ -1,0 +1,126 @@
+﻿drive-last start 2026-12-28T14:09:13.8697522+08:00
+[last-1] launchPlain  ok=True matched= err= count=
+[last-2] shot 119-home.png ok=True matched= err= count=
+[last-3] uiaDump  ok=True matched= err= count=48
+home names: 研伴 1.3.27 | 研伴 1.3.27 - Web 内容 | 研伴 | 1.3.27 | 搜索对话 | 新建 | 项目 | 知识库 | 产物 | 插件 | 助理协作 | 最近使用 | 筛选 | 只回复：验收通过 | 「只回复：验收通过」的更多选项 | 查看全部 | 未登录，打开菜单 | 模型用量 | 打开浏览器面板 | 今天，想一起完成什么？ | 论文写作 | 数据分析 | 科研绘图 | 文献调研 | 代码开发 | 制作PPT | 深度研究 | 今天有什么可以帮您？ | 添加 | 上下文用量 | 语音输入 | 语音对话 | 模型：DeepSeek V4.1 Flash，思考强度 高 | 权限模式：完全访问 | 继续推进「只回复：验收通过」：先回顾上次的结论和未完成项，再给出下一步并开始执行 ↗ | 帮我把这份材料整理成结构化提纲 ↗ | 帮我分析这批数据并给出结论 ↗ | 帮我调研一个课题的最新进展 ↗ | 正在检查更新… | 系统菜单栏 | 系统 | 最小化 | 最大化 | 关闭
+home KW 只一个生效 hits=0
+home KW 切换由系统 hits=0
+home KW 当前生效 hits=0
+home KW 同时生效 hits=0
+home KW 系统自动切换 hits=0
+home KW 多个助理可同时接入 hits=0
+home KW 都可以直接布置任务 hits=0
+home KW 协作窗口 hits=0
+home KW 未连接 hits=0
+home KW 已连接 hits=0
+home KW 共享记忆 hits=0
+home KW 还没有助理成员 hits=0
+home KW 去连接助理 hits=0
+[last-4] uiaInvoke 助理协作 ok=True matched=助理协作 err= count=
+[last-5] shot 120-collab.png ok=True matched= err= count=
+[last-6] uiaDump  ok=True matched= err= count=43
+collab names: 研伴 1.3.27 | 研伴 1.3.27 - Web 内容 | 研伴 | 1.3.27 | 搜索对话 | 新建 | 项目 | 知识库 | 产物 | 插件 | 助理协作 | 最近使用 | 筛选 | 只回复：验收通过 | 「只回复：验收通过」的更多选项 | 查看全部 | 未登录，打开菜单 | 模型用量 | 打开浏览器面板 | 暂无助理成员，助理接入研伴后自动进入小房间，名称头像自动设置 | Bot 编排与同步 | 12:03 | 验收消息（本地） | 回复 | 修改 | 还没有助理成员，先连接助理再发消息。 | 去连接助理 | 发消息默认给所有助理，输入 @ 只发给点名的助理 | 发消息默认给所有助理，输入 @ 只发给点名的助理… | 添加 | 语音输入 | 发送 | 已是最新版本（1.3.27） | 系统菜单栏 | 系统 | 最小化 | 最大化 | 关闭
+collab KW 只一个生效 hits=0
+collab KW 切换由系统 hits=0
+collab KW 当前生效 hits=0
+collab KW 同时生效 hits=0
+collab KW 系统自动切换 hits=0
+collab KW 多个助理可同时接入 hits=0
+collab KW 都可以直接布置任务 hits=0
+collab KW 协作窗口 hits=0
+collab KW 未连接 hits=0
+collab KW 已连接 hits=0
+collab KW 共享记忆 hits=0
+collab KW 还没有助理成员 hits=1
+collab HIT 还没有助理成员 :: 还没有助理成员，先连接助理再发消息。 enabled=True rect=337,552,233,19
+collab KW 去连接助理 hits=1
+collab HIT 去连接助理 :: 去连接助理 enabled=True rect=577,547,90,30
+[last-7] uiaInvoke 去连接助理 ok=True matched=去连接助理 err= count=
+[last-8] shot 121-assistant-top.png ok=True matched= err= count=
+[last-9] uiaDump  ok=True matched= err= count=103
+assistant-top names: 研伴 1.3.27 | 研伴 1.3.27 - Web 内容 | 研伴 | 1.3.27 | 搜索对话 | 新建 | 项目 | 知识库 | 产物 | 插件 | 助理协作 | 最近使用 | 筛选 | 只回复：验收通过 | 「只回复：验收通过」的更多选项 | 查看全部 | 未登录，打开菜单 | 模型用量 | 打开浏览器面板 | 暂无助理成员，助理接入研伴后自动进入小房间，名称头像自动设置 | Bot 编排与同步 | 12:03 | 验收消息（本地） | 回复 | 修改 | 还没有助理成员，先连接助理再发消息。 | 去连接助理 | 发消息默认给所有助理，输入 @ 只发给点名的助理 | 发消息默认给所有助理，输入 @ 只发给点名的助理… | 添加 | 语音输入 | 发送 | 设置 | 改动即时生效，无需保存 | 关闭设置 | 搜索设置项 | 设置菜单 | 通用 | 个人主页 | 外观 | 功能 | 个性化 | 记忆与进化 | 智能体 | 模型 | 助理 | 浏览器 Beta | 设备连接 | 对话流 | 数据与安全 | 数据管理 | 关于 | 检查更新 | 获取帮助 | 定时任务 | 连接助理 | 连接助理：选一个助理，点「连接」生成提示词，复制发给助理；助理回连后在这里点「允许连接」。 | 助理名称 | 连接 | 等待助理回连…助理发起连接后，「允许连接」会亮起。 | 允许连接 | 拒绝 | 助理列表 | 助理列表：连接后，助理可作为总控调度研伴的智能体、专家、技能与连接器。 | Muse | 未连接 | Dot | 小豆 | 自定义助理 | 协作窗口 | 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 | 共享记忆 0 条（所有助理共享） | 助理小房间 | 主人 | · 2026/12/28 12:03:58 | 助理急停 | 助理急停：一键暂停全部已连接助理的工具调用（配对与状态查询不受影响），恢复后继续；单个助理可在下方行内暂停，不影响其他助理。 | 急停全部助理 | 已是最新版本（1.3.27） | 系统菜单栏 | 系统 | 最小化 | 最大化 | 关闭
+assistant-top KW 只一个生效 hits=0
+assistant-top KW 切换由系统 hits=0
+assistant-top KW 当前生效 hits=0
+assistant-top KW 同时生效 hits=0
+assistant-top KW 系统自动切换 hits=0
+assistant-top KW 多个助理可同时接入 hits=1
+assistant-top HIT 多个助理可同时接入 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-top KW 都可以直接布置任务 hits=1
+assistant-top HIT 都可以直接布置任务 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-top KW 协作窗口 hits=2
+assistant-top HIT 协作窗口 :: 协作窗口 enabled=True rect=296,731,56,20
+assistant-top HIT 协作窗口 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-top KW 未连接 hits=4
+assistant-top HIT 未连接 :: 未连接 enabled=True rect=362,449,39,20
+assistant-top HIT 未连接 :: 未连接 enabled=True rect=362,520,39,20
+assistant-top HIT 未连接 :: 未连接 enabled=True rect=362,592,39,20
+assistant-top HIT 未连接 :: 未连接 enabled=True rect=362,663,39,20
+assistant-top KW 已连接 hits=1
+assistant-top HIT 已连接 :: 助理急停：一键暂停全部已连接助理的工具调用（配对与状态查询不受影响），恢复后继续；单个助理可在下方行内暂停，不影响其他助理。 enabled=True rect=357,899,17,17
+assistant-top KW 共享记忆 hits=1
+assistant-top HIT 共享记忆 :: 共享记忆 0 条（所有助理共享） enabled=True rect=296,767,184,20
+assistant-top KW 还没有助理成员 hits=1
+assistant-top HIT 还没有助理成员 :: 还没有助理成员，先连接助理再发消息。 enabled=True rect=337,552,233,19
+assistant-top KW 去连接助理 hits=1
+assistant-top HIT 去连接助理 :: 去连接助理 enabled=True rect=577,547,90,30
+[last-10] click  ok=True matched= err= count=
+[last-11] keys  ok=True matched= err= count=
+[last-12] shot 122-assistant-scroll1.png ok=True matched= err= count=
+[last-13] uiaDump  ok=True matched= err= count=103
+assistant-scroll1 names: 研伴 1.3.27 | 研伴 1.3.27 - Web 内容 | 研伴 | 1.3.27 | 搜索对话 | 新建 | 项目 | 知识库 | 产物 | 插件 | 助理协作 | 最近使用 | 筛选 | 只回复：验收通过 | 「只回复：验收通过」的更多选项 | 查看全部 | 未登录，打开菜单 | 模型用量 | 打开浏览器面板 | 暂无助理成员，助理接入研伴后自动进入小房间，名称头像自动设置 | Bot 编排与同步 | 12:03 | 验收消息（本地） | 回复 | 修改 | 还没有助理成员，先连接助理再发消息。 | 去连接助理 | 发消息默认给所有助理，输入 @ 只发给点名的助理 | 发消息默认给所有助理，输入 @ 只发给点名的助理… | 添加 | 语音输入 | 发送 | 设置 | 改动即时生效，无需保存 | 关闭设置 | 搜索设置项 | 设置菜单 | 通用 | 个人主页 | 外观 | 功能 | 个性化 | 记忆与进化 | 智能体 | 模型 | 助理 | 浏览器 Beta | 设备连接 | 对话流 | 数据与安全 | 数据管理 | 关于 | 检查更新 | 获取帮助 | 定时任务 | 连接助理 | 连接助理：选一个助理，点「连接」生成提示词，复制发给助理；助理回连后在这里点「允许连接」。 | 助理名称 | 连接 | 等待助理回连…助理发起连接后，「允许连接」会亮起。 | 允许连接 | 拒绝 | 助理列表 | 助理列表：连接后，助理可作为总控调度研伴的智能体、专家、技能与连接器。 | Muse | 未连接 | Dot | 小豆 | 自定义助理 | 协作窗口 | 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 | 共享记忆 0 条（所有助理共享） | 助理小房间 | 主人 | · 2026/12/28 12:03:58 | 助理急停 | 助理急停：一键暂停全部已连接助理的工具调用（配对与状态查询不受影响），恢复后继续；单个助理可在下方行内暂停，不影响其他助理。 | 急停全部助理 | 已是最新版本（1.3.27） | 系统菜单栏 | 系统 | 最小化 | 最大化 | 关闭
+assistant-scroll1 KW 只一个生效 hits=0
+assistant-scroll1 KW 切换由系统 hits=0
+assistant-scroll1 KW 当前生效 hits=0
+assistant-scroll1 KW 同时生效 hits=0
+assistant-scroll1 KW 系统自动切换 hits=0
+assistant-scroll1 KW 多个助理可同时接入 hits=1
+assistant-scroll1 HIT 多个助理可同时接入 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-scroll1 KW 都可以直接布置任务 hits=1
+assistant-scroll1 HIT 都可以直接布置任务 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-scroll1 KW 协作窗口 hits=2
+assistant-scroll1 HIT 协作窗口 :: 协作窗口 enabled=True rect=296,731,56,20
+assistant-scroll1 HIT 协作窗口 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-scroll1 KW 未连接 hits=4
+assistant-scroll1 HIT 未连接 :: 未连接 enabled=True rect=362,449,39,20
+assistant-scroll1 HIT 未连接 :: 未连接 enabled=True rect=362,520,39,20
+assistant-scroll1 HIT 未连接 :: 未连接 enabled=True rect=362,592,39,20
+assistant-scroll1 HIT 未连接 :: 未连接 enabled=True rect=362,663,39,20
+assistant-scroll1 KW 已连接 hits=1
+assistant-scroll1 HIT 已连接 :: 助理急停：一键暂停全部已连接助理的工具调用（配对与状态查询不受影响），恢复后继续；单个助理可在下方行内暂停，不影响其他助理。 enabled=True rect=357,899,17,17
+assistant-scroll1 KW 共享记忆 hits=1
+assistant-scroll1 HIT 共享记忆 :: 共享记忆 0 条（所有助理共享） enabled=True rect=296,767,184,20
+assistant-scroll1 KW 还没有助理成员 hits=1
+assistant-scroll1 HIT 还没有助理成员 :: 还没有助理成员，先连接助理再发消息。 enabled=True rect=337,552,233,19
+assistant-scroll1 KW 去连接助理 hits=1
+assistant-scroll1 HIT 去连接助理 :: 去连接助理 enabled=True rect=577,547,90,30
+[last-14] keys  ok=True matched= err= count=
+[last-15] shot 123-assistant-scroll2.png ok=True matched= err= count=
+[last-16] uiaDump  ok=True matched= err= count=103
+assistant-scroll2 names: 研伴 1.3.27 | 研伴 1.3.27 - Web 内容 | 研伴 | 1.3.27 | 搜索对话 | 新建 | 项目 | 知识库 | 产物 | 插件 | 助理协作 | 最近使用 | 筛选 | 只回复：验收通过 | 「只回复：验收通过」的更多选项 | 查看全部 | 未登录，打开菜单 | 模型用量 | 打开浏览器面板 | 暂无助理成员，助理接入研伴后自动进入小房间，名称头像自动设置 | Bot 编排与同步 | 12:03 | 验收消息（本地） | 回复 | 修改 | 还没有助理成员，先连接助理再发消息。 | 去连接助理 | 发消息默认给所有助理，输入 @ 只发给点名的助理 | 发消息默认给所有助理，输入 @ 只发给点名的助理… | 添加 | 语音输入 | 发送 | 设置 | 改动即时生效，无需保存 | 关闭设置 | 搜索设置项 | 设置菜单 | 通用 | 个人主页 | 外观 | 功能 | 个性化 | 记忆与进化 | 智能体 | 模型 | 助理 | 浏览器 Beta | 设备连接 | 对话流 | 数据与安全 | 数据管理 | 关于 | 检查更新 | 获取帮助 | 定时任务 | 连接助理 | 连接助理：选一个助理，点「连接」生成提示词，复制发给助理；助理回连后在这里点「允许连接」。 | 助理名称 | 连接 | 等待助理回连…助理发起连接后，「允许连接」会亮起。 | 允许连接 | 拒绝 | 助理列表 | 助理列表：连接后，助理可作为总控调度研伴的智能体、专家、技能与连接器。 | Muse | 未连接 | Dot | 小豆 | 自定义助理 | 协作窗口 | 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 | 共享记忆 0 条（所有助理共享） | 助理小房间 | 主人 | · 2026/12/28 12:03:58 | 助理急停 | 助理急停：一键暂停全部已连接助理的工具调用（配对与状态查询不受影响），恢复后继续；单个助理可在下方行内暂停，不影响其他助理。 | 急停全部助理 | 已是最新版本（1.3.27） | 系统菜单栏 | 系统 | 最小化 | 最大化 | 关闭
+assistant-scroll2 KW 只一个生效 hits=0
+assistant-scroll2 KW 切换由系统 hits=0
+assistant-scroll2 KW 当前生效 hits=0
+assistant-scroll2 KW 同时生效 hits=0
+assistant-scroll2 KW 系统自动切换 hits=0
+assistant-scroll2 KW 多个助理可同时接入 hits=1
+assistant-scroll2 HIT 多个助理可同时接入 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-scroll2 KW 都可以直接布置任务 hits=1
+assistant-scroll2 HIT 都可以直接布置任务 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-scroll2 KW 协作窗口 hits=2
+assistant-scroll2 HIT 协作窗口 :: 协作窗口 enabled=True rect=296,731,56,20
+assistant-scroll2 HIT 协作窗口 :: 协作窗口：多个助理可同时接入，都可以直接布置任务。无关联任务可同步进行，同文件/同接口/同资源冲突时排队等待；交接复验双方确认后才交付。接入的助理自动进入小房间，可互发消息。 enabled=True rect=357,732,17,17
+assistant-scroll2 KW 未连接 hits=4
+assistant-scroll2 HIT 未连接 :: 未连接 enabled=True rect=362,449,39,20
+assistant-scroll2 HIT 未连接 :: 未连接 enabled=True rect=362,520,39,20
+assistant-scroll2 HIT 未连接 :: 未连接 enabled=True rect=362,592,39,20
+assistant-scroll2 HIT 未连接 :: 未连接 enabled=True rect=362,663,39,20
+assistant-scroll2 KW 已连接 hits=1
+assistant-scroll2 HIT 已连接 :: 助理急停：一键暂停全部已连接助理的工具调用（配对与状态查询不受影响），恢复后继续；单个助理可在下方行内暂停，不影响其他助理。 enabled=True rect=357,899,17,17
+assistant-scroll2 KW 共享记忆 hits=1
+assistant-scroll2 HIT 共享记忆 :: 共享记忆 0 条（所有助理共享） enabled=True rect=296,767,184,20
+assistant-scroll2 KW 还没有助理成员 hits=1
+assistant-scroll2 HIT 还没有助理成员 :: 还没有助理成员，先连接助理再发消息。 enabled=True rect=337,552,233,19
+assistant-scroll2 KW 去连接助理 hits=1
+assistant-scroll2 HIT 去连接助理 :: 去连接助理 enabled=True rect=577,547,90,30
+drive-last done 2026-12-28T14:09:34.3693532+08:00

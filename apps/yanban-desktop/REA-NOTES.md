@@ -38,9 +38,9 @@
   不接收任意命令或目标文件路径；检测不回传完整路径；跨站请求拒绝。
 - `wails_connectors.go`：新增 `rea-reverse` 连接器，`availability=available`
   （已真接通）；其余四个仍 `coming_soon` 如实标注。
-- 界面：`ui/wails-plugins.html` + `ui/wails-plugins-data.js`（技能卡、
-  连接器检测/验证）、`ui/connectors.js`（主界面弹窗检测/验证/启用，
-  REA 图标为研伴自绘）。必填 select 不再默认替用户选好。
+- 界面：`ui/connectors.js`（主界面插件页连接器弹窗检测/验证/启用/
+  安装内置技能，REA 图标为研伴自绘；原独立旧页已删）。必填 select
+  不再默认替用户选好。
 - `wails_main.go`：挂载 `reaMiddleware`。
 
 ## 验证（真跑，非模拟）

@@ -3,7 +3,6 @@
  * 所有状态以 skill_library 回读为准，重启后从 enabled/auto_match 恢复。 */
 (() => {
   'use strict';
-  if (window.__TAURI__) return;
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g,
     (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   let installed = null;
@@ -47,7 +46,7 @@
         loadError = '';
       } catch (e) {
         loadError = String(e && e.message || e);
-      } finally { loading = null; rerender(); }
+      } finally { loading = null; rerender(); if (window.__refreshPlusMenus) window.__refreshPlusMenus(); }
     })();
     return loading;
   }

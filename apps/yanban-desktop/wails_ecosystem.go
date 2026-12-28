@@ -107,6 +107,14 @@ type ecosystemService struct {
 	control *controlService
 	// BATCH18: 定时任务自动调度器（permission=ask 审批通过后回调真实执行）。
 	scheduleRunner *scheduleRunner
+	// follow 推荐生成装配（main 注入本地模型与聊天存储；未装配时
+	// follow_recommend_generate 如实 available=false，不伪造建议）。
+	followModel followLocalModel
+	followChat  *chatStore
+	// 编排 supervisor 装配（wails_orch_ipc.go 懒构造；orchRoles 由 main 注入）。
+	orchMu    sync.Mutex
+	orchSvc   *orchService
+	orchRoles *projectRoleStore
 }
 
 func newEcosystemService(dir string, experts *expertStore, connectors *connectorStore, knowledge *knowledgeStore, skills *skillInstallStore) *ecosystemService {
@@ -860,6 +868,15 @@ func (s *ecosystemService) actions() []map[string]any {
 		{Name: "delegation_status", Params: []string{"run_id", "task_id"}, Category: "experts", Availability: "implemented", Note: "查询多模型派活运行记录、节点状态、转发记录与用量"},
 		{Name: "list_delegation_runs", Params: []string{"limit"}, Category: "experts", Availability: "implemented", Note: "列出最近多模型派活运行记录"},
 		{Name: "delegation_config", Params: []string{"set", "max_depth", "max_dispatches", "max_tokens"}, Category: "experts", Availability: "implemented", Note: "读取/设置派活层级（0..2，默认 2）、派活总数上限与累计 token 上限并落盘 delegation-runs.json.config.json"},
+		{Name: "orchestration_agents", Params: []string{}, Category: "experts", Availability: "implemented", Note: "探测编排派发目标：已安装 CLI（codex/claude/antigravity，codex 可走 Magpie 网关）+ 已接通模型通道，真实可用性不伪造"},
+		{Name: "orchestration_run_create", Params: []string{"goal", "project_dir", "project_id"}, Category: "experts", Availability: "implemented", Note: "总控模型拆解目标为子任务 DAG，就绪任务无上限并发派发到 CLI/模型，per-task git worktree 隔离（非 git 独立子目录），全成功才合并回主工作区并生成汇总报告；project_id 时项目分工 role 目标优先"},
+		{Name: "orchestration_run_list", Params: []string{}, Category: "experts", Availability: "implemented", Note: "列出编排运行（成功/失败/运行中计数与汇总首行）"},
+		{Name: "orchestration_run_get", Params: []string{"run_id"}, Category: "experts", Availability: "implemented", Note: "读取编排运行全量状态：子任务 DAG、日志、改动文件、汇总报告"},
+		{Name: "orchestration_task_retry", Params: []string{"run_id", "task_id"}, Category: "experts", Availability: "implemented", Note: "失败子任务同指派重试并解阻塞全部后代"},
+		{Name: "orchestration_task_reassign", Params: []string{"run_id", "task_id", "target_id"}, Category: "experts", Availability: "implemented", Note: "失败/阻塞子任务改派到可用目标并解阻塞全部后代"},
+		{Name: "orchestration_task_kill", Params: []string{"run_id", "task_id"}, Category: "experts", Availability: "implemented", Note: "终止子任务进程树（Windows taskkill /T /F 隐藏窗口）"},
+		{Name: "orchestration_task_output", Params: []string{"run_id", "task_id"}, Category: "experts", Availability: "implemented", Note: "读取已结算子任务保存的输出/日志/改动（终端消失后仍可读）"},
+		{Name: "orchestration_run_resume", Params: []string{"run_id"}, Category: "experts", Availability: "implemented", Note: "断点续跑：恢复 supervisor 继续未完成子任务，已完成不重跑"},
 		{Name: "update_status", Params: []string{}, Category: "desktop", Availability: "implemented", Note: "只读既有在线更新服务状态：当前版本/最新版/差分可用/下载进度/阶段/错误；更新服务未装配或无更新源如实报错"},
 		{Name: "update_check", Params: []string{"timeout_seconds"}, Category: "desktop", Availability: "implemented", Note: "只触发既有 updater.check 拉取官方更新清单并回读状态；网络/清单错误如实报错"},
 		{Name: "update_download", Params: []string{}, Category: "desktop", Availability: "implemented", Note: "校验阶段后只触发既有 updater.download（含差分适用性判定/全量回退、SHA-256 校验、断点续传、磁盘空间预检、并发合并）；状态含 downloaded/total/speed/resumable/error_code"},
@@ -873,11 +890,15 @@ func (s *ecosystemService) actions() []map[string]any {
 		{Name: "browser_read_page", Params: []string{"url", "max_chars"}, Category: "browser", Availability: "implemented", Note: "抓取 http/https HTML 页面并抽取 title/description/正文文本（无截图）；正文限长（默认 4000、最大 20000 字）并复用 Redact 脱敏；非 HTML/非 UTF-8/网络失败明确报错"},
 		{Name: "export_user_data", Params: []string{"out_path"}, Category: "data", Availability: "implemented", Note: "导出用户数据 zip+manifest（格式版本、创建时间、包含范围、逐文件 size/sha256；*.dpapi/cli-auth/connectors-state/voice 权重等密钥凭据类默认不导出并在 manifest.excluded 明标）"},
 		{Name: "validate_user_backup", Params: []string{"path"}, Category: "data", Availability: "implemented", Note: "导入前校验备份包：zip 有效性、包/文件大小上限、路径穿越、manifest 与条目一一对应、size/SHA256；不改动现有数据"},
+		{Name: "validate_user_backup_bytes", Params: []string{"name", "base64"}, Category: "data", Availability: "implemented", Note: "文件选择器导入校验：所选 zip 字节暂存后走同一校验管线，不改动现有数据"},
+		{Name: "restore_user_backup_bytes", Params: []string{"name", "base64"}, Category: "data", Availability: "implemented", Note: "文件选择器导入恢复：所选 zip 字节暂存后走同一恢复管线，失败自动回滚"},
+		{Name: "clear_user_data", Params: []string{"confirm"}, Category: "data", Availability: "implemented", Note: "清空全部对话、项目与本地记忆（设置/备份/审计日志保留），需 confirm=true，写 data-clear-log.json 并回计数"},
 		{Name: "restore_user_backup", Params: []string{"path"}, Category: "data", Availability: "implemented", Note: "暂存校验后逐文件原子替换；失败自动回滚到恢复前字节状态，回滚失败明确 backup_rollback_failed 与人工恢复下一步；恢复后损坏 JSON 走各 Store 既有 fail-closed 隔离"},
 		{Name: "pinyin_coverage", Params: []string{}, Category: "library", Availability: "implemented", Note: "读取内置拼音映射真实覆盖率统计：收录汉字/音节/多音字、常用字基准覆盖数与百分比、数据来源/许可/规则型边界说明"},
 		{Name: "redact_eval", Params: []string{}, Category: "privacy", Availability: "implemented", Note: "运行脱敏语料评测集并返回敏感命中/漏报、正常误报统计与样本名（不回传原文）；规则型非 NER，边界如实标注"},
 		{Name: "call_ledger", Params: []string{"kind", "provider", "model", "connector_id", "status", "task", "since_ms", "limit"}, Category: "observability", Availability: "implemented", Note: "统一外部调用账本查询：连接器/模型调用 provider/model/耗时/状态/错误码/token用量（无真实usage=unknown不编造）/尝试与重试次数；条数+字节双上限裁剪最旧；不记录key/凭据/参数/响应体"},
 	}
+	rows = append(rows, personalCtxActionMetas()...)
 	rows = append(rows, unavailableEcosystemActions()...)
 	out := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
@@ -1080,6 +1101,12 @@ func (s *ecosystemService) legacyActionDispatch(actor, name string, raw json.Raw
 		return s.actionValidateUserBackup(raw)
 	case "restore_user_backup":
 		return s.actionRestoreUserBackup(raw)
+	case "validate_user_backup_bytes":
+		return s.actionValidateUserBackupBytes(raw)
+	case "restore_user_backup_bytes":
+		return s.actionRestoreUserBackupBytes(raw)
+	case "clear_user_data":
+		return s.actionClearUserData(raw)
 	default:
 		return nil, false, nil
 	}

@@ -1,10 +1,12 @@
 // 任务21：可靠性状态、记忆三层召回可见、token 明细、列表缓存预热。
 // 样式沿研伴用量面板（纯白卡 + 中性灰侧栏体系），不另起视觉语言。
+// 命令走 wails-task-bridge（中断对话扫描/续跑发送、共享记忆注入
+// 可见、用量账本聚合、目录预热）。
 (() => {
   'use strict';
-  const tauri = window.__TAURI__;
-  if (!tauri || !tauri.core || !tauri.core.invoke) return;
-  const invoke = tauri.core.invoke;
+  const bridge = window.__yanbanTaskBridge;
+  if (!bridge) return;
+  const invoke = (cmd, args) => bridge.invoke(cmd, args);
   const esc = window.escHtml || ((t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   const fmt = (n) => new Intl.NumberFormat('zh-CN').format(n || 0);
   window.__t21 = { invoke };
@@ -27,9 +29,16 @@
         '<button id="t21ResumeBtn" class="asst-btn-primary btn btn-primary btn-sm">断点续跑</button>' +
         '<button id="t21ResumeDismiss" class="text-button btn btn-ghost btn-sm">稍后</button>';
       document.body.appendChild(bar);
-      bar.querySelector('#t21ResumeBtn').onclick = async () => {
-        for (const cp of list) await invoke('checkpoint_resume', { taskKey: cp.task_key });
-        bar.remove();
+      bar.querySelector('#t21ResumeBtn').onclick = async (event) => {
+        const btn = event.currentTarget;
+        btn.disabled = true;
+        try {
+          for (const cp of list) await invoke('checkpoint_resume', { taskKey: cp.task_key });
+          bar.remove();
+        } catch (e) {
+          btn.disabled = false;
+          if (typeof window.toast === 'function') window.toast(String(e && e.message || e));
+        }
       };
       bar.querySelector('#t21ResumeDismiss').onclick = () => bar.remove();
     } catch (e) { /* 后端未就绪时静默，下轮巡检再报 */ }
@@ -51,23 +60,14 @@
   }
   setInterval(watchdog, 30000);
 
-  // 通道自动切换提示
-  if (tauri.event && tauri.event.listen) {
-    tauri.event.listen('yanban://channel-switched', (e) => {
-      const note = document.createElement('div');
-      note.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:90;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:10px 14px;font-size:13px;box-shadow:0 10px 30px rgba(15,35,70,.14)';
-      note.textContent = (e.payload && e.payload.notice) || '已自动切换备用通道';
-      document.body.appendChild(note);
-      setTimeout(() => note.remove(), 8000);
-    }).catch(() => {});
-  }
-
   // 记忆召回可见：对话展开查看用了哪几条，可删改立即生效
   window.__t21.showRecall = async (conversationKey, query) => {
     const hits = await invoke('memory_recall', { conversationKey, query, limit: 8 });
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;right:16px;top:64px;z-index:91;width:340px;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:14px;box-shadow:0 16px 44px rgba(15,35,70,.16);padding:14px;font-size:13px;color:var(--ink,#111)';
-    box.innerHTML = '<div style="font-weight:600;margin-bottom:8px">本次召回的记忆 · ' + hits.length + ' 条</div>' +
+    box.innerHTML = '<div style="font-weight:600;margin-bottom:8px">' +
+      '本轮注入的共享记忆（前 ' + hits.length + ' 条）' + '</div>' +
+      '<div style="color:var(--sub,#666);font-size:12px;margin-bottom:4px">每轮把共享记忆前 80 条注入对话，不做相关性筛选；删除后下一轮不再注入。</div>' +
       (hits.length ? hits.map((h) =>
         '<div style="padding:8px 0;border-top:1px solid var(--border,#eee)">' +
         '<div>' + esc(h.memory.content) + '</div>' +
@@ -91,8 +91,11 @@
     const row = (r, label) => '<div class="usage-model" style="display:flex;align-items:center;gap:10px">' +
       '<div style="flex:1;min-width:0"><strong style="display:block;font-size:12.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(label) + '</strong>' +
       '<span style="font-size:11.5px;color:var(--sub)">' + fmt(r.requests) + ' 请求 · 输入 ' + fmt(r.input_tokens) +
-      ' · 输出 ' + fmt(r.output_tokens) + ' · 缓存读 ' + fmt(r.cache_read_tokens) + ' · 缓存写 ' + fmt(r.cache_write_tokens) +
-      ' · 推理 ' + fmt(r.reasoning_tokens) + (r.avg_first_token_ms ? ' · 首字 ' + fmt(r.avg_first_token_ms) + 'ms' : '') + '</span></div>' +
+      ' · 输出 ' + fmt(r.output_tokens) +
+      ' · 缓存读 ' + (r.cache_read_tokens == null ? '未报告' : fmt(r.cache_read_tokens)) +
+      ' · 缓存写 ' + (r.cache_write_tokens == null ? '未报告' : fmt(r.cache_write_tokens)) +
+      ' · 推理 ' + (r.reasoning_tokens == null ? '未报告' : fmt(r.reasoning_tokens)) +
+      (r.avg_first_token_ms ? ' · 首字 ' + fmt(r.avg_first_token_ms) + 'ms' : '') + '</span></div>' +
       '<small style="font-size:11px;color:var(--sub)">' + fmt(r.total_tokens) + ' tokens</small></div>';
     return '<section class="usage-card"><div class="usage-card-head"><span class="usage-card-name">Token 明细</span>' +
       '<span class="usage-card-side">' + fmt(d.requests) + ' 请求 · ' + fmt(d.total_tokens) + ' tokens</span></div>' +

@@ -253,9 +253,76 @@ func cliEffortProfile(cliID, modelID string) effortProfile {
 	}
 }
 
+// protocolEffortProfile 是非 OpenAI 协议的思考档位：优先模型家族真实档位
+// （cpThinkingLevelsFor，与目录拉取同一口径），未知家族按协议本身能接受的
+// 取值给档，不套 OpenAI custom 的 xhigh/max→high 映射（Anthropic thinking
+// budget 与 Responses reasoning.effort 都真区分 xhigh/max）。
+func protocolEffortProfile(protocol cpProtocol, modelID string) effortProfile {
+	levels, def := cpThinkingLevelsFor(modelID, nil)
+	source := "vendor_known"
+	var parameter, note string
+	switch protocol {
+	case cpAnthropic:
+		parameter = "thinking.budget_tokens"
+		note = "按 Anthropic 兼容协议传 thinking.budget_tokens（none=不启用 thinking）"
+		if len(levels) == 0 {
+			levels, def = []string{"low", "medium", "high", "xhigh", "max"}, "high"
+		}
+	case cpGemini:
+		parameter = "generationConfig.thinkingLevel"
+		note = "按 Gemini 兼容协议传 generationConfig.thinkingLevel（minimal/low/medium/high；none=不传）"
+		// Gemini thinkingLevel 只认 minimal/low/medium/high，家族档位里的
+		// xhigh/max 在此收敛，请求时不再被上游拒。
+		filtered := []string{}
+		for _, l := range levels {
+			if l == "minimal" || l == "low" || l == "medium" || l == "high" {
+				filtered = append(filtered, l)
+			}
+		}
+		levels = filtered
+		if len(levels) == 0 {
+			levels, def = []string{"minimal", "low", "medium", "high"}, "medium"
+		}
+	case cpOpenAIResponses:
+		parameter = "reasoning.effort"
+		note = "按 OpenAI Responses 协议传 reasoning.effort（none/minimal/low/medium/high/xhigh）"
+		if len(levels) == 0 {
+			levels, def = []string{"minimal", "low", "medium", "high", "xhigh"}, "medium"
+		}
+	case cpSystemOne:
+		parameter = "reasoning_effort"
+		note = "按 System One 协议传 reasoning_effort"
+		if len(levels) == 0 {
+			levels, def = []string{"low", "medium", "high", "xhigh", "max"}, "medium"
+		}
+	default:
+		return customEffortProfile()
+	}
+	if def == "" || effortRank(def) < 0 {
+		def = defaultEffortFromIDs(levels)
+	}
+	found := false
+	for _, l := range levels {
+		if l == def {
+			found = true
+		}
+	}
+	if !found {
+		def = levels[len(levels)/2]
+		source = "default_fallback"
+	}
+	return effortProfile{
+		Key: "protocol:" + protocol.key(), Efforts: makeModelEfforts(levels, def, nil),
+		Source: source, DefaultEffort: def, Parameter: parameter, Note: note, Supported: true,
+	}
+}
+
 func effortProfileForCompatibleModel(m *compatibleModel) effortProfile {
 	if m == nil {
 		return customEffortProfile()
+	}
+	if protocol, e := m.cpProtocolOrDefault(); e == nil && protocol != cpOpenAIChat {
+		return protocolEffortProfile(protocol, m.name)
 	}
 	if m.effortCaps != nil {
 		return *m.effortCaps
@@ -319,6 +386,26 @@ func applyEffortProfile(profile effortProfile, requested string) (fields map[str
 	fields = map[string]any{}
 	baseNote := profile.Note
 	mapped := req
+	if strings.HasPrefix(profile.Key, "protocol:") {
+		// 非 OpenAI 协议：档位收敛到该协议/家族真档位，载体字段
+		// reasoning_effort 由 cpChat 分发按协议翻译（thinking budget /
+		// thinkingLevel / reasoning.effort），none 原样保留给分发清洗。
+		if req != "none" {
+			allowed := profileAllowedIDs(profile)
+			if len(allowed) > 0 {
+				mapped = mapEffortToAllowed(req, allowed)
+			}
+		}
+		fields["reasoning_effort"] = mapped
+		applied = mapped
+		if mapped != req {
+			note = req + " 映射为 " + mapped + "（" + profile.Parameter + " 真实档位）"
+			mappedFrom = req
+		} else {
+			note = baseNote
+		}
+		return fields, applied, false, note, mappedFrom, nil
+	}
 	switch profile.Key {
 	case "custom":
 		if req == "xhigh" || req == "max" {

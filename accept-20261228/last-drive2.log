@@ -1,0 +1,33 @@
+﻿drive-last2 start 2026-12-28T14:11:10.0257927+08:00
+[last2-1] click  ok=True matched= err= count=
+[last2-2] shot 124-assistant-scroll3.png ok=True matched= err= count=
+[last2-3] uiaDump  ok=True matched= err= count=103
+scroll3 KW 只一个生效 hits=0 rects=
+scroll3 KW 切换由系统 hits=0 rects=
+scroll3 KW 当前生效 hits=0 rects=
+scroll3 KW 多个助理可同时接入 hits=1 rects=357,732,17,17
+scroll3 KW 都可以直接布置任务 hits=1 rects=357,732,17,17
+scroll3 KW 协作窗口 hits=2 rects=296,731,56,20;357,732,17,17
+scroll3 KW 未连接 hits=4 rects=362,449,39,20;362,520,39,20;362,592,39,20;362,663,39,20
+[last2-4] click  ok=True matched= err= count=
+[last2-5] shot 125-assistant-scroll4.png ok=True matched= err= count=
+[last2-6] uiaDump  ok=True matched= err= count=102
+scroll4 KW 只一个生效 hits=0 rects=
+scroll4 KW 切换由系统 hits=0 rects=
+scroll4 KW 当前生效 hits=0 rects=
+scroll4 KW 多个助理可同时接入 hits=1 rects=357,732,17,17
+scroll4 KW 都可以直接布置任务 hits=1 rects=357,732,17,17
+scroll4 KW 协作窗口 hits=2 rects=296,731,56,20;357,732,17,17
+scroll4 KW 未连接 hits=4 rects=362,449,39,20;362,520,39,20;362,592,39,20;362,663,39,20
+[last2-7] click  ok=True matched= err= count=
+[last2-8] keys  ok=True matched= err= count=
+[last2-9] shot 126-assistant-scroll5.png ok=True matched= err= count=
+[last2-10] uiaDump  ok=True matched= err= count=99
+scroll5 KW 只一个生效 hits=0 rects=
+scroll5 KW 切换由系统 hits=0 rects=
+scroll5 KW 当前生效 hits=0 rects=
+scroll5 KW 多个助理可同时接入 hits=1 rects=357,732,17,17
+scroll5 KW 都可以直接布置任务 hits=1 rects=357,732,17,17
+scroll5 KW 协作窗口 hits=2 rects=296,731,56,20;357,732,17,17
+scroll5 KW 未连接 hits=4 rects=362,449,39,20;362,520,39,20;362,592,39,20;362,663,39,20
+drive-last2 done 2026-12-28T14:11:19.4773381+08:00

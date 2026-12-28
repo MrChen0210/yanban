@@ -542,7 +542,19 @@ func lastAssistantReply(c conversation) string {
 	return ""
 }
 
+// executeAndFinish 执行并在落盘结果后按「定时任务产物通知」开关发
+// 系统通知（成功/失败都发，开关关或通知服务未装配时不发）。
 func (r *scheduleRunner) executeAndFinish(ctx context.Context, task scheduledTask) (map[string]any, error) {
+	result, err := r.executeAndFinishInner(ctx, task)
+	if err == nil {
+		notifyScheduleFinished(r.prefs, task.Name, true, "产物已生成，可在定时任务运行记录中查看")
+	} else {
+		notifyScheduleFinished(r.prefs, task.Name, false, scheduleSafeErrorText(err, 120))
+	}
+	return result, err
+}
+
+func (r *scheduleRunner) executeAndFinishInner(ctx context.Context, task scheduledTask) (map[string]any, error) {
 	if r == nil || r.store == nil || r.chat == nil {
 		return nil, errors.New("schedule_runner_unavailable")
 	}
