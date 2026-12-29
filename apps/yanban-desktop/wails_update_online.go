@@ -409,8 +409,21 @@ func (u *onlineUpdater) check(ctx context.Context) {
 	raw, nAttempts, failKind, err := u.fetchUpdateManifest(ctx, manifestURL)
 	attempts = nAttempts
 	if err != nil {
-		u.fail(failKind, err)
-		return
+		// 清单资产缺失时（1.3.28 发版漏传 update-stable.json）回退到
+		// GitHub API 的 latest release：用资产 digest 作 SHA-256 构造清单，
+		// 仍走 validateOnlineManifest 的官方地址校验，不放宽来源。
+		if failKind == "manifest_missing" && !isLoopbackURL(manifestURL) {
+			if m, ferr := u.fetchLatestReleaseManifest(ctx); ferr == nil {
+				raw, _ = json.Marshal(m)
+				err = nil
+			} else {
+				u.fail(failKind, err)
+				return
+			}
+		} else {
+			u.fail(failKind, err)
+			return
+		}
 	}
 	// 签名形态清单（manifest+proof）先用生产信任根验签再转换，
 	// 验不过拒绝且不降级；简单清单维持原解析（wails_update_wire.go）。
@@ -1309,4 +1322,60 @@ func (u *onlineUpdater) middleware(next http.Handler) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(s)
 	})
+}
+
+// fetchLatestReleaseManifest 从 GitHub API latest release 构造更新清单。
+// 只接受官方仓库、tag vX.Y.Z、资产名 yanban-X.Y.Z-setup.exe 且带
+// sha256 digest；构造结果仍经 validateOnlineManifest 校验官方下载地址。
+func (u *onlineUpdater) fetchLatestReleaseManifest(ctx context.Context) (onlineUpdateManifest, error) {
+	var m onlineUpdateManifest
+	apiURL := "https://api.github.com/repos/" + yanbanReleaseRepo + "/releases/latest"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return m, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := u.httpClient().Do(req)
+	if err != nil {
+		return m, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return m, fmt.Errorf("github api http %d", resp.StatusCode)
+	}
+	var rel struct {
+		TagName     string `json:"tag_name"`
+		PublishedAt string `json:"published_at"`
+		HTMLURL     string `json:"html_url"`
+		Assets      []struct {
+			Name string `json:"name"`
+			Size int64  `json:"size"`
+			Digest string `json:"digest"`
+			URL  string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 512<<10)).Decode(&rel); err != nil {
+		return m, err
+	}
+	version := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
+	want := "yanban-" + version + "-setup.exe"
+	for _, a := range rel.Assets {
+		if a.Name != want {
+			continue
+		}
+		digest := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(a.Digest)), "sha256:")
+		if !validUpdateHash(digest) {
+			return m, errors.New("最新版安装包缺少校验值，已拒绝")
+		}
+		m.SchemaVersion = 1
+		m.Version = version
+		m.PublishedAt = rel.PublishedAt
+		m.FullChangelog = rel.HTMLURL
+		m.Windows.Name = a.Name
+		m.Windows.URL = a.URL
+		m.Windows.Size = a.Size
+		m.Windows.SHA256 = digest
+		return m, validateOnlineManifest(m, false)
+	}
+	return m, errors.New("最新版没有 Windows 安装包")
 }
