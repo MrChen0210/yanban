@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -1106,7 +1107,17 @@ func (u *onlineUpdater) install() error {
 		}
 	}
 	elevate := scope == "all-users" && !u.isElevated()
-	if err := u.launchSetup(launchPath, args, elevate); err != nil {
+	launchErr := u.launchSetup(launchPath, args, elevate)
+	if launchErr != nil && !elevate && isElevationRequiredError(launchErr) {
+		// setup / 卸载程序清单是 highestAvailable：未提权进程用 CreateProcess 启动会被系统以
+		// ERROR_ELEVATION_REQUIRED 拒绝（表现为「没能启动更新安装程序」）。这里回退为管理员确认
+		// 启动，并按全用户范围落盘修复（旧版 1.3.35 以及受影响的安装记录会把 Program Files 里的
+		// 正式安装误记成当前用户，导致更新不申请提权、既启动不了也写不进程序目录）。
+		args = replaceArgValue(args, "--scope", "all-users")
+		elevate = true
+		launchErr = u.launchSetup(launchPath, args, true)
+	}
+	if launchErr != nil {
 		msg := "没能启动更新安装程序，旧版本未受影响。可以稍后重试，或下载安装包手动覆盖安装。"
 		if elevate {
 			msg = "管理员确认未通过（可能点了取消），更新没有开始，旧版本可继续使用。准备好后再点一次「安装并重启」。"
@@ -1189,6 +1200,32 @@ func dirUnderProgramFiles(dir string, getenv func(string) string) bool {
 		}
 	}
 	return false
+}
+
+// isElevationRequiredError 判断进程启动失败是否因为目标程序需要管理员权限
+// （Windows ERROR_ELEVATION_REQUIRED = 740）。CreateProcess 无法弹 UAC，只能改用 ShellExecute runas。
+func isElevationRequiredError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) && uintptr(errno) == 740 {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "requires elevation") || strings.Contains(lower, "elevation required")
+}
+
+// replaceArgValue 替换参数列表里 --name 后紧跟的取值（找不到则原样返回副本）。
+func replaceArgValue(args []string, name, value string) []string {
+	out := append([]string{}, args...)
+	for i := 0; i+1 < len(out); i++ {
+		if out[i] == name {
+			out[i+1] = value
+			return out
+		}
+	}
+	return out
 }
 
 // ---- 更新日志（更新后只弹一次）----
