@@ -4935,6 +4935,7 @@ function modelBrandKey(p,model){
  if(/gemini/.test(m))return 'gemini';
  if(/deepseek/.test(m))return 'deepseek';
  if(/kimi/.test(m))return 'kimi';
+ if(/hunyuan|混元|tencent|(?:^|[^a-z0-9])hy(?![a-z])/.test(m))return 'hunyuan';
  if(/qwen|通义/.test(m))return 'qwen';
  if(/grok/.test(m))return 'grok';
  if(/muse/.test(m))return 'muse';

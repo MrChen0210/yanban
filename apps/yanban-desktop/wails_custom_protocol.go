@@ -233,6 +233,26 @@ func cpThinkingLevelsFor(modelID string, row map[string]any) ([]string, string) 
 	return family, def
 }
 
+// cpLooksLikeHunyuanModel 判断模型是否腾讯混元：hunyuan / 混元 / tencent，或 HY 前缀的
+// 混元模型名（Hy4、hy4std、hy-* 等）。按非字母数字分词后判断 HY 前缀，避免把
+// hydrogen、hyper 这类普通单词误判成混元。
+func cpLooksLikeHunyuanModel(text string) bool {
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "hunyuan") || strings.Contains(lower, "混元") || strings.Contains(lower, "tencent") {
+		return true
+	}
+	for _, tok := range strings.FieldsFunc(lower, func(r rune) bool {
+		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+	}) {
+		if len(tok) >= 2 && strings.HasPrefix(tok, "hy") {
+			if len(tok) == 2 || tok[2] < 'a' || tok[2] > 'z' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // cpBrandIconFor 是 Rust model_registry::brand_icon_for 的最小等价：
 // 目录自带图标优先，否则按 provider/id/name 关键词认品牌，未知返回空
 // （前端用首字母字砖兜底，不编造）。
@@ -244,6 +264,9 @@ func cpBrandIconFor(provider, id, name string, reported *string) string {
 		}
 	}
 	text := strings.ToLower(provider + " " + id + " " + name)
+	if cpLooksLikeHunyuanModel(text) {
+		return "hunyuan"
+	}
 	for _, rule := range []struct {
 		icon    string
 		needles []string
