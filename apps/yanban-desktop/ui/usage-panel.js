@@ -11,13 +11,14 @@
     if (Number.isNaN(d.getTime())) return String(v);
     return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
   };
-  // 账号展示脱敏：手机号只显示前 3 后 4（隐藏中间四位），邮箱原样显示，已是掩码的保持原样。
+  // 账号展示脱敏：手机号隐藏中间四位且不显示 +86 前缀（带不带 +86/86、是否已脱敏都归一为
+  // 183****2931 这种形式）；邮箱原样显示，非手机号保持原样。
   function maskPhoneAccount(raw) {
     const s = String(raw == null ? '' : raw).trim();
     if (!s) return '';
     const compact = s.replace(/[\s-]/g, '');
-    const m = /^(\+?86)?(1[3-9]\d)\d{4}(\d{4})$/.exec(compact);
-    if (m) return (m[1] || '') + m[2] + '****' + m[3];
+    const m = /^(?:\+?86)?(1[3-9]\d)(?:\d{4}|\*{4})(\d{4})$/.exec(compact);
+    if (m) return m[1] + '****' + m[2];
     return s;
   }
   // 额度卡账号：优先别名（如已脱敏的手机号），其次登录账号。
