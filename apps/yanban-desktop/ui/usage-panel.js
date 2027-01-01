@@ -2,9 +2,61 @@
 // 拿不到数据的来源一律显示「暂无数据」，不编造进度条、百分比或重置时间。
 (() => {
   'use strict';
-  if (new URLSearchParams(location.search).get('runtime') !== 'wails') return;
   const esc = window.escHtml || ((text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])));
   const fmt = (value) => value === null || value === undefined ? '暂无数据' : new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(value);
+  const fmtPct = (n) => (Math.round(n * 10) / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+  const stampOrRaw = (v) => {
+    if (!v) return '';
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return String(v);
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+  // 账号展示脱敏：手机号只显示前 3 后 4（隐藏中间四位），邮箱原样显示，已是掩码的保持原样。
+  function maskPhoneAccount(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    const compact = s.replace(/[\s-]/g, '');
+    const m = /^(\+?86)?(1[3-9]\d)\d{4}(\d{4})$/.exec(compact);
+    if (m) return (m[1] || '') + m[2] + '****' + m[3];
+    return s;
+  }
+  // 额度卡账号：优先别名（如已脱敏的手机号），其次登录账号。
+  function quotaCardAccount(card) {
+    if (!card || typeof card !== 'object') return '';
+    return maskPhoneAccount(card.alias || card.user || '');
+  }
+  function renderQuotaCard(card) {
+    const wins = Array.isArray(card.windows) ? card.windows : [];
+    const acct = quotaCardAccount(card);
+    return '<div class="wq-card">' +
+      '<div class="wq-head"><b>' + esc(card.name || card.provider || '额度账户') + '</b>' +
+      (card.plan ? '<span class="wq-plan">' + esc(card.plan) + '</span>' : '') + '</div>' +
+      (acct ? '<div class="wq-acct" title="登录账号">' + esc(acct) + '</div>' : '') +
+      (card.balance ? '<div class="wq-sub">余额：<b>' + esc(card.balance) + '</b></div>' : '') +
+      (wins.length ? wins.map((w) => {
+        const hasUsed = typeof w.used === 'number' && Number.isFinite(w.used);
+        if (w.unlimited) {
+          return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-tag">不限量</span></div>' +
+            (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '') + '</div>';
+        }
+        if (!hasUsed) {
+          return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-tag muted">余量未提供</span></div>' +
+            (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '<div class="wq-sub">来源未报告百分比，不画进度条</div>') + '</div>';
+        }
+        const used = Math.max(0, Math.min(100, w.used));
+        const remain = Math.max(0, Math.min(100, 100 - used));
+        const level = used >= 90 ? 'hot' : used >= 75 ? 'warn' : '';
+        return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-pct ' + level + '">剩余 ' + fmtPct(remain) + '%</span></div>' +
+          '<div class="wq-bar"><i class="' + level + '" style="width:' + used.toFixed(1) + '%"></i></div>' +
+          '<div class="wq-sub">已用 ' + fmtPct(used) + '%' +
+          (w.resetsAt ? ' · 重置 ' + esc(stampOrRaw(w.resetsAt)) : '') + '</div>' +
+          (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '') + '</div>';
+      }).join('') : '<div class="wq-sub">该来源未返回额度窗口</div>') +
+      (card.asOf ? '<div class="wq-asof">额度更新于 ' + esc(stampOrRaw(card.asOf)) + '</div>' : '') +
+      '</div>';
+  }
+  window.__ybUsageQuota = { maskPhoneAccount: maskPhoneAccount, quotaCardAccount: quotaCardAccount, renderQuotaCard: renderQuotaCard };
+  if (new URLSearchParams(location.search).get('runtime') !== 'wails') return;
   const oldButton = document.getElementById('usageBtn');
   const panel = document.getElementById('usagePanel');
   if (!oldButton || !panel) return;
@@ -63,13 +115,6 @@
     };
   }
   let usageState = null;
-  const fmtPct = (n) => (Math.round(n * 10) / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
-  const stampOrRaw = (v) => {
-    if (!v) return '';
-    const d = new Date(v);
-    if (Number.isNaN(d.getTime())) return String(v);
-    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
-  };
   async function fetchUsageJson(path, body) {
     const r = await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -95,34 +140,6 @@
     if (!r.ok) throw new Error((data && (data.error || data.message)) || String(text || '').trim().slice(0, 120) || ('HTTP ' + r.status));
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('账本返回格式异常');
     return data;
-  }
-  function renderQuotaCard(card) {
-    const wins = Array.isArray(card.windows) ? card.windows : [];
-    return '<div class="wq-card">' +
-      '<div class="wq-head"><b>' + esc(card.name || card.provider || '额度账户') + '</b>' +
-      (card.plan ? '<span class="wq-plan">' + esc(card.plan) + '</span>' : '') + '</div>' +
-      (card.balance ? '<div class="wq-sub">余额：<b>' + esc(card.balance) + '</b></div>' : '') +
-      (wins.length ? wins.map((w) => {
-        const hasUsed = typeof w.used === 'number' && Number.isFinite(w.used);
-        if (w.unlimited) {
-          return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-tag">不限量</span></div>' +
-            (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '') + '</div>';
-        }
-        if (!hasUsed) {
-          return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-tag muted">余量未提供</span></div>' +
-            (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '<div class="wq-sub">来源未报告百分比，不画进度条</div>') + '</div>';
-        }
-        const used = Math.max(0, Math.min(100, w.used));
-        const remain = Math.max(0, Math.min(100, 100 - used));
-        const level = used >= 90 ? 'hot' : used >= 75 ? 'warn' : '';
-        return '<div class="wq-win"><div class="wq-win-top"><span>' + esc(w.name || '窗口') + '</span><span class="wq-pct ' + level + '">剩余 ' + fmtPct(remain) + '%</span></div>' +
-          '<div class="wq-bar"><i class="' + level + '" style="width:' + used.toFixed(1) + '%"></i></div>' +
-          '<div class="wq-sub">已用 ' + fmtPct(used) + '%' +
-          (w.resetsAt ? ' · 重置 ' + esc(stampOrRaw(w.resetsAt)) : '') + '</div>' +
-          (w.text || w.display ? '<div class="wq-sub">' + esc(w.text || w.display) + '</div>' : '') + '</div>';
-      }).join('') : '<div class="wq-sub">该来源未返回额度窗口</div>') +
-      (card.asOf ? '<div class="wq-asof">额度更新于 ' + esc(stampOrRaw(card.asOf)) + '</div>' : '') +
-      '</div>';
   }
   function renderPanel() {
     const st = usageState || { summary: null, sumErr: '', quota: null, quotaErr: '', loading: false };

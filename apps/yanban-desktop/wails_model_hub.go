@@ -29,6 +29,13 @@ type modelHub struct {
 
 	mu        sync.Mutex
 	liveCache map[string]liveModelList
+
+	// Magpie 额度卡账号缓存：用于识别 Magpie 模型与本机已登录 CLI 是否同一账号来源。
+	acctMu    sync.Mutex
+	acctBase  string
+	acctKey   string
+	acctAt    time.Time
+	acctCards map[string][]string
 }
 
 type liveModelList struct {
@@ -168,6 +175,12 @@ func (h *modelHub) liveModels(ctx context.Context, key string, force bool, fetch
 
 func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 	out := modelCatalog{Models: []catalogModel{}, Providers: []catalogProvider{}, GeneratedAtMS: time.Now().UnixMilli()}
+	// CLI 探测结果先取一次：Magpie 去重与后面的 CLI 目录共用同一份，避免重复探测。
+	var cliRows []supportedCLI
+	if h.cli != nil {
+		cliRows = h.cli.list(ctx, refresh)
+	}
+	cliInfos := localCLIInfos(h.cli, cliRows)
 	// 1. legacy compatible provider
 	if h.legacy != nil {
 		cfg, err := h.legacy.read()
@@ -264,7 +277,14 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 		if st.Error != "" {
 			cp.Error = st.Error
 		}
+		// Magpie 模型来源与已安装并登录的本机 CLI 同一账号、模型又相同时不再重复展示。
+		magpieAccounts := h.magpieAccountsFor(ctx, st, refresh, cliInfos)
 		for _, m := range st.Models {
+			if cliID := magpieProviderToCLI(m.OwnedBy); cliID != "" {
+				if info, ok := cliInfos[cliID]; ok && magpieModelIsDuplicateCLI(m, info, magpieAccounts) {
+					continue
+				}
+			}
 			cp.Models = append(cp.Models, m.ID)
 			cm := catalogModel{ID: "magpie:" + m.ID, Model: m.ID, Name: m.Name,
 				Provider: "magpie", ProviderName: "Magpie 网关", Source: "magpie",
@@ -283,7 +303,7 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 	}
 	// 4. local CLIs (real detection + login + models)
 	if h.cli != nil {
-		for _, row := range h.cli.list(ctx, refresh) {
+		for _, row := range cliRows {
 			cp := catalogProvider{ID: "cli:" + row.ID, Name: row.Name, Source: "cli", Login: row.Login,
 				Configured: row.Detected, Available: row.Usable, Models: []string{}}
 			if row.Detail != "" {

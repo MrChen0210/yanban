@@ -963,10 +963,87 @@
     return result;
   }
 
+  // Magpie 里与本机已登录 CLI 同账号重复的模型被后端去重后，把指向这些 Magpie 模型的
+  // 旧收藏 / 默认模型迁到对应的 CLI 模型，避免收藏和当前选择凭空消失。
+  function migrateDedupedMagpiePrefs(channels) {
+    const list = Array.isArray(channels) ? channels : [];
+    const magpie = list.find((c) => c.key === 'magpie');
+    const magModels = new Set(((magpie && magpie.models) || []).map((m) => String(m.name || '').trim()));
+    const magIds = new Set(((magpie && magpie.models) || []).map((m) => String(m.id || '').trim()));
+    const isMagId = (chId) => /^magpie(:|$)/i.test(String(chId || ''));
+    const inMagpie = (chId, model) => {
+      const raw = String(model || '').trim();
+      if (!raw) return !!magpie;
+      if (/^magpie:/i.test(String(chId || ''))) {
+        return magIds.has(String(chId).replace(/^magpie:/i, '')) || magIds.has(raw);
+      }
+      return magModels.has(raw) || magIds.has(raw);
+    };
+    const idCandidates = (chId, model) => {
+      const out = new Set();
+      const add = (v) => {
+        v = String(v || '').trim();
+        if (!v) return;
+        out.add(v);
+        if (v.includes(':')) out.add(v.slice(v.lastIndexOf(':') + 1));
+        if (v.includes('/')) out.add(v.split('/').pop());
+      };
+      add(model);
+      if (/^magpie:/i.test(String(chId || ''))) add(String(chId).replace(/^magpie:/i, ''));
+      return out;
+    };
+    const findTarget = (chId, model) => {
+      const raw = String(model || '').trim();
+      const ids = idCandidates(chId, raw);
+      for (const c of list) {
+        if (c.key === 'magpie') continue;
+        const hit = (c.models || []).find((m) => {
+          const mid = String(m.id || '').trim();
+          const mn = String(m.name || '').trim();
+          return mn === raw || ids.has(mid) || ids.has(mn);
+        });
+        if (hit) return { channel: c.key, model: hit.name, id: hit.id };
+      }
+      return null;
+    };
+    for (const key of ['yanban-preferences', 'preferences']) {
+      let prefs = null;
+      try { prefs = JSON.parse(localStorage.getItem(key) || 'null'); } catch { prefs = null; }
+      if (!prefs || typeof prefs !== 'object') continue;
+      let changed = false;
+      if (Array.isArray(prefs.favorite_models)) {
+        const seen = new Set();
+        const next = [];
+        for (const f of prefs.favorite_models) {
+          if (!f) continue;
+          let item = f;
+          if (isMagId(f.channel_id) && !inMagpie(f.channel_id, f.model)) {
+            const target = findTarget(f.channel_id, f.model);
+            if (target) { item = Object.assign({}, f, { channel_id: target.channel, model: target.model }); changed = true; }
+          }
+          const k = String(item.channel_id || '') + '|' + String(item.model || '');
+          if (seen.has(k)) { changed = true; continue; }
+          seen.add(k);
+          next.push(item);
+        }
+        if (changed) prefs.favorite_models = next;
+      }
+      if (prefs.default_model && isMagId(prefs.default_channel) && !inMagpie(prefs.default_channel, prefs.default_model)) {
+        const target = findTarget('magpie:' + String(prefs.default_model || ''), prefs.default_model) || findTarget('magpie', prefs.default_model);
+        if (target) { prefs.default_channel = target.channel; prefs.default_model = target.id || target.model; changed = true; }
+      }
+      if (changed) {
+        try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {}
+        if (key === 'yanban-preferences') syncSelectorFavs(prefs);
+      }
+    }
+  }
+
   window.__refreshModelCatalog = async function () {
     const channels = await modelCatalog();
     window.T3_PROVIDERS = channels;
     const agyMig = migrateAgyModelPrefs(channels);
+    migrateDedupedMagpiePrefs(channels);
     if (channels.length && window.state) {
       const curKey = window.state.provider;
       const matchIn = (c) => c && c.models.find((m) =>
@@ -982,11 +1059,32 @@
           if (base) { model = base; if (!migratedEffort) migratedEffort = hit[2]; }
         }
       }
+      // Magpie 里与已登录 CLI 重复的模型被去重后，当前选择若指向它，自动落到对应 CLI 模型。
+      if ((!cur || (cur && !model && cur.key === 'magpie')) && window.state && (window.state.model || window.state.modelId)) {
+        const wantedName = String(window.state.model || '').trim().toLowerCase();
+        const wantedId = String(window.state.modelId || '').trim().toLowerCase();
+        const wantedTail = wantedId.includes('/') ? wantedId.split('/').pop() : wantedId;
+        for (const c of channels) {
+          if (cur && c === cur) continue;
+          const hit = (c.models || []).find((m) => (wantedName && String(m.name || '').trim().toLowerCase() === wantedName) ||
+            (wantedTail && String(m.id || '').trim().toLowerCase() === wantedTail));
+          if (hit) { cur = c; model = hit; break; }
+        }
+      }
       if (cur && !model && cur.models.length) { model = cur.models[0]; }
       if (!model) {
         const prefs = store.get('preferences', {});
         cur = channels.find((c) => c.key === prefs.default_channel);
         if (cur) model = cur.models.find((m) => m.id === prefs.default_model || m.chatId === prefs.default_model || m.name === prefs.default_model);
+        if (!model && prefs.default_model) {
+          const pm = String(prefs.default_model).trim();
+          const tail = pm.includes('/') ? pm.split('/').pop() : pm;
+          for (const c of channels) {
+            if (c.key === 'magpie') continue;
+            const hit = (c.models || []).find((m) => String(m.id || '').trim() === pm || String(m.name || '').trim() === pm || String(m.id || '').trim() === tail || String(m.name || '').trim() === tail);
+            if (hit) { cur = c; model = hit; break; }
+          }
+        }
       }
       if (!model) { cur = channels[0]; model = cur.models[0]; }
       if (cur.key !== curKey || model.name !== window.state.model || model.id !== window.state.modelId) {
