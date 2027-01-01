@@ -133,13 +133,17 @@ func TestBatch6RealUpdateCheckReadOnly(t *testing.T) {
 	} else {
 		deltaInfo = "manifest has no delta"
 	}
-	notes, _ := view["release_notes"].(map[string]any)
-	if notes == nil {
-		// updateActionView 中 release_notes 可能是结构体指针经 JSON 序列化；用 marshal 统一判断。
-		b, _ := json.Marshal(view)
-		if !strings.Contains(string(b), "release_notes") || !strings.Contains(string(b), "Antigravity") {
-			t.Fatalf("release_notes missing or empty in view: %s", string(b))
-		}
+	// updateActionView 的 release_notes 是结构体（非 map），统一按 JSON 形态判断：
+	// 必须存在 release_notes 且 new/improved/fixed 至少有一条非空内容。
+	notesRaw, _ := json.Marshal(view["release_notes"])
+	var notesShape struct {
+		New      []string `json:"new"`
+		Improved []string `json:"improved"`
+		Fixed    []string `json:"fixed"`
+	}
+	_ = json.Unmarshal(notesRaw, &notesShape)
+	if len(notesShape.New)+len(notesShape.Improved)+len(notesShape.Fixed) == 0 {
+		t.Fatalf("release_notes missing or empty in view: %s", notesRaw)
 	}
 	if fmt.Sprint(view["update_source"]) != officialUpdateManifestURL || view["has_update_source"] != true {
 		t.Fatalf("update_source mismatch: %v", view["update_source"])
