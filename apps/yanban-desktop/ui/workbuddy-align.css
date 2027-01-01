@@ -2652,3 +2652,125 @@ html:root[data-theme="dark"] body#yanbanApp #yaWinMenu .sp-pm-item.ya-win-del:ho
 html:root[data-theme="dark"] body#yanbanApp #yaWinMenu .sp-pm-item.ya-win-del:focus-visible .sp-pm-ico,
 html:root[data-theme="dark"] body#yanbanApp #yaWinMenu .sp-pm-item.ya-win-del:focus-visible .sp-pm-ico svg,
 html:root[data-theme="dark"] body#yanbanApp #yaWinMenu .sp-pm-item.ya-win-del:focus-visible .sp-pm-label{color:#FF9690!important}
+
+/* ===== Phase 3: 新手引导第 2 步「连接助理」布局与交互精简（仅作用域 #asstGuideModal） ===== */
+html:root body#yanbanApp #asstGuideModal .asst-guide-body{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;scrollbar-width:thin;padding:2px 2px 2px 0;margin:0 -2px;box-sizing:border-box}
+html:root body#yanbanApp #asstGuideModal .asst-guide-body::-webkit-scrollbar{width:6px}
+html:root body#yanbanApp #asstGuideModal .asst-guide-body::-webkit-scrollbar-thumb{background:rgba(88,166,232,.22);border-radius:999px}
+html:root body#yanbanApp #asstGuideModal .asst-guide-list{flex:none!important;min-height:0!important;max-height:none!important;overflow:visible!important;height:auto!important;grid-auto-rows:max-content;margin-top:14px!important}
+html:root body#yanbanApp #asstGuideModal .asst-guide-list:empty{margin-top:0!important}
+html:root body#yanbanApp #asstGuideModal .asst-guide-custom-form,html:root body#yanbanApp #asstGuideModal #asstGuideCustomForm{flex:none!important}
+html:root body#yanbanApp #asstGuideModal #asstGuideCustomForm[hidden],html:root body#yanbanApp #asstGuideModal #asstGuideCustomForm[hidden]{display:none!important}
+html:root body#yanbanApp #asstGuideModal #asstGuideCustomForm:not([hidden]){display:block!important;margin-top:12px!important}
+html:root body#yanbanApp #asstGuideModal #asstGuideCustomForm #asstGuideCustomStatus{font-size:12px;color:#C23B3B}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuideCustomForm #asstGuideCustomStatus{color:#FF9A9A}
+html:root body#yanbanApp #asstGuideModal #asstGuideCustomForm #asstGuideCustomName.is-error{box-shadow:0 0 0 2px rgba(217,72,72,.4)!important}
+html:root body#yanbanApp #asstGuideModal .asst-guide-code{position:static!important;flex:none!important;margin-top:12px!important}
+html:root body#yanbanApp #asstGuideModal .asst-guide-code[hidden],html:root body#yanbanApp #asstGuideModal #asstGuidePanel[hidden]{display:none!important}
+html:root body#yanbanApp #asstGuideModal .setup-foot{flex:0 0 auto!important;margin-top:auto!important;padding-top:14px!important}
+html:root body#yanbanApp #asstGuideModal .asst-guide-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* 卡片选中与按钮态 */
+html:root body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row{cursor:pointer;flex:0 0 auto;height:auto;min-height:66px;box-sizing:border-box;outline:none}
+html:root body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row:focus-visible{box-shadow:0 0 0 2px rgba(47,125,225,.42)!important}
+html:root body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row.sel:not(.done){background-color:#EDF6FF!important;background-image:none!important;border-color:rgba(47,125,225,.4)!important;box-shadow:0 0 0 1.5px rgba(47,125,225,.5)!important}
+html:root body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row.done.sel{box-shadow:0 0 0 1.5px rgba(52,160,110,.38)!important;border-color:rgba(52,160,110,.32)!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row.sel:not(.done){background-color:rgba(110,184,255,.10)!important;background-image:none!important;border-color:rgba(124,194,255,.42)!important;box-shadow:0 0 0 1.5px rgba(124,194,255,.42)!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row.done.sel{box-shadow:0 0 0 1.5px rgba(108,224,172,.32)!important}
+html:root body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row .setup-btn.is-regen{background-color:#E3F1FE!important;background-image:none!important;color:#1D5BB8!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row .setup-btn.is-regen{background-color:rgba(110,184,255,.18)!important;background-image:none!important;color:#BFE0FF!important}
+
+/* 连接面板外观 */
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel.asst-guide-code{border:1px solid rgba(88,166,232,.2)!important;border-radius:16px!important;padding:14px 16px!important;background-color:#F3F8FE!important;background-image:none!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel.asst-guide-code{border-color:rgba(124,194,255,.18)!important;background-color:#1E2733!important;background-image:none!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel .asst-guide-code-head{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;margin:0!important;flex-wrap:nowrap}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel .asst-guide-code-head .setup-main{flex:1 1 auto;min-width:0}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel .asst-guide-code-head .setup-name{font-size:14.5px!important;font-weight:600!important;color:#182A3A!important;line-height:1.35}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel .asst-guide-code-head .setup-name{color:#ECEFF4!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeSub{font-size:12px!important;line-height:1.45!important;color:#5B7086!important;white-space:normal!important;overflow:visible!important;text-overflow:clip!important;margin-top:3px!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeSub{color:#A8B3C0!important}
+
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCopyBtn{flex:0 0 auto!important;display:inline-flex;align-items:center;justify-content:center;margin:0!important;height:32px!important;min-height:32px!important;padding:0 14px!important;border:0!important;border-radius:999px!important;background-color:#2468C8!important;background-image:none!important;color:#FFFFFF!important;font-size:12.5px!important;font-weight:600!important;box-shadow:none!important;white-space:nowrap;cursor:pointer}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCopyBtn:hover:not(:disabled){background-color:#1E57AA!important;background-image:none!important;color:#FFFFFF!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCopyBtn:focus-visible{outline:none!important;box-shadow:0 0 0 3px rgba(36,104,200,.28)!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCopyBtn:disabled{background-color:#DCE7F3!important;background-image:none!important;color:#6A7E95!important;border:0!important;box-shadow:none!important;opacity:1!important;cursor:default}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCopyBtn{background-color:#6CB4FF!important;background-image:none!important;color:#10253D!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCopyBtn:hover:not(:disabled){background-color:#8BC5FF!important;background-image:none!important;color:#10253D!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCopyBtn:disabled{background-color:rgba(110,180,255,.14)!important;background-image:none!important;color:#7F94AC!important}
+
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeBox{display:block!important;margin:10px 0 0!important;padding:0!important;background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeBox[hidden]{display:none!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeBox #asstGuidePromptText{display:block!important;width:100%!important;height:88px!important;min-height:0!important;max-height:92px!important;margin:0!important;padding:10px 12px!important;border:0!important;border-radius:12px!important;background-color:#FFFFFF!important;background-image:none!important;color:#182A3A!important;font-size:12.5px!important;line-height:1.55!important;resize:none!important;overflow-y:auto!important;overflow-x:hidden!important;overflow-wrap:anywhere!important;word-break:break-all!important;white-space:pre-wrap!important;box-sizing:border-box!important;box-shadow:0 0 0 1px rgba(88,166,232,.14)!important;outline:none!important;scrollbar-width:thin}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeBox #asstGuidePromptText::-webkit-scrollbar{width:5px}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeBox #asstGuidePromptText::-webkit-scrollbar-thumb{background:rgba(88,166,232,.2);border-radius:999px}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeBox #asstGuidePromptText:focus{box-shadow:0 0 0 2px rgba(36,104,200,.22)!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeBox #asstGuidePromptText{background-color:#252C36!important;background-image:none!important;color:#ECEFF4!important;box-shadow:0 0 0 1px rgba(124,194,255,.16)!important}
+
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel .asst-guide-meta-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;min-height:24px}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel .asst-guide-meta-row[hidden]{display:none!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel .asst-code-meta{display:inline-flex;align-items:center;gap:6px;margin:0!important;font-size:11.5px!important;line-height:1.4;color:#5B7086!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel .asst-code-meta{color:#A8B3C0!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeMeta::before{content:"";width:6px;height:6px;border-radius:50%;background:#58A6E8;flex:0 0 6px;display:inline-block}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeMeta[hidden]{display:none!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideSimBackBtn{height:26px!important;min-height:26px!important;padding:0 10px!important;font-size:11px!important;border:1px solid rgba(88,166,232,.28)!important;border-radius:999px!important;background-color:transparent!important;background-image:none!important;color:#4B739E!important;box-shadow:none!important;white-space:nowrap;flex:0 0 auto}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideSimBackBtn:hover{background-color:rgba(88,166,232,.08)!important;background-image:none!important;color:#2E5B8C!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideSimBackBtn{border-color:rgba(124,194,255,.26)!important;color:#9CCBFF!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideSimBackBtn[hidden]{display:none!important}
+
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalBox{display:flex;align-items:center;gap:8px!important;margin-top:10px!important;padding:10px 12px!important;border:0!important;border-radius:12px!important;background-color:#DCEFFF!important;background-image:none!important;box-shadow:none!important;flex-wrap:nowrap!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalBox[hidden]{display:none!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalBox{background-color:rgba(110,184,255,.14)!important;background-image:none!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalText,#asstGuideModal #asstGuidePanel #asstGuideApprovalBox > span#asstGuideApprovalText{flex:1;min-width:0;font-size:12.5px!important;font-weight:600;color:#17324F!important;line-height:1.45}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalBox > span#asstGuideApprovalText{color:#E6F1FC!important}
+
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideRejectBtn{flex:0 0 auto;height:32px!important;min-height:32px!important;padding:0 14px!important;border:0!important;border-radius:999px!important;background-color:#FFFFFF!important;background-image:none!important;color:#3D556E!important;font-size:12.5px!important;font-weight:600!important;box-shadow:0 0 0 1px rgba(88,166,232,.18)!important;cursor:pointer}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideRejectBtn:hover:not(:disabled){background-color:#F0F7FF!important;background-image:none!important;color:#24425E!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideRejectBtn:disabled{background-color:#EEF4FA!important;background-image:none!important;color:#7A8FA6!important;box-shadow:none!important;opacity:1!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideRejectBtn{background-color:#2A3442!important;background-image:none!important;color:#D6E0EC!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideRejectBtn:disabled{background-color:rgba(255,255,255,.06)!important;color:#7F94AC!important}
+
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn,
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn:not(:disabled){flex:0 0 auto;height:32px!important;min-height:32px!important;padding:0 16px!important;border:0!important;border-radius:999px!important;background-color:#2468C8!important;background-image:none!important;color:#FFFFFF!important;font-size:12.5px!important;font-weight:600!important;box-shadow:none!important;cursor:pointer}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn:hover:not(:disabled){background-color:#1E57AA!important;background-image:none!important;color:#FFFFFF!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn:focus-visible{outline:none!important;box-shadow:0 0 0 3px rgba(36,104,200,.3)!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn:disabled{background-color:#DCE7F3!important;background-image:none!important;color:#6A7E95!important;border:0!important;box-shadow:none!important;opacity:1!important;cursor:default}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn,
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn:not(:disabled){background-color:#6CB4FF!important;background-image:none!important;color:#10253D!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn:hover:not(:disabled){background-color:#8BC5FF!important;background-image:none!important;color:#10253D!important}
+html:root[data-theme="dark"] body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideAllowBtn:disabled{background-color:rgba(110,180,255,.14)!important;background-image:none!important;color:#7F94AC!important}
+
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel:has(#asstGuideApprovalBox:not([hidden])) #asstGuideCodeMeta{display:none!important}
+
+@media (max-width:760px){
+  html:root body#yanbanApp #asstGuideModal #asstGuideList.setup-list{grid-template-columns:1fr!important}
+  html:root body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row{min-height:62px!important;height:auto!important}
+  html:root body#yanbanApp #asstGuideModal #asstGuideList.setup-list .setup-row .setup-btn{height:36px!important;min-height:36px!important}
+  html:root body#yanbanApp #asstGuideModal #asstGuidePanel .asst-guide-code-head{flex-wrap:wrap}
+  html:root body#yanbanApp #asstGuideModal #asstGuidePanel .asst-guide-code-head .setup-main{flex:1 1 180px}
+  html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCopyBtn{flex:0 0 auto!important}
+  html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalBox{flex-wrap:wrap!important}
+  html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalBox > span#asstGuideApprovalText{flex:1 1 100%!important}
+  html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalBox #asstGuideRejectBtn,
+  html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideApprovalBox #asstGuideAllowBtn{height:36px!important;min-height:36px!important;flex:1 1 auto}
+}
+
+/* ===== 协作气泡 @提及纯文字标签与柔和气泡样式（不影响输入框草稿 chip 与 @ 候选列表） ===== */
+html:root body#yanbanApp #collabPage .collab-bubble button.collab-mention,html:root body#yanbanApp #collabPage .collab-bubble .collab-mention{display:inline!important;height:auto!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;border-radius:4px!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;color:#2373B5!important;font-size:14px!important;font-weight:600!important;line-height:inherit!important;vertical-align:baseline!important;letter-spacing:normal;text-decoration:none!important;white-space:normal;cursor:pointer;font-family:inherit;user-select:text}
+html:root body#yanbanApp #collabPage .collab-bubble .collab-mention .collab-at-ava{display:none!important}
+html:root body#yanbanApp #collabPage .collab-bubble button.collab-mention:hover{background-color:rgba(88,166,232,.10)!important;background-image:none!important;color:#175D96!important;border:0!important;box-shadow:none!important;text-decoration:none!important}
+html:root body#yanbanApp #collabPage .collab-bubble button.collab-mention:focus-visible{outline:2px solid rgba(35,115,181,.45)!important;outline-offset:2px;border-radius:4px!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .collab-bubble button.collab-mention,html:root[data-theme="dark"] body#yanbanApp #collabPage .collab-bubble .collab-mention{background-color:transparent!important;background-image:none!important;color:#8CC8FF!important;border:0!important;box-shadow:none!important;text-decoration:none!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .collab-bubble button.collab-mention:hover{background-color:rgba(124,194,255,.12)!important;background-image:none!important;color:#B5DCFF!important;border:0!important;box-shadow:none!important;text-decoration:none!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .collab-bubble button.collab-mention:focus-visible{outline:2px solid rgba(140,200,255,.55)!important;outline-offset:2px;border-radius:4px!important;box-shadow:none!important}
+
+html:root body#yanbanApp #collabPage .collab-bubble{padding:10px 14px!important;font-size:14px;line-height:1.65!important;border-radius:14px!important;background-color:#FFFFFF!important;background-image:none!important;color:#182A3A;border:1px solid rgba(88,166,232,.14)!important;box-shadow:0 2px 8px -4px rgba(24,42,58,.08)!important;width:fit-content;max-width:100%}
+html:root body#yanbanApp #collabPage .collab-row.me .collab-bubble{border-radius:14px!important;background-color:#D6EBFF!important}
+html:root body#yanbanApp #collabPage .collab-bubble.is-result{border:1px solid rgba(88,166,232,.22)!important;border-color:rgba(88,166,232,.22)!important;box-shadow:0 2px 10px -4px rgba(24,42,58,.08)!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .collab-bubble{background-color:#23262B!important;color:#ECEFF4!important;border-color:rgba(124,194,255,.12)!important;border-radius:14px!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .collab-row.me .collab-bubble{background-color:#26405C!important;border-radius:14px!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .collab-bubble.is-result{border-color:rgba(124,194,255,.24)!important}
+
+
+/* ===== 超长称呼防破版（@称呼与设置称呼对齐） ===== */
+html:root body#yanbanApp #collabPage .collab-bubble .collab-mention{max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+html:root body#yanbanApp #collabPage .collab-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

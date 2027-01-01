@@ -174,9 +174,7 @@ func TestBatch10VoicePackResumeRange206AndServerIgnoringRange(t *testing.T) {
 	if string(got) != string(payload) {
 		t.Fatalf("resumed target bytes mismatch: len=%d", len(got))
 	}
-	if _, err := os.Stat(filepath.Join(root, ".voice-download", "speaking")); !os.IsNotExist(err) {
-		t.Fatalf("temp partial dir not cleaned after success")
-	}
+	waitVoicePathGone(t, filepath.Join(root, ".voice-download", "speaking"), "temp partial dir not cleaned after success")
 	if atomic.LoadInt32(&hits) != 2 || atomic.LoadInt32(&rangeHits) != 1 {
 		t.Fatalf("unexpected server hits=%d rangeHits=%d", atomic.LoadInt32(&hits), atomic.LoadInt32(&rangeHits))
 	}
@@ -382,9 +380,7 @@ func TestBatch10VoicePackConcurrentBusyAndCancelQuarantine(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(rootC, "model.bin")); !os.IsNotExist(err) {
 		t.Fatalf("canceled pack must not enable model.bin")
 	}
-	if _, err := os.Stat(filepath.Join(rootC, ".voice-download", "speaking")); !os.IsNotExist(err) {
-		t.Fatalf("canceled partial download dir not cleaned")
-	}
+	waitVoicePathGone(t, filepath.Join(rootC, ".voice-download", "speaking"), "canceled partial download dir not cleaned")
 	if len(canceled.Quarantined) == 0 {
 		t.Fatalf("canceled partial must be quarantined: %+v", canceled)
 	}
@@ -446,4 +442,21 @@ func TestBatch10VoicePackConcurrentBusyAndCancelQuarantine(t *testing.T) {
 	}
 	_ = context.Background
 	_ = io.EOF
+}
+
+// waitVoicePathGone 等待异步清理的临时目录消失：状态先切到终态，临时目录
+// 在下载协程的 defer 中清理，高负载下两者之间有极短时间差。
+func waitVoicePathGone(t *testing.T, path, msg string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		_, err := os.Stat(path)
+		if os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: %v", msg, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }

@@ -320,10 +320,16 @@
       const reply = await fetch('/migration/cli', { cache: 'no-store' });
       if (!reply.ok) throw new Error('CLI 检测失败');
       const rows = await reply.json();
-      return (rows || []).map((r) => ({
-        kind: r.id, installed: !!r.detected, login: r.logged_in ? 'logged_in' : 'unknown', version: r.version || '',
-        detail: r.detected ? (r.logged_in ? '已登录' : '已安装，未登录') : '未检测到',
-      }));
+      // 后端字段是 login（logged_in/not_logged_in/unknown/not_installed），
+      // 之前读不存在的 logged_in 字段导致所有 CLI 永远显示「未登录」。
+      return (rows || []).map((r) => {
+        const login = r.login || (r.logged_in ? 'logged_in' : 'unknown');
+        const installed = !!(r.detected || r.installed);
+        return {
+          kind: r.id, installed, login, version: r.version || '',
+          detail: r.detail || (installed ? (login === 'logged_in' ? '已登录' : '已安装，未登录') : '未检测到'),
+        };
+      });
     },
     async cli_install(args) { return cliAction('install', args); },
     async cli_login(args) { return cliAction('login', args); },

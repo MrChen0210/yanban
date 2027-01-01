@@ -2668,7 +2668,7 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
 <!-- 登录后引导：连接助理（模型设置之前） -->
 <div class="setup-overlay" id="asstGuideOverlay">
  <div class="setup-wrap">
-  <div class="setup-modal" id="asstGuideModal" role="dialog" aria-modal="true" aria-label="连接你的助理" tabindex="-1">
+  <div class="setup-modal" id="asstGuideModal" role="dialog" aria-modal="true" aria-labelledby="asstGuideTitle" tabindex="-1">
    <button class="setup-close" id="asstGuideClose" aria-label="跳过连接助理">
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
    </button>
@@ -2682,38 +2682,44 @@ html[data-theme="dark"] .collab-system{background:rgba(255,255,255,.08)}
       <span class="guide-step" data-step="3"><span class="gp-dot"><span class="gp-n">3</span></span><span>设置模型</span></span>
      </div>
     </div>
-   <h2>连接你的助理</h2>
+   <h2 id="asstGuideTitle">连接你的助理</h2>
    <p class="setup-sub" id="asstGuideSub">选一个助理接入研伴，连接后就能在协作窗口里和你一起干活。也可以跳过，之后在设置里随时连接。</p>
-   <div class="setup-list asst-guide-list" id="asstGuideList" aria-live="polite"></div>
-   <div class="asst-custom-form" id="asstGuideCustomForm" hidden>
-    <div class="wb-label">添加自定义助理</div>
-    <div class="asst-status">给助理起个名字，点「连接」生成提示词。</div>
-    <div class="asst-field"><label for="asstGuideCustomName">助理名称</label><input id="asstGuideCustomName" maxlength="48" placeholder="例如：我的助理"></div>
-     <div class="asst-custom-actions"><button class="asst-btn-primary btn btn-primary" id="asstGuideCustomSave">连接</button><button class="wb-btn-outline btn btn-secondary" id="asstGuideCustomBack">返回</button><span id="asstGuideCustomStatus"></span></div>
-   </div>
-   <div class="asst-guide-code">
-    <div class="asst-guide-code-head">
-     <div class="setup-main">
+   <div class="asst-guide-body" id="asstGuideBody">
+    <div class="setup-list asst-guide-list" id="asstGuideList"></div>
+    <div class="asst-custom-form" id="asstGuideCustomForm" hidden>
+     <div class="wb-label">添加自定义助理</div>
+     <div class="asst-status">给助理起个名字，点「连接」生成专属提示词。</div>
+     <div class="asst-field"><label for="asstGuideCustomName">助理名称</label><input id="asstGuideCustomName" maxlength="20" aria-describedby="asstGuideCustomStatus" placeholder="例如：我的助理"></div>
+     <div class="asst-custom-actions"><button type="button" class="asst-btn-primary btn btn-primary" id="asstGuideCustomSave">连接</button><button type="button" class="wb-btn-outline btn btn-secondary" id="asstGuideCustomBack">返回</button><span id="asstGuideCustomStatus" role="status"></span></div>
+    </div>
+    <div class="asst-guide-code" id="asstGuidePanel" hidden>
+     <div class="asst-guide-code-head">
+      <div class="setup-main">
        <div class="setup-name">连接 <span id="asstGuideName">助理</span></div>
-       <div class="setup-status" id="asstGuideCodeSub">点上方助理的「连接」生成提示词，复制发给助理；助理回连后在这里点「允许连接」。</div>
+       <div class="setup-status" id="asstGuideCodeSub">复制提示词发给助理，回连后在这里确认。</div>
+      </div>
+      <button type="button" class="wb-btn-outline btn btn-secondary asst-guide-copy-btn" id="asstGuideCopyBtn">复制提示词</button>
      </div>
-    </div>
-    <div class="asst-code" id="asstGuideCodeBox">
-     <textarea class="asst-prompt-text" id="asstGuidePromptText" readonly rows="4" placeholder="点上方助理的「连接」后，提示词会显示在这里"></textarea>
-     <span class="asst-code-val" hidden id="asstGuideCodeVal"></span>
-     <span class="asst-code-meta" id="asstGuideCodeMeta"></span>
-     <button class="wb-btn-outline btn btn-secondary" id="asstGuideCopyBtn">复制提示词</button>
-     <button type="button" class="wb-btn-outline btn btn-secondary" id="asstGuideSimBackBtn" hidden>模拟助理回连（演示）</button>
-    </div>
-    <div class="asst-approval" id="asstGuideApprovalBox" hidden>
-     <span id="asstGuideApprovalText">等待回连：助理回连后，点「允许连接」完成配对。</span>
-     <button class="asst-btn-primary btn btn-primary" id="asstGuideAllowBtn" disabled>允许连接</button>
-     <button class="wb-btn-outline btn btn-secondary" id="asstGuideRejectBtn" disabled>拒绝</button>
+     <div class="asst-code" id="asstGuideCodeBox">
+      <span class="asst-code-val" hidden id="asstGuideCodeVal"></span>
+      <textarea class="asst-prompt-text" id="asstGuidePromptText" readonly rows="3" placeholder="专属提示词将在这里显示"></textarea>
+      <div class="asst-guide-meta-row">
+       <span class="asst-code-meta" id="asstGuideCodeMeta"></span>
+       <button type="button" class="wb-btn-outline btn btn-secondary asst-guide-sim-btn" id="asstGuideSimBackBtn" hidden>模拟助理回连（演示）</button>
+      </div>
+     </div>
+     <div class="asst-approval" id="asstGuideApprovalBox" hidden>
+      <span id="asstGuideApprovalText">「助理」请求连接研伴，请确认是否允许</span>
+      <button type="button" class="wb-btn-outline btn btn-secondary" id="asstGuideRejectBtn" disabled>拒绝</button>
+      <button type="button" class="asst-btn-primary btn btn-primary" id="asstGuideAllowBtn" disabled>允许连接</button>
+     </div>
     </div>
    </div>
    <div class="setup-foot">
     <button class="setup-skip btn btn-ghost" id="asstGuideSkip">跳过此步</button>
     <button class="setup-finish btn btn-primary btn-lg" id="asstGuideNext">下一步：设置模型</button>
+   </div>
+   <div class="asst-guide-sr" id="asstGuideLive" role="status" aria-live="polite"></div>
    </div>
   </div>
  </div>
@@ -6583,8 +6589,8 @@ function wbTextCardHtml(key,label,desc,height,placeholder){
 function smPersonalHtml(){
  return '<div class="wb-pers">'+
   '<div class="wb-card">'+
-  wbRowHtml('研伴对你的称呼','',
-   '<input class="wb-pers-input" type="text" data-pers-field="persCall" value="'+escHtml(wbGeneral.persCall)+'" placeholder="例如：小明" aria-label="研伴对你的称呼">')+
+  wbRowHtml('研伴对你的称呼','留空默认叫主人',
+   '<input class="wb-pers-input" type="text" data-pers-field="persCall" value="'+escHtml(wbGeneral.persCall)+'" maxlength="60" placeholder="例如：小明" aria-label="研伴对你的称呼">')+
   wbRowHtml('研伴的名字','',
    '<input class="wb-pers-input" type="text" data-pers-field="persName" value="'+escHtml(wbGeneral.persName)+'" aria-label="研伴的名字">')+
   '</div>'+
@@ -6963,7 +6969,18 @@ function ybUniqueSvgIds(html){
  var map={};
  return String(html).replace(/id="([^"]+)"/g,function(m,id){var nid=id+'-u'+(ybSvgUid++);map[id]=nid;return 'id="'+nid+'"'}).replace(/url\(#([^)]+)\)/g,function(m,id){return map[id]?'url(#'+map[id]+')':m}).replace(/href="#([^"]+)"/g,function(m,id){return map[id]?'href="#'+map[id]+'"':m});
 }
-function collabDisplayName(n){n=String(n==null?'':n);return (n==='Owner'||n==='owner')?'主人':n}
+function collabUserCall(){
+ try{var v=(typeof wbGeneral!=='undefined'&&wbGeneral)?String(wbGeneral.persCall||''):'';v=v.replace(/^\s+|\s+$/g,'');return v||'主人';}catch(e){return '主人'}
+}
+function collabIsOwnerKey(n){
+ n=String(n==null?'':n).replace(/^\s+|\s+$/g,'');
+ return n==='Owner'||n==='owner'||n==='OWNER'||n==='desktop-owner'||n==='主人';
+}
+function collabDisplayName(n){
+ n=String(n==null?'':n);
+ if(collabIsOwnerKey(n))return collabUserCall();
+ return n;
+}
 function collabBrandInk(key){return {openai:'#1F2329',muse:'#1F6FEB',claude:'#D97757',gemini:'#4285F4',deepseek:'#4D6BFE',workbuddy:'#1F6FEB'}[key]||'#1F2329'}
 function collabAvatarColor(name){var h=0;name=String(name||'');for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))%360;return 'hsl('+h+',55%,52%)'}
 /* 助理名称头像自动设置：后端下发的头像优先；已知助理自动配官方图标；自定义助理自动生成彩色首字头像，不用主人手动设 */
@@ -7058,17 +7075,18 @@ function collabInsertMention(name){
  }
  collabSyncSendBtn();collabUpdateRecipient();
 }
-/* 气泡里的 @名称 渲染成带头像标签，点标签即在输入框 @ 它 */
+/* 气泡里的 @名称 渲染为纯内联文字标签（无头像），点标签即在输入框 @ 它 */
 function collabRichText(text){
- var names=['所有人','全体','all','主人'].concat(collabMembersList).sort(function(a,b){return b.length-a.length});
+ var call=collabUserCall();
+ var names=['所有人','全体','all','主人','Owner','owner','OWNER','desktop-owner',call].concat(collabMembersList).filter(function(n,i,a){return n&&a.indexOf(n)===i}).sort(function(a,b){return b.length-a.length});
  var out='',rest=String(text||'');
  while(rest.length){
   var bestIdx=-1,bestName='';
   names.forEach(function(n){var i=rest.indexOf('@'+n);if(i>=0&&(bestIdx<0||i<bestIdx)){bestIdx=i;bestName=n}});
   if(bestIdx<0){out+=escHtml(rest);break}
   out+=escHtml(rest.slice(0,bestIdx));
-  var label=bestName==='all'?'所有人':bestName;
-  out+='<button class="collab-mention" data-collab-mention="'+escHtml(label)+'" title="点名 '+escHtml(label)+'"><span class="collab-at-ava" style="background:'+collabAvatarColor(label)+'">'+escHtml(label.slice(0,1))+'</span>@'+escHtml(label)+'</button>';
+  var label=(collabIsOwnerKey(bestName)||bestName===call)?call:(bestName==='all'?'所有人':bestName);
+  out+='<button type="button" class="collab-mention" data-collab-mention="'+escHtml(label)+'" title="提及 '+escHtml(label)+'，点击插入输入框">@'+escHtml(label)+'</button>';
   rest=rest.slice(bestIdx+bestName.length+1);
  }
  return out;
@@ -7180,7 +7198,7 @@ async function refreshCollab(){
   collabRenderTurns();collabSyncSettings();collabUpdateRecipient();
   if(typeof window.renderCollabTaskBoard==='function')window.renderCollabTaskBoard();
   var stream=$('#collabStream');
-  var sig=(msgs.length?msgs[msgs.length-1].id:0)+'|'+msgs.length+'|'+members.join(',')+'|'+(collabMyAvatar?'ava':'noava')+'|'+JSON.stringify(collabState&&collabState.turns||[]);
+  var sig=(msgs.length?msgs[msgs.length-1].id:0)+'|'+msgs.length+'|'+members.join(',')+'|'+(collabMyAvatar?'ava':'noava')+'|'+JSON.stringify(collabState&&collabState.turns||[])+'|'+collabUserCall();
   if(sig===collabRenderSig)return;
   collabRenderSig=sig;
   if(!msgs.length){stream.innerHTML='<div class="collab-empty"><div class="collab-empty-ico"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg></div><div class="collab-empty-title">小房间还没有消息</div><div class="collab-empty-sub">在下方分配任务，或 @ 一位助理单独聊聊</div></div>';return}
@@ -7193,7 +7211,7 @@ async function refreshCollab(){
     html+='<div class="collab-system" data-collab-msg="'+m.id+'">'+escHtml(m.text)+'</div>';
     return;
    }
-   var me=collabDisplayName(m.from)==='主人';
+   var me=collabIsOwnerKey(m.from);
    var quote=m.reply_to?'<button type="button" class="collab-quote" data-collab-jump="'+m.reply_to+'" title="跳回原消息">引用 '+escHtml(collabDisplayName(m.quote_from||''))+'：'+escHtml(m.quote_text||'')+'</button>':'';
    var meta='';
    if(m.edited)meta+='已编辑';
@@ -7212,6 +7230,26 @@ async function refreshCollab(){
   else stream.scrollTop=prevTop;
  }catch(e){$('#collabMembers').textContent='连接中断，正在自动重试…';$('#collabMembers').title=String(e)}
 }
+/* 称呼改动实时同步到协作气泡（仅展示层，静默失败不影响输入） */
+(function(){
+ var persCallTimer=null;
+ function syncCollabCall(){
+  try{
+   collabRenderSig='';
+   var so=document.getElementById('settingsOverlay');
+   if((typeof state!=='undefined'&&state&&state.view==='collab')||(so&&so.classList.contains('open')))refreshCollab();
+  }catch(e){}
+ }
+ window.addEventListener('yanban:prefs-changed',function(){syncCollabCall()});
+ document.addEventListener('input',function(e){
+  try{
+   var t=e&&e.target;
+   if(!t||typeof t.getAttribute!=='function'||t.getAttribute('data-pers-field')!=='persCall')return;
+   if(persCallTimer)clearTimeout(persCallTimer);
+   persCallTimer=setTimeout(function(){persCallTimer=null;syncCollabCall()},120);
+  }catch(e){}
+ });
+})();
 function openCollab(){
  setActiveNav('collab');showView('collab');
  if(window.innerWidth<=760)$('#sidebar').classList.add('hidden');
@@ -8416,10 +8454,13 @@ function setupApplyProbe(c,probe){
  else c.state='installed';
 }
 async function setupDetect(){
- var probes=[],magpie=null;
- try{probes=await invokeAsst('cli_probe_all');}catch(e){probes=[];}
- try{magpie=await invokeAsst('magpie_detect');}catch(e){magpie=null;}
- if(typeof window.__refreshModelCatalog==='function'){try{await window.__refreshModelCatalog();}catch(e){}}
+ // 三路并行：CLI 探测、Magpie 探测、模型目录刷新彼此独立，不再串行相加。
+ var res=await Promise.all([
+  invokeAsst('cli_probe_all').catch(function(){return[];}),
+  invokeAsst('magpie_detect').catch(function(){return null;}),
+  (typeof window.__refreshModelCatalog==='function'?Promise.resolve().then(function(){return window.__refreshModelCatalog();}).catch(function(){}):Promise.resolve())
+ ]);
+ var probes=res[0]||[],magpie=res[1]||null;
  SETUP_CLIS.forEach(function(c){
   if(c.key==='magpie'){
    if(magpie&&magpie.found){c.state='connected';c.detail=magpie.message||'本机运行中';}
@@ -8494,7 +8535,7 @@ window.__cliLoginCardHtml = function(opts){
 };
 var setupView='detecting',setupAuthKey=null,setupCustomUsable=false,setupAuthSessionId='';
 var setupAuthUrl='';
-var setupDetectTimer=null,setupAuthTimer=null,setupDlTimers={};
+var setupDetectTimer=null,setupAuthTimer=null,setupDlTimers={},setupAuthKick=null;
 var setupOverlay=$('#setupOverlay'),setupBody=$('#setupBody');
 function setupCli(key){return SETUP_CLIS.filter(function(c){return c.key===key})[0]}
 function setupAnyLogged(){
@@ -8645,6 +8686,7 @@ if(setupBody&&!setupBody.dataset.cliBound){
    try{
     await invokeAsst('cli_login_input',{id:setupAuthSessionId,text:code});
     toast('授权码已提交，正在验证…');
+    if(typeof setupAuthKick==='function')setupAuthKick();
    }catch(err){toast(String(err&&err.message||err));}
    finally{submitBtn.disabled=false;}
    return;
@@ -8692,7 +8734,9 @@ async function setupLogin(key){
  setupAuthSessionId=sid;
  setupAuthUrl=(session&&(session.url||session.auth_url||session.login_url))||'';
  setupView='auth';setupAuthKey=key;renderSetup();
- var deadline=Date.now()+300000,firstTick=true;
+ var deadline=Date.now()+300000,tick=0;
+ // 快速轮询：status 只读内存会话状态，后端凭据文件 120ms 级检测，前端 250ms 起跳
+ // 即可在凭据落盘后立刻看到 succeeded，不再按 1.5 秒一拍慢慢等。
  var poll=async function(){
   if(setupView!=='auth'||setupAuthKey!==key||setupAuthSessionId!==sid)return;
   try{
@@ -8738,27 +8782,21 @@ async function setupLogin(key){
     card.querySelector('.cli-login-status-text').textContent='自动检测中…';
    }
   }catch(e){}
-  try{
-   var probes=await invokeAsst('cli_probe_all');
-   var pr=(probes||[]).filter(function(p){return p.kind===key})[0];
-   if(pr&&c.state!=='logged'){
-    c.version=pr.version||c.version;c.detail=pr.detail||c.detail;
-    if(pr.login==='logged_in'&&window.normalizeCliKind(key)!=='antigravity'){
-     clearTimeout(setupAuthTimer);setupAuthTimer=null;
-     c.state='logged';setupAuthSessionId='';setupAuthUrl='';setupView='list';setupAuthKey=null;
-     if(setupOverlay.classList.contains('open'))renderSetup();
-     toast(c.name+' 登录成功');return;
-    }
-   }
-  }catch(e){}
   if(Date.now()>deadline){
    setupCancelAuthView();
    toast('尚未检测到 '+c.name+' 登录完成，可稍后重试');
    return;
   }
-  setupAuthTimer=setTimeout(poll,1500);firstTick=false;
+  tick++;
+  setupAuthTimer=setTimeout(poll,tick<24?250:500);
  };
- setupAuthTimer=setTimeout(poll,1000);
+ // 提交授权码/登录码后立刻踢一拍：后端写入 stdin 后马上返回并唤醒检测，
+ // 前端 80ms 后就能拿到最新状态，不用等固定轮询间隔。
+ setupAuthKick=function(){
+  if(setupView!=='auth'||setupAuthKey!==key||setupAuthSessionId!==sid)return;
+  clearTimeout(setupAuthTimer);setupAuthTimer=setTimeout(poll,80);
+ };
+ setupAuthTimer=setTimeout(poll,250);
 }
 function setupOpenCustomProvider(mode){
  if(!window.openCustomProviderForm){toast('自定义供应商表单未就绪');return;}
@@ -8771,6 +8809,7 @@ function setupOpenCustomProvider(mode){
 function setupClearTimers(){
  clearTimeout(setupDetectTimer);setupDetectTimer=null;
  clearTimeout(setupAuthTimer);setupAuthTimer=null;
+ setupAuthKick=null;
  setupDlTimers={};
 }
 var setupHandoffSeq=0;
@@ -8864,8 +8903,22 @@ function asstGuideAssistants(){
  return ASST_AGENTS;
 }
 function asstGuideCurrentName(){return asstState.selectedName||'助理';}
+var asstGuideGenBusyId='',asstGuideGenBusyName='',asstGuideApproving=false,asstGuideEpoch=0;
+function asstGuidePromptOwnerName(){return asstState.promptOwnerName||asstState.selectedName||'助理';}
+function asstGuidePromptValue(){
+ var raw=asstState.instruction||'';
+ if(!raw||!raw.trim())return asstState.link||'';
+ var owner=asstGuidePromptOwnerName(),text=raw;
+ if(/助理名称：[^\n]*/.test(text))text=text.replace(/助理名称：[^\n]*/,'助理名称：'+owner);
+ else if(/(专属标识：[^\n]*\n)/.test(text))text=text.replace(/(专属标识：[^\n]*\n)/,'$1助理名称：'+owner+'\n');
+ return text;
+}
+function asstGuidePanelTitle(){
+ if(asstGuideGenBusyId)return asstGuideGenBusyName||asstGuidePromptOwnerName();
+ return asstGuidePromptOwnerName();
+}
 function asstGuideSyncSelect(){
- var label0=$('#asstGuideName');if(label0)label0.textContent=asstGuideCurrentName();
+ var label0=$('#asstGuideName');if(label0)label0.textContent=asstGuidePanelTitle();
  var sel=$('#asstGuideAssistant');if(!sel)return;
  var items=asstGuideAssistants();
  var html=items.map(function(a){
@@ -8880,76 +8933,149 @@ function asstGuideSyncSelect(){
  }else sel.value=asstState.selectedName;
  var opt=sel.selectedOptions&&sel.selectedOptions[0];
  if(opt&&opt.dataset.guideAsstId)asstState.selectedId=opt.dataset.guideAsstId;
- var label=$('#asstGuideName');if(label)label.textContent=asstGuideCurrentName();
 }
-function asstGuideModeHint(){
- var sub=$('#asstGuideCodeSub');
- if(sub)sub.textContent='点上方助理的「连接」生成提示词，复制发给助理；助理回连后在这里点「允许连接」。';
-}
-function asstGuideApplyInvite(invite,relayMode){
+function asstGuideModeHint(){}
+function asstGuideApplyInvite(invite,relayMode,ownerId,ownerName){
  if(!invite)return;
  asstState.code=invite.code;asstState.instruction=invite.instruction||'';asstState.remoteUrl=invite.remote_url||'';asstState.qr=invite.qr||'';
- asstState.link=invite.connect_link||'';asstState.expiresAt=invite.expires_ms;asstState.qrAt=Date.now();asstState.relayMode='';
+ asstState.link=invite.connect_link||'';asstState.expiresAt=invite.expires_ms;asstState.qrAt=Date.now();asstState.relayMode=relayMode||'';
+ asstState.promptOwnerId=ownerId||asstState.selectedId||'';
+ asstState.promptOwnerName=ownerName||asstState.selectedName||'助理';
 }
+function asstGuideHasPrompt(){return !!((asstState.instruction||'').trim()||asstState.link||asstState.code);}
 function renderAsstGuide(){
- var list=$('#asstGuideList');
+ var list=$('#asstGuideList');if(!list)return;
  asstGuideSyncSelect();
- list.innerHTML=ASST_AGENTS.map(function(a){
-  var row=asstGuideRow(a.id),connected=!!(row&&row.connected),active=!!(row&&row.active),busy=!!asstGuideConnecting[a.id],right='';
+ var hasPrompt=asstGuideHasPrompt();
+ var customBound=(asstGuideData&&asstGuideData.assistants||[]).filter(function(x){return x&&x.id&&x.id.indexOf('custom-')===0&&x.connected;})[0];
+ var html=ASST_AGENTS.map(function(a){
+  var row=asstGuideRow(a.id),connected=!!(row&&row.connected&&a.id!=='custom');
+  var busy=!!asstGuideConnecting[a.id]||asstGuideGenBusyId===a.id;
   var status=row?row.status:(asstGuideData?'未连接':'读取中…');
-  if(connected)right='<span class="setup-done-badge">'+SETUP_CHECK+'已连接</span><button class="setup-skip btn btn-ghost" data-asst-guide-revoke="'+a.id+'">撤销</button>';
-  else if(busy)right='<button class="setup-btn connecting" disabled aria-label="正在连接 '+a.name+'"><span class="setup-spin" aria-hidden="true"></span>连接中…</button>';
-  else right='<button class="setup-btn install btn btn-secondary" data-asst-guide-connect="'+a.id+'">连接</button>';
-  return '<div class="setup-row'+(connected?' done':'')+(asstState.selectedId===a.id?' sel':'')+'">'+asstGuideIcon(a)+
-   '<div class="setup-main"><div class="setup-name">'+escHtml(row&&row.name?row.name:a.name)+'</div>'+
+  var name=row&&row.name?row.name:a.name,right='';
+  if(a.id==='custom'){
+   status=customBound?('已连接 · '+customBound.name):status;
+   connected=false;
+  }
+  if(connected){
+   right='<span class="setup-done-badge">'+SETUP_CHECK+'已连接</span><button type="button" class="setup-skip btn btn-ghost" data-asst-guide-revoke="'+a.id+'">撤销</button>';
+  }else if(busy){
+   right='<button type="button" class="setup-btn connecting" disabled aria-label="正在连接 '+escHtml(name)+'"><span class="setup-spin" aria-hidden="true"></span>生成中…</button>';
+  }else{
+   var regen=asstState.promptOwnerId===a.id&&hasPrompt;
+   right='<button type="button" class="setup-btn install btn btn-secondary'+(regen?' is-regen':'')+'" data-asst-guide-connect="'+a.id+'">'+(regen?'重新生成':'连接')+'</button>';
+  }
+  return '<div class="setup-row'+(connected?' done':'')+(asstState.selectedId===a.id?' sel':'')+'" data-asst-guide-id="'+a.id+'" tabindex="0" role="group" aria-label="'+escHtml(name)+'">'+asstGuideIcon(a)+
+   '<div class="setup-main"><div class="setup-name">'+escHtml(name)+'</div>'+
    '<div class="setup-status">'+escHtml(status)+'</div></div>'+right+'</div>';
  }).join('');
+ if(list._htmlSig===html)return;
+ var active=document.activeElement,restoreConn='',restoreRow='';
+ if(active&&list.contains(active)){
+  var ab=active.getAttribute&&active.getAttribute('data-asst-guide-connect');
+  if(ab)restoreConn=ab;
+  var ar=active.closest?active.closest('.setup-row'):null;
+  if(ar&&ar.getAttribute)restoreRow=ar.getAttribute('data-asst-guide-id')||'';
+ }
+ list.innerHTML=html;
+ list._htmlSig=html;
+ list.querySelectorAll('.setup-row').forEach(function(rowEl){
+  var id=rowEl.getAttribute('data-asst-guide-id')||'';
+  var pick=function(){
+   var a=ASST_AGENTS.filter(function(x){return x.id===id})[0];
+   var r=asstGuideRow(id);
+   asstSelect(id,(r&&r.name)||(a&&a.name)||id);
+   renderAsstGuide();asstGuideRenderCode();
+  };
+  rowEl.onclick=function(e){
+   if(e.target&&e.target.closest&&e.target.closest('button'))return;
+   pick();
+  };
+  rowEl.onkeydown=function(e){
+   if((e.key==='Enter'||e.key===' ')&&e.target===rowEl){e.preventDefault();pick();}
+  };
+ });
  list.querySelectorAll('[data-asst-guide-connect]').forEach(function(b){
-  b.onclick=function(){asstGuideConnect(b.dataset.asstGuideConnect)};
+  b.onclick=function(e){if(e)e.stopPropagation();asstGuideConnect(b.dataset.asstGuideConnect);};
  });
  list.querySelectorAll('[data-asst-guide-activate]').forEach(function(b){
-  b.onclick=function(){asstGuideActivate(b.dataset.asstGuideActivate)};
+  b.onclick=function(e){if(e)e.stopPropagation();asstGuideActivate(b.dataset.asstGuideActivate);};
  });
  list.querySelectorAll('[data-asst-guide-revoke]').forEach(function(b){
-  b.onclick=function(){asstGuideRevoke(b.dataset.asstGuideRevoke)};
+  b.onclick=function(e){if(e)e.stopPropagation();asstGuideRevoke(b.dataset.asstGuideRevoke);};
  });
+ if(restoreConn){
+  var cb=list.querySelector('[data-asst-guide-connect="'+restoreConn+'"]');
+  if(cb)cb.focus({preventScroll:true});
+ }else if(restoreRow){
+  var rr=list.querySelector('.setup-row[data-asst-guide-id="'+restoreRow+'"]');
+  if(rr)rr.focus({preventScroll:true});
+ }
 }
 var asstGuideMarked=false;
 async function refreshAsstGuide(){
+ var ep=asstGuideEpoch;
  try{
   var results=await Promise.all([invokeAsst('assistant_list'),invokeAsst('pairing_status')]);
+  if(ep!==asstGuideEpoch)return;
   asstGuideData=results[0];asstState.data=asstGuideData;asstState.status=results[1];
+  var ownerId=asstState.promptOwnerId;
+  if(ownerId&&ownerId!=='custom'){
+   var prow=asstGuideRow(ownerId),appr=asstState.status&&asstState.status.approval;
+   var pointsToOwner=appr&&(appr.assistant===asstState.promptOwnerName||appr.id===ownerId);
+   if(prow&&prow.connected&&!pointsToOwner){
+    asstState.code='';asstState.instruction='';asstState.link='';asstState.remoteUrl='';
+    asstState.promptOwnerId='';asstState.promptOwnerName='';
+   }
+  }
   if(asstGuideData&&asstGuideData.any_connected&&!asstGuideMarked&&window.__t12&&window.__t12.markOnboarding){
    asstGuideMarked=true;window.__t12.markOnboarding('assistant').catch(function(){});
   }
   if(asstGuideOverlay.classList.contains('open')){renderAsstGuide();asstGuideRenderCode();}
  }catch(e){}
 }
- async function asstGuideConnect(id){
-  if(asstGuideConnecting[id])return;
-  var row=asstGuideRow(id)||{};
-  var name=row.name||(ASST_AGENTS.filter(function(a){return a.id===id})[0]||{}).name||id;
-  asstSelect(id,name);
-  asstGuideSyncSelect();
-  if(id==='custom'){
-   var form=$('#asstGuideCustomForm');form.hidden=false;
-   var nameInput=$('#asstGuideCustomName');
-   if(row.name&&row.name!=='自定义助理')nameInput.value=row.name;
-   $('#asstGuideCustomStatus').textContent='';
-   nameInput.focus();
-   form.scrollIntoView({block:'nearest'});
-   return;
-  }
-  asstGuideConnecting[id]=true;
-  renderAsstGuide();
-  try{
-   var r=await invokeAsst('assistant_connect',{id:id,relay:null,assistant:name});
-   if(r.invite)asstGuideApplyInvite(r.invite);
-   asstGuideRenderCode();asstGuideStartCodeTimer();
-   await refreshAsstGuide();
-  }catch(e){toast(String(e))}
-  finally{delete asstGuideConnecting[id];if(asstGuideOverlay.classList.contains('open'))renderAsstGuide();}
+async function asstGuideConnect(id){
+ if(asstGuideConnecting[id]||asstGuideGenBusyId)return;
+ var row=asstGuideRow(id)||{};
+ var name=row.name||(ASST_AGENTS.filter(function(a){return a.id===id})[0]||{}).name||id;
+ var wasRegen=asstState.promptOwnerId===id&&asstGuideHasPrompt();
+ asstSelect(id,name);
+ renderAsstGuide();asstGuideRenderCode();
+ if(id==='custom'){
+  var form=$('#asstGuideCustomForm');form.hidden=false;
+  var nameInput=$('#asstGuideCustomName');
+  if(row.name&&row.name!=='自定义助理')nameInput.value=row.name;
+  nameInput.classList.remove('is-error');
+  $('#asstGuideCustomStatus').textContent='';
+  renderAsstGuide();asstGuideRenderCode();
+  nameInput.focus();
+  try{form.scrollIntoView({block:'nearest'})}catch(e){}
+  return;
  }
+ asstGuideConnecting[id]=true;asstGuideGenBusyId=id;asstGuideGenBusyName=name;asstGuideEpoch++;
+ asstState.code='';asstState.instruction='';asstState.link='';asstState.remoteUrl='';asstState.qr='';
+ asstState.promptOwnerId=id;asstState.promptOwnerName=name;
+ renderAsstGuide();asstGuideRenderCode();
+ var okGen=false;
+ try{
+  var r=await invokeAsst('assistant_connect',{id:id,relay:null,assistant:name});
+  if(r&&r.invite)asstGuideApplyInvite(r.invite,'',id,name);
+  asstGuideGenBusyId='';asstGuideGenBusyName='';delete asstGuideConnecting[id];
+  renderAsstGuide();asstGuideRenderCode();asstGuideStartCodeTimer();
+  await refreshAsstGuide();
+  okGen=true;
+ }catch(e){toast(String(e&&e.message||e))}
+ finally{
+  delete asstGuideConnecting[id];asstGuideGenBusyId='';asstGuideGenBusyName='';
+  renderAsstGuide();asstGuideRenderCode();
+ }
+ if(okGen){
+  var panel=$('#asstGuidePanel'),copyBtn=$('#asstGuideCopyBtn');
+  try{if(panel)panel.scrollIntoView({block:'nearest'})}catch(e){}
+  try{if(copyBtn)copyBtn.focus({preventScroll:true})}catch(e){}
+  if(wasRegen)toast('已重新生成提示词，旧邀请链接已失效');
+ }
+}
 async function asstGuideActivate(id){
  var item=asstGuideRow(id)||{};
  toast('已连接的助理都可以直接布置任务，不需要切换');
@@ -8958,60 +9084,96 @@ async function asstGuideRevoke(id){
  var item=asstGuideRow(id)||{};
  var ok=typeof window.showModal==='function'?await window.showModal({title:'撤销助理连接',text:'撤销「'+(item.name||id)+'」？撤销后它将不能再接收任务。',okText:'撤销',danger:true}):false;
  if(!ok)return;
- try{asstGuideData=await invokeAsst('assistant_revoke',{id:id});asstState.data=asstGuideData;renderAsstGuide();toast('已撤销 '+(item.name||id));}catch(e){toast(String(e))}
+ try{
+  asstGuideEpoch++;
+  asstGuideData=await invokeAsst('assistant_revoke',{id:id});asstState.data=asstGuideData;
+  if(asstState.promptOwnerId===id){asstState.code='';asstState.instruction='';asstState.link='';asstState.remoteUrl='';asstState.promptOwnerId='';asstState.promptOwnerName='';}
+  renderAsstGuide();asstGuideRenderCode();toast('已撤销 '+(item.name||id));
+ }catch(e){toast(String(e))}
 }
 function asstGuideRenderCode(){
  asstGuideSyncSelect();
- asstGuideModeHint();
- var box=$('#asstGuideCodeBox'),img=$('#asstGuideQrImg'),
-     meta=$('#asstGuideCodeMeta'),copyBtn=$('#asstGuideCopyBtn'),
-     genBtn=$('#asstGuideGenBtn'),codeVal=$('#asstGuideCodeVal'),
-     remoteInput=null;
- var approvalBox=$('#asstGuideApprovalBox');
+ var panel=$('#asstGuidePanel'),box=$('#asstGuideCodeBox'),ta=$('#asstGuidePromptText'),
+     meta=$('#asstGuideCodeMeta'),metaRow=panel?panel.querySelector('.asst-guide-meta-row'):null,
+     copyBtn=$('#asstGuideCopyBtn'),codeVal=$('#asstGuideCodeVal'),
+     sub=$('#asstGuideCodeSub'),nameEl=$('#asstGuideName'),live=$('#asstGuideLive');
+ var approvalBox=$('#asstGuideApprovalBox'),approvalText=$('#asstGuideApprovalText'),
+     allowBtn=$('#asstGuideAllowBtn'),rejectBtn=$('#asstGuideRejectBtn');
  var approval=asstState.status&&asstState.status.approval;
- if(approvalBox){
-  /* 只有助理真实发起回连（approval 存在）时才弹出；未连接不显示空审批条 */
-  approvalBox.hidden=!approval;
-  $('#asstGuideApprovalText').textContent='助理「'+((approval&&approval.assistant)||asstGuideCurrentName())+'」请求连接研伴，点「允许连接」后生效。';
-  $('#asstGuideAllowBtn').disabled=!approval;$('#asstGuideRejectBtn').disabled=!approval;
+ var hasPrompt=asstGuideHasPrompt(),busyId=asstGuideGenBusyId;
+ var ownerName=asstGuidePromptOwnerName();
+ var ownerRow=asstGuideRow(asstState.promptOwnerId)||asstGuideRow(asstState.selectedId);
+ var title=asstGuidePanelTitle();
+ if(nameEl&&nameEl.textContent!==title)nameEl.textContent=title;
+ if(panel)panel.hidden=!(busyId||hasPrompt||approval);
+ if(panel)panel.classList.toggle('is-loading',!!busyId);
+ if(approvalBox)approvalBox.hidden=!approval;
+ if(!busyId&&!hasPrompt&&!approval){
+  if(box)box.hidden=true;
+  if(ta&&ta.value)ta.value='';
+  if(meta)meta.hidden=true;
+  if(metaRow)metaRow.hidden=true;
+  if(live){var k0=asstGuideAnyConnectedKey();if(live._k!==k0){live._k=k0;live.textContent='';}}
+  return;
+ }
+ if(box)box.hidden=!hasPrompt;
+ if(ta){var nextVal=asstGuidePromptValue();if(ta.value!==nextVal)ta.value=nextVal;}
+ if(codeVal)codeVal.textContent=asstState.code||'';
+ if(sub){
+  var subText;
+  if(busyId)subText='正在生成 '+title+' 的专属邀请…';
+  else if(approval)subText='已收到连接请求，确认是你本人邀请的助理后继续';
+  else subText='复制提示词发给 '+ownerName+'，等它发起连接后在这里确认';
+  if(sub.textContent!==subText)sub.textContent=subText;
+ }
+ if(approvalBox)approvalBox.hidden=!approval;
+ if(approvalText&&approval)approvalText.textContent='「'+(approval.assistant||ownerName)+'」请求连接研伴，请确认是否允许';
+ if(allowBtn)allowBtn.disabled=!approval||asstGuideApproving;
+ if(rejectBtn)rejectBtn.disabled=!approval||asstGuideApproving;
+ if(copyBtn){
+  copyBtn.disabled=!hasPrompt||!!busyId;
+  if(copyBtn.textContent!=='已复制')copyBtn.textContent='复制提示词';
  }
  var simBtn=$('#asstGuideSimBackBtn');
  if(simBtn){
-  var selRow=asstGuideRow(asstState.selectedId);
-  var showSim=!!(window.__YANBAN_PREVIEW_DEMO__&&asstState.code&&!approval&&!(selRow&&selRow.connected));
+  var showSim=!!(window.__YANBAN_PREVIEW_DEMO__&&asstState.code&&!approval&&!busyId&&!(ownerRow&&ownerRow.connected));
   simBtn.hidden=!showSim;
   simBtn.onclick=async function(){
+   if(simBtn.disabled)return;
    simBtn.disabled=true;
    try{
-    await fetch('/migration/room-pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'simulate_pending',name:asstGuideCurrentName()})}).then(function(r){return r.json()});
+    await fetch('/migration/room-pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'simulate_pending',name:ownerName})}).then(function(r){return r.json()});
     await refreshAsstGuide();
-    toast('模拟：助理已发起回连请求，请点「允许连接」');
+    toast('模拟：'+ownerName+' 已发起回连请求，请确认是否允许');
    }catch(err){toast(String(err&&err.message||err))}
    finally{simBtn.disabled=false}
   };
  }
- var _gpt=$('#asstGuidePromptText');if(_gpt)_gpt.value=asstState.instruction||asstState.link||'';
- if(remoteInput)remoteInput.value=asstState.remoteUrl||'';
- if(!asstState.code){
-  box.classList.remove('show');
-  if(genBtn)genBtn.textContent='连接';
-  return;
+ var showMeta=!!(!approval&&!busyId&&hasPrompt);
+ if(meta){
+  meta.hidden=!showMeta;
+  if(showMeta){var mTxt='等待 '+ownerName+' 发起连接…';if(meta.textContent!==mTxt)meta.textContent=mTxt;}
  }
- box.classList.add('show');
- if(img&&asstState.qr&&img.src!==asstState.qr)img.src=asstState.qr;
- if(codeVal)codeVal.textContent=asstState.code||'';
- var leftSec=Math.max(0,Math.ceil((ASST_QR_TTL_MS-(Date.now()-asstState.qrAt))/1000));
- meta.textContent=approval?'助理已发起连接，请在下方点「允许连接」确认':'提示词已生成，复制发给 '+asstGuideCurrentName()+'；助理回连后再确认';
- 
- if(copyBtn)copyBtn.disabled=false;
- if(genBtn)genBtn.textContent='重新生成提示词';
+ if(metaRow)metaRow.hidden=!showMeta&&(!simBtn||simBtn.hidden);
+ if(live){
+  var lk,lm='';
+  if(busyId){lk='loading:'+busyId;lm='';}
+  else if(approval){lk='approval:'+(approval.id||approval.assistant||'');lm=(approval.assistant||ownerName)+' 已发起连接请求，请确认是否允许';}
+  else{lk='ready:'+ownerName;lm='已生成 '+ownerName+' 的连接提示词';}
+  if(live._k!==lk){live._k=lk;live.textContent=lm;}
+ }
+}
+function asstGuideAnyConnectedKey(){
+ var c=(asstGuideData&&asstGuideData.assistants||[]).filter(function(a){return a&&a.connected}).map(function(a){return a.id}).join(',');
+ return 's0:'+c;
 }
 var asstGuideRegenBusy=false;
 async function asstGuideRegen(){
  if(asstGuideRegenBusy)return;asstGuideRegenBusy=true;
  try{
-  var r=await invokeAsst('pairing_begin',{relay:null,assistant:asstGuideCurrentName()});
-  asstGuideApplyInvite(r);
+  var ownerId=asstState.promptOwnerId||asstState.selectedId||null;
+  var r=await invokeAsst('pairing_begin',{relay:null,assistant:asstGuidePromptOwnerName()});
+  asstGuideApplyInvite(r,'',ownerId,asstGuidePromptOwnerName());
   asstGuideRenderCode();
  }catch(e){toast(String(e))}
  finally{asstGuideRegenBusy=false}
@@ -9029,12 +9191,12 @@ function asstGuideStartCodeTimer(){
 function openAsstGuide(){
  if(document.querySelector('.mpop.open'))return;
  asstGuideMarked=false;
- asstGuideModeHint();
- refreshAsstGuide();
  asstGuideRenderCode();
  asstGuideOverlay.classList.add('open');
+ asstGuideRenderCode();
  $('#asstGuideModal').focus();
- if(asstState.code&&asstState.expiresAt>Date.now())asstGuideStartCodeTimer();
+ asstGuideStartCodeTimer();
+ refreshAsstGuide().then(function(){asstGuideRenderCode();});
  clearInterval(asstGuidePollTimer);
  asstGuidePollTimer=setInterval(function(){
   if(!asstGuideOverlay.classList.contains('open')){clearInterval(asstGuidePollTimer);asstGuidePollTimer=null;return;}
@@ -9055,45 +9217,86 @@ function asstGuideToSetup(opts){
  }
  openSetupWizard();
 }
- $('#asstGuideCustomBack').onclick=function(){$('#asstGuideCustomForm').hidden=true;};
- $('#asstGuideAllowBtn').onclick=async function(){
-  try{
-   await invokeAsst('pairing_approve',{allow:true});
-   asstState.code='';asstState.qr='';asstState.link='';
-   asstGuideRenderCode();
-   toast('已允许「'+asstGuideCurrentName()+'」连接');
-   await refreshAsstGuide();
-  }catch(e){toast(String(e))}
- };
- $('#asstGuideRejectBtn').onclick=async function(){
-  try{
-   await invokeAsst('pairing_approve',{allow:false});
-   asstState.code='';asstState.qr='';asstState.link='';
-   asstGuideRenderCode();
-   toast('已拒绝本次连接');
-   await refreshAsstGuide();
-  }catch(e){toast(String(e))}
- };
- $('#asstGuideCustomSave').onclick=async function(){
-  var btn=$('#asstGuideCustomSave'),status=$('#asstGuideCustomStatus');
-  var name=$('#asstGuideCustomName').value.trim();
-  if(!name){status.textContent='请先给助理起个名字';$('#asstGuideCustomName').focus();return;}
-  btn.disabled=true;status.textContent='正在生成提示词…';
-  try{
-   var result=await invokeAsst('assistant_connect',{id:'custom',config:{
-    name:name,transport:'http',
-    command:'',
-    args:[],
-    url:''}});
-   asstSelect('custom',name);
-   $('#asstGuideCustomForm').hidden=true;
-   await refreshAsstGuide();
-   asstGuideSyncSelect();
-   await asstGuideRegen();asstGuideStartCodeTimer();
-   await refreshAsstGuide();
-  }catch(e){status.textContent=String(e);}
-  finally{btn.disabled=false;}
- };
+function asstGuideScrollPanelToView(){
+ var panel=$('#asstGuidePanel'),copyBtn=$('#asstGuideCopyBtn');
+ try{if(panel&&!panel.hidden)panel.scrollIntoView({block:'nearest'})}catch(e){}
+ try{if(copyBtn&&!copyBtn.disabled)copyBtn.focus({preventScroll:true})}catch(e){}
+}
+$('#asstGuideCustomBack').onclick=function(){
+ $('#asstGuideCustomForm').hidden=true;
+ $('#asstGuideCustomStatus').textContent='';
+ $('#asstGuideCustomName').classList.remove('is-error');
+ asstGuideRenderCode();
+ var btn=document.querySelector('#asstGuideList [data-asst-guide-connect="custom"]');
+ if(btn)btn.focus({preventScroll:true});
+};
+$('#asstGuideCustomName').addEventListener('input',function(){
+ this.classList.remove('is-error');
+});
+async function asstGuideDecide(allow){
+ if(asstGuideApproving)return;
+ var approval=asstState.status&&asstState.status.approval;
+ if(!approval)return;
+ var targetName=approval.assistant||asstGuidePromptOwnerName();
+ asstGuideApproving=true;asstGuideEpoch++;
+ asstGuideRenderCode();
+ try{
+  await invokeAsst('pairing_approve',{allow:allow,id:approval.id||undefined});
+  asstState.code='';asstState.qr='';asstState.link='';asstState.instruction='';asstState.remoteUrl='';
+  asstState.promptOwnerId='';asstState.promptOwnerName='';
+  if(asstState.status)asstState.status.approval=null;
+  renderAsstGuide();asstGuideRenderCode();
+  toast(allow?('已允许「'+targetName+'」连接'):'已拒绝本次连接');
+  await refreshAsstGuide();
+ }catch(e){
+  toast(String(e&&e.message||e));
+  asstGuideRenderCode();
+ }finally{
+  asstGuideApproving=false;
+  asstGuideRenderCode();
+ }
+}
+$('#asstGuideAllowBtn').onclick=function(){asstGuideDecide(true);};
+$('#asstGuideRejectBtn').onclick=function(){asstGuideDecide(false);};
+$('#asstGuideCustomSave').onclick=async function(){
+ var btn=$('#asstGuideCustomSave'),status=$('#asstGuideCustomStatus'),input=$('#asstGuideCustomName');
+ var name=input.value.trim();
+ input.classList.remove('is-error');
+ if(!name){status.textContent='请先给助理起个名字';input.classList.add('is-error');input.focus();return;}
+ if(name.length>20){status.textContent='名称请控制在 20 个字以内';input.classList.add('is-error');input.focus();return;}
+ if(asstGuideGenBusyId)return;
+ btn.disabled=true;status.textContent='正在生成提示词…';
+ asstGuideConnecting['custom']=true;asstGuideGenBusyId='custom';asstGuideGenBusyName=name;asstGuideEpoch++;
+ asstState.code='';asstState.instruction='';asstState.link='';asstState.remoteUrl='';
+ asstState.promptOwnerId='custom';asstState.promptOwnerName=name;
+ renderAsstGuide();asstGuideRenderCode();
+ var okCustom=false;
+ try{
+  var result=await invokeAsst('assistant_connect',{id:'custom',config:{
+   name:name,transport:'http',command:'',args:[],url:''}});
+  if(!result||!result.invite)throw new Error('未生成邀请提示词');
+  asstSelect('custom',name);
+  asstGuideApplyInvite(result.invite,'','custom',name);
+  asstState.promptOwnerId='custom';asstState.promptOwnerName=name;
+  asstGuideGenBusyId='';asstGuideGenBusyName='';delete asstGuideConnecting['custom'];
+  $('#asstGuideCustomForm').hidden=true;status.textContent='';
+  asstGuideStartCodeTimer();
+  await refreshAsstGuide();
+  okCustom=true;
+ }catch(e){
+  status.textContent=String(e&&e.message||e);
+  asstState.code='';asstState.instruction='';asstState.link='';asstState.remoteUrl='';
+  asstState.promptOwnerId='';asstState.promptOwnerName='';
+ }finally{
+  delete asstGuideConnecting['custom'];asstGuideGenBusyId='';asstGuideGenBusyName='';
+  btn.disabled=false;
+  renderAsstGuide();asstGuideRenderCode();
+ }
+ if(okCustom){
+  asstGuideScrollPanelToView();
+  toast('已生成「'+name+'」的连接提示词');
+ }
+};
 function asstGuideCopyText(text,okMessage,failMessage){
  if(navigator.clipboard&&navigator.clipboard.writeText){
   navigator.clipboard.writeText(text).then(function(){toast(okMessage)},function(){toast(failMessage)});
@@ -9106,12 +9309,28 @@ function asstGuideCopyText(text,okMessage,failMessage){
  }
 }
 $('#asstGuideCopyBtn').onclick=function(){
- if(!asstState.link){toast('请先点「连接」生成提示词');return;}
- asstCopyPrompt($('#asstGuideCopyBtn'));
+ var btn=$('#asstGuideCopyBtn'),ta=$('#asstGuidePromptText');
+ var text=(ta&&ta.value)||asstGuidePromptValue();
+ if(!text){toast('请先点「连接」生成提示词');return;}
+ var owner=asstGuidePromptOwnerName();
+ var done=function(){
+  toast('已复制提示词，发给'+owner+'就行');
+  clearTimeout(btn._copyTimer);
+  btn.textContent='已复制';
+  btn._copyTimer=setTimeout(function(){btn.textContent='复制提示词';},1600);
+ };
+ var fail=function(){toast('复制失败，请重试')};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,fail);}
+ else{
+  var tmp=document.createElement('textarea');tmp.value=text;tmp.style.position='fixed';tmp.style.opacity='0';
+  document.body.appendChild(tmp);tmp.select();
+  try{document.execCommand('copy');done()}catch(e){fail()}tmp.remove();
+ }
 };
 var _gic=$('#asstGuideCopyInstructBtn');if(_gic)_gic.onclick=function(){
- if(!asstState.instruction){toast('请先点上方助理的「连接」生成提示词');return}
- asstGuideCopyText(asstPromptInstruction(),'已复制提示词，发给助理就行','复制失败，请重试');
+ var text=$('#asstGuidePromptText')?$('#asstGuidePromptText').value:asstGuidePromptValue();
+ if(!text){toast('请先点上方助理的「连接」生成提示词');return}
+ asstGuideCopyText(text,'已复制提示词，发给助理就行','复制失败，请重试');
 };
 $('#asstGuideClose').onclick=function(){asstGuideToSetup({skip:true})};
 $('#asstGuideSkip').onclick=function(){asstGuideToSetup({skip:true})};

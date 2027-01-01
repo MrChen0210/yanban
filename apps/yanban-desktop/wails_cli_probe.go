@@ -207,6 +207,15 @@ type cliManager struct {
 	// BATCH15: 登录轮询与超时（测试可缩短）。
 	loginTimeout time.Duration
 	loginPoll    time.Duration
+	// 登录凭据文件快轮询间隔（只 stat 授权目录，不开子进程）与
+	// 登录状态进程探测的节流间隔（避免每轮轮询都起 CLI 子进程）。
+	loginFastPoll    time.Duration
+	loginProcessPoll time.Duration
+
+	// 全量探测去重：并发请求共享同一次探测，避免重复起一批 CLI 子进程；
+	// gen 在 invalidate 时递增，旧探测结果不写回已失效的缓存。
+	inflight chan struct{}
+	gen      uint64
 }
 
 func defaultCLIAuthRoot() string {
@@ -228,7 +237,8 @@ func newCLIManager(authRoot string, look func(string) (string, error)) *cliManag
 		authRoot = defaultCLIAuthRoot()
 	}
 	return &cliManager{authRoot: authRoot, look: look, cache: map[string]supportedCLI{}, sessions: map[string]*cliLoginSession{},
-		loginTimeout: 3 * time.Minute, loginPoll: 750 * time.Millisecond}
+		loginTimeout: 3 * time.Minute, loginPoll: 750 * time.Millisecond,
+		loginFastPoll: 120 * time.Millisecond, loginProcessPoll: 1200 * time.Millisecond}
 }
 
 func (m *cliManager) homeDir(id string) string { return filepath.Join(m.authRoot, id) }
@@ -471,32 +481,78 @@ func (m *cliManager) probe(ctx context.Context, spec cliSpec) supportedCLI {
 	res.Detected, res.Installed, res.Login = true, true, "unknown"
 	res.NextAction, res.NextStep = "retry_probe", "重新探测登录状态"
 	env := m.isolatedEnv(spec.id)
-	verOut, _, _ := runHiddenOutput(ctx, path, []string{"--version"}, env, m.workDir(spec.id), 8*time.Second)
+	dir := m.workDir(spec.id)
+	// 版本、登录状态、模型目录（或 --help）三个子进程互不依赖，全部并行：
+	// Windows 下 .cmd 经 cmd.exe 再拉起 node 的冷启动每个约 0.3–1.5 秒，
+	// 串行时一次探测等于三者相加，并行后只取决于最慢的一个。
+	var (
+		verOut                 string
+		statusOut, modelsOut   string
+		statusCode, modelsCode int
+		statusErr, modelsErr   error
+		wg                     sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		verOut, _, _ = runHiddenOutput(ctx, path, []string{"--version"}, env, dir, 8*time.Second)
+	}()
+	switch spec.id {
+	case "codex":
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			statusOut, statusCode, statusErr = runHiddenOutput(ctx, path, []string{"login", "status"}, env, dir, 10*time.Second)
+		}()
+		go func() {
+			defer wg.Done()
+			// codex debug models 输出约 1MB 的完整模型目录，读取上限单独放宽到 8MB。
+			modelsOut, modelsCode, modelsErr = runHiddenOutputMax(ctx, path, []string{"debug", "models"}, env, dir, 20*time.Second, 8<<20)
+		}()
+	case "claude":
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			statusOut, statusCode, statusErr = runHiddenOutput(ctx, path, []string{"auth", "status"}, env, dir, 10*time.Second)
+		}()
+		go func() {
+			defer wg.Done()
+			modelsOut, modelsCode, modelsErr = runHiddenOutput(ctx, path, []string{"--help"}, env, dir, 10*time.Second)
+		}()
+	case "antigravity":
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			statusOut, statusCode, statusErr = runHiddenOutput(ctx, path, []string{"login", "--status"}, env, dir, 10*time.Second)
+		}()
+		go func() {
+			defer wg.Done()
+			modelsOut, modelsCode, modelsErr = runHiddenOutput(ctx, path, []string{"models"}, env, dir, 12*time.Second)
+		}()
+	}
+	wg.Wait()
 	res.Version = sanitizeVersion(verOut)
 	switch spec.id {
 	case "codex":
-		out, code, err := runHiddenOutput(ctx, path, []string{"login", "status"}, env, m.workDir(spec.id), 10*time.Second)
-		lower := strings.ToLower(out)
-		if err == nil && (strings.Contains(lower, "logged in") || strings.Contains(lower, "chatgpt") || code == 0) && !strings.Contains(lower, "not logged in") {
+		lower := strings.ToLower(statusOut)
+		if statusErr == nil && (strings.Contains(lower, "logged in") || strings.Contains(lower, "chatgpt") || statusCode == 0) && !strings.Contains(lower, "not logged in") {
 			res.Login = "logged_in"
 		} else {
 			res.Login = "not_logged_in"
-			if err != nil && code != 1 {
+			if statusErr != nil && statusCode != 1 {
 				res.Detail = "登录状态检查失败"
 			}
 		}
-		// codex debug models 输出约 1MB 的完整模型目录，读取上限单独放宽到 8MB。
-		if modelsOut, _, e := runHiddenOutputMax(ctx, path, []string{"debug", "models"}, env, m.workDir(spec.id), 20*time.Second, 8<<20); e == nil {
+		if modelsErr == nil {
 			res.Models = parseCodexModels(modelsOut)
 		}
 	case "claude":
-		out, _, _ := runHiddenOutput(ctx, path, []string{"auth", "status"}, env, m.workDir(spec.id), 10*time.Second)
-		start := strings.Index(out, "{")
+		start := strings.Index(statusOut, "{")
 		if start >= 0 {
 			var st struct {
 				LoggedIn bool `json:"loggedIn"`
 			}
-			if json.Unmarshal([]byte(out[start:]), &st) == nil {
+			if json.Unmarshal([]byte(statusOut[start:]), &st) == nil {
 				if st.LoggedIn {
 					res.Login = "logged_in"
 				} else {
@@ -504,16 +560,14 @@ func (m *cliManager) probe(ctx context.Context, spec cliSpec) supportedCLI {
 				}
 			}
 		}
-		helpOut, _, _ := runHiddenOutput(ctx, path, []string{"--help"}, env, m.workDir(spec.id), 10*time.Second)
-		res.Models = parseClaudeAliases(helpOut)
+		res.Models = parseClaudeAliases(modelsOut)
 	case "antigravity":
-		_, code, err := runHiddenOutput(ctx, path, []string{"login", "--status"}, env, m.workDir(spec.id), 10*time.Second)
-		if err == nil && code == 0 {
+		if statusErr == nil && statusCode == 0 {
 			res.Login = "logged_in"
-		} else if err == nil || code == 1 {
+		} else if statusErr == nil || statusCode == 1 {
 			res.Login = "not_logged_in"
 		}
-		if modelsOut, mcode, me := runHiddenOutput(ctx, path, []string{"models"}, env, m.workDir(spec.id), 12*time.Second); me == nil && mcode == 0 {
+		if modelsErr == nil && modelsCode == 0 {
 			res.Models = parseAgyModels(modelsOut)
 			if res.Login == "unknown" && len(res.Models) > 0 {
 				res.Login = "logged_in"
@@ -568,36 +622,77 @@ func (m *cliManager) probe(ctx context.Context, spec cliSpec) supportedCLI {
 	return res
 }
 
+func (m *cliManager) cachedListLocked() []supportedCLI {
+	out := make([]supportedCLI, 0, len(cliSpecs))
+	for _, s := range cliSpecs {
+		out = append(out, m.cache[s.id])
+	}
+	return out
+}
+
 func (m *cliManager) list(ctx context.Context, refresh bool) []supportedCLI {
-	m.mu.Lock()
-	fresh := !m.cacheAt.IsZero() && time.Since(m.cacheAt) < 8*time.Second && len(m.cache) == len(cliSpecs)
-	if fresh && !refresh {
-		out := make([]supportedCLI, 0, len(cliSpecs))
-		for _, s := range cliSpecs {
-			out = append(out, m.cache[s.id])
+	for {
+		m.mu.Lock()
+		fresh := !m.cacheAt.IsZero() && time.Since(m.cacheAt) < 8*time.Second && len(m.cache) == len(cliSpecs)
+		if fresh && !refresh {
+			out := m.cachedListLocked()
+			m.mu.Unlock()
+			return out
 		}
+		if m.inflight != nil {
+			wait := m.inflight
+			m.mu.Unlock()
+			select {
+			case <-wait:
+			case <-ctx.Done():
+				m.mu.Lock()
+				out := []supportedCLI{}
+				if len(m.cache) == len(cliSpecs) {
+					out = m.cachedListLocked()
+				}
+				m.mu.Unlock()
+				return out
+			}
+			refresh = false
+			continue
+		}
+		wait := make(chan struct{})
+		m.inflight = wait
+		startGen := m.gen
+		m.mu.Unlock()
+
+		// 三个 CLI 互不依赖，并行探测；总耗时从三者之和降为最慢的一个。
+		out := make([]supportedCLI, len(cliSpecs))
+		var wg sync.WaitGroup
+		for i, spec := range cliSpecs {
+			wg.Add(1)
+			go func(i int, spec cliSpec) {
+				defer wg.Done()
+				out[i] = m.probe(ctx, spec)
+			}(i, spec)
+		}
+		wg.Wait()
+
+		m.mu.Lock()
+		if m.gen == startGen {
+			m.cache = map[string]supportedCLI{}
+			for _, row := range out {
+				m.cache[row.ID] = row
+			}
+			m.cacheAt = time.Now()
+		}
+		m.inflight = nil
+		close(wait)
 		m.mu.Unlock()
 		return out
 	}
-	m.mu.Unlock()
-	out := make([]supportedCLI, 0, len(cliSpecs))
-	for _, s := range cliSpecs {
-		out = append(out, m.probe(ctx, s))
-	}
-	m.mu.Lock()
-	m.cache = map[string]supportedCLI{}
-	for _, row := range out {
-		m.cache[row.ID] = row
-	}
-	m.cacheAt = time.Now()
-	m.mu.Unlock()
-	return out
 }
 
 func (m *cliManager) invalidate() {
 	m.mu.Lock()
 	m.cache = map[string]supportedCLI{}
 	m.cacheAt = time.Time{}
+	m.gen++
 	m.mu.Unlock()
 }
 
@@ -750,6 +845,8 @@ type cliLoginSession struct {
 	nextStep string
 	// 首次捕获登录链接后由后端主动拉起系统浏览器（只拉一次）。
 	browserOpened bool
+	// wake 用于用户提交授权码/登录码后立即唤醒轮询协程做一次检查，不再干等下一拍。
+	wake chan struct{}
 }
 
 // cliOpenBrowserFunc 是打开系统默认浏览器的接缝：生产走 openSystemBrowserURL，
@@ -960,7 +1057,8 @@ func (m *cliManager) startLogin(ctx context.Context, id string) (map[string]any,
 	}
 	sess := &cliLoginSession{ID: newSessionID(), CLI: id, spec: spec, cmd: cmd, stdin: stdin, cancel: cancel,
 		state: "pending", done: make(chan struct{}), started: time.Now(),
-		expiresAt: time.Now().Add(timeout), timeoutS: int(timeout / time.Second)}
+		expiresAt: time.Now().Add(timeout), timeoutS: int(timeout / time.Second),
+		wake: make(chan struct{}, 1)}
 	if e := cmd.Start(); e != nil {
 		cancel()
 		return nil, errors.New("cannot start login process")
@@ -1026,11 +1124,12 @@ func (m *cliManager) startLogin(ctx context.Context, id string) (map[string]any,
 	// 轮询真读该目录/真跑轻量登录状态命令，检测到立即收尾并回填。
 	go m.watchLoginSession(lctx, sess, spec)
 	// Wait briefly for the provider's sign-in URL so the desktop can show a
-	// clickable link without any console window.
+	// clickable link without any console window. 不等太久：链接通常几百毫秒内
+	// 就打印出来，没等到也不阻塞「点登录」的反馈，后续轮询会补上 URL。
 	select {
 	case <-urlCh:
 	case <-sess.done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(1200 * time.Millisecond):
 	case <-ctx.Done():
 	}
 	return sess.view(), nil
@@ -1041,8 +1140,8 @@ func (m *cliManager) startLogin(ctx context.Context, id string) (map[string]any,
 func (m *cliManager) finishLoginAfterExit(sess *cliLoginSession, spec cliSpec, cause error, exitCode int) {
 	status := m.probe(context.Background(), spec)
 	if status.Login == "logged_in" {
-		sess.finish("logged_in", sess.successMessage(status), "", "")
 		m.invalidate()
+		sess.finish("logged_in", sess.successMessage(status), "", "")
 		return
 	}
 	if cause == context.DeadlineExceeded || time.Now().After(sess.expiresAt) {
@@ -1063,27 +1162,60 @@ func (m *cliManager) finishLoginAfterExit(sess *cliLoginSession, spec cliSpec, c
 
 // watchLoginSession 在登录进程仍存活时轮询独立授权目录与轻量登录状态；检测到凭据
 // 即停止本次登录子进程并完成探测、回填。超时由 context 与 Wait 协程统一给出明确状态。
+//
+// 性能要点：
+//   - 凭据文件检查（stat + 读小文件）每 120ms 一次，开销可忽略，凭据一落盘即命中；
+//   - 会起 CLI 子进程的 loginOnlyLoggedIn 降频到约 1.2 秒一次，只在文件检查连续未命中时补查；
+//   - 用户提交授权码/登录码（sess.wake）后立即强制跑一次两项检查，不等下一拍；
+//   - 收尾只等登录子进程退出 600ms，随后并行 probe 最多 3 次。
 func (m *cliManager) watchLoginSession(lctx context.Context, sess *cliLoginSession, spec cliSpec) {
-	interval := m.loginPoll
-	if interval <= 0 {
-		interval = 750 * time.Millisecond
+	poll := m.loginPoll
+	if poll <= 0 {
+		poll = 750 * time.Millisecond
 	}
-	t := time.NewTicker(interval)
+	fast := m.loginFastPoll
+	if fast <= 0 {
+		fast = 120 * time.Millisecond
+	}
+	procEvery := m.loginProcessPoll
+	if procEvery <= 0 {
+		procEvery = 1200 * time.Millisecond
+	}
+	// 调用方显式调快了 loginPoll（测试夹具）：保持旧语义，文件与进程检查都跟随该间隔。
+	if poll < 750*time.Millisecond {
+		fast, procEvery = poll, poll
+	}
+	if fast > poll {
+		fast = poll
+	}
+	t := time.NewTicker(fast)
 	defer t.Stop()
+	lastProc := time.Time{}
+	forceProc := false
 	for {
 		select {
 		case <-sess.done:
 			return
 		case <-lctx.Done():
 			return
+		case <-sess.wake:
+			forceProc = true
 		case <-t.C:
+			if time.Since(lastProc) >= procEvery {
+				forceProc = true
+			}
 		}
 		if !sess.tryClaim() {
 			return
 		}
-		pctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		detected := m.credentialFresh(spec.id, sess.started) || m.loginOnlyLoggedIn(pctx, spec)
-		cancel()
+		detected := m.credentialFresh(spec.id, sess.started)
+		if !detected && forceProc {
+			lastProc = time.Now()
+			pctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			detected = m.loginOnlyLoggedIn(pctx, spec)
+			cancel()
+		}
+		forceProc = false
 		if !detected {
 			// 未检测到：释放 claim，继续下一轮轮询；若登录进程恰在探测期间退出，
 			// 由 Wait 协程或本协程（二选一 tryClaim）完成收尾，避免状态永远停在 pending。
@@ -1111,7 +1243,7 @@ func (m *cliManager) watchLoginSession(lctx context.Context, sess *cliLoginSessi
 		killTree(sess.cmd)
 		select {
 		case <-sess.done:
-		case <-time.After(2 * time.Second):
+		case <-time.After(600 * time.Millisecond):
 		}
 		var status supportedCLI
 		for i := 0; i < 3; i++ {
@@ -1119,11 +1251,11 @@ func (m *cliManager) watchLoginSession(lctx context.Context, sess *cliLoginSessi
 			if status.Login == "logged_in" {
 				break
 			}
-			time.Sleep(250 * time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
 		}
 		if status.Login == "logged_in" {
-			sess.finish("logged_in", sess.successMessage(status), "", "")
 			m.invalidate()
+			sess.finish("logged_in", sess.successMessage(status), "", "")
 			return
 		}
 		// 已看到真实凭据但状态命令仍未确认：不假报成功，给出可复检的明确失败。
@@ -1332,7 +1464,14 @@ func (m *cliManager) loginInput(id, sessionID, text string) (map[string]any, err
 	if _, e := io.WriteString(s.stdin, text+"\n"); e != nil {
 		return nil, errors.New("could not send login input")
 	}
-	time.Sleep(1500 * time.Millisecond)
+	// 不再固定干等 1.5 秒：写入后立即唤醒轮询协程去查凭据，接口马上返回，
+	// 前端马上进入快速轮询，省掉提交后的整段空窗。
+	if s.wake != nil {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
 	return s.view(), nil
 }
 

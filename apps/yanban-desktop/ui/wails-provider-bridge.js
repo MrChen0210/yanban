@@ -491,8 +491,10 @@
       case 'cli_probe_all': {
         const rows = await req('/migration/cli');
         return (rows || []).map((r) => ({
-          kind: r.id, installed: !!r.detected, login: 'unknown', version: '',
-          detail: r.detected ? '已检测到（研伴独立授权）' : '未检测到',
+          kind: r.id, installed: !!(r.detected || r.installed),
+          login: r.login || (r.logged_in ? 'logged_in' : 'unknown'),
+          version: r.version || '',
+          detail: r.detail || (r.detected ? '已检测到（研伴独立授权）' : '未检测到'),
         }));
       }
       case 'cli_install': return req('/migration/cli/install', { id: args.kind || '' });

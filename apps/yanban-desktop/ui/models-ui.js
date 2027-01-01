@@ -311,8 +311,17 @@
   }
   async function runCliLoginPoll(root, kind, label, sid) {
     const deadline = Date.now() + 300000;
-    for (let i = 0; i < 200; i += 1) {
-      await new Promise((r) => setTimeout(r, i === 0 ? 1000 : 1500));
+    // 轮询间隔缩到 300ms（首拍 150ms），并且提交授权码/登录码后由 pollWake 立即唤醒，
+    // 成功状态一落定就能马上渲染，不再按 1.5 秒一拍慢慢等。
+    const sleep = (ms) => new Promise((resolve) => {
+      const flow = cliLoginFlow;
+      if (!flow || flow.sid !== sid) { resolve(); return; }
+      const wake = () => { clearTimeout(t); flow.pollWake = null; resolve(); };
+      const t = setTimeout(() => { if (flow.pollWake === wake) flow.pollWake = null; resolve(); }, ms);
+      flow.pollWake = wake;
+    });
+    for (let i = 0; i < 1200 && Date.now() < deadline; i += 1) {
+      await sleep(i === 0 ? 150 : 300);
       if (!cliLoginFlow || cliLoginFlow.cancelled || cliLoginFlow.sid !== sid || cliLoginFlow.kind !== kind) return;
       if (!root.isConnected) { cliLoginFlow.active = false; return; }
       if (Date.now() > deadline) break;
@@ -467,6 +476,7 @@
         try {
           await invoke('cli_login_input', { id: cliLoginFlow.sid, text: code });
           toast('授权码已提交，正在验证…');
+          if (cliLoginFlow && typeof cliLoginFlow.pollWake === 'function') cliLoginFlow.pollWake();
           if (inp) inp.classList.remove('is-highlight');
         } catch (err) { toast('提交没成功：' + (err && err.message || err)); }
         finally { submitCodeBtn.disabled = false; }

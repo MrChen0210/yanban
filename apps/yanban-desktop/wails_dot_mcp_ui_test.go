@@ -41,7 +41,7 @@ func TestAssistantConnectPromptOnlyContract(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, want := range []string{
-		"点上方助理的「连接」生成提示词，复制发给助理",
+		"复制提示词发给助理，回连后在这里确认。",
 		"选一个助理，点「连接」生成提示词，复制发给助理",
 		`id="asstGuideCopyBtn">复制提示词`,
 		`id="asstCopyBtn">复制提示词`,

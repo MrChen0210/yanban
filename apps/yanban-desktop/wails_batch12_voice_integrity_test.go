@@ -54,6 +54,18 @@ func TestBatch12VoicePackIntegrityShaMismatchResumeMismatchAndDiskPrecheck(t *te
 		t.Fatalf("speak on corrupt pack should return checksum_mismatch: %v", err)
 	}
 	// 重启后仍为 corrupt/checksum_mismatch（失败状态落盘）。
+	// 失败标记在状态切换后异步落盘，等文件出现再模拟重启，避免与写盘竞态。
+	markerPath := s.packFailureMarkerPath("speaking")
+	markerDeadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(markerPath); err == nil {
+			break
+		}
+		if time.Now().After(markerDeadline) {
+			t.Fatalf("failure marker not persisted: %s", markerPath)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	sRestart := newVoiceService(root, &fakeVoiceRunner{})
 	batch10VoiceSpecs(sRestart)
 	if rs := sRestart.packState("speaking"); rs.State != voicePackStateCorrupt || rs.ErrorCode != "checksum_mismatch" || rs.Ready {
@@ -126,9 +138,7 @@ func TestBatch12VoicePackIntegrityShaMismatchResumeMismatchAndDiskPrecheck(t *te
 			if atomic.LoadInt32(&hits) != 1 {
 				t.Fatalf("expected single full download hit, got %d", hits)
 			}
-			if _, err := os.Stat(tempRoot); !os.IsNotExist(err) {
-				t.Fatalf("old partial temp dir not cleaned after success: %v", err)
-			}
+			waitVoicePathGone(t, tempRoot, "old partial temp dir not cleaned after success")
 			if _, err := os.Stat(oldPart); !os.IsNotExist(err) {
 				t.Fatalf("old partial not cleaned: %v", err)
 			}
