@@ -168,6 +168,13 @@
     const supported = entry.effort_supported !== false && entry.effortSupported !== false && efforts.length > 0;
     const defaultEffort = canonEffortId(entry.default_effort || entry.defaultEffort || '') ||
       (efforts.find((e) => e.default) || efforts[0] || {}).id || '';
+    const ctxWindow = Number(entry.context_window != null ? entry.context_window : (entry.contextWindow || 0)) || 0;
+    const maxInput = Number(entry.max_input_tokens != null ? entry.max_input_tokens : (entry.maxInputTokens || 0)) || 0;
+    const rawTiers = Array.isArray(entry.supported_context_windows) ? entry.supported_context_windows
+      : (Array.isArray(entry.supportedContextWindows) ? entry.supportedContextWindows : []);
+    const tiers = rawTiers.map((n) => Number(n)).filter((n) => isFinite(n) && n >= 4096)
+      .filter((n, i, arr) => arr.indexOf(n) === i).sort((a, b) => a - b);
+    const supportedWindows = (tiers.length === 2 || tiers.length === 3) ? tiers : [];
     const mk = (key, name, icon, modelId, chatId) => ({
       key, name, icon, glyph: '', color: '#1F1F1F', enabled: true, status: 'Available',
       models: [{
@@ -175,6 +182,9 @@
         effortSupported: supported, effort_supported: supported,
         effortsSource: entry.efforts_source || '', defaultEffort: supported ? defaultEffort : '',
         default_effort: supported ? defaultEffort : '',
+        contextWindow: ctxWindow, maxInputTokens: maxInput,
+        supportedContextWindows: supportedWindows.slice(),
+        supported_context_windows: supportedWindows.slice(),
       }],
     });
     if (rawId === 'compatible') return mk('compatible', entry.provider_name || '已配置模型', 'cloud', label || 'compatible', 'compatible');
@@ -233,7 +243,11 @@
         : await req('/migration/magpie');
       const models = modelEntries(fresh).map((e) => {
         const id = String(e.id).replace(/^magpie:/, '');
-        return { id, name: e.display_name || e.name || id, efforts: e.efforts || e.thinking_levels || [] };
+        const item = { id, name: e.display_name || e.name || id, efforts: e.efforts || e.thinking_levels || [] };
+        if (e.context_window != null) item.context_window = e.context_window;
+        if (e.max_input_tokens != null) item.max_input_tokens = e.max_input_tokens;
+        if (Array.isArray(e.supported_context_windows)) item.supported_context_windows = e.supported_context_windows;
+        return item;
       });
       if (models.length && fresh && fresh.available !== false) {
         return { found: true, available: true, status: 'available', base_url: fresh.base_url || fresh.endpoint || cfg.endpoint || 'http://127.0.0.1:3425', models, imported_count: models.length, accounts: fresh.accounts || [], message: fresh.message || '' };
@@ -336,6 +350,9 @@
     if (!a || typeof a !== 'object') return a;
     return {
       id: a.id, title: a.title, type: ART_KIND_TO_UI[a.kind] || 'doc', kind: a.kind,
+      project_id: a.project_id || a.projectId, project_name: a.project_name || a.project,
+      window_id: a.window_id || a.windowId, window_name: a.window_name, task_title: a.task_title || a.source_task,
+      path: a.path || a.meta?.path, deleted: a.deleted,
       lang: a.lang || '', star: !!a.favorite, trashed: !!(a.deleted_at_ms > 0),
       inKb: !!a.in_kb, source: a.source || (a.conversation_id ? '对话生成' : '手动新建'),
       source_conversation_id: a.conversation_id || '',
@@ -483,6 +500,7 @@
       case 'cli_login_status': return req('/migration/cli/login/status?id=' + encodeURIComponent(args.id || ''));
       case 'cli_login_input': return req('/migration/cli/login/input', { id: args.id || '', text: args.text || '' });
       case 'cli_login_cancel': return req('/migration/cli/login/cancel', { id: args.id || '' });
+      case 'cli_login_open': return req('/migration/cli/login/open', { id: args.id || '', session_id: args.session_id || args.id || '', url: args.url || '' });
       case 'model_catalog':
       case 'model_catalog_refresh': {
         const channels = await modelCatalog();
@@ -768,7 +786,9 @@
           artApi({ action: 'list', all: true }),
           artApi({ action: 'root' }).catch(() => ({ base: '', artifacts_dir: '', configurable: true })),
         ]);
-        return { items: (Array.isArray(items) ? items : []).map(artView), root };
+        const rows = Array.isArray(items) ? items : items?.items || items?.list;
+        if (!Array.isArray(rows)) throw new Error('无法读取成果列表');
+        return { items: rows.filter(Boolean).map(artView), root };
       }
       case 'artifact_create':
         return artOne({ action: 'create', kind: args.kind || 'doc', title: args.title || '未命名产物', content: args.content || '' });
@@ -852,7 +872,13 @@
     try {
       const r = await magpieFetch();
       const ids = r && r.available ? (r.models || []) : [];
-      const list = ids.map((m) => ({ name: m.name || m.id, id: m.id || m.name, chatId: 'magpie:' + (m.id || m.name), efforts: m.efforts || m.thinking_levels || [] }));
+      const list = ids.map((m) => {
+        const item = { name: m.name || m.id, id: m.id || m.name, chatId: 'magpie:' + (m.id || m.name), efforts: m.efforts || m.thinking_levels || [] };
+        if (m.context_window != null) item.context_window = m.context_window;
+        if (m.max_input_tokens != null) item.max_input_tokens = m.max_input_tokens;
+        if (Array.isArray(m.supported_context_windows)) item.supported_context_windows = m.supported_context_windows;
+        return item;
+      });
       if (list.length) channels.push({ key: 'magpie', name: 'Magpie', icon: 'magpie', glyph: 'M', color: '#16283F', enabled: true, status: 'Available', models: list });
     } catch {}
     return visible(channels);

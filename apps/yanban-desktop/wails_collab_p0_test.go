@@ -134,14 +134,18 @@ func TestCollabP0RelayCapAndPass(t *testing.T) {
 	if len(c.Recipients) != 0 {
 		t.Fatalf("relay over cap must wake nobody, got %v", c.Recipients)
 	}
-	msgs, _, e := r.recent(50)
+	_, all, e := r.recent(50)
 	if e != nil {
 		t.Fatal(e)
 	}
 	notices := 0
-	for _, msg := range msgs {
+	for _, v := range all {
+		msg := v.Message
 		if msg.Kind == "stop" && strings.Contains(msg.Text, "接力已达上限") {
 			notices++
+			if !msg.Hidden {
+				t.Fatalf("stop notice must be hidden from chat bubbles: %+v", msg)
+			}
 		}
 	}
 	if notices != 1 {
@@ -164,7 +168,7 @@ func TestCollabP0RelayCapAndPass(t *testing.T) {
 	if !p.Hidden || p.Kind != "pass" {
 		t.Fatalf("PASS not hidden: %+v", p)
 	}
-	msgs, _, _ = r.recent(50)
+	msgs, _, _ := r.recent(50)
 	for _, msg := range msgs {
 		if msg.Seq == p.Seq {
 			t.Fatal("PASS leaked into owner stream")

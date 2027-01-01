@@ -68,6 +68,10 @@ func TestBatch8CLIHiddenFlagAuditAndIsolationStates(t *testing.T) {
 		"wails_update_start_windows.go": true, "wails_update_launch_windows.go": true,
 		"installer/platform_windows.go": true, "wails_cli_other.go": true, "installer/platform_other.go": true,
 		"wails_artifacts_ui.go": true, "wails_personal_productivity.go": true, // git/cargo --version：noConsoleWindow // explorer/open/xdg-open GUI 定位：noConsoleWindow 只加 CREATE_NO_WINDOW，不 HideWindow 藏文件夹窗口
+		"wails_platform_settings_windows.go": true, // BATCH16: Windows settings page opened via hidden system protocol handler
+
+		"wails_project_folder.go": true, // open project folder via explorer/open/xdg-open with noConsoleWindow
+
 	}
 	entries, e := os.ReadDir(".")
 	if e != nil {

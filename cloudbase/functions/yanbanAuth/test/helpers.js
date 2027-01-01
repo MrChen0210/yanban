@@ -79,6 +79,10 @@ function createMemoryStore() {
       for (const user of users.values()) if (user.openid && user.openid === openid) return user;
       return null;
     },
+    async findUserByEmail(email) {
+      for (const user of users.values()) if (user.email && String(user.email).toLowerCase() === String(email).toLowerCase()) return user;
+      return null;
+    },
     async getUser(id) { return users.get(id) || null; },
     async createUser(data) {
       const id = 'user-' + (++userSeq);

@@ -26,30 +26,151 @@ func (d *miniQRDesktop) accountKey() string {
 }
 
 type botRequest struct {
-	BotID         string            `json:"bot_id"`
-	TemplateID    string            `json:"template_id"`
-	Goal          string            `json:"goal"`
-	Role          string            `json:"role"`
-	Model         string            `json:"model"`
-	Manager       string            `json:"manager"`
-	Permission    string            `json:"permission"`
-	MaxTokens     int64             `json:"max_tokens"`
-	MaxDispatches int               `json:"max_dispatches"`
-	RequestID     string            `json:"request_id"`
-	RoleModels    map[string]string `json:"role_models"`
+	BotID            string `json:"bot_id"`
+	TemplateID       string `json:"template_id"`
+	Goal             string `json:"goal"`
+	Role             string `json:"role"`
+	Model            string `json:"model"`
+	ModelName        string `json:"modelName"`
+	ModelNameSnake   string `json:"model_name"`
+	ProviderKey      string `json:"providerKey"`
+	ProviderKeySnake string `json:"provider_key"`
+	Effort           string `json:"effort"`
+	Prompt           string `json:"prompt"`
+	Soul             string `json:"soul"`
+	Tone             int    `json:"tone"`
+	// Bot 级绑定（camelCase 主字段，兼容 snake_case 别名）；指针用于区分“未提交”与显式清空。
+	Skills             []string          `json:"skills"`
+	ExpertType         *string           `json:"expertType"`
+	ExpertID           *string           `json:"expertId"`
+	ExpertName         *string           `json:"expertName"`
+	ExpertPersona      *string           `json:"expertPersona"`
+	ExpertTypeSnake    *string           `json:"expert_type"`
+	ExpertIDSnake      *string           `json:"expert_id"`
+	ExpertNameSnake    *string           `json:"expert_name"`
+	ExpertPersonaSnake *string           `json:"expert_persona"`
+	Manager            string            `json:"manager"`
+	Permission         string            `json:"permission"`
+	MaxTokens          int64             `json:"max_tokens"`
+	MaxDispatches      int               `json:"max_dispatches"`
+	RequestID          string            `json:"request_id"`
+	RoleModels         map[string]string `json:"role_models"`
+	// 执行策略与来源模板（Bot 工坊）：指针区分「未提交」与显式清空。
+	Workdir     *string `json:"workdir"`
+	Agent       *string `json:"agent"`
+	TemplateRef *string `json:"templateId"`
+}
+
+func (q botRequest) modelName() string {
+	if strings.TrimSpace(q.ModelName) != "" {
+		return strings.TrimSpace(q.ModelName)
+	}
+	return strings.TrimSpace(q.ModelNameSnake)
+}
+
+func (q botRequest) providerKey() string {
+	if strings.TrimSpace(q.ProviderKey) != "" {
+		return strings.TrimSpace(q.ProviderKey)
+	}
+	return strings.TrimSpace(q.ProviderKeySnake)
+}
+
+func firstBotStringPtr(vals ...*string) (string, bool) {
+	for _, v := range vals {
+		if v != nil {
+			return strings.TrimSpace(*v), true
+		}
+	}
+	return "", false
+}
+
+func (q botRequest) expertTypeVal() (string, bool) {
+	return firstBotStringPtr(q.ExpertType, q.ExpertTypeSnake)
+}
+func (q botRequest) expertIDVal() (string, bool) {
+	return firstBotStringPtr(q.ExpertID, q.ExpertIDSnake)
+}
+func (q botRequest) expertNameVal() (string, bool) {
+	return firstBotStringPtr(q.ExpertName, q.ExpertNameSnake)
+}
+func (q botRequest) expertPersonaVal() (string, bool) {
+	return firstBotStringPtr(q.ExpertPersona, q.ExpertPersonaSnake)
+}
+func (q botRequest) hasExpertFields() bool {
+	for _, fn := range []func() (string, bool){q.expertTypeVal, q.expertIDVal, q.expertNameVal, q.expertPersonaVal} {
+		if _, ok := fn(); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeBotSkills(in []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] || len([]rune(v)) > 80 {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+		if len(out) >= 64 {
+			break
+		}
+	}
+	return out
+}
+
+func normalizeBotExpertBinding(typ, id, name, persona string) (string, string, string, string) {
+	typ = strings.ToLower(strings.TrimSpace(typ))
+	id, name, persona = strings.TrimSpace(id), strings.TrimSpace(name), strings.TrimSpace(persona)
+	if typ != "expert" && typ != "team" {
+		return "", "", "", ""
+	}
+	if id == "" && name == "" {
+		return "", "", "", ""
+	}
+	if len([]rune(id)) > 128 {
+		id = string([]rune(id)[:128])
+	}
+	if len([]rune(name)) > 128 {
+		name = string([]rune(name)[:128])
+	}
+	if typ == "team" {
+		persona = ""
+	} else if len([]rune(persona)) > 2000 {
+		persona = string([]rune(persona)[:2000])
+	}
+	return typ, id, name, persona
 }
 
 type projectBot struct {
 	ID            string   `json:"bot_id"`
+	AliasID       string   `json:"id,omitempty"`
 	Project       string   `json:"project_id"`
 	Template      string   `json:"template_id"`
 	Name          string   `json:"name"`
 	Role          string   `json:"role"`
 	Manager       string   `json:"manager"`
 	Model         string   `json:"model"`
+	ModelName     string   `json:"modelName,omitempty"`
+	ProviderKey   string   `json:"providerKey,omitempty"`
+	Effort        string   `json:"effort,omitempty"`
+	Prompt        string   `json:"prompt,omitempty"`
+	Soul          string   `json:"soul,omitempty"`
+	Tone          int      `json:"tone,omitempty"`
+	Skills        []string `json:"skills,omitempty"`
+	ExpertType    string   `json:"expertType,omitempty"`
+	ExpertID      string   `json:"expertId,omitempty"`
+	ExpertName    string   `json:"expertName,omitempty"`
+	ExpertPersona string   `json:"expertPersona,omitempty"`
 	Goal          string   `json:"goal"`
 	Source        string   `json:"source"`
 	Permission    string   `json:"permission"`
+	Workdir       string   `json:"workdir,omitempty"`
+	Agent         string   `json:"agent,omitempty"`
+	TemplateRef   string   `json:"templateId,omitempty"`
 	MaxTokens     int64    `json:"max_tokens"`
 	MaxDispatches int      `json:"max_dispatches"`
 	Dispatched    int      `json:"dispatched"`
@@ -63,6 +184,54 @@ type projectBot struct {
 	ExplicitModel bool     `json:"explicit_model"`
 	Requests      []string `json:"request_ids,omitempty"`
 }
+
+func publicProjectBot(b projectBot) projectBot {
+	b.AliasID = b.ID
+	if b.ModelName == "" && b.Model != "" {
+		b.ModelName = projectBotShortModel(b.Model)
+	}
+	b.Permission = projectBotPermissionOut(b.Permission)
+	return b
+}
+
+// projectBotPermissionOut 把内部权限档（allow_all/ask/readonly）映射回前端三态枚举
+// readonly/confirm/full，避免前端 normalizeBotRecord 白名单把回读值兜底成 confirm。
+func projectBotPermissionOut(v string) string {
+	if n, ok := normalizePermission(v); ok {
+		switch n {
+		case permAllowAll:
+			return "full"
+		case permReadonly:
+			return "readonly"
+		default:
+			return "confirm"
+		}
+	}
+	if strings.TrimSpace(v) == "" {
+		return "confirm"
+	}
+	return strings.TrimSpace(v)
+}
+
+func normalizeBotWorkdir(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" || strings.ContainsRune(v, 0) || len([]rune(v)) > 500 {
+		return ""
+	}
+	return v
+}
+
+// normalizeBotAgent 返回 ""/builtin/claude/codex/antigravity；非法值返回 "invalid"。
+func normalizeBotAgent(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return ""
+	case "builtin", "claude", "codex", "antigravity":
+		return strings.ToLower(strings.TrimSpace(v))
+	}
+	return "invalid"
+}
+
 type projectBotFile struct {
 	Bots     []projectBot                 `json:"bots"`
 	Mappings map[string]map[string]string `json:"role_models"`
@@ -89,6 +258,10 @@ func (b *projectBots) load(path string) (projectBotFile, error) {
 	}
 	for i := range f.Bots {
 		bot := &f.Bots[i]
+		bot.AliasID = bot.ID
+		if bot.ModelName == "" && bot.Model != "" {
+			bot.ModelName = projectBotShortModel(bot.Model)
+		}
 		if bot.Status == "running" && !b.active[bot.ID] {
 			bot.Status = "interrupted"
 			bot.Error = "上次运行中断，用量待核实"
@@ -163,13 +336,15 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 		writeJSONError(w, 400, "invalid_limit", "用量上限超出派活配置")
 		return
 	}
-	if q.Permission == "" {
-		q.Permission = permReadonly
-	}
-	perm, ok := normalizePermission(q.Permission)
-	if !ok {
-		writeJSONError(w, 400, "invalid_permission", "权限档无效")
-		return
+	// 未提交 permission 时新建默认只读；编辑沿用旧权限（见下方 bot_save 编辑分支）。
+	perm := permReadonly
+	if strings.TrimSpace(q.Permission) != "" {
+		n, ok := normalizePermission(q.Permission)
+		if !ok {
+			writeJSONError(w, 400, "invalid_permission", "权限档无效")
+			return
+		}
+		perm = n
 	}
 	respond := func() {
 		count, spent = 0, 0
@@ -190,7 +365,7 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 		for _, bot := range f.Bots {
 			if bot.Project == q.ID {
 				bot.NeedsModel = !models[bot.Model]
-				rows = append(rows, bot)
+				rows = append(rows, publicProjectBot(bot))
 			}
 		}
 		emitChat(w, map[string]any{"ok": true, "account_key": user, "bots": rows, "template_id": q.TemplateID, "role_models": mapping, "reselect_roles": stale, "dispatched": count, "provider_tokens": spent, "limits": cfg})
@@ -207,7 +382,43 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 		return true
 	}
 	newBot := func(role, goal, source string) projectBot {
-		return projectBot{ID: delegationNewID(), Project: q.ID, Template: q.TemplateID, Name: role, Role: role, Manager: q.Manager, Model: mapping[role], Goal: goal, Permission: perm, MaxTokens: q.MaxTokens, MaxDispatches: q.MaxDispatches, Source: source, Status: "ready"}
+		id := delegationNewID()
+		bot := projectBot{ID: id, AliasID: id, Project: q.ID, Template: q.TemplateID, Name: role, Role: role, Manager: q.Manager, Model: mapping[role], Goal: goal, Permission: perm, MaxTokens: q.MaxTokens, MaxDispatches: q.MaxDispatches, Source: source, Status: "ready"}
+		bot.ModelName = q.modelName()
+		if bot.ModelName == "" && bot.Model != "" {
+			bot.ModelName = projectBotShortModel(bot.Model)
+		}
+		bot.ProviderKey = q.providerKey()
+		bot.Effort = strings.ToLower(strings.TrimSpace(q.Effort))
+		bot.Prompt = strings.TrimSpace(q.Prompt)
+		bot.Soul = strings.TrimSpace(q.Soul)
+		if bot.Soul == "" {
+			bot.Soul = bot.Prompt
+		}
+		if bot.Prompt == "" {
+			bot.Prompt = bot.Soul
+		}
+		bot.Tone = q.Tone
+		if q.Skills != nil {
+			bot.Skills = normalizeBotSkills(q.Skills)
+		}
+		et, _ := q.expertTypeVal()
+		eid, _ := q.expertIDVal()
+		en, _ := q.expertNameVal()
+		ep, _ := q.expertPersonaVal()
+		bot.ExpertType, bot.ExpertID, bot.ExpertName, bot.ExpertPersona = normalizeBotExpertBinding(et, eid, en, ep)
+		if q.Workdir != nil {
+			bot.Workdir = normalizeBotWorkdir(*q.Workdir)
+		}
+		if q.Agent != nil {
+			bot.Agent = normalizeBotAgent(*q.Agent)
+		}
+		if q.TemplateRef != nil {
+			if t := strings.TrimSpace(*q.TemplateRef); len([]rune(t)) <= 128 {
+				bot.TemplateRef = t
+			}
+		}
+		return bot
 	}
 	switch q.Action {
 	case "bot_list":
@@ -237,9 +448,20 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 			}
 		}
 	case "bot_save", "bot_plan":
+		if q.Agent != nil && normalizeBotAgent(*q.Agent) == "invalid" {
+			writeJSONError(w, 400, "invalid_agent", "执行器仅支持 builtin/claude/codex/antigravity 或留空")
+			return
+		}
+		if strings.TrimSpace(q.Goal) == "" {
+			// 前端 Bot 池以职责/提示词为主，没有单独 goal 时用职责兜底。
+			q.Goal = strings.TrimSpace(firstNonEmpty(q.Prompt, q.Soul, q.Role))
+		}
 		if strings.TrimSpace(q.Goal) == "" || len(q.Goal) > 10000 || len(q.Manager) > 160 {
 			writeJSONError(w, 400, "invalid_goal", "请填写任务并检查管理者")
 			return
+		}
+		if strings.TrimSpace(q.Model) == "" {
+			q.Model = projectBotModelID("", q.providerKey(), q.modelName())
 		}
 		if q.Model != "" && !models[q.Model] {
 			writeJSONError(w, 409, "model_not_connected", "请重选已接通模型")
@@ -291,8 +513,72 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 					writeJSONError(w, 409, "bot_busy", "助理运行中")
 					return
 				}
+				if strings.TrimSpace(q.Model) == "" && old.Model != "" {
+					bot.Model = old.Model
+					bot.ExplicitModel = old.ExplicitModel
+				}
+				// 未随本次保存提交的新增配置字段沿用旧值，避免旧调用清空前端字段。
+				if bot.ModelName == "" {
+					bot.ModelName = old.ModelName
+					if bot.ModelName == "" && bot.Model != "" {
+						bot.ModelName = projectBotShortModel(bot.Model)
+					}
+				}
+				if bot.ProviderKey == "" {
+					bot.ProviderKey = old.ProviderKey
+				}
+				if bot.Effort == "" {
+					bot.Effort = old.Effort
+				}
+				if bot.Prompt == "" {
+					bot.Prompt = old.Prompt
+				}
+				if bot.Soul == "" {
+					bot.Soul = old.Soul
+				}
+				if bot.Tone == 0 {
+					bot.Tone = old.Tone
+				}
+				if bot.Manager == "" {
+					bot.Manager = old.Manager
+				}
+				if strings.TrimSpace(q.Permission) == "" {
+					bot.Permission = old.Permission
+				}
+				if q.Workdir == nil {
+					bot.Workdir = old.Workdir
+				}
+				if q.Agent == nil {
+					bot.Agent = old.Agent
+				}
+				if q.TemplateRef == nil {
+					bot.TemplateRef = old.TemplateRef
+				}
+				// 技能：未提交（nil）沿用旧值；显式 [] 清空已存技能。
+				if q.Skills == nil {
+					bot.Skills = append([]string{}, old.Skills...)
+				}
+				// 专家绑定：任一专家字段提交即按合并结果整体重算，支持显式清空。
+				if q.hasExpertFields() {
+					et, eid, en, ep := old.ExpertType, old.ExpertID, old.ExpertName, old.ExpertPersona
+					if v, ok := q.expertTypeVal(); ok {
+						et = v
+					}
+					if v, ok := q.expertIDVal(); ok {
+						eid = v
+					}
+					if v, ok := q.expertNameVal(); ok {
+						en = v
+					}
+					if v, ok := q.expertPersonaVal(); ok {
+						ep = v
+					}
+					bot.ExpertType, bot.ExpertID, bot.ExpertName, bot.ExpertPersona = normalizeBotExpertBinding(et, eid, en, ep)
+				} else {
+					bot.ExpertType, bot.ExpertID, bot.ExpertName, bot.ExpertPersona = old.ExpertType, old.ExpertID, old.ExpertName, old.ExpertPersona
+				}
 				bot.Acknowledged = old.Acknowledged
-				bot.ID, bot.Source, bot.Tokens, bot.Dispatched, bot.Requests, bot.UsageUnknown = old.ID, old.Source, old.Tokens, old.Dispatched, old.Requests, old.UsageUnknown
+				bot.ID, bot.AliasID, bot.Source, bot.Tokens, bot.Dispatched, bot.Requests, bot.UsageUnknown = old.ID, old.ID, old.Source, old.Tokens, old.Dispatched, old.Requests, old.UsageUnknown
 				f.Bots[idx] = bot
 			}
 		}
@@ -342,7 +628,7 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 					return
 				}
 				bot.NeedsModel = !models[bot.Model]
-				emitChat(w, map[string]any{"ok": true, "bot": bot, "deduplicated": true})
+				emitChat(w, map[string]any{"ok": true, "bot": publicProjectBot(bot), "deduplicated": true})
 				return
 			}
 		}
@@ -351,7 +637,8 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 			return
 		}
 		global, _ := b.eco.globalPermission()
-		if strings.HasPrefix(bot.Model, "cli:") && !strings.HasPrefix(bot.Model, "cli:codex:") && (global != permAllowAll || bot.Permission != permAllowAll) {
+		botPerm, _ := normalizePermission(bot.Permission)
+		if strings.HasPrefix(bot.Model, "cli:") && !strings.HasPrefix(bot.Model, "cli:codex:") && (global != permAllowAll || botPerm != permAllowAll) {
 			writeJSONError(w, 403, "permission_denied", "当前权限不允许启动无法强制只读的 CLI")
 			return
 		}
@@ -377,7 +664,7 @@ func (b *projectBots) serve(w http.ResponseWriter, r *http.Request, q projectReq
 		}
 		b.active[bot.ID] = true
 		go b.finish(path, user, bot, idx, spent, cfg)
-		emitChat(w, map[string]any{"ok": true, "bot": bot, "deduplicated": false})
+		emitChat(w, map[string]any{"ok": true, "bot": publicProjectBot(bot), "deduplicated": false})
 		return
 	default:
 		writeJSONError(w, 400, "invalid_action", "未知助理操作")
@@ -449,7 +736,9 @@ func (b *projectBots) execute(ctx context.Context, bot projectBot) (delegationMo
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	run := &delegationRun{TaskID: bot.ID}
-	input := delegationModelInput{TaskID: bot.ID, NodeID: bot.ID, Model: bot.Model, Goal: bot.Goal, Prompt: bot.Goal, Messages: []delegationMessage{{Role: "system", Content: eccPromptPrefix(b.eco.prefs) + "你的职责是" + bot.Role + "。只输出可核查的文本结果，明确未完成的操作。"}, {Role: "user", Content: bot.Goal}}}
+	input := delegationModelInput{TaskID: bot.ID, NodeID: bot.ID, Model: bot.Model, Goal: bot.Goal, Prompt: bot.Goal,
+		Permission: projectBotPermissionOut(bot.Permission), Workdir: bot.Workdir, Agent: bot.Agent,
+		Messages: []delegationMessage{{Role: "system", Content: eccPromptPrefix(b.eco.prefs) + "你的职责是" + bot.Role + "。只输出可核查的文本结果，明确未完成的操作。"}, {Role: "user", Content: bot.Goal}}}
 	reply, err := b.eco.delegation.executeModel(ctx, run, bot.Model, input)
 	if err == nil && strings.TrimSpace(reply.Text) == "" {
 		err = errors.New("模型未返回内容")

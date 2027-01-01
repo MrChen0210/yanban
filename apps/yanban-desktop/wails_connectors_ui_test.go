@@ -54,6 +54,10 @@ func TestConnectorPageSizesAndHonestWiring(t *testing.T) {
 		"data-connector-id", "data-conn-config",
 		"window.open(r.authorize_url, '_blank')",
 		"即将推出",
+		// 2026-12-30 主人定：连接器卡片右侧只留一个「+」，点一下跳网页授权；
+		// 连接后显示绿点。极简连接弹窗 + 系统浏览器打开授权页（/migration/open-url）。
+		"data-conn-connect", "data-conn-refresh", "class=\"cn-dot on\"",
+		"/migration/open-url", "oauth_device_start", "oauth_device_poll",
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("connectors.js missing %q", want)

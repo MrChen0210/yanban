@@ -804,7 +804,6 @@ html:not([data-theme="dark"]) .nav-item.active{background:transparent;font-weigh
 .nav-item[data-id="artifacts"]>svg{background:var(--db-orange)}
 .nav-item[data-id="plugins"]>svg{background:var(--db-red)}
 .nav-item[data-id="collab"]>svg{background:var(--db-teal)}
-.nav-plus{border-radius:50%}
 html:not([data-theme="dark"]) .recent{margin-top:20px;padding:0 14px}
 .recent-head{padding:0 6px;height:28px;font-size:13px;color:#8A8A8E}
 html:not([data-theme="dark"]) .recent-list{margin-top:6px;padding:6px;background:#FFFFFF;

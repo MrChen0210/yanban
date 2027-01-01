@@ -80,6 +80,10 @@ func (d *miniQRDesktop) adoptSession(ctx context.Context, raw json.RawMessage) e
 		}
 	}
 	d.syncAvatarLocked(ctx, rec)
+	d.profileSyncNext = time.Now().Add(5 * time.Second)
+	if d.mobileSync != nil {
+		d.mobileSync.requestAutoSync()
+	}
 	return nil
 }
 

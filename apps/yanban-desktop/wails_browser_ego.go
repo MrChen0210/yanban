@@ -580,6 +580,40 @@ func (s *browserService) space(id string) (*browserSpace, error) {
 	return sp, nil
 }
 
+const browserSharedSpaceName = "研伴浏览器"
+
+// sharedSpace 解析单一共享浏览器 Space：优先名为「研伴浏览器」的非隔离 Space，
+// 其次任意非隔离且未停止的 Space；都没有时创建共享（非隔离）的「研伴浏览器」。
+func (s *browserService) sharedSpace(ctx context.Context) (*browserSpace, error) {
+	s.mu.Lock()
+	var named, anyShared *browserSpace
+	for _, id := range s.order {
+		sp := s.spaces[id]
+		if sp == nil || sp.Isolated || sp.State == "stopped" {
+			continue
+		}
+		if sp.Name == browserSharedSpaceName {
+			named = sp
+			break
+		}
+		if anyShared == nil {
+			anyShared = sp
+		}
+	}
+	s.mu.Unlock()
+	if named != nil {
+		return named, nil
+	}
+	if anyShared != nil {
+		return anyShared, nil
+	}
+	sp, e := s.createSpace(ctx, browserSharedSpaceName, "", "agent", false)
+	if e != nil {
+		return nil, e
+	}
+	return sp, nil
+}
+
 // guard enforces takeover/stop for agent actors; the owner (panel) passes.
 func guardSpace(sp *browserSpace, actor string) error {
 	if sp.State == "stopped" {
@@ -1542,17 +1576,37 @@ func (s *browserService) callTool(name string, raw json.RawMessage) (any, bool, 
 			return nil, true, e
 		}
 	}
-	need := func() (*browserSpace, error) { return s.space(in.SpaceID) }
+	need := func() (*browserSpace, error) {
+		var sp *browserSpace
+		var e error
+		if strings.TrimSpace(in.SpaceID) != "" {
+			sp, e = s.space(in.SpaceID)
+		} else {
+			// space_id 可省略：默认使用单一共享浏览器「研伴浏览器」。
+			sp, e = s.sharedSpace(ctx)
+		}
+		if e == nil && sp != nil && !sp.Isolated && sp.State == "user-control" {
+			// 共享登录态下主人手动操作后，模型可直接接着用（与前端面板打开时自动 resume 一致）。
+			_ = s.resume(sp)
+		}
+		return sp, e
+	}
 	switch name {
 	case "yanban_browser_list_spaces":
 		return map[string]any{"spaces": s.listSpaces(ctx)}, true, nil
 	case "yanban_browser_create_space":
-		sp, e := s.createSpace(ctx, in.Name, in.URL, "agent", in.Isolated)
+		// 单一共享浏览器：复用「研伴浏览器」并打开网址，不新建隔离 cookie 罐。
+		sp, e := s.sharedSpace(ctx)
 		if e != nil {
 			return nil, true, e
 		}
-		return map[string]any{"space_id": sp.ID, "name": sp.Name, "isolated": sp.Isolated,
-			"note": "页面已在 Space 窗口打开；先 yanban_browser_snapshot 拿 @N 再 act"}, true, nil
+		if strings.TrimSpace(in.URL) != "" {
+			if ne := s.navigate(ctx, sp, "agent", in.URL); ne != nil {
+				return nil, true, ne
+			}
+		}
+		return map[string]any{"space_id": sp.ID, "name": sp.Name, "isolated": false, "shared": true,
+			"note": "内置浏览器只有一个共享 Space「研伴浏览器」（与主人共用登录态）；已复用并打开网址。先 yanban_browser_snapshot 拿 @N 再 act"}, true, nil
 	case "yanban_browser_snapshot":
 		sp, e := need()
 		if e != nil {

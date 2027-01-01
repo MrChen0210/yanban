@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,47 @@ type catalogModel struct {
 	EffortSupported bool          `json:"effort_supported"`
 	EffortParameter string        `json:"effort_parameter,omitempty"`
 	EffortNote      string        `json:"effort_note,omitempty"`
+	// 上下文窗口（token）：物理上限/输入上限与可选档位（有效 2 或 3 档）。
+	ContextWindow           int64   `json:"context_window,omitempty"`
+	MaxInputTokens          int64   `json:"max_input_tokens,omitempty"`
+	SupportedContextWindows []int64 `json:"supported_context_windows,omitempty"`
+}
+
+func normalizeSupportedContextWindows(in []int64) []int64 {
+	seen := map[int64]bool{}
+	out := []int64{}
+	for _, v := range in {
+		if v < 4096 || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	if len(out) == 2 || len(out) == 3 {
+		return out
+	}
+	return nil
+}
+
+// modelContextMeta returns the model's physical context cap and optional
+// supported context tiers from the live catalog (0/empty when unknown).
+func (h *modelHub) modelContextMeta(ctx context.Context, modelID string) (int64, []int64) {
+	if h == nil || strings.TrimSpace(modelID) == "" {
+		return 0, nil
+	}
+	cat := h.catalog(ctx, false)
+	for _, m := range cat.Models {
+		if m.ID != modelID {
+			continue
+		}
+		cap := m.ContextWindow
+		if cap <= 0 {
+			cap = m.MaxInputTokens
+		}
+		return cap, append([]int64{}, m.SupportedContextWindows...)
+	}
+	return 0, nil
 }
 
 func fillCatalogEffort(cm *catalogModel, p effortProfile) {
@@ -225,7 +267,15 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 		for _, m := range st.Models {
 			cp.Models = append(cp.Models, m.ID)
 			cm := catalogModel{ID: "magpie:" + m.ID, Model: m.ID, Name: m.Name,
-				Provider: "magpie", ProviderName: "Magpie 网关", Source: "magpie"}
+				Provider: "magpie", ProviderName: "Magpie 网关", Source: "magpie",
+				ContextWindow: m.ContextWindow, MaxInputTokens: m.MaxInputTokens,
+				SupportedContextWindows: append([]int64{}, m.SupportedContextWindows...)}
+			if cm.ContextWindow == 0 {
+				cm.ContextWindow = cm.MaxInputTokens
+			}
+			if cm.MaxInputTokens == 0 {
+				cm.MaxInputTokens = cm.ContextWindow
+			}
 			fillCatalogEffort(&cm, magpieEffortProfile(m))
 			out.Models = append(out.Models, cm)
 		}
@@ -252,6 +302,22 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 		}
 	}
 	return out
+}
+
+// resolveDelegationModel 按派发子任务带入的执行策略解析模型：CLI 模型使用指定工作目录，
+// 权限为「全部允许」且工作目录有效时允许在工作目录内写（codex workspace-write 沙箱）；
+// 其余模型走默认解析，不受影响。
+func (h *modelHub) resolveDelegationModel(ctx context.Context, id, workdir, permission string) (chatModel, error) {
+	id = strings.TrimSpace(id)
+	if strings.HasPrefix(id, "cli:") && h.cli != nil {
+		rest := strings.TrimPrefix(id, "cli:")
+		cid, model, ok := strings.Cut(rest, ":")
+		if !ok || cid == "" || model == "" {
+			return nil, errors.New("invalid cli model")
+		}
+		return h.cli.resolveModelScoped(ctx, cid, model, workdir, permission)
+	}
+	return h.resolveModel(ctx, id)
 }
 
 func (h *modelHub) resolveModel(ctx context.Context, id string) (chatModel, error) {

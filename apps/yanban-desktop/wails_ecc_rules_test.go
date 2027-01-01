@@ -161,7 +161,7 @@ func TestECCSettingsUIWired(t *testing.T) {
 	if strings.Count(string(index), "data-ecc-field") != 3 {
 		t.Fatal("index.html 智能体页应有三个 ECC 开关")
 	}
-	if !strings.Contains(string(index), "已内置为系统规则，每次任务自动注入") {
+	if !strings.Contains(string(index), "以上规则已内置于智能体，每次任务自动生效") {
 		t.Fatal("智能体页 ECC 常驻文案缺失")
 	}
 }

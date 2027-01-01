@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -20,6 +22,9 @@ type cliChatModel struct {
 	// BATCH16: 应用思考等级后由 clone 携带（只支持真实 CLI flag；不支持则 ignored 在响应/用量标注）。
 	effort    string
 	effortSet bool
+	// 派发子任务带入的执行策略：工作目录（仅绝对路径且存在目录时生效）与权限档（仅允许时放开可写沙箱）。
+	cwd        string
+	permission string
 }
 
 func cliPrompt(messages []chatMessage) string {
@@ -72,11 +77,25 @@ func (c *cliChatModel) stream(ctx context.Context, messages []chatMessage, emit 
 	prompt := cliPrompt(messages)
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
+	// 派发子任务可指定有效工作目录（绝对路径且存在）与权限档；未指定或目录无效时退回 CLI 自身隔离目录。
+	workDir := c.mgr.workDir(c.id)
+	scopedWorkDir := false
+	if dir := strings.TrimSpace(c.cwd); dir != "" && filepath.IsAbs(dir) {
+		if info, statErr := os.Stat(dir); statErr == nil && info.IsDir() {
+			workDir = dir
+			scopedWorkDir = true
+		}
+	}
+	perm, _ := normalizePermission(c.permission)
 	var args []string
 	stdinPrompt := ""
 	switch c.id {
 	case "codex":
-		args = []string{"exec", "--json", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only"}
+		sandbox := "read-only"
+		if scopedWorkDir && perm == permAllowAll {
+			sandbox = "workspace-write"
+		}
+		args = []string{"exec", "--json", "--skip-git-repo-check", "--ephemeral", "--sandbox", sandbox}
 		if model != "" {
 			args = append(args, "-m", model)
 		}
@@ -98,7 +117,7 @@ func (c *cliChatModel) stream(ctx context.Context, messages []chatMessage, emit 
 	}
 	cmd := hiddenCommand(cctx, path, args...)
 	cmd.Env = c.mgr.isolatedEnv(c.id)
-	cmd.Dir = c.mgr.workDir(c.id)
+	cmd.Dir = workDir
 	if stdinPrompt != "" {
 		cmd.Stdin = strings.NewReader(stdinPrompt)
 	} else {
@@ -288,6 +307,11 @@ func (l *limitedBuffer) String() string {
 
 // resolve builds a CLI chat model for "cli:<id>:<model>".
 func (m *cliManager) resolveModel(ctx context.Context, id, model string) (chatModel, error) {
+	return m.resolveModelScoped(ctx, id, model, "", "")
+}
+
+// resolveModelScoped 允许派发子任务携带工作目录与权限档；校验规则与 resolveModel 相同。
+func (m *cliManager) resolveModelScoped(ctx context.Context, id, model, cwd, permission string) (chatModel, error) {
 	spec, ok := cliSpecByID(id)
 	if !ok {
 		return nil, errors.New("unsupported cli")
@@ -306,5 +330,5 @@ func (m *cliManager) resolveModel(ctx context.Context, id, model string) (chatMo
 	if !modelIDRe.MatchString(model) {
 		return nil, errors.New("invalid cli model")
 	}
-	return &cliChatModel{mgr: m, id: id, model: model}, nil
+	return &cliChatModel{mgr: m, id: id, model: model, cwd: strings.TrimSpace(cwd), permission: strings.TrimSpace(permission)}, nil
 }

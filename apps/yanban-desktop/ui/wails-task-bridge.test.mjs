@@ -64,11 +64,8 @@ const plan = t.tidyPlan([
 assert.equal(plan.total, 4);
 assert.deepEqual(plan.duplicates.map((d) => d.id), [2]);
 
-// 首页个性化：真实标题生成继续推进，空对话为空
-assert.equal(t.homePersonalItems([]).length, 0);
-const home = t.homePersonalItems([{ title: '氟数据分析' }, { title: 'New conversation' }]);
-assert.equal(home.length, 1);
-assert.ok(home[0].prompt.includes('氟数据分析'));
+// 首页推荐已下线：桥接不再暴露 home_recommendations 命令
+assert.equal(typeof t.homePersonalItems, 'undefined');
 
 // token 估算
 assert.ok(t.estimateTokens('地下水氟') >= 4);

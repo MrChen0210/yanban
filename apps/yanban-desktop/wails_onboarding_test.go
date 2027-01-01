@@ -103,7 +103,7 @@ func TestGuideBridgeWiredInIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(index), `<script src="wails-guide.js"></script>`) {
+	if !strings.Contains(string(index), `src="wails-guide.js`) {
 		t.Error("index.html must load wails-guide.js")
 	}
 	bridge, err := fs.ReadFile(frontend, "ui/wails-guide.js")

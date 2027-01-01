@@ -32,6 +32,8 @@ type miniApprovalRecord struct {
 	ConnectorID string `json:"connector_id"`
 	Tool        string `json:"tool"`
 	Permission  string `json:"permission"`
+	// Source 标记审批发起来源（room / chat / desktop / mini_task），房间审批卡片据此精确过滤。
+	Source string `json:"source,omitempty"`
 	// BATCH16: 通用工具审批类型/调用方（旧记录为空按 connector_tool 兼容）。
 	Kind          string `json:"kind,omitempty"`
 	Actor         string `json:"actor,omitempty"`
@@ -191,14 +193,24 @@ func miniApprovalArgsSummary(args json.RawMessage) string {
 }
 
 func (s *miniApprovalStore) Create(taskID, connectorID, tool string, args json.RawMessage, permission string) (miniApprovalRecord, error) {
-	return s.CreateFor("connector_tool", "", taskID, connectorID, tool, args, permission)
+	return s.CreateForWithSource("mini_task", "connector_tool", "", taskID, connectorID, tool, args, permission)
 }
 
-// CreateFor 创建通用工具审批记录：kind=connector_tool 时走连接器真实调用；
+// CreateFor 创建通用工具审批记录（无显式来源；旧调用保持兼容）。
+func (s *miniApprovalStore) CreateFor(kind, actor, taskID, connectorID, tool string, args json.RawMessage, permission string) (miniApprovalRecord, error) {
+	return s.CreateForWithSource("", kind, actor, taskID, connectorID, tool, args, permission)
+}
+
+// CreateForWithSource 创建通用工具审批记录：kind=connector_tool 时走连接器真实调用；
 // kind=ecosystem_action 时批准后执行对应 ecosystem action（专家/技能/文件/命令/桌面控制等）；
 // BATCH18: kind=scheduled_task 时为定时任务 permission=ask 挂起审批，批准后由 scheduleRunner 真实执行。
-func (s *miniApprovalStore) CreateFor(kind, actor, taskID, connectorID, tool string, args json.RawMessage, permission string) (miniApprovalRecord, error) {
+// source 记录发起来源（room/chat/desktop/mini_task），用于房间审批列表精确归属。
+func (s *miniApprovalStore) CreateForWithSource(source, kind, actor, taskID, connectorID, tool string, args json.RawMessage, permission string) (miniApprovalRecord, error) {
 	kind = strings.ToLower(strings.TrimSpace(kind))
+	source = strings.ToLower(strings.TrimSpace(source))
+	if len(source) > 32 {
+		source = source[:32]
+	}
 	if kind == "" {
 		kind = "connector_tool"
 	}
@@ -228,7 +240,7 @@ func (s *miniApprovalStore) CreateFor(kind, actor, taskID, connectorID, tool str
 	nowMS := s.clock().UnixMilli()
 	rec := miniApprovalRecord{
 		ID: "appr-" + hex.EncodeToString(idBytes[:]), TaskID: taskID, ConnectorID: connectorID, Tool: tool,
-		Permission: permission, Kind: kind, Actor: actor, ArgsEnc: base64.StdEncoding.EncodeToString(enc), ArgsSummary: miniApprovalArgsSummary(args),
+		Permission: permission, Source: source, Kind: kind, Actor: actor, ArgsEnc: base64.StdEncoding.EncodeToString(enc), ArgsSummary: miniApprovalArgsSummary(args),
 		Status: "pending", CreatedAtMS: nowMS, ExpiresAtMS: nowMS + miniApprovalTTL.Milliseconds(),
 	}
 	s.mu.Lock()
@@ -415,6 +427,51 @@ func (s *miniApprovalStore) Decide(ctx context.Context, id, decision string, exe
 	}
 	s.fire(copyRec, "approved")
 	return copyRec, nil
+}
+
+// CancelPending 批量取消仍处于 pending 的审批（急停/中止场景）：标记 denied 且不执行，
+// 保留审批记录并按 denied 事件触发回调（云端回写映射为 cancelled）。
+func (s *miniApprovalStore) CancelPending(ids []string, code, message string) []miniApprovalRecord {
+	want := map[string]bool{}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id != "" {
+			want[id] = true
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	if err := s.loadLocked(); err != nil {
+		s.mu.Unlock()
+		return nil
+	}
+	expired := s.expireDueLocked()
+	nowMS := s.clock().UnixMilli()
+	changed := make([]miniApprovalRecord, 0, len(want))
+	for id := range want {
+		rec := s.recs[id]
+		if rec == nil || rec.Status != "pending" {
+			continue
+		}
+		rec.Status = "denied"
+		rec.DecidedAtMS, rec.FinishedAtMS = nowMS, nowMS
+		rec.ErrorCode = code
+		rec.ErrorMessage = message
+		changed = append(changed, *rec)
+	}
+	if len(changed) > 0 {
+		_ = s.saveLocked()
+	}
+	s.mu.Unlock()
+	for _, old := range expired {
+		s.fire(old, "expired")
+	}
+	for _, rec := range changed {
+		s.fire(rec, "denied")
+	}
+	return changed
 }
 
 func summarizeApprovalResult(result map[string]any) string {

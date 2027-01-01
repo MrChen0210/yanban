@@ -411,7 +411,7 @@ func (r *scheduleRunner) startApprovalWait(t scheduledTask) {
 		"schedule_name":    limitRunes(t.Name, 80),
 		"scheduled_for_ms": t.LastScheduledFor,
 	})
-	rec, err := r.approvals.CreateFor("scheduled_task", "scheduler", t.ID, "", "schedule_run", args, permAsk)
+	rec, err := r.approvals.CreateForWithSource("scheduled", "scheduled_task", "scheduler", t.ID, "", "schedule_run", args, permAsk)
 	if err != nil {
 		_ = r.store.finishRun(t.ID, "failed", "approval_create_failed：审批挂起失败，定时任务未执行（未调用模型）："+scheduleSafeErrorText(err, 200), "", "")
 		return

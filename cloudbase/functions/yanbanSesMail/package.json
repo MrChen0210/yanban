@@ -1,0 +1,16 @@
+{
+  "name": "yanban-ses-mail",
+  "version": "1.0.0",
+  "private": true,
+  "description": "研伴腾讯云 SES 邮件收发云函数：SES API 发信 + SES 收信回调入库 + 桌面端收件箱 API",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@cloudbase/node-sdk": "^4.2.3"
+  }
+}

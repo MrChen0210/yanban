@@ -271,10 +271,10 @@ func (s *chatStore) personalSystemBlock(modelID string) (block string, handled b
 	if v.MemLocal == nil || *v.MemLocal {
 		localMemories = memoryPromptBlock(s.memory)
 	}
-	// 预算：模型窗口已知时沿用 personal 组装的截断（窗口- base-1/4
+	// 预算：模型窗口已知时沿用 personal 组装的截断（窗口 - base - 1/4
 	// 预留，下限 2000）；窗口未知时 -1 不截断，与 Rust None 一致。
-	// 窗口来源钩子 contextWindowFor 由装配处注入，当前模型目录不带
-	// context_window 字段，未注入时恒未知（缺口见报告）。
+	// contextWindowFor 由装配处注入（模型目录返回的 token 上限），
+	// 此处按 1 token≈1 字符的保守上限参与字符预算，不会超过真实窗口。
 	budget := -1
 	if s.contextWindowFor != nil {
 		if window := s.contextWindowFor(modelID); window > 0 {

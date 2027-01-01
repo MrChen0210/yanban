@@ -76,15 +76,8 @@
   }
 
   function injectEntryButtons() {
-    const head = document.querySelector('.collab-head');
-    if (head && !document.getElementById('ahOpenCollabBtn')) {
-      head.style.alignItems = 'center';
-      const b = document.createElement('button');
-      b.type = 'button'; b.id = 'ahOpenCollabBtn'; b.className = 'btn btn-secondary btn-sm ah-entry-btn';
-      b.textContent = 'Bot 编排与同步';
-      b.onclick = () => window.__assistantHubOpen('bots');
-      head.appendChild(b);
-    }
+    try { document.querySelectorAll('#ahOpenCollabBtn').forEach((el) => el.remove()); } catch (e) {}
+    return;
   }
   function ensureOverlay() {
     if (overlay) return overlay;
@@ -112,15 +105,11 @@
     stopPolling();
     if (overlay) overlay.classList.remove('open');
   }
-  window.__assistantHubOpen = function (tab) {
-    currentTab = tab || 'bots';
-    queueCancel = false;
-    ensureOverlay().classList.add('open');
-    if (currentTab === 'bots') loadBots();
-    else loadSyncSnapshot();
-    render();
+  window.__assistantHubOpen = function () {
+    closeHub();
+    if (overlay) overlay.classList.remove('open');
+    if (typeof window.openProjModal === 'function') window.openProjModal();
   };
-
   function applyBotPayload(r) {
     if (r.bots) {
       bots = r.bots;
@@ -480,18 +469,72 @@
   }
 
   // 项目子编排一次性派发复用后端 delegate_task（与上方按账号持久化的 bot_* 区分）
-  window.__yanbanDelegateReal = async function (goal, botList, mainModelId) {
-    const opts = modelList();
-    const mm = mainModelId || (opts[0] && opts[0].id) || '';
+  const CONN_LABEL = { github: 'GitHub', txdoc: '腾讯文档', qqmail: 'QQ邮箱', cloudbase: '腾讯云 CloudBase', rea: 'REA 逆向分析（MCP）' };
+  window.__yanbanDelegateReal = async function (goal, botList, mainModelId, opts) {
+    opts = opts || {};
+    const models = modelList();
+    const mm = mainModelId || (models[0] && models[0].id) || '';
     if (!mm) throw new Error('没有已接通的模型可用于派发');
-    const children = (botList || []).map((b) => ({
-      model: b.model || mm,
-      prompt: '【角色】' + (b.role || '助理') + '（' + (b.name || '') + '）\n【角色职责】' + (b.prompt || b.role || '') + '\n【总目标】' + goal,
-    }));
-    const r = await post('/migration/ecosystem', { action: 'delegate_task', goal, main_model: mm, children: children.length ? children : undefined, max_depth: children.length ? 1 : 0 });
+    const conns = (Array.isArray(opts.connectors) ? opts.connectors : [])
+      .map((k) => String(k)).filter((k, i, a) => !!CONN_LABEL[k] && a.indexOf(k) === i);
+    const connLine = conns.length
+      ? '【本窗口共享连接器】' + conns.map((k) => CONN_LABEL[k]).join('、') + '（本窗口成员共同拥有这些连接器权限，可直接调用相应工具/接口）'
+      : '';
+    const children = (botList || []).map((b) => {
+      const botId = String(b.id || b.bot_id || '');
+      const skills = Array.isArray(b.skills) ? b.skills.slice() : [];
+      const expType = b.expertType || '';
+      const expName = b.expertName || '';
+      let prompt = '【角色】' + (b.role || '助理') + '（' + (b.name || '') + '）\n【思考档位】' + (b.effort || '默认') + '\n【角色职责】' + (b.prompt || b.soul || b.role || '') + '\n【总目标】' + goal;
+      if (skills.length) prompt += '\n【可用技能】' + skills.join('、') + '（按任务需要调用这些技能方法）';
+      if (expType === 'expert') {
+        const persona = String(b.expertPersona || '').trim();
+        if (persona) prompt += '\n【专家角色增强】' + persona.slice(0, 600);
+        else if (expName) prompt += '\n【专家角色增强】绑定专家：' + expName;
+      } else if (expType === 'team' && expName) {
+        prompt += '\n【协作专家团】' + expName + '（按团内专家分工协同完成任务）';
+      }
+      const PERM_TEXT = {
+        readonly: '只读分析：只读取与分析资料，不修改或新建任何文件',
+        confirm: '修改前先确认：改动或新建文件前先说明并征得主人确认',
+        full: '允许直接读写工作文件夹并执行分析任务',
+      };
+      if (b.permission && PERM_TEXT[b.permission]) prompt += '\n【文件与工具权限】' + PERM_TEXT[b.permission];
+      const bWorkdir = String(b.workdir || '').trim();
+      if (bWorkdir) prompt += '\n【Bot 工作目录】' + bWorkdir + '（产出与中间文件优先保存到此目录）';
+      if (connLine) prompt += '\n' + connLine;
+      return {
+        id: botId || undefined,
+        bot_id: botId || undefined,
+        model: b.model || mm,
+        role: b.role || '助理',
+        bot_name: b.name || b.role || '助理',
+        window_id: opts.windowId ? String(opts.windowId) : undefined,
+        effort: b.effort || '',
+        permission: b.permission || '',
+        workdir: bWorkdir || undefined,
+        skills: skills,
+        expert_type: expType,
+        expert_id: b.expertId || '',
+        expert_name: expName,
+        prompt: prompt,
+      };
+    });
+    let reqGoal = connLine ? (goal + '\n\n' + connLine) : goal;
+    try { if (new TextEncoder().encode(reqGoal).length > 11900) reqGoal = goal; } catch (e) {}
+    const body = { action: 'delegate_task', goal: reqGoal, main_model: mm, children: children.length ? children : undefined, max_depth: children.length ? 1 : 0 };
+    if (conns.length) body.connectors = conns.slice();
+    if (opts.projectId) body.project_id = String(opts.projectId);
+    if (opts.windowId) body.window_id = String(opts.windowId);
+    const r = await post('/migration/ecosystem', body);
     return r.run || r;
   };
 
+  injectEntryButtons();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectEntryButtons);
   else injectEntryButtons();
+  if (overlay) overlay.classList.remove('open');
+  window.addEventListener('DOMContentLoaded', function(){
+    document.querySelectorAll('.ah-overlay.open').forEach(function(el){ el.classList.remove('open'); });
+  });
 })();

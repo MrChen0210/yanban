@@ -83,6 +83,7 @@ func main() {
 	hub := newModelHub(provider, presets, magpie, cliMgr)
 	presets.onChange = hub.invalidate
 	chat.hub = hub
+	chat.contextWindowFor = modelContextWindowCap(hub)
 	shared := &sharedMemory{path: filepath.Join(dir, "shared-memory.json")}
 	chat.memory = shared
 	room := &roomMessages{path: filepath.Join(dir, "room-messages.json"), owner: "desktop-owner"}
@@ -174,9 +175,14 @@ func main() {
 		log.Print("task21 store unavailable")
 	}
 	knowledge := &knowledgeStore{path: filepath.Join(dir, "knowledge.json")}
+	if desktopQR.mobileSync != nil {
+		desktopQR.mobileSync.stores = &mobileSyncStores{projects: projectStore, chat: chat, artifacts: artifacts, knowledge: knowledge}
+		go desktopQR.mobileSync.runAutoSync(ctx)
+	}
 	skills := &skillInstallStore{root: filepath.Join(dir, "installed-skills")}
 	ecosystem := newEcosystemService(dir, experts, connectors, knowledge, skills)
 	chat.ecosystem = ecosystem
+	room.eco = ecosystem
 	projectRoles.store = newProjectRoleStore(dir)
 	ecosystem.orchRoles = projectRoles.store
 	projectRoles.hub = hub
@@ -256,6 +262,17 @@ func main() {
 		defer bridge.close()
 	} else {
 		log.Print("Extension bridge unavailable")
+	}
+	// 退出时的有限收尾：取消后台 ctx、关扩展桥监听、关闭 SQLite 刷盘。
+	// 放独立 goroutine 执行，任何一步阻塞都不影响 trayController.quit 的硬退出兜底。
+	trayCtl.cleanup = func() {
+		cancel()
+		if extensionSvc != nil {
+			extensionSvc.bridge.close()
+		}
+		if browserStoreSvc != nil {
+			_ = browserStoreSvc.store.close()
+		}
 	}
 	diagnosticsSvc := &diagnosticsService{dataDir: dir, channel: "stable"}
 	// 设备页后端（device_ipc.rs）：SQLite 注册表 yanban.db 与 Rust 版

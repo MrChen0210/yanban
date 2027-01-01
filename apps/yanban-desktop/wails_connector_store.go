@@ -32,7 +32,17 @@ var connectorToolCatalog = map[string][]connectorToolInfo{
 	},
 	"qq-mail": {
 		{Name: "send_email", Description: "通过配置的 SMTP（默认 smtp.qq.com:465 TLS）真实发送邮件", Params: []string{"to", "subject", "body"}},
+		{Name: "list_emails", Description: "通过 IMAP 真实读取收件箱列表（支持分页、关键词过滤与 mailbox 指定文件夹）", Params: []string{"limit", "offset", "keyword", "mailbox"}},
+		{Name: "read_email", Description: "通过 IMAP 按 uid 读取邮件完整正文并标记已读", Params: []string{"uid", "id", "mailbox"}},
 		{Name: "check_connection", Description: "通过配置的 IMAP（默认 imap.qq.com:993 TLS）真实登录并读取 INBOX 邮件数", Params: []string{"mailbox"}},
+	},
+	"tencent-ses": {
+		{Name: "send_email", Description: "通过腾讯云 SES 发送验证码/邮件（发信人 noreply@mail.hebiace.xyz；传 code 或正文含 6 位验证码时自动使用验证码模板 247052）", Params: []string{"to", "code", "subject", "body", "html", "template_id"}},
+		{Name: "list_emails", Description: "列出 SES 收信回调已收到的收件箱邮件（支持分页、未读筛选和关键词）", Params: []string{"limit", "offset", "keyword", "unread_only"}},
+		{Name: "read_email", Description: "按邮件 id 读取收件箱正文（自动标记已读）", Params: []string{"id"}},
+		{Name: "mark_read", Description: "批量将邮件标记为已读", Params: []string{"ids"}},
+		{Name: "delete_email", Description: "删除指定收件箱邮件", Params: []string{"ids"}},
+		{Name: "check_connection", Description: "检查云端 SES 发信配置、收信回调地址与收件箱统计", Params: []string{}},
 	},
 	"tencent-cloudbase": {
 		{Name: "describe_env", Description: "调用腾讯云 CloudBase DescribeEnvironments（TC3-HMAC-SHA256 签名）查询环境", Params: []string{"env_id"}},
@@ -650,6 +660,8 @@ func (s *connectorStore) invokeConnectorTool(ctx context.Context, def connectorD
 		return s.callGitHubTool(ctx, creds["token"], tool, args)
 	case "qq-mail":
 		return s.callQQMailTool(ctx, st, creds, tool, args)
+	case "tencent-ses":
+		return s.callTencentSESTool(ctx, st, creds, tool, args)
 	case "tencent-cloudbase":
 		return s.callCloudBaseTool(ctx, st, creds, tool, args)
 	case "tencent-docs":

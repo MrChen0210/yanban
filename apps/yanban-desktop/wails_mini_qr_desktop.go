@@ -68,6 +68,7 @@ type miniQRDesktop struct {
 	avatarHash        string
 	persisted         bool
 	profileFetched    bool
+	profileSyncNext   time.Time
 	refreshRetryAfter time.Time
 }
 type miniQRView struct {
@@ -235,6 +236,12 @@ func (d *miniQRDesktop) middleware(next http.Handler) http.Handler {
 		}
 		// 邮箱绑定/邮箱密码登录走同一入口；需要已微信登录会话的活动令牌。
 		switch cmd.Action {
+		case "password_reset_code":
+			d.handlePasswordResetCode(w, r, cmd.Email)
+			return
+		case "password_reset":
+			d.handlePasswordReset(w, r, cmd.Email, cmd.Code, cmd.Password)
+			return
 		case "email_code_request":
 			d.ensureFresh(r.Context())
 			d.handleEmailCodeRequest(w, r, cmd.Email)

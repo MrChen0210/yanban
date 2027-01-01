@@ -153,17 +153,18 @@
       }
     }, 600);
   }
-  async function act(action) {
+  async function act(action, opts) {
+    const silent = !!(opts && opts.silent);
     const resultEl = $('#yanbanAboutUpdateResult');
     const btnEl = $('#yanbanAboutUpdateBtn');
     if (action === 'check') {
       if (resultEl) resultEl.textContent = '正在检查更新…';
       if (btnEl) { btnEl.disabled = true; btnEl.textContent = '检查中…'; }
-      toast('正在检查更新…');
+      if (!silent) toast('正在检查更新…');
     }
     try {
       render(await api(action)); startPolling();
-      if (action === 'check' && status) {
+      if (action === 'check' && status && !silent) {
         if (status.phase === 'latest') toast('已是最新版本（' + status.current_version + '）');
         else if (status.phase === 'available') toast('发现新版本 ' + status.available_version);
         else if (status.phase === 'failed') toast(status.error || '检查更新失败');
@@ -172,7 +173,7 @@
       const msg = '检查更新失败：' + String(e.message || e);
       if (resultEl) resultEl.textContent = msg;
       if (btnEl) { btnEl.disabled = false; btnEl.textContent = '检查更新'; }
-      toast(msg);
+      if (!silent) toast(msg);
     }
   }
   async function activate(event) {
@@ -264,7 +265,7 @@
   }
 
   refresh();
-  setTimeout(() => { act('check'); }, 3000);
+  setTimeout(() => { act('check', { silent: true }); }, 3000);
   window.__yanbanUpdate = { status: () => status, refresh, check: () => act('check'),
     activate: async () => {
       if (!status) await refresh();

@@ -36,17 +36,19 @@ const (
 // magpieModelsEntry 是 /v1/models 一行映射到研伴模型行后的形状，字段与
 // ui/models-ui.js 的 provider.models / Magpie 预览期望一致。
 type magpieModelsEntry struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	DisplayName     string   `json:"display_name"`
-	Provider        string   `json:"provider"`
-	ChannelID       string   `json:"channel_id"`
-	ThinkingLevels  []string `json:"thinking_levels"`
-	Efforts         []string `json:"efforts"`
-	DefaultImport   bool     `json:"default_import"`
-	AccountLabel    string   `json:"account_label,omitempty"`
-	ContextWindow   int64    `json:"context_window,omitempty"`
-	MaxOutputTokens int64    `json:"max_output_tokens,omitempty"`
+	ID                      string   `json:"id"`
+	Name                    string   `json:"name"`
+	DisplayName             string   `json:"display_name"`
+	Provider                string   `json:"provider"`
+	ChannelID               string   `json:"channel_id"`
+	ThinkingLevels          []string `json:"thinking_levels"`
+	Efforts                 []string `json:"efforts"`
+	DefaultImport           bool     `json:"default_import"`
+	AccountLabel            string   `json:"account_label,omitempty"`
+	ContextWindow           int64    `json:"context_window,omitempty"`
+	MaxInputTokens          int64    `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens         int64    `json:"max_output_tokens,omitempty"`
+	SupportedContextWindows []int64  `json:"supported_context_windows,omitempty"`
 }
 
 // magpieModelsResult 永远可序列化返回前端：失败也带 status/message，
@@ -226,10 +228,13 @@ func magpieParseModels(body []byte) ([]magpieModelsEntry, bool) {
 		SupportedReasoningLevel []struct {
 			Effort string `json:"effort"`
 		} `json:"supported_reasoning_levels"`
-		ContextWindow   int64 `json:"context_window"`
-		ContextLength   int64 `json:"context_length"`
-		MaxInputTokens  int64 `json:"max_input_tokens"`
-		MaxOutputTokens int64 `json:"max_output_tokens"`
+		ContextWindow           int64   `json:"context_window"`
+		ContextLength           int64   `json:"context_length"`
+		MaxInputTokens          int64   `json:"max_input_tokens"`
+		MaxOutputTokens         int64   `json:"max_output_tokens"`
+		SupportedContextWindows []int64 `json:"supported_context_windows"`
+		SupportedContextCamel   []int64 `json:"supportedContextWindows"`
+		ContextWindows          []int64 `json:"context_windows"`
 	}
 	var rows []rawModel
 	var wrapped struct {
@@ -283,13 +288,25 @@ func magpieParseModels(body []byte) ([]magpieModelsEntry, bool) {
 		if ctxWin == 0 {
 			ctxWin = r.ContextLength
 		}
+		maxIn := r.MaxInputTokens
 		if ctxWin == 0 {
-			ctxWin = r.MaxInputTokens
+			ctxWin = maxIn
+		}
+		if maxIn == 0 {
+			maxIn = ctxWin
+		}
+		tiersRaw := r.SupportedContextWindows
+		if len(tiersRaw) == 0 {
+			tiersRaw = r.SupportedContextCamel
+		}
+		if len(tiersRaw) == 0 {
+			tiersRaw = r.ContextWindows
 		}
 		models = append(models, magpieModelsEntry{
 			ID: id, Name: name, DisplayName: name, Provider: provider,
 			ChannelID: "magpie", ThinkingLevels: levels, Efforts: levels, DefaultImport: true,
-			ContextWindow: ctxWin, MaxOutputTokens: r.MaxOutputTokens,
+			ContextWindow: ctxWin, MaxInputTokens: maxIn, MaxOutputTokens: r.MaxOutputTokens,
+			SupportedContextWindows: normalizeSupportedContextWindows(tiersRaw),
 		})
 		if len(models) >= magpieModelsMax {
 			break

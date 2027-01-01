@@ -43,6 +43,10 @@ function createCloudStore(db, cloud) {
       if (!openid) return null;
       return one(users.where({ openid }));
     },
+    async findUserByEmail(email) {
+      if (!email) return null;
+      return one(users.where({ email }));
+    },
     async getUser(id) {
       try {
         const result = await users.doc(id).get();

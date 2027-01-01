@@ -1,4 +1,4 @@
-// Task 17 bridge: B19 memory tidy report, B20 home recommendations,
+// Task 17 bridge: B19 memory tidy report,
 // B21 follow-up ghost suggestion and B22 local prediction-model lifecycle.
 // Go 后端拥有全部状态变更；本文件只渲染真实命令结果。
 // 记忆整理/首页推荐/本地预测模型走 wails-task-bridge 真后端
@@ -20,7 +20,6 @@
   let localRefreshBusy = false;
   const follow = { taskId: null, text: '', accepted: false, feedbackSent: false };
   let followTimer = null;
-  let homeTimer = null;
 
   function task17Confirm(title, text, okText) {
     return new Promise((resolve) => {
@@ -45,7 +44,10 @@
   /* ---------------- B22 local prediction model ---------------- */
 
   const TIER_ORDER = ['0.8b', '2b'];
-  const TIER_LABELS = { '0.8b': '0.6B', '2b': '1.7B（推荐）' };
+  const TIER_NAMES = { '0.8b': '0.6B', '2b': '1.7B（推荐）' };
+  function shortSize(label) {
+    return String(label || '').replace(/^约\s*/, '').trim();
+  }
 
   function tierView(id) {
     return (localStatus && localStatus.tiers || []).find((item) => item.id === id) || { id, label: id === '2b' ? 'Qwen3-1.7B' : 'Qwen3-0.6B', size_label: id === '2b' ? '约 1.8 GB' : '约 640 MB', downloaded: false };
@@ -82,7 +84,10 @@
     const tier = status.tier;
     const model = tierView(tier);
     const tiers = '<div class="theme-seg local-model-tiers" role="group" aria-label="本地预测模型档位">' +
-      TIER_ORDER.map((key) => '<button type="button" data-lm-tier="' + key + '" aria-pressed="' + (tier === key) + '"' + (tier === key ? ' class="active"' : '') + ((status.state === 'downloading' || status.state === 'verifying') ? ' disabled' : '') + '>' + TIER_LABELS[key] + '</button>').join('') + '</div>';
+      TIER_ORDER.map((key) => {
+        const sz = tierView(key).size_label || (key === '2b' ? '约 1.8 GB' : '约 640 MB');
+        return '<button type="button" data-lm-tier="' + key + '" title="模型 ' + (key === '2b' ? 'Qwen3-1.7B' : 'Qwen3-0.6B') + '，下载体积' + esc(sz) + '" aria-pressed="' + (tier === key) + '"' + (tier === key ? ' class="active"' : '') + ((status.state === 'downloading' || status.state === 'verifying') ? ' disabled' : '') + '>' + TIER_NAMES[key] + '<span class="lm-size">' + esc(shortSize(sz)) + '</span></button>';
+      }).join('') + '</div>';
     let badge, desc, ctrl, bar = '';
     const engineBusy = ['downloading', 'verifying', 'extracting'].includes(status.engine_state);
     if (status.state === 'downloading' || status.state === 'verifying') {
@@ -122,13 +127,16 @@
       ctrl = '<button class="wb-btn-dark btn btn-primary" data-lm-download><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M5 20h14"/></svg>继续下载</button><button class="wb-btn-outline btn btn-secondary" data-lm-delete>删除</button>';
     } else {
       badge = '<span class="local-model-badge">未下载</span>';
-      desc = model.label + ' · ' + model.size_label + '。' + (tier === '2b'
-        ? '为「对话后续推荐」提供本地预测，下载后自动启用，可随时删除以释放空间。'
-        : '占用更少空间与内存，预测效果略逊于 1.7B；下载后自动启用，可随时删除。') + ' ' + engineStateText(status) + '。';
+      const s06 = tierView('0.8b').size_label || '约 640 MB', s17 = tierView('2b').size_label || '约 1.8 GB';
+      desc = '0.6B ' + s06 + '（省内存）；1.7B ' + s17 + '（推荐，效果更好）。用于对话后续推荐，下载即用、可随时删除。' +
+        (status.engine_available ? '推理引擎已就绪。' : '首次下载附装引擎（' + (status.engine_size_label || '约 28 MB') + '）。');
       ctrl = '<button class="wb-btn-dark btn btn-primary" data-lm-download><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M5 20h14"/></svg>下载模型</button>';
     }
+    const caption = '<div class="local-model-caption">' + (status.downloaded
+      ? esc(model.label + ' · ' + model.size_label)
+      : '下载体积 ' + esc(model.size_label) + (status.engine_available ? '' : '（首次含推理引擎' + esc(status.engine_size_label || '约 28 MB') + '）')) + '</div>';
     return '<div><div class="wb-label local-model-label">本地预测模型' + badge + '</div>' +
-      '<div class="wb-desc" aria-live="polite">' + esc(desc) + '</div>' + tiers + bar + '</div>' +
+      '<div class="wb-desc" aria-live="polite">' + esc(desc) + '</div>' + tiers + caption + bar + '</div>' +
       '<div class="wb-ctrl">' + ctrl + '</div>';
   }
 
@@ -392,153 +400,9 @@
     if (ta.value.trim()) { sendFollowFeedback(false); clearFollow(false); }
   }, true);
 
-  /* ---------------- B20 home task recommendations ---------------- */
-
-  const HOME_ICONS = {
-    folder: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/></svg>',
-    spark: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>',
-    clock: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
-    doc: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4v13H6Z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></svg>'
-  };
-
-  // 首页顺序：场景标签（输入框上）→ 输入框 → 模型/完全访问行（原位）→ 推荐条（居中）。
-  function homeRecBoxes() {
-    let tabsBox = $('#task17HomeTabs');
-    if (!tabsBox) {
-      tabsBox = document.createElement('div');
-      tabsBox.id = 'task17HomeTabs';
-      tabsBox.className = 'task17-home-tabs';
-      tabsBox.hidden = true;
-      const composer = $('#homeComposerWrap');
-      if (composer && composer.parentNode) composer.parentNode.insertBefore(tabsBox, composer);
-    }
-    let listBox = $('#task17HomeRec');
-    if (!listBox) {
-      listBox = document.createElement('div');
-      listBox.id = 'task17HomeRec';
-      listBox.className = 'task17-home-rec';
-      listBox.hidden = true;
-      const controls = $('#homeControls');
-      if (controls && controls.parentNode) controls.after(listBox);
-      else if ($('#homeComposerWrap')) $('#homeComposerWrap').after(listBox);
-    }
-    return { tabsBox, listBox };
-  }
-
-  function hideHomeRecommendations() {
-    for (const id of ['#task17HomeTabs', '#task17HomeRec']) {
-      const box = $(id);
-      if (box) { box.hidden = true; box.replaceChildren(); }
-    }
-    const home = $('#home');
-    if (home) home.classList.remove('has-home-rec');
-    const chips = $('#quickChips');
-    if (chips) chips.style.display = '';
-  }
-
-  const HOME_SCENES = [
-    ['论文写作', ['帮我把这段实验结果改写成论文结果与讨论的写法', '帮我列一篇水文地球化学论文的提纲', '帮我检查这段文字的逻辑和学术表达', '帮我把中文摘要翻译成学术英文']],
-    ['数据分析', ['帮我分析这批水质数据的主要离子组成和异常值', '帮我做地下水氟含量的空间分布统计', '帮我把这张表整理成可发表的统计结果', '帮我判断这组数据适合用哪种统计检验']],
-    ['科研绘图', ['帮我设计一张 Piper 三线图的绘制方案', '帮我把这组数据做成 Origin 风格的散点图', '帮我规划 ArcGIS 地下水氟分布图的图层和配色', '帮我检查这张图的坐标轴和图例是否规范']],
-    ['文献调研', ['帮我调研地下水氟来源的最新研究进展', '帮我整理这几篇文献的研究方法和结论对比', '帮我找水文地球化学模拟的代表性文献', '帮我总结氟在地下水中的迁移转化机制']],
-    ['代码开发', ['帮我写一个批量处理实验数据的 Python 脚本', '帮我检查这段代码的报错原因', '帮我把 Excel 数据清洗流程自动化', '帮我给这个项目补单元测试']],
-    ['制作PPT', ['帮我做一份组会汇报 PPT 的提纲', '帮我把论文内容压缩成 10 页汇报', '帮我设计开题答辩的 PPT 结构', '帮我优化这页 PPT 的排版和配色']],
-    ['深度研究', ['深入分析地下水氟超标的成因和证据链', '帮我设计一个验证研究假设的实验方案', '对比几种除氟方法的原理、成本和适用条件', '帮我梳理这个课题的研究空白和创新点']],
-  ];
-  const HOME_DEFAULT = [
-    '帮我总结今天要推进的研究任务',
-    '帮我把这份材料整理成结构化提纲',
-    '帮我分析这批数据并给出结论',
-    '帮我调研一个课题的最新进展',
-  ];
-  let homeScene = '';
-  let homePersonal = [];
-
-  function renderHomeRec() {
-    const { tabsBox, listBox } = homeRecBoxes();
-    tabsBox.replaceChildren();
-    listBox.replaceChildren();
-    const tabs = document.createElement('div');
-    tabs.className = 'task17-rec-tabs';
-    HOME_SCENES.forEach(([name]) => {
-      const tab = document.createElement('button');
-      tab.type = 'button';
-      tab.className = 'task17-rec-tab' + (homeScene === name ? ' active' : '');
-      tab.textContent = name;
-      tab.onclick = () => { homeScene = homeScene === name ? '' : name; renderHomeRec(); };
-      tabs.appendChild(tab);
-    });
-    tabsBox.appendChild(tabs);
-    const list = document.createElement('div');
-    list.className = 'task17-rec-list';
-    let prompts;
-    if (homeScene) {
-      prompts = (HOME_SCENES.find(([name]) => name === homeScene) || [null, HOME_DEFAULT])[1];
-    } else if (homePersonal.length) {
-      prompts = homePersonal.slice(0, 4).map((item) => item.prompt);
-      while (prompts.length < 4) prompts.push(HOME_DEFAULT[prompts.length]);
-    } else {
-      prompts = HOME_DEFAULT;
-    }
-    prompts.slice(0, 4).forEach((prompt) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'task17-home-rec-card';
-      const label = document.createElement('span');
-      label.className = 'task17-rec-title';
-      label.textContent = prompt;
-      const arrow = document.createElement('span');
-      arrow.className = 'task17-rec-arrow';
-      arrow.textContent = '↗';
-      button.append(label, arrow);
-      button.onclick = () => {
-        const ta = currentHomeTextarea();
-        if (!ta) return;
-        ta.value = prompt;
-        ta.dispatchEvent(new Event('input', { bubbles: true }));
-        if (typeof window.focusComposer === 'function') window.focusComposer(); else ta.focus();
-        ta.setSelectionRange(ta.value.length, ta.value.length);
-      };
-      list.appendChild(button);
-    });
-    listBox.appendChild(list);
-    tabsBox.hidden = false;
-    listBox.hidden = false;
-    const home = $('#home');
-    if (home) home.classList.add('has-home-rec');
-    // 首页推荐开着时藏起静态快捷芯片，避免两套推荐并排重复。
-    const chips = $('#quickChips');
-    if (chips) chips.style.display = 'none';
-  }
-
-  async function refreshHomeRecommendations() {
-    clearTimeout(homeTimer);
-    homeTimer = setTimeout(async () => {
-      const p = prefs();
-      if (!p || !p.pers_home_recommend || (window.state && window.state.view !== 'home')) { hideHomeRecommendations(); return; }
-      try {
-        const view = await invoke('home_recommendations');
-        homePersonal = (view && view.enabled && view.items) ? view.items : [];
-      } catch (error) { homePersonal = []; }
-      renderHomeRec();
-    }, 120);
-  }
-
-  const baseShowView = window.showView;
-  if (typeof baseShowView === 'function') {
-    window.showView = function (view) {
-      const result = baseShowView.apply(this, arguments);
-      if (view === 'home') refreshHomeRecommendations();
-      else hideHomeRecommendations();
-      return result;
-    };
-  }
-
-  if (listen) {
-    ['task-updated', 'yanban://session/changed', 'schedule-updated'].forEach((name) => {
-      listen(name, () => { if (window.state && window.state.view === 'home') refreshHomeRecommendations(); }).catch(() => {});
-    });
-  }
+  // 首页场景标签与推荐卡片已按主人要求整体下线：保留空实现兼容旧调用点，不再渲染任何首页推荐 DOM。
+  function refreshHomeRecommendations() {}
+  function hideHomeRecommendations() {}
 
   /* ---------------- B19 memory tidy report ---------------- */
 
@@ -616,7 +480,6 @@
     window.__task6.reloadPreferences = async function () {
       const result = await baseReload.apply(window.__task6, arguments);
       refreshLocalStatus().catch(() => {});
-      if (window.state && window.state.view === 'home') refreshHomeRecommendations();
       return result;
     };
   }
@@ -634,28 +497,14 @@
     .local-model-progress i{display:block;height:100%;background:var(--run-accent);border-radius:inherit;transition:width .25s ease}
     .local-model-row .wb-btn-dark[disabled]{opacity:.75;cursor:default}
     .local-model-row .wb-btn-dark[disabled]:active{transform:none}
-    .local-model-tiers{width:fit-content;margin-top:10px}
+    .local-model-tiers{width:fit-content;margin-top:8px;gap:4px}
+    .local-model-tiers button{display:inline-flex;align-items:center;gap:5px;padding:0 12px;font-size:12px;white-space:nowrap}
+    .local-model-tiers button .lm-size{font-size:11px;font-weight:400;color:var(--sub,#7B90A7)}
+    .local-model-tiers button.active .lm-size{color:inherit;opacity:.8}
+    .local-model-caption{margin-top:6px;font-size:11.5px;line-height:1.45;color:var(--sub,#7B90A7)}
     .local-model-tiers button[disabled]{opacity:.55;cursor:default}
     @media (prefers-reduced-motion:reduce){.local-model-progress i{transition:none}}
     @media (max-width:760px){.local-model-row{flex-wrap:wrap}.local-model-row>div:first-child{flex:1 1 100%;min-width:0}.local-model-row .wb-ctrl{flex:1 1 100%;justify-content:flex-start}}
-    .task17-home-tabs{margin:38px 0 0;position:relative;z-index:3;width:100%}
-    .task17-home-tabs[hidden]{display:none}
-    .home.has-home-rec .composer-wrap{margin-top:14px}
-    .task17-home-rec{margin:16px 0 0;position:relative;z-index:3;width:100%}
-    .task17-rec-tabs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-    .task17-rec-tab{height:32px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
-    .task17-rec-tab:hover{background:var(--hover)}
-    .task17-rec-tab.active{background:#171717;color:#fafafa;border-color:#171717}
-    .task17-rec-list{display:flex;flex-direction:column;gap:8px;width:100%;max-width:660px;margin:0 auto}
-    .task17-rec-arrow{margin-left:auto;color:var(--sub);flex:0 0 auto}
-    .task17-home-rec[hidden]{display:none}
-    .task17-home-rec-card{display:flex;align-items:center;gap:10px;text-align:left;min-height:40px;padding:8px 14px;border-radius:999px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.03);transition:background .12s ease,border-color .12s ease}
-    .task17-home-rec-card:hover{background:var(--hover);border-color:var(--border-strong)}
-    .task17-rec-ico{width:32px;height:32px;border-radius:9px;background:var(--pill);color:var(--icon2);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
-    .task17-rec-main{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:0}
-    .task17-rec-title{font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-    .task17-rec-sub{font-size:11.5px;color:var(--sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-    @media (max-width:760px){.task17-home-rec{grid-template-columns:1fr}}
     .task17-tidy-bar{margin:14px 0 6px;padding:12px 14px;background:var(--input);border:1px solid var(--border);border-radius:10px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
     .task17-tidy-main{display:flex;flex-direction:column;gap:4px;min-width:220px;flex:1}
     .task17-tidy-label{font-size:13px;font-weight:600;color:var(--ink)}
@@ -684,7 +533,6 @@
   (async () => {
     try {
       await refreshLocalStatus();
-      if (window.state && window.state.view === 'home') refreshHomeRecommendations();
       paintMemoryTidy();
     } catch (error) { /* status surfaces in its own row */ }
   })();

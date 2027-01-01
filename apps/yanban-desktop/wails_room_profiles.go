@@ -58,6 +58,8 @@ type roomMessageView struct {
 	ReplyTo       uint64   `json:"reply_to,omitempty"`
 	MergedInto    uint64   `json:"merged_into,omitempty"`
 	RelayRound    int      `json:"relay_round,omitempty"`
+	Edited        bool     `json:"edited,omitempty"`
+	Result        bool     `json:"result,omitempty"`
 }
 
 var roomAutoNames = []string{"松风", "青禾", "知远", "明理", "若水", "星桥", "景行", "听雨", "云帆", "清和", "嘉木", "思齐"}
@@ -158,7 +160,25 @@ func roomMessageRecipientIDs(m roomMessage) []string {
 // 主人可见全部；发送者可见自己发出的；广播消息所有成员可见；定向消息仅收件人可见。
 func roomMessageVisibleTo(m roomMessage, actor roomActor) bool {
 	if m.Hidden {
-		return m.Sender == actor.ID
+		if m.Kind == "pass" {
+			// [PASS] 只对发送者自己可见（游标/去重用），不进入其他成员消息流。
+			return m.Sender == actor.ID
+		}
+		// 其余隐藏内部事件（wake/edit/stop/process 等）仍按收件关系供内部拉取，
+		// 保证成员能感知唤醒/停止通知；展示层由 overview 与桥接过滤。
+		if actor.Owner || m.Sender == actor.ID {
+			return true
+		}
+		recips := roomMessageRecipientIDs(m)
+		if len(recips) == 0 {
+			return true
+		}
+		for _, id := range recips {
+			if id == actor.ID {
+				return true
+			}
+		}
+		return false
 	}
 	if actor.Owner || m.Sender == actor.ID {
 		return true
@@ -194,7 +214,7 @@ func resolveRoomMentionTokens(r *roomMessages, memberIDs func() []string, tokens
 		if key == "" {
 			continue
 		}
-		if strings.EqualFold(key, "Owner") {
+		if strings.EqualFold(key, "Owner") || strings.EqualFold(key, "主人") {
 			add(r.owner)
 			continue
 		}
@@ -305,6 +325,7 @@ func (r *roomMessages) messageView(m roomMessage) roomMessageView {
 		Mentions: names, MentionIDs: ids,
 		Text: m.Text, Created: m.Created.Format("2006-01-02T15:04:05.000Z07:00"), TSMS: m.Created.UnixMilli(),
 		Kind: m.Kind, Hidden: m.Hidden, ReplyTo: m.ReplyTo, MergedInto: m.MergedInto, RelayRound: m.RelayRound,
+		Edited: m.Edited, Result: m.Result,
 	}
 }
 

@@ -61,7 +61,7 @@
       (e.pinned ? '<span class="xr-pin-tag">置顶</span>' : '') + '</div>' +
       '<div class="plug-desc">' + esc(e.description || '') + '</div>' +
       '<div class="plug-meta">' + esc(meta.join(' · ')) + '</div></div>' +
-      '<div class="plug-side"><button type="button" class="xr-pin-btn" data-xr-pin="' + esc(e.id) + '" data-pin-on="' + (!e.pinned) + '" title="' + (e.pinned ? '取消置顶' : '置顶') + '" aria-label="' + (e.pinned ? '取消置顶' : '置顶') + '「' + esc(e.name) + '」">' + (e.pinned ? '取消置顶' : '置顶') + '</button></div></article>';
+      '<div class="plug-side"><button type="button" class="xr-pin-btn xr-pin-icon-btn' + (e.pinned ? ' on' : '') + '" data-xr-pin="' + esc(e.id) + '" data-pin-on="' + (!e.pinned) + '" title="' + (e.pinned ? '取消置顶' : '置顶') + '" aria-label="' + (e.pinned ? '取消置顶' : '置顶') + '「' + esc(e.name) + '」"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16.5V21M9 9.5a2 2 0 0 1-.8 1.6l-2 1.5c-.7.5-1.2 1.2-1.2 2V15h14v-.4c0-.8-.5-1.5-1.2-2l-2-1.5a2 2 0 0 1-.8-1.6V5h1a1.5 1.5 0 0 0 0-3H8a1.5 1.5 0 0 0 0 3h1z"/></svg></button></div></article>';
   }
   function cardTeam(t) {
     const names = (t.members || []).slice(0, 4).map((m) => {
@@ -73,7 +73,7 @@
       '<div class="plug-info"><div class="plug-name"><span>' + esc(t.name) + '</span>' + (t.custom ? '<span class="xr-pin-tag">自定义</span>' : '') + '</div>' +
       '<div class="plug-desc">' + esc(t.description || '') + '</div>' +
       '<div class="plug-meta">' + (t.members || []).length + ' 位成员' + (names.length ? '：' + esc(names.join('、')) + ((t.members || []).length > 4 ? ' 等' : '') : '') + '</div></div>' +
-      '<div class="plug-side"><button type="button" class="cn-config-btn">详情</button></div></article>';
+      '<div class="plug-side"><button type="button" class="cn-config-btn xr-arrow-btn" title="查看详情" aria-label="查看专家团详情"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></button></div></article>';
   }
 
   window.renderExperts = function (q) {
@@ -92,7 +92,7 @@
       items = data.teams.filter((t) => !q || (t.name + ' ' + (t.description || '') + ' ' + (t.members || []).map((m) => (expertMap()[m.expert_id] || {}).name || m.expert_id).join(' ')).toLowerCase().includes(q));
       cards = items.map(cardTeam).join('');
     } else {
-      items = data.experts.slice().sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.last_used_at_ms || 0) - (a.last_used_at_ms || 0));
+      items = data.experts.slice().sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || ((b.pinned_at_ms || b.last_used_at_ms || 0) - (a.pinned_at_ms || a.last_used_at_ms || 0)));
       const dept = (typeof plugState !== 'undefined' && plugState.xrDept) || '全部';
       const depts = ['全部'].concat(Array.from(new Set(items.map((e) => e.department || '通用'))));
       items = items.filter((e) => (dept === '全部' || (e.department || '通用') === dept) &&
@@ -280,11 +280,20 @@
     const pin = e.target.closest && e.target.closest('[data-xr-pin]');
     if (pin) {
       e.preventDefault(); e.stopPropagation();
-      pin.disabled = true;
+      if (pin.dataset.busy === '1') return;
+      const id = pin.dataset.xrPin, toPin = pin.dataset.pinOn === 'true';
+      const prev = (data && data.experts || []).find((x) => x.id === id);
+      const oldPinned = prev ? !!prev.pinned : !toPin, oldAt = prev ? (prev.pinned_at_ms || 0) : 0;
+      pin.dataset.busy = '1';
+      if (prev) { prev.pinned = toPin; prev.pinned_at_ms = toPin ? Date.now() : 0; rerender(); }
       try {
-        await post('/migration/experts', { action: pin.dataset.pinOn === 'true' ? 'pin' : 'unpin', id: pin.dataset.xrPin });
+        await post('/migration/experts', { action: toPin ? 'pin' : 'unpin', id });
         await load(true);
-      } catch (err) { pin.disabled = false; if (typeof toast === 'function') toast('置顶操作失败：' + err.message); }
+        if (typeof toast === 'function') toast(toPin ? '已置顶专家' : '已取消置顶');
+      } catch (err) {
+        if (prev) { prev.pinned = oldPinned; prev.pinned_at_ms = oldAt; rerender(); }
+        if (typeof toast === 'function') toast('置顶操作失败：' + (err && err.message || err));
+      }
       return;
     }
     const dept = e.target.closest && e.target.closest('[data-xr-dept]');

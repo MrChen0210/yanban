@@ -26,13 +26,16 @@ type magpieCandidate struct {
 }
 
 type magpieModel struct {
-	ID                    string            `json:"id"`
-	Name                  string            `json:"name"`
-	OwnedBy               string            `json:"owned_by,omitempty"`
-	Reasoning             bool              `json:"reasoning,omitempty"`
-	ReasoningLevels       []string          `json:"reasoning_levels,omitempty"`
-	DefaultReasoningLevel string            `json:"default_reasoning_level,omitempty"`
-	ReasoningDescriptions map[string]string `json:"reasoning_descriptions,omitempty"`
+	ID                      string            `json:"id"`
+	Name                    string            `json:"name"`
+	OwnedBy                 string            `json:"owned_by,omitempty"`
+	Reasoning               bool              `json:"reasoning,omitempty"`
+	ReasoningLevels         []string          `json:"reasoning_levels,omitempty"`
+	DefaultReasoningLevel   string            `json:"default_reasoning_level,omitempty"`
+	ReasoningDescriptions   map[string]string `json:"reasoning_descriptions,omitempty"`
+	ContextWindow           int64             `json:"context_window,omitempty"`
+	MaxInputTokens          int64             `json:"max_input_tokens,omitempty"`
+	SupportedContextWindows []int64           `json:"supported_context_windows,omitempty"`
 }
 
 type magpieStatus struct {
@@ -178,6 +181,12 @@ type magpieModelWire struct {
 	SupportedReasoningLevels []json.RawMessage `json:"supported_reasoning_levels"`
 	DefaultReasoningLevel    string            `json:"default_reasoning_level"`
 	ReasoningDescriptions    map[string]string `json:"reasoning_descriptions"`
+	ContextWindow            int64             `json:"context_window"`
+	ContextLength            int64             `json:"context_length"`
+	MaxInputTokens           int64             `json:"max_input_tokens"`
+	SupportedContextWindows  []int64           `json:"supported_context_windows"`
+	SupportedContextCamel    []int64           `json:"supportedContextWindows"`
+	ContextWindows           []int64           `json:"context_windows"`
 }
 
 func parseMagpieModelEffortList(raws []json.RawMessage) (levels []string, defaultID string, descs map[string]string) {
@@ -282,10 +291,30 @@ func parseMagpieModels(b []byte) ([]magpieModel, error) {
 		if len(descs) == 0 {
 			descs = nil
 		}
+		ctxWin := row.ContextWindow
+		if ctxWin <= 0 {
+			ctxWin = row.ContextLength
+		}
+		maxInput := row.MaxInputTokens
+		if ctxWin <= 0 {
+			ctxWin = maxInput
+		}
+		if maxInput <= 0 {
+			maxInput = ctxWin
+		}
+		tiersRaw := row.SupportedContextWindows
+		if len(tiersRaw) == 0 {
+			tiersRaw = row.SupportedContextCamel
+		}
+		if len(tiersRaw) == 0 {
+			tiersRaw = row.ContextWindows
+		}
 		out = append(out, magpieModel{
 			ID: id, Name: name, OwnedBy: strings.TrimSpace(row.OwnedBy),
 			Reasoning: row.Reasoning, ReasoningLevels: levels, DefaultReasoningLevel: defaultID,
 			ReasoningDescriptions: descs,
+			ContextWindow:         ctxWin, MaxInputTokens: maxInput,
+			SupportedContextWindows: normalizeSupportedContextWindows(tiersRaw),
 		})
 		if len(out) >= 64 {
 			break

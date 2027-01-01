@@ -43,6 +43,9 @@ func (d *miniQRDesktop) syncApprovalStatus(ctx context.Context, rec miniApproval
 	if kind := strings.TrimSpace(rec.Kind); kind != "" && kind != "connector_tool" {
 		return
 	}
+	if strings.EqualFold(strings.TrimSpace(rec.Source), "room") {
+		return
+	}
 	if strings.TrimSpace(rec.TaskID) == "" || strings.TrimSpace(rec.TaskID) == "desktop" {
 		return
 	}

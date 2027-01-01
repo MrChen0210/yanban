@@ -7,10 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -746,6 +748,56 @@ type cliLoginSession struct {
 	claimed  bool
 	nextAct  string
 	nextStep string
+	// 首次捕获登录链接后由后端主动拉起系统浏览器（只拉一次）。
+	browserOpened bool
+}
+
+// cliOpenBrowserFunc 是打开系统默认浏览器的接缝：生产走 openSystemBrowserURL，
+// 测试替换成桩函数，避免真机弹窗。
+var cliOpenBrowserFunc = openSystemBrowserURL
+
+// openSystemBrowserURL 用系统默认浏览器打开 http/https 链接。
+// 登录子进程在隐藏无终端环境下运行，Antigravity 又明确带 --no-browser，
+// 它们只把授权链接打到输出里；WebView 自身不能打开系统浏览器，所以由后端兜底。
+func openSystemBrowserURL(rawURL string) error {
+	rawURL, err := safeLoginBrowserURL(rawURL)
+	if err != nil {
+		return err
+	}
+	// go test 下绝不真弹浏览器。
+	if flag.Lookup("test.v") != nil {
+		return nil
+	}
+	return launchLoginBrowser(rawURL)
+}
+
+// safeLoginBrowserURL 只放行 http/https 链接，避免把 file:// 等协议交给系统协议处理器。
+func safeLoginBrowserURL(rawURL string) (string, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", errors.New("仅支持打开 http/https 链接")
+	}
+	return rawURL, nil
+}
+
+// openBrowserOnce 在首次拿到登录/授权链接时主动用系统浏览器打开一次，
+// 避免「授权页已打开」文案与实际没有浏览器窗口不一致。
+func (s *cliLoginSession) openBrowserOnce(rawURL string) {
+	s.mu.Lock()
+	if s.browserOpened || s.state != "pending" {
+		s.mu.Unlock()
+		return
+	}
+	s.browserOpened = true
+	s.mu.Unlock()
+	if err := cliOpenBrowserFunc(rawURL); err != nil {
+		s.mu.Lock()
+		if s.state == "pending" {
+			s.browserOpened = false
+		}
+		s.mu.Unlock()
+	}
 }
 
 func (s *cliLoginSession) stopTimer() {
@@ -931,6 +983,7 @@ func (m *cliManager) startLogin(ctx context.Context, id string) (map[string]any,
 				sess.addLine(line)
 				after := func() string { sess.mu.Lock(); defer sess.mu.Unlock(); return sess.url }()
 				if before == "" && after != "" {
+					sess.openBrowserOnce(after)
 					select {
 					case urlCh <- struct{}{}:
 					default:
@@ -1249,6 +1302,13 @@ func (m *cliManager) session(id, sessionID string) *cliLoginSession {
 	if sessionID != "" {
 		return m.sessions[sessionID]
 	}
+	// 前端契约把会话 ID 直接放在 id 字段（status/input/cancel 同名），
+	// 先按会话 ID 精确匹配，再退回按 CLI 名找最新会话。
+	if id != "" {
+		if s := m.sessions[id]; s != nil {
+			return s
+		}
+	}
 	var latest *cliLoginSession
 	for _, s := range m.sessions {
 		if (id == "" || s.CLI == id) && (latest == nil || s.started.After(latest.started)) {
@@ -1424,6 +1484,44 @@ func cliDiscoveryWithManager(next http.Handler, m *cliManager) http.Handler {
 			}
 			ok := m.cancelLogin(body.ID, body.SessionID)
 			_ = json.NewEncoder(w).Encode(map[string]any{"ok": ok})
+		case "/migration/cli/login/open":
+			// 前端「重新打开登录页」：WebView 不能直接开系统浏览器，统一由后端拉起。
+			if r.Method != "POST" {
+				http.Error(w, "POST required", 405)
+				return
+			}
+			var body struct {
+				ID        string `json:"id"`
+				SessionID string `json:"session_id"`
+				URL       string `json:"url"`
+			}
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&body) != nil {
+				http.Error(w, "invalid request", 400)
+				return
+			}
+			raw := strings.TrimSpace(body.URL)
+			s := m.session(body.ID, body.SessionID)
+			if s == nil && body.ID != "" {
+				s = m.session("", body.ID)
+			}
+			if s != nil {
+				s.mu.Lock()
+				u := s.url
+				s.mu.Unlock()
+				if u != "" {
+					raw = u
+				}
+			}
+			raw, err := safeLoginBrowserURL(raw)
+			if err == nil {
+				err = cliOpenBrowserFunc(raw)
+			}
+			if err != nil {
+				w.WriteHeader(409)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "message": err.Error()})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "opened": true, "url": raw})
 		case "/migration/cli/login/status":
 			if r.Method != "GET" {
 				http.Error(w, "GET required", 405)

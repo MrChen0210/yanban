@@ -315,6 +315,17 @@ func (s *chatStore) streamChat(w http.ResponseWriter, r *http.Request, q chatReq
 		model = appliedModel
 	}
 	effMeta := usageEffortMeta{Requested: effInfo.Requested, Applied: effInfo.Applied, Source: effInfo.Source, Note: effInfo.Note}
+	ctxWindow, ctxErr := s.resolveChatContextWindow(r.Context(), q, c.ID)
+	if ctxErr != nil {
+		s.mu.Unlock()
+		var ce *chatContextError
+		if errors.As(ctxErr, &ce) {
+			writeJSONError(w, 400, ce.code, ce.msg)
+		} else {
+			writeJSONError(w, 400, "invalid_context_window", ctxErr.Error())
+		}
+		return
+	}
 	// 锁屏运行=关闭且会话锁定时，新任务等解锁再开始；等待期间放开
 	// chat 锁不堵其他会话，回来后照常走 busy 检查。
 	s.mu.Unlock()
@@ -378,6 +389,9 @@ func (s *chatStore) streamChat(w http.ResponseWriter, r *http.Request, q chatReq
 	// 发送前强制脱敏（与 send 同路）：失败发 error 事件并以 interrupted 收尾，
 	// 不调用模型、不落盘，用户草稿保留可重试。
 	modelMessages, mapping, redactErr := s.modelInputMessagesForModel(q.Model, messages, c.Attachments, q.SystemContext)
+	if redactErr == nil && ctxWindow > 0 {
+		modelMessages = truncateChatMessagesToWindow(modelMessages, ctxWindow)
+	}
 	if redactErr != nil {
 		s.mu.Lock()
 		delete(s.active, c.ID)

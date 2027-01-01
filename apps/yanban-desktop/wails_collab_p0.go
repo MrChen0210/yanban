@@ -75,6 +75,8 @@ type collabState struct {
 	Settings collabSettings      `json:"settings"`
 	Cursors  map[string]uint64   `json:"cursors"` // member -> processed seq (ack)
 	Turns    map[string]roomTurn `json:"turns"`
+	// Progress 是当前协作任务锚点（additive）；旧状态文件缺省为 nil。
+	Progress *collabProgressAnchor `json:"progress,omitempty"`
 }
 
 func (r *roomMessages) clock() time.Time {
@@ -188,6 +190,10 @@ func (r *roomMessages) resolveMentions(names []string, sender string) ([]string,
 		if name == "" {
 			continue
 		}
+		if name == r.owner || strings.EqualFold(name, "主人") || strings.EqualFold(name, "Owner") {
+			// 点名主人不唤醒任何助理成员，只记录 To；由 sendRich 统一处理 To。
+			continue
+		}
 		if name == "所有人" || name == "全体" || strings.EqualFold(name, "all") {
 			for _, id := range r.roster() {
 				if id != sender && !seen[id] {
@@ -262,7 +268,9 @@ type roomSendInput struct {
 	ReplyTo     uint64
 	Process     *roomProcess
 	ProcessOnly bool
-	Legacy      bool // old send(): owner broadcast / assistant group post
+	// Result 标记助理向主人提交的最终结果汇报（普通回复才可置 true）。
+	Result bool
+	Legacy bool // old send(): owner broadcast / assistant group post
 }
 
 func validProcess(p *roomProcess) bool {
@@ -295,9 +303,11 @@ func sameStrings(a, b []string) bool {
 // appendEvent adds a structured room event (system/wake/edit/stop notice).
 // Events get their own seq so cursors pick them up after a reconnect.
 func (r *roomMessages) appendEvent(all []roomStoredMessage, kind, text string, recipients []string, ref uint64) []roomStoredMessage {
+	// 内部调度事件（wake/edit/stop 等）保留 Seq 与游标语义供内部拉取，
+	// 但一律 Hidden，不进入主人聊天流作为气泡展示。
 	m := roomMessage{
 		Seq: uint64(len(all) + 1), Sender: r.owner, Name: "研伴", Text: text,
-		Created: r.clock(), Kind: kind, Recipients: recipients, RefSeq: ref,
+		Created: r.clock(), Kind: kind, Recipients: recipients, RefSeq: ref, Hidden: true,
 	}
 	return append(all, roomStoredMessage{m, fmt.Sprintf("event-%d", m.Seq)})
 }
@@ -355,10 +365,21 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 	if in.MentionAll {
 		mentions = []string{"所有人"}
 	}
+	ownerMentioned := false
+	if !actor.Owner {
+		for _, raw := range mentions {
+			key := roomMentionKey(raw)
+			if key == r.owner || strings.EqualFold(key, "Owner") || strings.EqualFold(key, "主人") {
+				ownerMentioned = true
+				break
+			}
+		}
+	}
 	recipients, err := r.resolveMentions(mentions, actor.ID)
 	if err != nil {
 		return roomMessage{}, err
 	}
+	fullRecipients := append([]string{}, recipients...)
 	mentions = append([]string(nil), recipients...)
 	if in.To == actor.ID {
 		return roomMessage{}, errors.New("cannot address yourself")
@@ -384,7 +405,7 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 				existingMentions = nil
 			}
 			if v.Message.Text != body || !sameStrings(existingMentions, mentions) || v.Message.ReplyTo != in.ReplyTo ||
-				!sameStrings(v.Message.Mentions, mentions) {
+				!sameStrings(v.Message.Mentions, mentions) || v.Message.Result != in.Result {
 				return roomMessage{}, errors.New("message ID already used")
 			}
 			return v.Message, nil
@@ -409,7 +430,8 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 		// purposes, hidden from the room so it never spams the stream.
 		m.Kind, m.Hidden = "pass", true
 	case in.ProcessOnly && !actor.Owner:
-		m.Kind = "process"
+		// 中间过程汇报是内部日志：隐藏不显示为聊天气泡。
+		m.Kind, m.Hidden = "process", true
 	case actor.Owner && in.Legacy && in.To == "":
 		recipients = r.roster() // legacy owner broadcast wakes everyone
 	case actor.Owner && !in.Legacy:
@@ -454,7 +476,15 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 	if len(m.Mentions) == 1 && m.Kind == "" {
 		m.To = m.Mentions[0]
 	} else if len(m.Mentions) == 0 && m.Kind == "" {
-		m.To = ""
+		if ownerMentioned {
+			// 助理向主人汇报（含显式 result 最终汇报）：To 记为房间主人，不唤醒其他助理。
+			m.To = r.owner
+		} else {
+			m.To = ""
+		}
+	}
+	if in.Result && !actor.Owner && m.Kind == "" {
+		m.Result = true
 	}
 
 	// Interjection merging: an owner message to a member who is already
@@ -472,6 +502,23 @@ func (r *roomMessages) sendRich(actor roomActor, in roomSendInput) (roomMessage,
 
 	all = append(all, roomStoredMessage{m, in.Operation})
 
+	// 主人发起新任务时记录进度锚点（被合并进既有工作轮的插话不替换当前任务）。
+	if actor.Owner && m.Kind == "" && len(fullRecipients) > 0 && (m.MergedInto == 0 || st.Progress == nil) {
+		members := append([]string{}, fullRecipients...)
+		for _, id := range m.Pending {
+			if !hasString(members, id) {
+				members = append(members, id)
+			}
+		}
+		st.Progress = &collabProgressAnchor{
+			ID:          fmt.Sprintf("pt-%d", m.Seq),
+			Goal:        cleanRoomProgressGoal(body),
+			LeadID:      fullRecipients[0],
+			Members:     members,
+			OriginSeq:   m.Seq,
+			CreatedAtMS: r.clock().UnixMilli(),
+		}
+	}
 	if actor.Owner && m.Kind == "" {
 		for _, id := range m.Recipients {
 			if t, yes := st.Turns[id]; yes && t.State == "working" && t.Boot == r.bootID() {
@@ -618,6 +665,13 @@ func (r *roomMessages) editMessage(actor roomActor, seq uint64, text string, men
 	if e != nil {
 		return roomMessage{}, e
 	}
+	if st.Progress != nil && st.Progress.OriginSeq == seq {
+		st.Progress.Goal = cleanRoomProgressGoal(body)
+		if len(recipients) > 0 {
+			st.Progress.Members = append([]string{}, recipients...)
+			st.Progress.LeadID = recipients[0]
+		}
+	}
 	all = r.appendEvent(all, "edit", "主人修改了消息："+body, recipients, seq)
 	for _, id := range recipients {
 		if t, yes := st.Turns[id]; !yes || t.State != "working" {
@@ -663,56 +717,76 @@ func (r *roomMessages) stopMember(actor roomActor, memberName string, all bool) 
 	if r.gate == nil {
 		return errors.New("assistant gate unavailable")
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	msgs, e := r.load()
-	if e != nil {
-		return e
-	}
-	st, e := r.loadState()
-	if e != nil {
-		return e
-	}
-	if all {
-		if r.gate != nil {
-			stopped := true
-			if _, e = r.gate.set(&stopped, "", nil); e != nil {
-				return e
-			}
+	cancelLookup := map[string]string{}
+	err := func() error {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		msgs, e := r.load()
+		if e != nil {
+			return e
 		}
-		for id, t := range st.Turns {
-			if t.State == "working" {
-				t.State, t.Note = "stopped", "主人全部停止"
+		st, e := r.loadState()
+		if e != nil {
+			return e
+		}
+		if all {
+			if r.gate != nil {
+				stopped := true
+				if _, e = r.gate.set(&stopped, "", nil); e != nil {
+					return e
+				}
+			}
+			for id, t := range st.Turns {
+				if t.State == "working" {
+					t.State, t.Note = "stopped", "主人全部停止"
+					st.Turns[id] = t
+				}
+			}
+			for _, id := range r.roster() {
+				if name, ok := r.identity(roomActor{ID: id}); ok {
+					cancelLookup[strings.ToLower(id)] = name
+					cancelLookup[strings.ToLower(name)] = name
+				}
+			}
+			for i := range msgs {
+				msgs[i].Message.Pending = nil
+			}
+			msgs = r.appendEvent(msgs, "stop", "主人已全部停止：所有助理当前轮取消，工具调用已冻结；恢复后不要自动重做被停的轮。", nil, 0)
+		} else {
+			ids, e2 := r.resolveMentions([]string{memberName}, r.owner)
+			if e2 != nil || len(ids) != 1 {
+				return errors.New("unknown room member")
+			}
+			id := ids[0]
+			if r.gate != nil {
+				paused := true
+				if _, e = r.gate.set(nil, id, &paused); e != nil {
+					return e
+				}
+			}
+			if t, yes := st.Turns[id]; yes && t.State == "working" {
+				t.State, t.Note = "stopped", "主人单停"
 				st.Turns[id] = t
 			}
+			cancelLookup[strings.ToLower(id)] = r.nameOf(id)
+			cancelLookup[strings.ToLower(r.nameOf(id))] = r.nameOf(id)
+			msgs = r.appendEvent(msgs, "stop", "主人已停止 "+r.nameOf(id)+" 的当前轮并冻结其工具调用；其他助理不受影响。恢复后不要自动重做被停的轮。", []string{id}, 0)
+			msgs = r.advanceQueues(msgs, &st, id)
 		}
-		for i := range msgs {
-			msgs[i].Message.Pending = nil
+		if e = r.save(msgs); e != nil {
+			return e
 		}
-		msgs = r.appendEvent(msgs, "stop", "主人已全部停止：所有助理当前轮取消，工具调用已冻结；恢复后不要自动重做被停的轮。", nil, 0)
-	} else {
-		ids, e2 := r.resolveMentions([]string{memberName}, r.owner)
-		if e2 != nil || len(ids) != 1 {
-			return errors.New("unknown room member")
+		return r.saveState(st)
+	}()
+	// 在释放房间锁后取消相关挂起审批（审批回调可能写云端/触发钩子，避免持锁阻塞）。
+	if err == nil && r.eco != nil && len(cancelLookup) > 0 {
+		code, msg := "room_stopped", "主人已停止全部助理，待审批操作已取消且未执行"
+		if !all {
+			code, msg = "member_stopped", "主人已停止该助理，其待审批操作已取消且未执行"
 		}
-		id := ids[0]
-		if r.gate != nil {
-			paused := true
-			if _, e = r.gate.set(nil, id, &paused); e != nil {
-				return e
-			}
-		}
-		if t, yes := st.Turns[id]; yes && t.State == "working" {
-			t.State, t.Note = "stopped", "主人单停"
-			st.Turns[id] = t
-		}
-		msgs = r.appendEvent(msgs, "stop", "主人已停止 "+r.nameOf(id)+" 的当前轮并冻结其工具调用；其他助理不受影响。恢复后不要自动重做被停的轮。", []string{id}, 0)
-		msgs = r.advanceQueues(msgs, &st, id)
+		r.eco.cancelRoomApprovals(cancelLookup, code, msg)
 	}
-	if e = r.save(msgs); e != nil {
-		return e
-	}
-	return r.saveState(st)
+	return err
 }
 
 func (r *roomMessages) resumeMember(actor roomActor, memberName string, all bool) error {

@@ -1,0 +1,304 @@
+/* ==========================================================================
+   visual-unify.css — 全站视觉统一护栏（最后一个样式表，在 polish.css 之后引入）
+   注意：--primary 保持 #141414（浅色）不动；磨砂浅色按钮使用独立 --btn-glass-* 变量。
+   ========================================================================== */
+:root{
+  --btn-glass-bg:linear-gradient(155deg,rgba(250,250,252,.96),rgba(235,236,240,.94));
+  --btn-glass-bg-hover:linear-gradient(155deg,#FFFFFF,rgba(243,244,247,.97));
+  --btn-glass-ring:inset 0 0 0 1px rgba(0,0,0,.07),0 2px 6px -2px rgba(0,0,0,.08);
+  --btn-glass-ring-hover:inset 0 0 0 1px rgba(0,0,0,.11),0 3px 8px -3px rgba(0,0,0,.10);
+  --btn-glass-text:#1D1D1F;
+  --glass-card:#FFFFFF;
+  --glass-page:#F2F2F3;
+  --glass-input:#F2F2F3;
+  --glass-shadow:0 1px 3px rgba(0,0,0,.035);
+  --glass-ring:0 0 0 1px rgba(0,0,0,.055);
+  --glass-focus:0 0 0 3px rgba(14,165,233,.28);
+  --glass-danger-bg:linear-gradient(155deg,rgba(255,247,247,.98),rgba(253,234,234,.95));
+  --glass-danger-ring:inset 0 0 0 1px rgba(215,0,21,.10),0 2px 6px -2px rgba(0,0,0,.06);
+}
+html[data-theme="dark"]{
+  --btn-glass-bg:linear-gradient(155deg,rgba(62,62,66,.96),rgba(48,48,52,.95));
+  --btn-glass-bg-hover:linear-gradient(155deg,rgba(76,76,82,.98),rgba(58,58,62,.96));
+  --btn-glass-ring:inset 0 0 0 1px rgba(255,255,255,.12),0 2px 6px -2px rgba(0,0,0,.35);
+  --btn-glass-ring-hover:inset 0 0 0 1px rgba(255,255,255,.18),0 3px 8px -3px rgba(0,0,0,.42);
+  --btn-glass-text:#F5F5F7;
+  --glass-card:#202022;
+  --glass-page:#161618;
+  --glass-input:#2A2A2D;
+  --glass-shadow:0 1px 3px rgba(0,0,0,.28);
+  --glass-ring:0 0 0 1px rgba(255,255,255,.08);
+  --glass-danger-bg:linear-gradient(155deg,rgba(74,38,40,.92),rgba(56,28,30,.92));
+  --glass-danger-ring:inset 0 0 0 1px rgba(255,105,97,.18),0 2px 6px -2px rgba(0,0,0,.3);
+}
+
+/* ---------- 1. 全局基底与白色卡片 ---------- */
+html:not([data-theme="dark"]) body,
+html:not([data-theme="dark"]) .main{background:var(--glass-page)!important}
+html[data-theme="dark"] body,
+html[data-theme="dark"] .main{background:#161618!important}
+html body .wb-card,html body .prov-card,html body .cn-item,
+html body .proj-card,html body .art-card,html body .kn-item,html body .kn-hit{
+  background:var(--glass-card)!important;border:0!important;
+  border-radius:24px!important;box-shadow:var(--glass-ring),var(--glass-shadow)!important}
+html body .art-card:hover,html body .proj-card:hover,html body .cn-item:hover{border:0!important}
+html[data-theme="dark"] .art-card,html[data-theme="dark"] .proj-card{color:#F5F5F7}
+html body .side-top,html body .sidebar .nav{border-radius:28px!important;border:0!important}
+html body .plug-icon{border-radius:14px!important}
+html body .kgo-modal,html body .plug-modal,html body .prov-modal,html body .proj-modal,
+html body .art-modal,html body .confirm-box{border:0!important;border-radius:26px!important;
+  box-shadow:0 24px 64px -20px rgba(0,0,0,.28),0 0 0 1px rgba(0,0,0,.05)!important}
+
+/* ---------- 2. 按钮：液态磨砂次按钮 / 浅色磨砂主按钮 / 危险磨砂胶囊 ---------- */
+html body :is(.btn-secondary,.wb-btn-outline,.prov-btn,.sm-btn,.t11-btn,.kn-btn,.cp-btn,
+  .sk-mini-btn,.plug-btn-ghost,.proj-cancel,.close-choice-secondary,.art-hbtn):not(.btn-primary):not(.btn-danger):not(.btn-danger-soft):not(.plug-uninstall):not(.kgo-btn.danger){
+  background:var(--btn-glass-bg)!important;border:0!important;
+  box-shadow:var(--btn-glass-ring)!important;color:var(--btn-glass-text)!important;
+  border-radius:999px!important}
+html body :is(.btn-secondary,.wb-btn-outline,.prov-btn,.sm-btn,.t11-btn,.kn-btn,.cp-btn,
+  .sk-mini-btn,.plug-btn-ghost,.proj-cancel,.close-choice-secondary,.art-hbtn):not(.btn-primary):not(.btn-danger):not(.btn-danger-soft):not(.plug-uninstall):not(.kgo-btn.danger):hover{
+  background:var(--btn-glass-bg-hover)!important;box-shadow:var(--btn-glass-ring-hover)!important;
+  color:var(--btn-glass-text)!important;transform:none!important;border-color:transparent!important}
+
+/* 浅色磨砂主按钮（含漏网黑按钮） */
+html body :is(.np-btn.primary,.kgo-btn.primary,.art-hbtn.primary),
+html:not([data-theme="dark"]) body :is(.btn-primary,.plug-btn-primary,.art-new,.proj-new,.plug-add):not(.send-btn):not(.collab-send){
+  background:linear-gradient(155deg,rgba(252,252,254,.97),rgba(230,231,236,.95))!important;
+  color:#1D1D1F!important;border:0!important;border-color:transparent!important;
+  border-radius:999px!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 0 1px rgba(0,0,0,.08),0 4px 12px -4px rgba(0,0,0,.12)!important}
+html body :is(.np-btn.primary,.kgo-btn.primary,.art-hbtn.primary):hover,
+html:not([data-theme="dark"]) body :is(.btn-primary,.plug-btn-primary,.art-new,.proj-new,.plug-add):not(.send-btn):not(.collab-send):hover{
+  background:linear-gradient(155deg,#FFFFFF,rgba(240,241,245,.97))!important;
+  color:#1D1D1F!important;transform:none!important}
+html[data-theme="dark"] body :is(.btn-primary,.plug-btn-primary,.art-new,.proj-new,.plug-add):not(.send-btn):not(.collab-send),
+html[data-theme="dark"] body :is(.np-btn.primary,.kgo-btn.primary,.art-hbtn.primary){
+  background:linear-gradient(155deg,rgba(76,76,82,.96),rgba(56,56,60,.96))!important;
+  color:#F5F5F7!important;border:0!important;border-radius:999px!important;
+  box-shadow:var(--btn-glass-ring)!important}
+html[data-theme="dark"] body :is(.btn-primary,.np-btn.primary,.kgo-btn.primary,.art-hbtn.primary):hover{
+  background:linear-gradient(155deg,rgba(90,90,96,.98),rgba(66,66,72,.96))!important;color:#FFFFFF!important;transform:none!important}
+
+/* 危险按钮统一浅磨砂红字胶囊 */
+html body :is(.kgo-btn.danger,button.danger,.btn-danger,.btn-danger-soft,.plug-uninstall,.art-modal-actions .danger){
+  background:var(--glass-danger-bg)!important;color:#D70015!important;
+  border:0!important;border-radius:999px!important;box-shadow:var(--glass-danger-ring)!important}
+html body :is(.kgo-btn.danger,button.danger,.btn-danger,.btn-danger-soft,.plug-uninstall,.art-modal-actions .danger):hover{
+  background:linear-gradient(155deg,#FFF5F5,#FDE4E4)!important;color:#C20012!important;
+  transform:none!important;border-color:transparent!important;box-shadow:var(--glass-danger-ring)!important}
+html[data-theme="dark"] body :is(.kgo-btn.danger,button.danger,.btn-danger,.btn-danger-soft,.plug-uninstall):hover{
+  background:linear-gradient(155deg,rgba(96,44,46,.95),rgba(76,34,36,.95))!important;color:#FF7A72!important}
+html body button:focus-visible:not(.mrow):not(.rail-btn){outline:none}
+
+/* ---------- 3. 开关统一（36×22 轨道 + 18px 旋钮右移 14px + 苹果绿 + 热区） ---------- */
+html body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch){
+  width:36px!important;height:22px!important;min-width:36px!important;max-width:36px!important;
+  flex:0 0 36px!important;border:0!important;border-radius:999px!important;
+  background:#D7D9DD!important;box-shadow:none!important;position:relative!important;
+  padding:0!important;margin:0;cursor:pointer;box-sizing:border-box;transition:background .18s ease}
+html[data-theme="dark"] body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch){
+  background:rgba(120,120,128,.32)!important}
+html body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch).on{
+  background:#34C759!important}
+html body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch):not(.sk-switch)::after{
+  content:""!important;position:absolute!important;left:2px!important;top:2px!important;
+  width:18px!important;height:18px!important;border-radius:50%!important;background:#fff!important;
+  box-shadow:0 1px 3px rgba(0,0,0,.22)!important;transform:translateX(0)!important;
+  transition:transform .18s cubic-bezier(.22,1,.36,1)}
+html body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch).on:not(.sk-switch)::after{
+  transform:translateX(14px)!important}
+html body .sk-switch .sk-knob{
+  width:18px!important;height:18px!important;left:2px!important;top:2px!important;
+  border-radius:50%!important;background:#fff!important;transform:translateX(0);
+  transition:transform .18s cubic-bezier(.22,1,.36,1)}
+html body .sk-switch.on .sk-knob{transform:translateX(14px)!important}
+html body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch)::before{
+  content:""!important;position:absolute!important;left:-5px!important;right:-5px!important;
+  top:-7px!important;bottom:-7px!important;background:transparent!important;border:0!important;pointer-events:auto}
+html body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch):focus-visible{
+  box-shadow:0 0 0 3px rgba(14,165,233,.28)!important}
+html body .sk-ctrl-item small{cursor:pointer!important;user-select:none}
+
+/* ---------- 4. 输入框与下拉：白名单 36px，容器内部 input 归零，select 胶囊 ---------- */
+html body :is(.sm-input,.wb-pers-input,.prov-input,.art-modal-input),
+html body .cp-field input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=hidden]):not([type=color]),
+html body .asst-field input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]){
+  height:36px!important;min-height:36px!important;max-height:36px;background:#F2F2F3!important;
+  border:0!important;border-radius:12px!important;box-shadow:none!important;padding:0 12px!important;
+  color:#1D1D1F!important;outline:none!important;box-sizing:border-box}
+html[data-theme="dark"] body :is(.sm-input,.wb-pers-input,.prov-input,.art-modal-input){
+  background:#2A2A2D!important;color:#F5F5F7!important}
+html body :is(.sm-input,.wb-pers-input,.prov-input,.art-modal-input):focus,
+html body .cp-field input:not([type=checkbox]):not([type=radio]):not([type=file]):focus,
+html body .asst-field input:not([type=checkbox]):not([type=radio]):not([type=file]):focus,
+html body input[type="text"]:focus,html body input[type="password"]:focus,html body input[type="email"]:focus,html body textarea:focus{
+  outline:none!important;border-color:transparent!important;box-shadow:0 0 0 3px rgba(14,165,233,.28)!important}
+html body input[hidden]{display:none!important}
+html body input[type="checkbox"]{width:17px!important;height:17px!important;min-height:0!important;accent-color:#34C759!important;border-radius:4px!important}
+html body input[type="radio"]{width:16px!important;height:16px!important;accent-color:#34C759!important}
+
+/* select 胶囊 */
+html body select{height:32px!important;min-height:32px;background:#F2F2F3!important;border:0!important;
+  border-radius:999px!important;padding:0 28px 0 12px!important;box-shadow:none!important;color:#1D1D1F!important;outline:none!important}
+html[data-theme="dark"] body select{background:#2A2A2D!important;color:#F5F5F7!important}
+html body select:focus,html body select:focus-visible{box-shadow:0 0 0 3px rgba(14,165,233,.28)!important;border:0!important}
+html body .prov-default-select{height:34px!important;border-radius:999px!important;background:#F2F2F3!important;border:0!important;box-shadow:none!important}
+
+/* 搜索容器胶囊 + 内部 input 强制透明无高（放在白名单之后压过） */
+html body :is(.msearch,.art-search,.side-search,.plug-search,.kgo-search,.prov-search,.plus-sub-search){
+  border-radius:999px!important;border:none!important;border-bottom:none!important;background:#F2F2F3!important;box-shadow:none!important}
+html body :is(.msearch,.art-search,.side-search,.plug-search,.kgo-search,.prov-search,.plus-sub-search):focus-within{
+  border-bottom:none!important;box-shadow:0 0 0 3px rgba(14,165,233,.24)!important}
+html body :is(.msearch,.art-search,.side-search,.plug-search,.kgo-search,.prov-search,.plus-sub-search,.search-box) input,
+html body .search-box input{
+  height:auto!important;min-height:0!important;max-height:none!important;background:transparent!important;
+  border:0!important;border-bottom:none!important;border-radius:0!important;box-shadow:none!important;
+  outline:none!important;padding:0!important;margin:0}
+html body .composer textarea,html body .composer textarea:focus,html body .collab-input,html body .collab-input:focus{
+  background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;outline:none!important}
+html body .search-box{border:0!important;border-radius:24px!important;background:var(--glass-card)!important}
+html body .search-box:focus-within{box-shadow:var(--glass-focus)!important}
+
+/* ---------- 5. 模型弹窗护栏（无框、52px 轨、灰底搜索胶囊、行右侧 ✓） ---------- */
+html body .mpop,html body .mpop.no-effort{
+  width:360px!important;max-width:calc(100vw - 24px)!important;border:0!important;border-radius:26px!important;
+  background:rgba(255,255,255,.97)!important;-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);
+  box-shadow:0 0 0 1px rgba(0,0,0,.055),0 20px 48px -18px rgba(0,0,0,.24),0 4px 12px -6px rgba(0,0,0,.06)!important;color:#1D1D1F}
+html body .mpop.no-effort{width:360px!important}
+html[data-theme="dark"] body .mpop,html[data-theme="dark"] body .mpop.no-effort{
+  background:rgba(32,32,34,.96)!important;color:#F5F5F7!important;border:0!important;
+  box-shadow:0 0 0 1px rgba(255,255,255,.08),0 20px 48px -18px rgba(0,0,0,.55)!important}
+html body .mpop .mright{flex:1 1 auto;min-width:0;width:308px;display:flex;flex-direction:column}
+html body .mpop .mcol{flex:1 1 auto;min-height:0;width:auto;display:flex;flex-direction:column}
+html body .mpop .mrail{width:52px!important;flex:0 0 52px!important;background:#F2F2F3!important;
+  border:none!important;border-radius:0!important;box-shadow:none!important;padding:10px 0!important}
+html[data-theme="dark"] body .mpop .mrail{background:#1C1C1E!important}
+html body .mpop .rail-ind{display:none!important}
+html body .mpop .rail-btn{width:38px!important;height:38px!important;flex:0 0 38px!important;min-height:38px!important;
+  border-radius:14px!important;border:0!important;background:transparent!important;box-shadow:none!important}
+html body .mpop .rail-btn:hover{background:rgba(0,0,0,.045)!important;box-shadow:none!important}
+html body .mpop .rail-btn.sel{background:#FFFFFF!important;color:#141414!important;box-shadow:0 1px 4px rgba(0,0,0,.09),0 0 0 1px rgba(0,0,0,.03)!important}
+html[data-theme="dark"] body .mpop .rail-btn.sel{background:#2C2C2E!important;color:#F5F5F7!important}
+html body .mpop .rail-btn.rail-add{margin-top:auto!important}
+html body .mpop .msearch{height:34px!important;flex:0 0 34px!important;margin:10px 10px 6px!important;
+  padding:0 12px!important;border:none!important;border-bottom:none!important;border-radius:999px!important;background:#F2F2F3!important}
+html body .mpop .msearch:focus-within,html body .msearch:focus-within{
+  border-bottom:none!important;border-bottom-color:transparent!important;border-bottom-width:0!important;
+  box-shadow:0 0 0 3px rgba(14,165,233,.24)!important;background:#F2F2F3!important}
+html[data-theme="dark"] body .mpop .msearch,html[data-theme="dark"] body .mpop .msearch:focus-within{background:#262628!important}
+html body .mpop .mlist{flex:0 1 auto;min-height:0;max-height:210px;overflow-y:auto;padding:2px 8px 6px}
+html body .mpop .mrow{height:36px!important;min-height:36px!important;border-radius:14px!important;
+  padding:0 10px!important;border:0!important;box-shadow:none!important;gap:8px}
+html body .mpop .mrow:hover,html body .mpop .mrow.hl{background:#F2F2F3!important}
+html[data-theme="dark"] body .mpop .mrow:hover,html[data-theme="dark"] body .mpop .mrow.hl{background:#2C2C2E!important}
+html body .mpop .mrow:focus-visible{box-shadow:0 0 0 3px rgba(14,165,233,.24)!important}
+html body .mpop .mrow .mrow-name{flex:1 1 auto!important;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html body .mpop .mrow .mrow-star{width:20px!important;height:20px!important;flex:0 0 20px!important;margin-left:0!important;order:0}
+html body .mpop .mrow .mrow-check{width:16px!important;height:16px!important;flex:0 0 16px!important;margin-left:0!important;order:1}
+html body .mpop .mrow.sel .mrow-check{opacity:1}
+html body .mfoot[hidden],html body .meffort[hidden],html body .speed-seg[hidden]{display:none!important}
+html body .mpop .effort-slider-head{display:flex!important;align-items:center!important;gap:8px!important;height:20px!important;margin-bottom:10px!important}
+html body .mpop .effort-slider.effort-track{height:28px!important;background:transparent!important;border:0!important;border-radius:999px!important;box-shadow:none!important}
+html body .mpop .effort-slider.effort-track:focus-visible{box-shadow:0 0 0 3px rgba(14,165,233,.42)!important}
+html body .mpop .meffort-box{flex:0 0 auto}
+html body .mpop.no-effort .meffort-box{max-height:0!important;opacity:0!important;padding-top:0!important;padding-bottom:0!important}
+
+/* ---------- 6. 知识库 .kgo ---------- */
+html body .kgo .kgo-toolbar{gap:8px!important;border:0!important;background:transparent!important;padding:0}
+html body .kgo .kgo-head{gap:8px}
+html body .kgo-btn{height:32px!important;border:0!important;border-radius:999px!important;
+  background:var(--btn-glass-bg)!important;color:var(--btn-glass-text)!important;box-shadow:var(--btn-glass-ring)!important}
+html body .kgo-btn:hover{transform:none!important}
+html body .kgo-btn.primary{background:linear-gradient(155deg,rgba(252,252,254,.97),rgba(230,231,236,.95))!important;color:#1D1D1F!important;
+  box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(0,0,0,.08),0 4px 12px -4px rgba(0,0,0,.12)!important}
+html body .kgo-chip,html body button.kgo-chip{border:0!important;border-radius:999px!important;box-shadow:0 0 0 1px rgba(0,0,0,.05)!important}
+html body .kgo-kind,html body .kgo-ent button{border:0!important;border-radius:999px!important}
+html body .kgo-search{height:38px!important;border:0!important;border-radius:999px!important;background:#FFFFFF!important;box-shadow:var(--glass-ring)!important}
+html body .kgo-search:focus-within{box-shadow:0 0 0 3px rgba(14,165,233,.24)!important}
+html body .kgo-search input{height:auto!important;background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
+html body .kgo input[type="text"]:not(.kgo-search input):not(.sm-input){border:0!important;border-radius:12px!important;background:#F2F2F3!important;height:34px;padding:0 12px}
+html body .kgo-import{border:1px dashed rgba(0,0,0,.12)!important;border-radius:18px!important;background:var(--glass-card)!important}
+html body .kgo-item{border:0!important;border-radius:20px!important;background:var(--glass-card)!important;
+  box-shadow:var(--glass-ring)!important;margin-bottom:2px}
+html body .kgo-item.sel{box-shadow:0 0 0 1px rgba(14,165,233,.32),0 0 0 4px rgba(14,165,233,.08)!important;background:var(--glass-card)!important}
+html body .kgo-cite{border:0!important;border-radius:20px!important;box-shadow:var(--glass-ring)!important}
+html body .kgo-cite pre{border-top:1px solid rgba(0,0,0,.06)!important}
+html body .kgo-field input,html body .kgo-field select,html body .kgo-field textarea{border:0!important;border-radius:12px!important;background:#F2F2F3!important}
+
+/* ---------- 7. 插件页 ---------- */
+html body .plug-item::after,html body .plug-item.static::after{content:none!important}
+html body .plug-grid{gap:12px}
+html body .plug-item{background:var(--glass-card)!important;border:0!important;border-radius:24px!important;
+  padding:16px!important;box-shadow:var(--glass-ring),var(--glass-shadow)!important;min-height:76px}
+html body .plug-item:hover{background:var(--glass-card)!important;box-shadow:0 0 0 1px rgba(0,0,0,.085),0 4px 14px -6px rgba(0,0,0,.06)!important;border-color:transparent!important}
+html body .plug-icon,html body .plug-icon.sk-avatar{
+  border-radius:14px!important;border:0!important;
+  background:linear-gradient(145deg,#E9F2FF,#DCE9FD)!important;color:#2B5BBA!important;
+  box-shadow:inset 0 0 0 1px rgba(43,91,186,.06)!important}
+html body .plug-tools{display:flex!important;align-items:center!important;justify-content:space-between!important;
+  flex-wrap:nowrap!important;gap:12px!important;background:transparent!important;border:0!important;
+  box-shadow:none!important;padding:4px 0 10px!important;border-radius:0!important}
+html[data-theme="dark"] body .plug-tools{background:transparent!important}
+html body .plug-title-row{display:flex!important;align-items:center!important;justify-content:space-between!important}
+html body .plug-add{width:auto!important;min-width:0!important;height:32px!important;padding:0 16px!important;
+  border-radius:999px!important;border:0!important;font-size:13px!important;white-space:nowrap!important}
+html body .plug-add:hover{transform:none!important}
+html body .plug-seg{flex:0 0 auto!important;border-radius:999px!important;background:#ECECEE!important;border:0!important;padding:3px!important;box-shadow:none!important;gap:2px}
+html[data-theme="dark"] body .plug-seg{background:rgba(120,120,128,.22)!important}
+html body .plug-seg-thumb{background:transparent!important;box-shadow:none!important;opacity:0!important}
+html body .plug-seg button{border-radius:999px!important;background:transparent!important;box-shadow:none!important;border:0!important}
+html body .plug-seg button.active,html body .plug-seg button[aria-selected="true"]{
+  background:#FFFFFF!important;color:#1D1D1F!important;box-shadow:0 1px 3px rgba(0,0,0,.08)!important}
+html[data-theme="dark"] body .plug-seg button.active{background:#2C2C2E!important;color:#F5F5F7!important;box-shadow:0 1px 3px rgba(0,0,0,.3)!important}
+html body .plug-seg button:focus-visible{box-shadow:0 0 0 3px rgba(14,165,233,.24)!important}
+html body .plug-search{flex:0 1 280px!important;max-width:320px!important;min-width:180px!important;
+  margin-left:auto!important;height:32px!important;border-radius:999px!important;
+  background:#FFFFFF!important;border:0!important;box-shadow:var(--glass-ring)!important}
+html[data-theme="dark"] body .plug-search{background:#2A2A2D!important}
+html body .plug-search:focus-within{outline:none!important;box-shadow:0 0 0 3px rgba(14,165,233,.24)!important}
+html body .sk-ctrl-row{gap:12px}
+@media (max-width:640px){html body .plug-tools{flex-wrap:wrap!important}html body .plug-search{flex:1 1 200px!important;max-width:none!important}}
+
+/* ---------- 8. 设置弹窗与模型供应商页 ---------- */
+html body .settings-modal{border:0!important;border-radius:28px!important;box-shadow:0 24px 64px -20px rgba(0,0,0,.28),0 0 0 1px rgba(0,0,0,.05)!important}
+html:not([data-theme="dark"]) body .settings-modal{background:#F2F2F3!important}
+html body .sm-item{border:0!important}
+html body .sm-item.active,html body .nav-item.active{background:#FFFFFF!important;color:#141414!important;
+  box-shadow:0 1px 3px rgba(0,0,0,.06)!important;border-radius:14px!important}
+html[data-theme="dark"] body .sm-item.active{background:#2C2C2E!important;color:#F5F5F7!important}
+html body .sm-card,html body .wb-card{border:0!important}
+html body .prov-row{border:0!important;border-radius:14px!important;margin:2px 8px!important}
+html body .prov-row.sel,html body .prov-card .prov-row.sel{
+  background:#FFFFFF!important;border:0!important;color:#141414!important;
+  box-shadow:0 1px 3px rgba(0,0,0,.05),0 0 0 1.5px rgba(10,132,255,.28)!important;border-radius:14px!important}
+html[data-theme="dark"] body .prov-row.sel,html[data-theme="dark"] body .prov-card .prov-row.sel{
+  background:#2C2C2E!important;color:#F5F5F7!important;box-shadow:0 1px 3px rgba(0,0,0,.25),0 0 0 1.5px rgba(100,180,255,.35)!important}
+html body .prov-card{border:0!important;box-shadow:var(--glass-ring)!important}
+html body .prov-card .prov-left{border-right:0!important;background:transparent!important}
+html body .prov-card .prov-sec-head{border-bottom:0!important}
+html body .prov-default-btn{height:28px!important;min-height:28px!important;padding:0 12px!important;border:0!important;
+  border-radius:999px!important;background:var(--btn-glass-bg)!important;color:#1D1D1F!important;
+  font-size:12px!important;box-shadow:var(--btn-glass-ring)!important}
+html body .ctrl,html body .ctrl.perm,html body .control-row .ctrl,html body .control-row .ctrl.perm{height:32px!important;min-height:32px}
+html body .ctrl.perm.perm-full{color:#B54708!important}
+html[data-theme="dark"] body .ctrl.perm.perm-full{color:#F5B26B!important}
+
+/* ---------- 9. 侧栏、对话、产物、滚动条 ---------- */
+html body ::-webkit-scrollbar,::-webkit-scrollbar{width:6px!important;height:6px!important}
+html body ::-webkit-scrollbar-thumb,::-webkit-scrollbar-thumb{background:rgba(120,120,128,.26)!important;border-radius:999px!important;border:0!important}
+html body ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:hover{background:rgba(120,120,128,.42)!important}
+html body ::-webkit-scrollbar-track,::-webkit-scrollbar-track{background:transparent!important}
+html:not([data-theme="dark"]) body .msg-user{background:#FFFFFF!important;color:#1D1D1F!important;border:0!important;
+  border-radius:20px!important;box-shadow:0 1px 3px rgba(0,0,0,.045),0 0 0 1px rgba(0,0,0,.035)!important}
+html[data-theme="dark"] body .msg-user{background:#262628!important;border:0!important;border-radius:20px!important}
+html body .composer,html body .collab-ta-wrap{border:0!important;border-radius:26px!important;
+  box-shadow:0 0 0 1px rgba(0,0,0,.055),0 4px 16px -8px rgba(0,0,0,.06)!important}
+html body .composer:focus-within{border-color:transparent!important;box-shadow:0 0 0 3px rgba(14,165,233,.24),0 4px 16px -8px rgba(0,0,0,.06)!important}
+html[data-theme="dark"] body .composer{background:#202022!important;box-shadow:0 0 0 1px rgba(255,255,255,.08)!important}
+html body .art-card{border-radius:24px!important}
+html body .art-card::after{content:none!important}
+
+@media (prefers-reduced-motion:reduce){
+  html body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch),
+  html body :is(.sk-switch,.sm-switch,.wb-switch,.prov-switch,.art-switch,.conn-switch,.plug-switch,.kn-switch,.t11-switch,.ob-switch)::after{transition:none!important}
+}

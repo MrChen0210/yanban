@@ -39,7 +39,7 @@
   var PAGE_DESC = {
     general: '语言、主题与日常偏好，改动即时生效。',
     account: '管理你的资料与绑定账号。',
-    appearance: '选择界面主题与强调色。',
+    appearance: '选择淡蓝浅色或 ZCode 暗色外观。',
     personal: '告诉研伴怎么称呼你、用什么语气回复。',
     memory: '研伴记住的内容，以及它如何从对话里学习。',
     agent: '智能体的默认行为与可用应用。',

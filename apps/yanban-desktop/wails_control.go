@@ -95,7 +95,7 @@ type controlSnapshot struct {
 	DriverAvailable bool                `json:"driver_available"`
 	DriverReason    string              `json:"driver_reason,omitempty"`
 	Capturing       bool                `json:"capturing"` // 恒为 false：本实现无持续捕获/视频流，截屏是单次动作
-	Mode            string              `json:"mode"` // plan|background|foreground|explain
+	Mode            string              `json:"mode"`      // plan|background|foreground|explain
 	Paused          bool                `json:"paused"`
 	Pending         *controlPending     `json:"pending,omitempty"`
 	Audit           []controlAuditEvent `json:"audit,omitempty"`
@@ -104,7 +104,7 @@ type controlSnapshot struct {
 type controlService struct {
 	mu         sync.Mutex
 	driver     controlDriver
-	authorized bool // 默认关
+	authorized bool   // 默认关
 	mode       string // plan|background|foreground|explain，默认 foreground
 	paused     bool   // 接管暂停：暂停期间截屏/键鼠一律拒绝
 	phase      controlPhase
@@ -514,7 +514,7 @@ func (s *controlService) middleware(next http.Handler) http.Handler {
 					return
 				}
 				rawArgs, _ := json.Marshal(q)
-				rec, aerr := s.approvals.CreateFor("ecosystem_action", "desktop", "desktop", "", "desktop_control", rawArgs, mode)
+				rec, aerr := s.approvals.CreateForWithSource("desktop", "ecosystem_action", "desktop", "desktop", "", "desktop_control", rawArgs, mode)
 				if aerr != nil {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusInternalServerError)

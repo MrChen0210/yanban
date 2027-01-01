@@ -5,13 +5,16 @@
 .bp-toggle .bp-tip{position:absolute;top:calc(100% + 8px);right:0;background:var(--tooltip);color:var(--on-tooltip);font-size:12px;line-height:1.4;padding:6px 9px;border-radius:7px;white-space:nowrap;opacity:0;visibility:hidden;transform:translateY(-2px);transition:opacity .15s ease,transform .15s ease,visibility .15s;pointer-events:none;z-index:60;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .bp-toggle:hover .bp-tip,.bp-toggle:focus-visible .bp-tip{opacity:1;visibility:visible;transform:translateY(0)}
 .browser-panel{--bp-w:820px;position:relative;flex:0 0 auto;width:0;overflow:hidden;background:var(--main);border-left:1px solid transparent;display:flex;flex-direction:column;transition:width .26s cubic-bezier(.22,1,.36,1),border-color .26s ease;z-index:25}
-.browser-panel.open{width:min(var(--bp-w),calc(100vw - var(--side-w,288px) - 420px));border-left-color:var(--border)}
+.browser-panel.open{width:var(--bp-w);border-left-color:var(--border)}
 .browser-panel.dragging{transition:none}
-.bp-inner{width:min(var(--bp-w),calc(100vw - var(--side-w,288px) - 420px));height:100%;display:flex;flex-direction:column;min-width:0;container-type:inline-size;container-name:bp}
-.bp-resize{position:absolute;left:-4px;top:0;bottom:0;width:9px;cursor:col-resize;z-index:6;touch-action:none;outline:none}
-.bp-resize::after{content:"";position:absolute;left:4px;top:0;bottom:0;width:1px;background:transparent;transition:background .15s ease}
+.bp-inner{width:var(--bp-w);height:100%;display:flex;flex-direction:column;min-width:0;container-type:inline-size;container-name:bp}
+.bp-resize{position:absolute;left:0;top:0;bottom:0;width:12px;cursor:col-resize;z-index:30;touch-action:none;outline:none;user-select:none}
+.bp-resize::after{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:transparent;transition:background .15s ease}
+.bp-resize-grip{position:absolute;left:3px;top:50%;width:4px;height:44px;transform:translateY(-50%);border-radius:999px;background:var(--border-strong,var(--border));opacity:.5;transition:opacity .15s ease,background .15s ease,height .15s ease;pointer-events:none}
 .bp-resize:hover::after,.bp-resize:focus-visible::after,.browser-panel.dragging .bp-resize::after{background:var(--accent,#2F6BE6)}
+.bp-resize:hover .bp-resize-grip,.bp-resize:focus-visible .bp-resize-grip,.browser-panel.dragging .bp-resize-grip{background:var(--accent,#2F6BE6);opacity:1;height:64px}
 .browser-panel.dragging{user-select:none}
+.browser-panel.dragging,.browser-panel.dragging *{cursor:col-resize!important}
 .browser-panel.dragging .bp-body{pointer-events:none}
 .bp-toolbar{height:48px;flex:0 0 48px;display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid var(--border);background:var(--card);position:relative}
 .bp-tbtn{width:30px;height:30px;flex:0 0 30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:var(--icon2);position:relative;transition:background .13s ease,transform .1s ease}
@@ -111,10 +114,10 @@
 .bp-link-menu button svg{color:var(--icon2);flex:0 0 auto}
 @media (max-width:1280px) and (min-width:761px){
  .browser-panel{position:fixed;top:0;right:0;bottom:0;z-index:70;box-shadow:-16px 0 44px rgba(15,35,70,.20)}
- .browser-panel.open{width:min(var(--bp-w),78vw)}
- .bp-inner{width:min(var(--bp-w),78vw)}
+ .browser-panel.open{width:var(--bp-w)}
+ .bp-inner{width:var(--bp-w)}
 }
-@media (max-width:760px){.browser-panel{position:fixed;top:0;right:0;bottom:0;z-index:70;box-shadow:-12px 0 40px rgba(0,0,0,.18)}.browser-panel.open{width:100vw}.bp-inner{width:100vw}.bp-resize{display:none}.bp-newtab{padding:36px 20px 32px}.bp-clock .bp-time{font-size:50px}}
+@media (max-width:760px){.browser-panel{position:fixed;top:0;right:0;bottom:0;z-index:70;box-shadow:-12px 0 40px rgba(0,0,0,.18)}.browser-panel.open,.browser-panel.open .bp-inner{width:100vw}.bp-inner{width:100vw}.bp-resize{display:none}.bp-newtab{padding:36px 20px 32px}.bp-clock .bp-time{font-size:50px}}
 @media (prefers-reduced-motion:reduce){.browser-panel{transition:none}}
 
 /* 面板宽度自适应：按面板自身宽度（容器查询）收起次要控件，地址栏永不被挤没 */

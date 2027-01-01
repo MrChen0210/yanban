@@ -51,6 +51,12 @@ type artifact struct {
 	Title        string            `json:"title"`
 	Kind         string            `json:"kind"` // markdown|html|code|text|csv|json
 	Conversation string            `json:"conversation_id,omitempty"`
+	ProjectID    string            `json:"project_id,omitempty"`
+	WindowID     string            `json:"window_id,omitempty"`
+	ProjectName  string            `json:"project_name,omitempty"`
+	WindowName   string            `json:"window_name,omitempty"`
+	Path         string            `json:"path,omitempty"`
+	Content      string            `json:"content,omitempty"` // 列表视图直接带最新版本正文
 	Favorite     bool              `json:"favorite"`
 	Created      int64             `json:"created_at_ms"`
 	Updated      int64             `json:"updated_at_ms"`
@@ -107,6 +113,10 @@ type artifactRequest struct {
 	All              bool   `json:"all"`
 	Lang             string `json:"lang"`
 	Source           string `json:"source"`
+	ProjectID        string `json:"project_id"`
+	WindowID         string `json:"window_id"`
+	ProjectName      string `json:"project_name"`
+	WindowName       string `json:"window_name"`
 }
 
 var artifactKinds = map[string]bool{"markdown": true, "html": true, "code": true, "text": true, "csv": true, "json": true, "doc": true, "sheet": true, "chart": true, "web": true, "slides": true}
@@ -121,6 +131,9 @@ func artifactValid(a artifact) bool {
 		if len(v.Content) > 4*1024*1024 {
 			return false
 		}
+	}
+	if len(a.ProjectID) > 128 || len(a.WindowID) > 128 || len(a.ProjectName) > 200 || len(a.WindowName) > 200 || len(a.Path) > 1024 {
+		return false
 	}
 	for _, sh := range a.Shares {
 		if len(sh.ID) != 32 || len(sh.CodeHash) != 64 || len(sh.CodeSalt) != 32 {
@@ -220,6 +233,9 @@ func artifactNextVersion(a artifact) int {
 func artifactPublic(a artifact) artifact {
 	out := a
 	out.ShareToken = ""
+	if len(a.Versions) > 0 {
+		out.Content = a.Versions[len(a.Versions)-1].Content
+	}
 	out.Versions = make([]artifactVersion, len(a.Versions))
 	for i, v := range a.Versions {
 		v.Version = artifactVersionNumber(v, i)
@@ -345,6 +361,90 @@ func artifactExportExt(kind string) string {
 	return ".txt"
 }
 
+// upsertTaskArtifact 把任务执行产生的正文落为真实 artifact（按项目 + 窗口 + 标题 + 类型聚合版本）。
+func (s *artifactStore) upsertTaskArtifact(projectID, windowID, projectName, windowName, title, kind, path, source, content string) (artifact, error) {
+	projectID, windowID = strings.TrimSpace(projectID), strings.TrimSpace(windowID)
+	projectName, windowName = strings.TrimSpace(projectName), strings.TrimSpace(windowName)
+	title = strings.TrimSpace(title)
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return artifact{}, errors.New("empty task artifact content")
+	}
+	if title == "" {
+		title = "任务产出"
+	}
+	title = artifactSanitizeFilename(title, "任务产出")
+	if kind == "" || !artifactKinds[kind] {
+		kind = "markdown"
+	}
+	source = strings.TrimSpace(source)
+	if source == "" {
+		source = "任务产物"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, e := s.read()
+	if e != nil {
+		return artifact{}, e
+	}
+	now := s.clock().UnixMilli()
+	for n := range all {
+		a := &all[n]
+		if a.DeletedAt == 0 && a.Title == title && a.Kind == kind && a.ProjectID == projectID && a.WindowID == windowID {
+			if len(a.Versions) >= 100 {
+				return *a, nil
+			}
+			vn := artifactNextVersion(*a)
+			trimmed := content
+			if len(trimmed) > 4*1024*1024 {
+				trimmed = trimmed[:4*1024*1024]
+			}
+			a.Versions = append(a.Versions, artifactVersion{Content: trimmed, Created: now, Version: vn})
+			a.Updated = now
+			if a.ProjectName == "" {
+				a.ProjectName = projectName
+			}
+			if a.WindowName == "" {
+				a.WindowName = windowName
+			}
+			if a.Path == "" {
+				a.Path = path
+			}
+			if a.Source == "" {
+				a.Source = source
+			}
+			if e := s.write(all); e != nil {
+				return artifact{}, e
+			}
+			return artifactPublic(*a), nil
+		}
+	}
+	if len(all) >= 2000 {
+		return artifact{}, errors.New("artifact limit reached")
+	}
+	if len(content) > 4*1024*1024 {
+		content = content[:4*1024*1024]
+	}
+	var id [16]byte
+	if _, e := rand.Read(id[:]); e != nil {
+		return artifact{}, e
+	}
+	a := artifact{
+		ID: hex.EncodeToString(id[:]), Title: title, Kind: kind,
+		ProjectID: projectID, WindowID: windowID, ProjectName: projectName, WindowName: windowName, Path: path,
+		Source: source, Created: now, Updated: now,
+		Versions: []artifactVersion{{Content: content, Created: now, Version: 1}},
+	}
+	if !artifactValid(a) {
+		return artifact{}, errors.New("invalid task artifact")
+	}
+	all = append(all, a)
+	if e := s.write(all); e != nil {
+		return artifact{}, e
+	}
+	return artifactPublic(a), nil
+}
+
 func (s *artifactStore) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/migration/artifacts" {
@@ -441,7 +541,8 @@ func (s *artifactStore) middleware(next http.Handler) http.Handler {
 			// 同名同类型产物：自动追加新版本，旧版本保留可读。
 			existing := -1
 			for n := range all {
-				if all[n].DeletedAt == 0 && all[n].Title == title && all[n].Kind == q.Kind {
+				if all[n].DeletedAt == 0 && all[n].Title == title && all[n].Kind == q.Kind &&
+					all[n].ProjectID == q.ProjectID && all[n].WindowID == q.WindowID {
 					existing = n
 					break
 				}
@@ -454,6 +555,18 @@ func (s *artifactStore) middleware(next http.Handler) http.Handler {
 				vn := artifactNextVersion(all[existing])
 				all[existing].Versions = append(all[existing].Versions, artifactVersion{Content: q.Content, Created: now, Version: vn})
 				all[existing].Updated = now
+				if all[existing].ProjectName == "" {
+					all[existing].ProjectName = q.ProjectName
+				}
+				if all[existing].WindowName == "" {
+					all[existing].WindowName = q.WindowName
+				}
+				if all[existing].Path == "" {
+					all[existing].Path = q.Path
+				}
+				if all[existing].Source == "" {
+					all[existing].Source = q.Source
+				}
 				if save() {
 					emit(map[string]any{"artifact": artifactPublic(all[existing]), "versioned": true, "version": vn})
 				}
@@ -464,6 +577,7 @@ func (s *artifactStore) middleware(next http.Handler) http.Handler {
 				content = artifactBlankTemplate(q.Kind)
 			}
 			a := artifact{Title: title, Kind: q.Kind, Conversation: q.Conversation,
+				ProjectID: q.ProjectID, WindowID: q.WindowID, ProjectName: q.ProjectName, WindowName: q.WindowName, Path: q.Path,
 				Lang: q.Lang, Source: q.Source,
 				Created: now, Updated: now, Versions: []artifactVersion{{Content: content, Created: now, Version: 1, Note: q.Note}}}
 			if !artifactValid(a) {

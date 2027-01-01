@@ -72,25 +72,31 @@ test('MCP：tools/list 与本地工具集一致且 pair 描述为远程走法', 
   const initBody = json(init);
   assert.equal(initBody.result.protocolVersion, '2025-11-25');
   assert.equal(initBody.result.serverInfo.name, 'yanban-assistant');
-  assert.equal(initBody.result.serverInfo.version, '1.3.11');
+  assert.equal(initBody.result.serverInfo.version, mcp.SERVER_VERSION);
   assert.deepEqual(initBody.result.capabilities, { tools: { listChanged: false } });
   const listing = json(await post(service, { jsonrpc: '2.0', id: 2, method: 'tools/list' }));
   assert.deepEqual(listing.result.tools.map((tool) => tool.name), mcp.toolNames());
   assert.deepEqual(listing.result.tools.map((tool) => tool.name), [
     'pair', 'status', 'list_windows', 'new_window', 'send_instruction',
-    'read_result', 'wait_complete', 'list_actions', 'action'
+    'read_result', 'wait_complete', 'collab_message_send', 'collab_message_list',
+    'collab_status', 'list_actions', 'action'
   ]);
   for (const tool of listing.result.tools) {
     assert.equal(tool.inputSchema.type, 'object');
     assert.equal(tool.inputSchema.additionalProperties, false);
   }
   const pair = listing.result.tools[0];
-  assert.match(pair.description, /8 位配对码/);
+  assert.match(pair.description, /不需要配对码/);
   assert.match(pair.description, /confirm/);
   assert.match(pair.description, /远程 MCP URL/);
   assert.equal(pair.inputSchema.properties.relay, undefined);
   assert.equal(pair.inputSchema.properties.port, undefined);
-  assert.deepEqual(pair.inputSchema.required, ['code', 'assistant', 'confirm']);
+  assert.deepEqual(pair.inputSchema.required, ['assistant', 'confirm']);
+  const sendTool = listing.result.tools.find((tool) => tool.name === 'collab_message_send');
+  assert.match(sendTool.description, /result=true/);
+  assert.match(sendTool.description, /只在你收到 @ 或处于当前工作轮次时回复/);
+  assert.equal(sendTool.inputSchema.properties.result.type, 'boolean');
+  assert.equal(sendTool.inputSchema.properties.mentions.type, 'array');
   const negotiated = json(await post(service, { jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2024-11-05' } }));
   assert.equal(negotiated.result.protocolVersion, '2024-11-05');
   const fallback = json(await post(service, { jsonrpc: '2.0', id: 4, method: 'initialize', params: { protocolVersion: '1999-01-01' } }));
@@ -196,7 +202,7 @@ test('MCP：pair 等待超时保留路由与审批提示，主人允许后重试
     params: { name: 'pair', arguments: { code: '12345678', assistant: 'Dot', confirm: true } }
   }));
   assert.equal(timeout.result.isError, true);
-  assert.equal(timeout.result.content[0].text, '已发出连接请求，请在研伴界面点允许后重试 pair');
+  assert.equal(timeout.result.content[0].text, '连接请求尚未被桌面研伴收到（桌面可能未运行或不在线），请确认研伴已打开后重试 pair');
   assert.equal(captured.length, 1);
   assert.ok(store.mcpRoutes.get(ROUTE_HASH), '超时后路由与桌面审批都保留');
   assert.equal(store.mcpRoutes.get(ROUTE_HASH).bound, false);

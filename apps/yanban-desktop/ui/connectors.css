@@ -28,3 +28,84 @@ html[data-theme="dark"] .cn-soon{color:#e3c07f;background:#3a3220}
 .cn-error:empty{display:none}
 /* 输入框 + 菜单里的连接器行：状态字 11.5，不再放假开关 */
 .conn-soon{font-size:11.5px;color:var(--ph);white-space:nowrap}
+
+/* 简化连接：+ 按钮 / 已连接绿点 / 刷新 / 极简表单 */
+.cn-side{gap:6px}
+.cn-add-btn{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;padding:0;border-radius:50%;border:1px solid var(--border);background:var(--card);color:var(--ink);cursor:pointer;transition:background .12s ease,border-color .12s ease,color .12s ease}
+.cn-add-btn:hover{border-color:var(--border-strong);background:var(--hover);color:#2373B5}
+.cn-dot{width:9px;height:9px;border-radius:50%;background:var(--border);flex:0 0 auto}
+.cn-dot.on{background:#12A150;box-shadow:0 0 0 3px rgba(18,161,80,.14)}
+.cn-icon-btn{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:transparent;color:var(--sub);cursor:pointer}
+.cn-icon-btn:hover{background:var(--hover);color:var(--ink)}
+.cn-adv-link{border:0;background:transparent;color:var(--sub);font-size:12.5px;cursor:pointer;padding:0 6px;text-decoration:underline;text-underline-offset:2px}
+.cn-adv-link:hover{color:var(--ink)}
+.cn-device-code{font:600 30px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;text-align:center;padding:14px 12px;margin:10px 0;border-radius:12px;border:1px dashed var(--border-strong);background:var(--hover);color:var(--ink);user-select:all}
+
+/* GitHub 首次登记引导 + 设备流折叠代码 */
+.cn-setup-steps{margin:6px 0 12px;padding-left:18px;color:var(--sub);font-size:12.5px;line-height:1.7}
+.cn-setup-steps li{margin:2px 0}
+.cn-link-btn{appearance:none;border:0;background:none;padding:0;color:#2373B5;font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.cn-link-btn:hover{color:#185B94}
+html[data-theme="dark"] .cn-link-btn{color:#7CC2FF}
+.cn-device-fallback{margin:4px 0 8px;font-size:12.5px;color:var(--sub)}
+.cn-device-fallback>summary{cursor:pointer;outline:none;user-select:none}
+.cn-device-fallback>summary:hover{color:var(--ink)}
+.cn-device-fallback .cn-device-code{margin-top:8px}
+
+/* 腾讯云 SES 邮箱工作台 */
+#plugModal.ses-wide{width:min(780px,94vw)!important;max-width:94vw!important}
+.ses-token-row{display:flex;gap:8px;align-items:center}
+.ses-token-row input{flex:1;min-width:0}
+html:root body#yanbanApp .ses-btn{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--border)!important;background-color:var(--card)!important;background-image:none!important;color:var(--ink)!important;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;transition:background-color .12s,border-color .12s}
+html:root body#yanbanApp .ses-btn:hover{background-color:var(--hover)!important;border-color:var(--border-strong)!important}
+html:root body#yanbanApp .ses-btn:disabled{opacity:.55;cursor:not-allowed}
+.ses-wb-head{position:relative;padding-right:36px}
+.ses-wb-title{flex:1;min-width:0}
+.ses-wb-head-acts{display:flex;gap:8px;align-items:center}
+.ses-wb-tabs{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--border);margin-top:14px;padding-bottom:10px}
+.ses-wb-refresh{margin-left:auto}
+html:root body#yanbanApp .ses-tab{border:1px solid transparent!important;background-color:transparent!important;background-image:none!important;color:var(--sub)!important;border-radius:8px;padding:6px 14px;font-size:13px;font-weight:500;cursor:pointer}
+html:root body#yanbanApp .ses-tab:hover{background-color:var(--hover)!important;color:var(--ink)!important}
+html:root body#yanbanApp .ses-tab.active{background-color:var(--hover)!important;color:var(--ink)!important;border-color:var(--border)!important}
+.ses-wb-body{margin-top:12px}
+.ses-cb-box{border:1px solid var(--border);border-radius:10px;padding:9px 12px;margin:10px 0;background:var(--card);font-size:12.5px;color:var(--ink)}
+.ses-cb-box>summary{cursor:pointer;outline:none;font-weight:500;user-select:none}
+.ses-cb-row{display:flex;gap:8px;margin-top:8px}
+.ses-cb-row input{flex:1;min-width:0;height:32px;padding:0 8px;border:1px solid var(--border);border-radius:7px;background:var(--hover);color:var(--sub);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;box-sizing:border-box}
+.ses-tip{margin:8px 0 2px;font-size:12px;line-height:1.6;color:var(--sub)}
+.ses-filter-bar{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.ses-chip-group{display:flex;gap:4px;background:var(--hover);padding:3px;border-radius:9px}
+html:root body#yanbanApp .ses-chip{border:0!important;background-color:transparent!important;background-image:none!important;color:var(--sub)!important;border-radius:7px;padding:4px 10px;font-size:12px;cursor:pointer}
+html:root body#yanbanApp .ses-chip.active{background-color:var(--card)!important;color:var(--ink)!important;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.ses-filter-bar input[type="text"]{flex:1;min-width:140px;height:32px;border:1px solid var(--border);border-radius:8px;padding:0 10px;background:var(--card);color:var(--ink);font-size:12.5px;box-sizing:border-box;outline:none}
+.ses-count-line{font-size:12px;color:var(--sub);margin:8px 2px 6px}
+.ses-mail-list{max-height:360px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;background:var(--card)}
+.ses-mail-row{width:100%;display:flex;align-items:flex-start;gap:10px;padding:11px 14px;border:0!important;border-bottom:1px solid var(--border)!important;border-radius:0!important;background-color:transparent!important;background-image:none!important;color:var(--ink)!important;text-align:left;cursor:pointer;box-sizing:border-box}
+.ses-mail-row:last-child{border-bottom:0!important}
+html:root body#yanbanApp .ses-mail-row:hover{background-color:var(--hover)!important}
+.ses-unread-dot{width:7px;height:7px;border-radius:50%;margin-top:7px;flex:0 0 7px;background:transparent}
+.ses-mail-row.is-unread .ses-unread-dot{background:#2B6DE8}
+.ses-mail-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ses-mail-subj{font-size:13.5px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ses-mail-row.is-unread .ses-mail-subj{font-weight:650}
+.ses-mail-snip{font-size:12px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ses-mail-side{display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:190px;flex:0 0 auto}
+.ses-mail-from{font-size:12px;color:var(--sub);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ses-mail-time{font-size:11px;color:var(--ph)}
+.ses-empty{padding:34px 16px;text-align:center;color:var(--sub);font-size:13px;line-height:1.7}
+.ses-error-banner{padding:14px;border:1px solid rgba(201,42,42,.25);background:rgba(201,42,42,.05);border-radius:10px;color:#C92A2A;font-size:13px;line-height:1.6}
+html:root[data-theme="dark"] body#yanbanApp .ses-error-banner{color:#FF9690;background:rgba(255,150,144,.08);border-color:rgba(255,150,144,.25)}
+.ses-detail-bar{display:flex;gap:8px;margin-bottom:10px}
+.ses-detail-card{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:16px 18px}
+.ses-detail-subj{margin:0 0 10px;font-size:17px;line-height:1.4;color:var(--ink);word-break:break-word}
+.ses-detail-meta{font-size:12px;line-height:1.75;color:var(--sub);padding-bottom:12px;border-bottom:1px solid var(--border);word-break:break-all}
+.ses-att-list{font-size:12px;color:var(--sub);margin-top:10px}
+.ses-body-text{margin-top:14px;font-size:14px;line-height:1.75;color:var(--ink);white-space:pre-wrap;word-break:break-word;max-height:420px;overflow-y:auto}
+.ses-html-frame{width:100%;height:380px;border:1px solid var(--border);border-radius:8px;margin-top:12px;background:#fff}
+.ses-compose-form .cn-field textarea{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--ink);padding:10px 12px;font:inherit;font-size:13.5px;line-height:1.6;resize:vertical;outline:none}
+.ses-compose-form .cn-field textarea:focus{border-color:var(--border-strong)}
+.ses-compose-msg{margin-top:12px;font-size:13px;line-height:1.65;color:var(--sub)}
+.ses-compose-msg.ok{color:#15803D;background:rgba(18,161,80,.08);border-radius:8px;padding:10px 12px}
+.ses-compose-msg.err{color:#C92A2A;background:rgba(201,42,42,.06);border-radius:8px;padding:10px 12px}
+html:root[data-theme="dark"] body#yanbanApp .ses-compose-msg.err{color:#FF9690;background:rgba(255,150,144,.08)}
+html:root[data-theme="dark"] body#yanbanApp .ses-compose-msg.ok{color:#6EE7A0;background:rgba(18,161,80,.12)}

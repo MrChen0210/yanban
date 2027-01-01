@@ -23,7 +23,7 @@ func TestFrontendContract(t *testing.T) {
 		`aria-haspopup="dialog"`, "正在读取桌面登录状态",
 		"微信扫码登录", `id="loginQr"`, `id="loginEmailPanel"`,
 		`id="bindEmail"`, `id="bindCode"`, `id="bindPassword"`,
-		"绑定邮箱并继续", "微信登录后需绑定邮箱并设置密码",
+		"保存并继续", "微信登录后需绑定邮箱并设置密码",
 		// 左下角菜单只有登录/设置，登录过不显示登录；用量/在线更新保持原图标不进菜单
 		`id="setLoginItem"`, `data-set-action="login"`, `data-set-action="settings"`,
 		`class="usage-btn" id="usageBtn" aria-haspopup="dialog"`, `class="update-btn" id="updateBtn"`,
@@ -117,7 +117,7 @@ func TestFrontendContract(t *testing.T) {
 	if strings.Contains(alma, "#EEF3FA") || strings.Contains(index, "#EEF3FA") {
 		t.Errorf("light-blue background must not return")
 	}
-	if !strings.Contains(index, `src="help-tips.js"`) {
+	if !strings.Contains(index, `src="help-tips.js`) {
 		t.Errorf("index.html must load help-tips.js")
 	}
 	tips := read("ui/help-tips.js")

@@ -22,17 +22,22 @@ func TestCollabP0UIContract(t *testing.T) {
 	for _, want := range []string{
 		`id="collabInput" contenteditable="true"`, // @ tag editor, not a textarea
 		`id="collabRecipient"`,                    // who this message goes to, above the box
-		"发给所有人", `id="collabStopAll"`, `id="collabTurns"`,
+		`id="collabTurns"`,
 		"collabMentionNode", "data-collab-mention", // whole tags, click tag to @ again
 		"collabComposerMentions", "mention_all", "reply_to",
 		"data-collab-reply", "data-collab-edit", "data-collab-jump",
-		"collabProcessHtml", "已合并进当前轮",
-		"让它接着做", "换新会话重来", "可能卡住了",
+		"collabProcessHtml",
 		"@所有人",
 		"Lenka0605/ClawChat", "PolyForm Noncommercial",
 	} {
 		if !strings.Contains(string(index), want) {
 			t.Errorf("index.html missing %q", want)
+		}
+	}
+	// 2026-12-31 主人定：不要急停功能（助理急停行与协作栏「全部停止」已移除），旧兜底文案随流程改版下线。
+	for _, stale := range []string{`id="collabStopAll"`, "发给所有人", "已合并进当前轮", "让它接着做", "换新会话重来", "可能卡住了"} {
+		if strings.Contains(string(index), stale) {
+			t.Errorf("index.html should not contain removed stop-all/legacy text %q", stale)
 		}
 	}
 	for _, want := range []string{

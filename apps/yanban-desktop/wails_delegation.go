@@ -78,23 +78,76 @@ type delegationMessage struct {
 }
 
 type delegationModelInput struct {
-	TaskID     string              `json:"task_id"`
-	NodeID     string              `json:"node_id"`
-	ParentID   string              `json:"parent_id,omitempty"`
-	Model      string              `json:"model"`
-	ModelAlias string              `json:"model_alias,omitempty"`
-	Depth      int                 `json:"depth"`
-	Goal       string              `json:"goal"`
-	Prompt     string              `json:"prompt"`
-	Messages   []delegationMessage `json:"messages"`
+	TaskID        string              `json:"task_id"`
+	NodeID        string              `json:"node_id"`
+	ParentID      string              `json:"parent_id,omitempty"`
+	Model         string              `json:"model"`
+	ModelAlias    string              `json:"model_alias,omitempty"`
+	Depth         int                 `json:"depth"`
+	Goal          string              `json:"goal"`
+	Prompt        string              `json:"prompt"`
+	Effort        string              `json:"effort,omitempty"`
+	BotName       string              `json:"bot_name,omitempty"`
+	BotID         string              `json:"bot_id,omitempty"`
+	WindowID      string              `json:"window_id,omitempty"`
+	Connectors    []string            `json:"connectors,omitempty"`
+	Skills        []string            `json:"skills,omitempty"`
+	ExpertType    string              `json:"expert_type,omitempty"`
+	ExpertID      string              `json:"expert_id,omitempty"`
+	ExpertName    string              `json:"expert_name,omitempty"`
+	Permission    string              `json:"permission,omitempty"`
+	Workdir       string              `json:"workdir,omitempty"`
+	Agent         string              `json:"agent,omitempty"`
+	ContextWindow int64               `json:"context_window,omitempty"`
+	Messages      []delegationMessage `json:"messages"`
 }
 
 type delegationChildSpec struct {
-	ID       string                `json:"id,omitempty"`
-	Model    string                `json:"model"`
-	Prompt   string                `json:"prompt"`
-	Children []delegationChildSpec `json:"children,omitempty"`
-	Extra    map[string]any        `json:"extra,omitempty"`
+	ID       string   `json:"id,omitempty"`
+	Model    string   `json:"model"`
+	Prompt   string   `json:"prompt"`
+	Role     string   `json:"role,omitempty"`
+	BotName  string   `json:"bot_name,omitempty"`
+	BotID    string   `json:"bot_id,omitempty"`
+	WindowID string   `json:"window_id,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
+	Skills   []string `json:"skills,omitempty"`
+	// 上下文长度（token）：子节点可单独指定，未指定时继承顶层。
+	ContextWindow      int64 `json:"context_window,omitempty"`
+	ContextWindowCamel int64 `json:"contextWindow,omitempty"`
+	// snake_case 为主（前端实际发送），同时兼容 camelCase 别名。
+	ExpertType      string `json:"expert_type,omitempty"`
+	ExpertID        string `json:"expert_id,omitempty"`
+	ExpertName      string `json:"expert_name,omitempty"`
+	ExpertTypeCamel string `json:"expertType,omitempty"`
+	ExpertIDCamel   string `json:"expertId,omitempty"`
+	ExpertNameCamel string `json:"expertName,omitempty"`
+	// 执行策略：permission（readonly/confirm/full，缺省继承父级）、workdir（缺省继承父级）、agent（执行器）。
+	Permission string                `json:"permission,omitempty"`
+	Workdir    string                `json:"workdir,omitempty"`
+	Agent      string                `json:"agent,omitempty"`
+	Children   []delegationChildSpec `json:"children,omitempty"`
+	Extra      map[string]any        `json:"extra,omitempty"`
+}
+
+func (c delegationChildSpec) expertTypeValue() string {
+	return firstNonEmpty(strings.TrimSpace(c.ExpertType), strings.TrimSpace(c.ExpertTypeCamel))
+}
+func (c delegationChildSpec) expertIDValue() string {
+	return firstNonEmpty(strings.TrimSpace(c.ExpertID), strings.TrimSpace(c.ExpertIDCamel))
+}
+func (c delegationChildSpec) expertNameValue() string {
+	return firstNonEmpty(strings.TrimSpace(c.ExpertName), strings.TrimSpace(c.ExpertNameCamel))
+}
+
+func (c delegationChildSpec) contextWindowValue() int64 {
+	if c.ContextWindow > 0 {
+		return c.ContextWindow
+	}
+	if c.ContextWindowCamel > 0 {
+		return c.ContextWindowCamel
+	}
+	return 0
 }
 
 type delegationModelReply struct {
@@ -115,28 +168,46 @@ type delegationForward struct {
 }
 
 type delegationNode struct {
-	ID           string              `json:"node_id"`
-	ParentID     string              `json:"parent_id,omitempty"`
-	Model        string              `json:"model"`
-	Depth        int                 `json:"depth"`
-	Role         string              `json:"role"` // main | child | grandchild
-	Prompt       string              `json:"prompt"`
-	Status       string              `json:"status"` // completed | failed | skipped
-	ErrorCode    string              `json:"error_code,omitempty"`
-	Error        string              `json:"error,omitempty"`
-	Output       string              `json:"output,omitempty"`
-	InputTokens  int64               `json:"input_tokens"`
-	OutputTokens int64               `json:"output_tokens"`
-	UsageSource  string              `json:"usage_source,omitempty"`
-	Received     []delegationMessage `json:"received,omitempty"`
-	Forwarded    []delegationForward `json:"forwarded,omitempty"`
-	StartedAtMS  int64               `json:"started_at_ms,omitempty"`
-	FinishedAtMS int64               `json:"finished_at_ms,omitempty"`
+	ID            string              `json:"node_id"`
+	ParentID      string              `json:"parent_id,omitempty"`
+	Model         string              `json:"model"`
+	Depth         int                 `json:"depth"`
+	Role          string              `json:"role"` // main | child | grandchild
+	BotName       string              `json:"bot_name,omitempty"`
+	BotID         string              `json:"bot_id,omitempty"`
+	WindowID      string              `json:"window_id,omitempty"`
+	Effort        string              `json:"effort,omitempty"`
+	Skills        []string            `json:"skills,omitempty"`
+	ExpertType    string              `json:"expert_type,omitempty"`
+	ExpertID      string              `json:"expert_id,omitempty"`
+	ExpertName    string              `json:"expert_name,omitempty"`
+	Permission    string              `json:"permission,omitempty"`
+	Workdir       string              `json:"workdir,omitempty"`
+	Agent         string              `json:"agent,omitempty"`
+	ContextWindow int64               `json:"context_window,omitempty"`
+	Prompt        string              `json:"prompt"`
+	Status        string              `json:"status"` // completed | failed | skipped
+	ErrorCode     string              `json:"error_code,omitempty"`
+	Error         string              `json:"error,omitempty"`
+	Output        string              `json:"output,omitempty"`
+	InputTokens   int64               `json:"input_tokens"`
+	OutputTokens  int64               `json:"output_tokens"`
+	UsageSource   string              `json:"usage_source,omitempty"`
+	Received      []delegationMessage `json:"received,omitempty"`
+	Forwarded     []delegationForward `json:"forwarded,omitempty"`
+	StartedAtMS   int64               `json:"started_at_ms,omitempty"`
+	FinishedAtMS  int64               `json:"finished_at_ms,omitempty"`
 }
 
 type delegationRun struct {
 	ID             string              `json:"run_id"`
 	TaskID         string              `json:"task_id,omitempty"`
+	ProjectID      string              `json:"project_id,omitempty"`
+	WindowID       string              `json:"window_id,omitempty"`
+	Connectors     []string            `json:"connectors,omitempty"`
+	Permission     string              `json:"permission,omitempty"`
+	Workdir        string              `json:"workdir,omitempty"`
+	ContextWindow  int64               `json:"context_window,omitempty"`
 	Goal           string              `json:"goal"`
 	MainModel      string              `json:"main_model"`
 	Status         string              `json:"status"` // running | completed | failed
@@ -170,7 +241,9 @@ type delegationService struct {
 
 	hub   *modelHub
 	usage *usageStore
-	now   func() time.Time
+	// eco 提供技能库/专家库只读上下文解析；单测直接构造 delegationService 时可为空。
+	eco *ecosystemService
+	now func() time.Time
 	// 测试接缝：connected 返回当前真正接通可派活的模型 ID 集合；runModel 执行单个模型节点。
 	connected func(context.Context) (map[string]bool, error)
 	runModel  func(context.Context, string, delegationModelInput) (delegationModelReply, error)
@@ -340,7 +413,7 @@ func (s *delegationService) executeModel(ctx context.Context, run *delegationRun
 	if s.hub == nil {
 		return delegationModelReply{}, errWith("models_unavailable", "模型通道未接入")
 	}
-	m, e := s.hub.resolveModel(ctx, modelID)
+	m, e := s.hub.resolveDelegationModel(ctx, modelID, in.Workdir, in.Permission)
 	if e != nil {
 		return delegationModelReply{}, errWith("model_not_connected", "模型不可用："+modelID+"："+e.Error())
 	}
@@ -358,6 +431,14 @@ func (s *delegationService) executeModel(ctx context.Context, run *delegationRun
 	masked, mapping, e := redactModelMessagesWithMapping(msgs)
 	if e != nil {
 		return delegationModelReply{}, errWith("privacy_redaction_failed", "隐私脱敏失败，已拦截派活模型调用")
+	}
+	if in.ContextWindow > 0 {
+		masked = truncateChatMessagesToWindow(masked, in.ContextWindow)
+	}
+	if strings.TrimSpace(in.Effort) != "" {
+		if applied, _, effortErr := applyEffortToModel(modelID, m, in.Effort); effortErr == nil && applied != nil {
+			m = applied
+		}
 	}
 	reply, e := m.reply(ctx, masked)
 	if e != nil {
@@ -470,13 +551,20 @@ func delegationValidateModels(ctx context.Context, s *delegationService, mainMod
 }
 
 type delegationTaskRequest struct {
-	TaskID        string                `json:"task_id"`
-	Goal          string                `json:"goal"`
-	MainModel     string                `json:"main_model"`
-	Children      []delegationChildSpec `json:"children"`
-	MaxDepth      *int                  `json:"max_depth"`
-	MaxDispatches int                   `json:"max_dispatches"`
-	MaxTokens     int64                 `json:"max_tokens"`
+	TaskID             string                `json:"task_id"`
+	ProjectID          string                `json:"project_id,omitempty"`
+	WindowID           string                `json:"window_id,omitempty"`
+	Connectors         []string              `json:"connectors,omitempty"`
+	Permission         string                `json:"permission,omitempty"`
+	Workdir            string                `json:"workdir,omitempty"`
+	ContextWindow      int64                 `json:"context_window,omitempty"`
+	ContextWindowCamel int64                 `json:"contextWindow,omitempty"`
+	Goal               string                `json:"goal"`
+	MainModel          string                `json:"main_model"`
+	Children           []delegationChildSpec `json:"children"`
+	MaxDepth           *int                  `json:"max_depth"`
+	MaxDispatches      int                   `json:"max_dispatches"`
+	MaxTokens          int64                 `json:"max_tokens"`
 }
 
 func (s *delegationService) currentConfig(req delegationTaskRequest) (delegationConfig, error) {
@@ -493,6 +581,91 @@ func (s *delegationService) currentConfig(req delegationTaskRequest) (delegation
 		cfg.MaxTokens = req.MaxTokens
 	}
 	return cfg.normalized()
+}
+
+func delegationExtraString(extra map[string]any, key string) string {
+	if extra == nil {
+		return ""
+	}
+	if v, ok := extra[key]; ok {
+		if s, ok := v.(string); ok {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+// delegationResolveEffort returns explicit effort or parses the legacy
+// 「【思考档位】xxx」line that the frontend has always embedded in prompts.
+func delegationResolveEffort(effort, prompt string) string {
+	effort = strings.TrimSpace(effort)
+	if effort != "" {
+		return effort
+	}
+	idx := strings.Index(prompt, "【思考档位】")
+	if idx < 0 {
+		return ""
+	}
+	rest := prompt[idx+len("【思考档位】"):]
+	if nl := strings.IndexAny(rest, "\r\n"); nl >= 0 {
+		rest = rest[:nl]
+	}
+	rest = strings.TrimSpace(rest)
+	if rest == "" || rest == "默认" || strings.EqualFold(rest, "default") || rest == "auto" {
+		return ""
+	}
+	return rest
+}
+
+func delegationArtifactKind(name string) string {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	dot := strings.LastIndex(lower, ".")
+	ext := ""
+	if dot >= 0 {
+		ext = lower[dot:]
+	}
+	switch ext {
+	case ".html", ".htm":
+		return "html"
+	case ".csv", ".tsv":
+		return "csv"
+	case ".json":
+		return "json"
+	case ".py", ".js", ".ts", ".go", ".rs", ".sh", ".css", ".java", ".c", ".cpp":
+		return "code"
+	case ".md", ".markdown":
+		return "markdown"
+	default:
+		return "markdown"
+	}
+}
+
+func (s *ecosystemService) saveDelegationArtifacts(run delegationRun) []artifact {
+	if s == nil || s.artifacts == nil {
+		return nil
+	}
+	if strings.TrimSpace(run.ProjectID) == "" && strings.TrimSpace(run.WindowID) == "" {
+		return nil
+	}
+	saved := []artifact{}
+	for _, node := range run.Nodes {
+		if node.Depth <= 0 || strings.TrimSpace(node.Output) == "" {
+			continue
+		}
+		botName := strings.TrimSpace(node.BotName)
+		if botName == "" {
+			botName = strings.TrimSpace(node.BotID)
+		}
+		if botName == "" {
+			botName = "助理"
+		}
+		title := botName + "-任务产出.md"
+		kind := delegationArtifactKind(title)
+		if a, e := s.artifacts.upsertTaskArtifact(run.ProjectID, firstNonEmpty(node.WindowID, run.WindowID), "", "", title, kind, title, "任务产物", node.Output); e == nil {
+			saved = append(saved, a)
+		}
+	}
+	return saved
 }
 
 func (r *delegationRun) appendNode(n delegationNode) int {
@@ -513,6 +686,176 @@ func (r *delegationRun) node(id string) *delegationNode {
 	return &r.Nodes[idx]
 }
 
+func (req delegationTaskRequest) contextWindowValue() int64 {
+	if req.ContextWindow > 0 {
+		return req.ContextWindow
+	}
+	if req.ContextWindowCamel > 0 {
+		return req.ContextWindowCamel
+	}
+	return 0
+}
+
+// validateDelegationContextWindow 按 /migration/chat 同口径校验上下文长度：
+// 4096~10000000 整数 token；模型有物理上限/档位时校验不超过上限且命中档位。
+func (s *delegationService) validateDelegationContextWindow(ctx context.Context, model string, tokens int64) error {
+	if tokens <= 0 {
+		return nil
+	}
+	if tokens < 4096 || tokens > 10_000_000 {
+		return errWith("invalid_context_window", "上下文长度不合法：需为 4096 到 10000000 之间的整数 token 值")
+	}
+	if s.hub != nil && strings.TrimSpace(model) != "" {
+		cap, tiers := s.hub.modelContextMeta(ctx, model)
+		if cap > 0 && tokens > cap {
+			return errWith("context_window_exceeded", "所选上下文长度超过模型物理上限")
+		}
+		if len(tiers) > 0 {
+			found := false
+			for _, v := range tiers {
+				if v == tokens {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return errWith("context_window_unsupported", "该模型不支持所选上下文长度档位")
+			}
+		}
+	}
+	return nil
+}
+
+func (s *delegationService) validateDelegationChildrenContextWindows(ctx context.Context, children []delegationChildSpec, inherited int64) error {
+	for _, c := range children {
+		w := c.contextWindowValue()
+		if w <= 0 {
+			w = inherited
+		}
+		if w > 0 {
+			if e := s.validateDelegationContextWindow(ctx, strings.TrimSpace(c.Model), w); e != nil {
+				return e
+			}
+		}
+		if e := s.validateDelegationChildrenContextWindows(ctx, c.Children, w); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// permissionRank：readonly(0) < ask(1) < allow_all(2)。任务作用域取更严格档，避免子任务放宽全局权限。
+func permissionRank(v string) int {
+	n, ok := normalizePermission(v)
+	if !ok {
+		return 0
+	}
+	switch n {
+	case permAllowAll:
+		return 2
+	case permAsk:
+		return 1
+	}
+	return 0
+}
+
+// permissionStrictest 取两个权限档里更严的一个（无法识别的值按只读处理）。
+func permissionStrictest(a, b string) string {
+	na, okA := normalizePermission(a)
+	if !okA {
+		return permReadonly
+	}
+	nb, okB := normalizePermission(b)
+	if !okB {
+		return permReadonly
+	}
+	if permissionRank(na) <= permissionRank(nb) {
+		return na
+	}
+	return nb
+}
+
+// normalizeDelegationWorkdir 校验并清理工作目录：空串合法（跟随项目目录）；超长或含 NUL 拒绝。
+func normalizeDelegationWorkdir(v string) (string, bool) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", true
+	}
+	if strings.ContainsRune(v, 0) || len([]rune(v)) > 500 {
+		return "", false
+	}
+	return filepath.Clean(v), true
+}
+
+// delegationChildPolicy 解析子节点执行策略：permission 取父级与本节点更严者；workdir 缺省继承父级；
+// agent 仅支持 builtin/claude/codex/antigravity（空跟随模型）。
+func delegationChildPolicy(c delegationChildSpec, parentPerm, parentWorkdir string) (perm, workdir, agent string, err error) {
+	perm = parentPerm
+	if strings.TrimSpace(perm) == "" {
+		perm = permAllowAll
+	}
+	if v := strings.TrimSpace(c.Permission); v != "" {
+		n, ok := normalizePermission(v)
+		if !ok {
+			return "", "", "", errWith("invalid_permission", "子任务权限档无效："+v)
+		}
+		perm = permissionStrictest(perm, n)
+	}
+	workdir = parentWorkdir
+	if v := strings.TrimSpace(c.Workdir); v != "" {
+		w, ok := normalizeDelegationWorkdir(v)
+		if !ok {
+			return "", "", "", errWith("invalid_workdir", "子任务工作目录无效")
+		}
+		workdir = w
+	}
+	agent = normalizeBotAgent(c.Agent)
+	if agent == "invalid" {
+		return "", "", "", errWith("invalid_agent", "子任务执行器无效："+strings.TrimSpace(c.Agent))
+	}
+	return perm, workdir, agent, nil
+}
+
+// validateDelegationPolicy 汇总并校验顶层与全部子节点的执行策略，返回任务级权限（不宽于全局）
+// 与工作目录（顶层优先，子级可继承/覆盖；仅用于校验时沿树向下传递）。
+func validateDelegationPolicy(reqPerm, reqWorkdir, parentPerm, parentWorkdir string, children []delegationChildSpec, depth int) (perm, workdir string, err error) {
+	perm = parentPerm
+	if strings.TrimSpace(perm) == "" {
+		perm = permAllowAll
+	}
+	if v := strings.TrimSpace(reqPerm); v != "" {
+		n, ok := normalizePermission(v)
+		if !ok {
+			return "", "", errWith("invalid_permission", "任务权限档无效："+v)
+		}
+		perm = permissionStrictest(perm, n)
+	}
+	workdir = parentWorkdir
+	if v := strings.TrimSpace(reqWorkdir); v != "" {
+		w, ok := normalizeDelegationWorkdir(v)
+		if !ok {
+			return "", "", errWith("invalid_workdir", "任务工作目录无效")
+		}
+		workdir = w
+	}
+	if depth > 8 {
+		return "", "", errWith("invalid_args", "子任务层级过深")
+	}
+	for _, c := range children {
+		cp, cw, _, e := delegationChildPolicy(c, perm, workdir)
+		if e != nil {
+			return "", "", e
+		}
+		subPerm, _, e2 := validateDelegationPolicy("", "", cp, cw, c.Children, depth+1)
+		if e2 != nil {
+			return "", "", e2
+		}
+		// 任务级取全树最严：任一子/孙节点只读都会把任务作用域收紧为只读。
+		perm = permissionStrictest(perm, subPerm)
+	}
+	return perm, workdir, nil
+}
+
 func (s *delegationService) runTask(ctx context.Context, req delegationTaskRequest) (delegationRun, error) {
 	req.Goal = strings.TrimSpace(req.Goal)
 	req.MainModel = strings.TrimSpace(req.MainModel)
@@ -521,6 +864,23 @@ func (s *delegationService) runTask(ctx context.Context, req delegationTaskReque
 	}
 	if req.MainModel == "" {
 		return delegationRun{}, errWith("invalid_args", "main_model 必填")
+	}
+	rootWindow := req.contextWindowValue()
+	if e := s.validateDelegationContextWindow(ctx, req.MainModel, rootWindow); e != nil {
+		return delegationRun{}, e
+	}
+	if e := s.validateDelegationChildrenContextWindows(ctx, req.Children, rootWindow); e != nil {
+		return delegationRun{}, e
+	}
+	globalPerm := permAllowAll
+	if s.eco != nil {
+		if m, _ := s.eco.globalPermission(); m != "" {
+			globalPerm = m
+		}
+	}
+	effPerm, effWorkdir, pe := validateDelegationPolicy(req.Permission, req.Workdir, globalPerm, "", req.Children, 0)
+	if pe != nil {
+		return delegationRun{}, pe
 	}
 	cfg, e := s.currentConfig(req)
 	if e != nil {
@@ -540,12 +900,21 @@ func (s *delegationService) runTask(ctx context.Context, req delegationTaskReque
 	defer cancel()
 	nowMS := s.clock().UnixMilli()
 	run := &delegationRun{
-		ID: delegationNewID(), TaskID: strings.TrimSpace(req.TaskID), Goal: req.Goal, MainModel: req.MainModel,
+		ID: delegationNewID(), TaskID: strings.TrimSpace(req.TaskID), ProjectID: strings.TrimSpace(req.ProjectID), WindowID: strings.TrimSpace(req.WindowID),
+		Permission: effPerm, Workdir: effWorkdir,
+		ContextWindow: rootWindow,
+		Goal:          req.Goal, MainModel: req.MainModel,
 		Status: "running", Config: cfg, Nodes: []delegationNode{}, Forwards: []delegationForward{},
 		UsageSource: "unknown", CreatedAtMS: nowMS, childNodeIndex: map[string]int{},
 	}
 	if run.TaskID == "" {
 		run.TaskID = run.ID
+	}
+	run.Connectors = normalizeDelegationConnectorKeys(req.Connectors)
+	if s.eco != nil {
+		// 任务级连接器白名单作用域：窗口连接器为空也建作用域，表示不开放任何连接器；
+		// 权限取全局与子任务声明里更严的一档，工作目录写入作用域供执行器/审计读取。
+		_ = s.eco.registerDelegationScope(run.TaskID, run.Connectors, run.Permission, run.Workdir)
 	}
 	s.mu.Lock()
 	s.runs[run.ID] = run
@@ -555,6 +924,7 @@ func (s *delegationService) runTask(ctx context.Context, req delegationTaskReque
 
 	root := delegationNode{
 		ID: "root", Model: req.MainModel, Depth: 0, Role: "main", Prompt: req.Goal, Status: "running",
+		WindowID: run.WindowID, Permission: run.Permission, Workdir: run.Workdir, ContextWindow: rootWindow,
 	}
 	rootID := root.ID
 	run.appendNode(root)
@@ -609,13 +979,50 @@ func (s *delegationService) executeDelegationNode(ctx context.Context, run *dele
 	node.StartedAtMS = start.UnixMilli()
 	node.Received = append([]delegationMessage{}, incoming...)
 
+	sysContent := fmt.Sprintf("你是模型节点 %s（%s），层级 depth=%d。只基于真实输入回答；如需派活必须遵守层级/数量上限。", nodeID, model, depth)
+	sysContent += s.delegationContextForNode(run, node)
+	// 上下文窗口：节点显式指定优先，否则沿任务请求继承；仍未指定时读取对应
+	// 项目窗口/会话已保存的上下文选择（set_context_window），都没有则用模型默认上限。
+	ctxWindow := node.ContextWindow
+	if ctxWindow <= 0 && s.eco != nil && s.eco.followChat != nil {
+		ctxWindow = s.eco.followChat.savedContextWindow("", firstNonEmpty(node.WindowID, run.WindowID))
+	}
+	if ctxWindow > 0 {
+		if e := s.validateDelegationContextWindow(ctx, model, ctxWindow); e != nil {
+			code, msg := "invalid_context_window", e.Error()
+			if c, m, ok := strings.Cut(msg, ": "); ok {
+				code, msg = c, m
+			}
+			node.Status, node.ErrorCode, node.Error = "failed", code, msg
+			node.FinishedAtMS = s.clock().UnixMilli()
+			s.recordDelegationUsage(run, model, nodeID, delegationModelReply{}, false, code)
+			return e
+		}
+		node.ContextWindow = ctxWindow
+	}
 	msgs := []delegationMessage{}
-	msgs = append(msgs, delegationMessage{Role: "system", Content: fmt.Sprintf("你是模型节点 %s（%s），层级 depth=%d。只基于真实输入回答；如需派活必须遵守层级/数量上限。", nodeID, model, depth)})
+	msgs = append(msgs, delegationMessage{Role: "system", Content: sysContent})
 	msgs = append(msgs, incoming...)
 	msgs = append(msgs, delegationMessage{Role: "user", Content: prompt})
+	if ctxWindow > 0 {
+		cm := make([]chatMessage, 0, len(msgs))
+		for _, m := range msgs {
+			cm = append(cm, chatMessage{Role: m.Role, Content: m.Content})
+		}
+		trimmed := truncateChatMessagesToWindow(cm, ctxWindow)
+		msgs = msgs[:0]
+		for _, m := range trimmed {
+			msgs = append(msgs, delegationMessage{Role: m.Role, Content: m.Content})
+		}
+	}
+	effort := delegationResolveEffort(node.Effort, prompt)
 	input := delegationModelInput{
 		TaskID: run.TaskID, NodeID: nodeID, ParentID: parentID, Model: model, Depth: depth, Goal: run.Goal,
-		Prompt: prompt, Messages: msgs,
+		Prompt: prompt, Effort: effort, BotName: node.BotName, BotID: node.BotID, WindowID: node.WindowID,
+		Connectors: append([]string{}, run.Connectors...), Skills: append([]string{}, node.Skills...),
+		ExpertType: node.ExpertType, ExpertID: node.ExpertID, ExpertName: node.ExpertName, ContextWindow: ctxWindow,
+		Permission: node.Permission, Workdir: node.Workdir, Agent: node.Agent,
+		Messages: msgs,
 	}
 	reply, err := s.executeModel(ctx, run, model, input)
 	if err != nil {
@@ -734,9 +1141,42 @@ func (s *delegationService) executeDelegationNode(ctx context.Context, run *dele
 				}
 				childMsgs = append(childMsgs, msg)
 			}
+			childBotName := firstNonEmpty(c.BotName, delegationExtraString(c.Extra, "bot_name"))
+			childBotID := firstNonEmpty(c.BotID, delegationExtraString(c.Extra, "bot_id"))
+			childWindowID := firstNonEmpty(c.WindowID, run.WindowID)
+			childEffort := firstNonEmpty(c.Effort, delegationExtraString(c.Extra, "effort"))
+			childSkills := normalizeBotSkills(c.Skills)
+			childExpertType, childExpertID, childExpertName, _ := normalizeBotExpertBinding(
+				c.expertTypeValue(), c.expertIDValue(), c.expertNameValue(), "")
+			childWindow := c.contextWindowValue()
+			if childWindow <= 0 {
+				childWindow = run.ContextWindow
+			}
+			parentNode := run.node(nodeID)
+			parentPerm, parentWorkdir := run.Permission, run.Workdir
+			if parentNode != nil {
+				if strings.TrimSpace(parentNode.Permission) != "" {
+					parentPerm = parentNode.Permission
+				}
+				if strings.TrimSpace(parentNode.Workdir) != "" {
+					parentWorkdir = parentNode.Workdir
+				}
+			}
+			childPerm, childWorkdir, childAgent, pe := delegationChildPolicy(c, parentPerm, parentWorkdir)
+			if pe != nil {
+				node = run.node(nodeID)
+				if node != nil {
+					node.Status, node.ErrorCode, node.Error = "failed", "invalid_policy", pe.Error()
+					node.FinishedAtMS = s.clock().UnixMilli()
+				}
+				return pe
+			}
 			childNode := delegationNode{
 				ID: cid, ParentID: nodeID, Model: c.Model, Depth: depth + 1, Role: childRole,
-				Prompt: childPrompt, Status: "running",
+				BotName: childBotName, BotID: childBotID, WindowID: childWindowID, Effort: childEffort,
+				Skills: childSkills, ExpertType: childExpertType, ExpertID: childExpertID, ExpertName: childExpertName,
+				Permission: childPerm, Workdir: childWorkdir, Agent: childAgent,
+				ContextWindow: childWindow, Prompt: childPrompt, Status: "running",
 			}
 			run.appendNode(childNode)
 			// 刷新当前父节点指针（appendNode 可能扩容切片）。
@@ -887,6 +1327,9 @@ func (s *ecosystemService) delegationServiceValue() *delegationService {
 	if s.delegation == nil {
 		s.delegation = newDelegationService(filepath.Join(filepath.Dir(s.path), "delegation-runs.json"), nil)
 	}
+	if s.delegation.eco == nil {
+		s.delegation.eco = s
+	}
 	return s.delegation
 }
 
@@ -898,8 +1341,13 @@ func (s *ecosystemService) actionDelegateTask(raw json.RawMessage) (any, bool, e
 	ds := s.delegationServiceValue()
 	run, e := ds.runTask(context.Background(), in)
 	if e != nil {
+		// 部分节点已成功的失败任务同样保留真实产物，不因后续失败丢弃已完成成果。
+		if len(run.Nodes) > 0 {
+			_ = s.saveDelegationArtifacts(run)
+		}
 		return map[string]any{"ok": false, "run": run, "run_id": run.ID, "error": e.Error(), "error_code": run.ErrorCode}, true, e
 	}
+	_ = s.saveDelegationArtifacts(run)
 	return map[string]any{"ok": true, "run": run, "run_id": run.ID, "status": run.Status}, true, nil
 }
 

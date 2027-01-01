@@ -16,17 +16,21 @@ import (
 )
 
 type fakeAuthAccount struct {
-	User         miniAuthUser
-	Email        string
-	EmailVerify  bool
-	Account      string
-	PasswordHash string
-	Code         string
-	CodeExpiry   time.Time
-	CodeUsed     bool
-	Attempts     int
-	RequestCount int
-	PendingEmail string
+	User          miniAuthUser
+	Email         string
+	EmailVerify   bool
+	Account       string
+	PasswordHash  string
+	Code          string
+	CodeExpiry    time.Time
+	CodeUsed      bool
+	Attempts      int
+	RequestCount  int
+	PendingEmail  string
+	ResetCode     string
+	ResetExpiry   time.Time
+	ResetUsed     bool
+	ResetAttempts int
 }
 
 type fakeCloudAuth struct {
@@ -190,6 +194,56 @@ func (f *fakeCloudAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		tok := fmt.Sprintf("login-token-%d", f.nextToken)
 		f.tokens[tok] = u.User.ID
 		f.writeOK(w, map[string]any{"access_token": tok, "refresh_token": "refresh-should-not-persist", "expires_at_ms": f.now().Add(2 * time.Hour).UnixMilli(), "user": f.publicUser(u)})
+	case "password_reset_code":
+		email := strings.ToLower(strings.TrimSpace(fmt.Sprint(in["email"])))
+		if !f.configured {
+			f.writeErr(w, "EMAIL_NOT_CONFIGURED", "邮件发送未配置，未发送")
+			return
+		}
+		for _, u := range f.accounts {
+			if strings.ToLower(u.Email) == email && u.EmailVerify && u.PasswordHash != "" {
+				u.ResetCode = "654321"
+				u.ResetExpiry = f.now().Add(5 * time.Minute)
+				u.ResetUsed = false
+				u.ResetAttempts = 0
+			}
+		}
+		f.writeOK(w, map[string]any{"email_code_sent": true, "expires_in_seconds": 300, "message": "如果该邮箱已注册，验证码已发送，5 分钟内有效"})
+	case "password_reset":
+		email := strings.ToLower(strings.TrimSpace(fmt.Sprint(in["email"])))
+		code := strings.TrimSpace(fmt.Sprint(in["code"]))
+		password := fmt.Sprint(in["password"])
+		if !validWechatPassword(password) {
+			f.writeErr(w, "INVALID_PASSWORD", "密码强度不够")
+			return
+		}
+		var target *fakeAuthAccount
+		for _, u := range f.accounts {
+			if strings.ToLower(u.Email) == email && u.EmailVerify && u.PasswordHash != "" {
+				target = u
+				break
+			}
+		}
+		if target == nil || target.ResetCode == "" || target.ResetUsed {
+			f.writeErr(w, "EMAIL_CODE_EXPIRED", "验证码无效或已使用")
+			return
+		}
+		if !f.now().Before(target.ResetExpiry) {
+			f.writeErr(w, "EMAIL_CODE_EXPIRED", "验证码已过期")
+			return
+		}
+		if target.ResetAttempts >= 5 {
+			f.writeErr(w, "EMAIL_CODE_LOCKED", "尝试次数过多")
+			return
+		}
+		if code != target.ResetCode {
+			target.ResetAttempts++
+			f.writeErr(w, "EMAIL_CODE_INVALID", "验证码不正确")
+			return
+		}
+		target.ResetUsed = true
+		target.PasswordHash = fakeHashPassword(password)
+		f.writeOK(w, map[string]any{"ok": true, "message": "密码已重置，请使用新密码登录"})
 	case "session":
 		u, ok := authUser()
 		if !ok {
@@ -466,5 +520,75 @@ func TestWechatEmailSenderUnconfiguredAndRateLimit(t *testing.T) {
 	w, out = callWechatQR(h, "POST", map[string]any{"Action": "email_code_request", "email": "not-an-email"})
 	if w.Code != 400 || out["code"] != "invalid_email" {
 		t.Fatalf("invalid email: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestWechatQRPasswordResetFlow(t *testing.T) {
+	env := newWechatTestEnv(t)
+	env.fake.seedAccount("reset@example.com", "oldPassw0rd1")
+	unsigned := &miniQRDesktop{svc: env.client, now: func() time.Time { return env.now }}
+	hu := unsigned.middleware(http.NotFoundHandler())
+	signed := env.desktop(t, t.TempDir())
+	hs := signed.middleware(http.NotFoundHandler())
+
+	// 1) 未登录也能发找回验证码；未知邮箱返回同样结果，不暴露注册状态
+	w, out := callWechatQR(hu, "POST", map[string]any{"Action": "password_reset_code", "email": "Reset@Example.COM"})
+	if w.Code != 200 || out["ok"] != true || out["email_code_sent"] != true {
+		t.Fatalf("reset code: %d %s", w.Code, w.Body.String())
+	}
+	w, out = callWechatQR(hu, "POST", map[string]any{"Action": "password_reset_code", "email": "nobody@example.com"})
+	if w.Code != 200 || out["email_code_sent"] != true {
+		t.Fatalf("unknown email should look the same: %d %s", w.Code, w.Body.String())
+	}
+	// 同一邮箱 60 秒内重发被限流
+	w, out = callWechatQR(hu, "POST", map[string]any{"Action": "password_reset_code", "email": "reset@example.com"})
+	if w.Code != 429 || out["code"] != "resend_too_soon" {
+		t.Fatalf("reset code cooldown: %d %s", w.Code, w.Body.String())
+	}
+	if env.fake.accounts["u2"].ResetCode != "654321" {
+		t.Fatalf("reset code not issued to seeded account")
+	}
+	// 非法邮箱
+	w, out = callWechatQR(hu, "POST", map[string]any{"Action": "password_reset_code", "email": "bad"})
+	if w.Code != 400 || out["code"] != "invalid_email" {
+		t.Fatalf("invalid email: %d %s", w.Code, w.Body.String())
+	}
+
+	// 2) 错码 / 弱密码 被拒绝
+	w, out = callWechatQR(hu, "POST", map[string]any{"Action": "password_reset", "email": "reset@example.com", "code": "000000", "password": "newPassw0rd2"})
+	if w.Code != 400 || out["code"] != "code_invalid" {
+		t.Fatalf("wrong reset code: %d %s", w.Code, w.Body.String())
+	}
+	w, out = callWechatQR(hu, "POST", map[string]any{"Action": "password_reset", "email": "reset@example.com", "code": "654321", "password": "short1A"})
+	if w.Code != 400 || out["code"] != "weak_password" {
+		t.Fatalf("weak reset password: %d %s", w.Code, w.Body.String())
+	}
+
+	// 3) 正确验证码 → 重置并自动登录（返回会话视图，可写入本机会话）
+	w, out = callWechatQR(hu, "POST", map[string]any{"Action": "password_reset", "email": "reset@example.com", "code": "654321", "password": "newPassw0rd2"})
+	if w.Code != 200 || out["connected"] != true || out["wechat_logged_in"] != true {
+		t.Fatalf("reset auto login: %d %s", w.Code, w.Body.String())
+	}
+	if env.fake.accounts["u2"].PasswordHash != fakeHashPassword("newPassw0rd2") {
+		t.Fatalf("password hash not updated")
+	}
+	if unsigned.session == nil {
+		t.Fatalf("reset should store the new session")
+	}
+
+	// 4) 旧密码失效、新密码可登录
+	w, out = callWechatQR(hs, "POST", map[string]any{"Action": "password_login", "email": "reset@example.com", "password": "oldPassw0rd1"})
+	if w.Code != 401 || out["code"] != "invalid_credentials" {
+		t.Fatalf("old password should be rejected: %d %s", w.Code, w.Body.String())
+	}
+	w, out = callWechatQR(hs, "POST", map[string]any{"Action": "password_login", "email": "reset@example.com", "password": "newPassw0rd2"})
+	if w.Code != 200 || out["connected"] != true {
+		t.Fatalf("new password login: %d %s", w.Code, w.Body.String())
+	}
+
+	// 5) 验证码已用后不能再次重置
+	w, out = callWechatQR(hu, "POST", map[string]any{"Action": "password_reset", "email": "reset@example.com", "code": "654321", "password": "anotherPassw3"})
+	if w.Code != 400 || out["code"] != "code_expired" {
+		t.Fatalf("reuse reset code: %d %s", w.Code, w.Body.String())
 	}
 }

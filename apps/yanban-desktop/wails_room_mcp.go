@@ -39,6 +39,7 @@ type roomWire struct {
 	RefSeq     uint64       `json:"ref_seq,omitempty"`
 	Kind       string       `json:"kind,omitempty"`
 	Edited     bool         `json:"edited,omitempty"`
+	Result     bool         `json:"result,omitempty"`
 	MergedInto uint64       `json:"merged_into,omitempty"`
 	RelayRound int          `json:"relay_round,omitempty"`
 	Hidden     bool         `json:"hidden,omitempty"`
@@ -117,7 +118,7 @@ func (a roomMCP) wire(m roomMessage) roomWire {
 		To: toLabel, ToNames: names, ToIDs: ids, Mentions: names, MentionIDs: ids,
 		Text:       m.Text,
 		Recipients: m.Recipients, Pending: m.Pending, Mode: m.Mode,
-		ReplyTo: m.ReplyTo, RefSeq: m.RefSeq, Kind: m.Kind, Edited: m.Edited,
+		ReplyTo: m.ReplyTo, RefSeq: m.RefSeq, Kind: m.Kind, Edited: m.Edited, Result: m.Result,
 		MergedInto: m.MergedInto, RelayRound: m.RelayRound, Hidden: m.Hidden, Process: m.Process,
 	}
 }
@@ -159,6 +160,9 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 			ReplyToOriginal bool   `json:"reply_to_original"`
 			ContinueLast    bool   `json:"continue_last"`
 			ReplyTo         uint64 `json:"reply_to"`
+			// Result=true 表示向主人提交最终结果汇报（单负责人收尾）。
+			Result     bool `json:"result"`
+			MentionAll bool `json:"mention_all"`
 		}
 		if e := roomArgs(raw, &in); e != nil {
 			return nil, e
@@ -194,14 +198,31 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 		if ownerOnlyMention {
 			mentionsForRich = append(mentionsForRich, a.room.owner)
 		}
+		if in.MentionAll {
+			mentionsForRich = []string{"所有人"}
+		} else if in.Result && len(mentionsForRich) == 0 {
+			// 最终结果汇报默认发给主人，不唤醒其他助理。
+			mentionsForRich = []string{a.room.owner}
+		}
 		m, e := a.room.sendRich(actor, roomSendInput{
 			Operation: op, Text: in.Text, Mentions: mentionsForRich,
-			ReplyTo: in.ReplyTo,
+			ReplyTo: in.ReplyTo, Result: in.Result,
 		})
 		if e != nil {
 			return nil, e
 		}
 		return map[string]any{"message": a.wire(m), "members": members, "member_profiles": profiles}, nil
+	case "collab_progress_update":
+		var in struct {
+			Goal  string               `json:"goal"`
+			Lead  string               `json:"lead"`
+			Items []collabProgressItem `json:"items"`
+			Bots  []collabProgressBot  `json:"bots"`
+		}
+		if e := roomArgs(raw, &in); e != nil {
+			return nil, e
+		}
+		return a.room.updateRoomProgress(actor, in.Goal, in.Lead, in.Items, in.Bots)
 	case "collab_message_list":
 		var in struct {
 			Since uint64 `json:"since_id"`
@@ -240,7 +261,7 @@ func (a roomMCP) invoke(caller, request, tool string, raw json.RawMessage) (any,
 				break
 			}
 		}
-		return map[string]any{"messages": rows, "members": members, "member_profiles": profiles, "latest_id": cursor, "more": more}, nil
+		return map[string]any{"messages": rows, "members": members, "member_profiles": profiles, "latest_id": cursor, "more": more, "rules": roomCollabRules}, nil
 	default:
 		return nil, errors.New("unsupported room tool")
 	}

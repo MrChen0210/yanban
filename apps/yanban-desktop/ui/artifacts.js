@@ -25,6 +25,7 @@ async function refreshArtifacts(){
  artifacts=data.items||[];
  artRootInfo=data.root||{};
  artReady=true;
+ window.YanbanKnowledgeGo?.syncArtifacts(artifacts);
  var note=$('#artRootPath');
  if(note)note.textContent=artRootInfo.artifacts_dir||'';
 }
@@ -273,11 +274,8 @@ function artCardPreviewHtml(a){
 }
 /* ----- 产物库页 ----- */
 async function openArtifacts(){
- setActiveNav('artifacts');
- showView('artifacts');
- $('#scroll').scrollTop=0;
  if(window.innerWidth<=900)$('#sidebar').classList.add('hidden');
- try{await refreshArtifacts();renderArtifacts();}catch(e){toast(String(e));}
+ return window.YanbanKnowledgeGo.show('tasks');
 }
 /* 拼音首字母搜索：常用科研/产物汉字首字母映射，输入 dxs 匹配「地下水」、fx 匹配「分析」 */
 var ART_PY_GROUPS={
@@ -353,7 +351,6 @@ function artMenuHtml(a){
   '<button data-art-act="rename" data-art-id="'+a.id+'" role="menuitem">'+ICONS.pencil+'重命名</button>'+
   '<button data-art-act="copy" data-art-id="'+a.id+'" role="menuitem">'+icon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',15)+'复制内容</button>'+
   '<button data-art-act="duplicate" data-art-id="'+a.id+'" role="menuitem">'+icon('<path d="M12 5v14M5 12h14"/>',15)+'复制一份</button>'+
-  '<button data-art-act="share" data-art-id="'+a.id+'" role="menuitem">'+icon('<path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/>',15)+'分享</button>'+
   '<button data-art-act="download" data-art-id="'+a.id+'" role="menuitem">'+icon('<path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5"/><path d="M4 17.5V19a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-1.5"/>',15)+'下载</button>'+
   '<button data-art-act="kb" data-art-id="'+a.id+'" role="menuitem">'+icon('<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.7A1.7 1.7 0 0 0 5 19.7Z"/><path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H19v3H6.5A1.5 1.5 0 0 1 5 19.5Z"/>',15)+(a.inKb?'已存入知识库':'存入知识库')+'</button>'+
   '<button data-art-act="save-local" data-art-id="'+a.id+'" role="menuitem">'+icon('<path d="M5 4h11l3 3v13H5Z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',15)+'保存到本地</button>'+
@@ -369,7 +366,7 @@ function artCardHtml(a){
    '<button class="art-star'+(a.star?' on':'')+'" data-art-star="'+a.id+'" title="'+(a.star?'取消收藏':'收藏')+'" aria-label="'+(a.star?'取消收藏':'收藏')+'「'+escHtml(a.title)+'」">'+artStarSvg(a.star)+'</button>'+
   '</div>'+
   '<div class="art-card-body"><h3>'+artTitleHtml(a)+'</h3>'+
-   '<div class="art-card-meta"><span>'+artTimeText(a.updatedAt)+'更新</span><span>共 '+a.versions.length+' 个版本</span><span>'+artSizeText(a)+'</span>'+(a.shared?'<span>已分享</span>':'')+'</div>'+
+   '<div class="art-card-meta"><span>'+artTimeText(a.updatedAt)+'更新</span><span>共 '+a.versions.length+' 个版本</span><span>'+artSizeText(a)+'</span>'+'</div>'+
    '<div class="art-card-src">'+ICONS.chat+'<span>来自对话：'+escHtml(a.source)+'</span></div>'+
    artSnippetHtml(a)+
   '</div>'+
@@ -382,7 +379,7 @@ function artRowHtml(a){
  return '<article class="art-row" data-art-card="'+a.id+'" tabindex="0" aria-label="打开产物「'+escHtml(a.title)+'」">'+
   artTileHtml(a.type)+
   '<div class="art-row-main"><h3>'+artTitleHtml(a)+'</h3>'+
-   '<div class="art-row-meta"><span>'+escHtml(t.label)+'</span><span>'+artTimeText(a.updatedAt)+'更新</span><span>共 '+a.versions.length+' 个版本</span><span>'+artSizeText(a)+'</span>'+(a.shared?'<span>已分享</span>':'')+'<span>来自对话：'+escHtml(a.source)+'</span></div>'+
+   '<div class="art-row-meta"><span>'+escHtml(t.label)+'</span><span>'+artTimeText(a.updatedAt)+'更新</span><span>共 '+a.versions.length+' 个版本</span><span>'+artSizeText(a)+'</span>'+'<span>来自对话：'+escHtml(a.source)+'</span></div>'+
    artSnippetHtml(a)+
   '</div>'+
   '<button class="art-star'+(a.star?' on':'')+'" data-art-star="'+a.id+'" title="'+(a.star?'取消收藏':'收藏')+'" aria-label="'+(a.star?'取消收藏':'收藏')+'「'+escHtml(a.title)+'」">'+artStarSvg(a.star)+'</button>'+
@@ -523,6 +520,7 @@ function doOpenArtifact(id,opts){
  document.body.classList.add('art-open');
  panel.setAttribute('aria-hidden','false');
  $('#artPanelBody').scrollTop=0;
+ window.YanbanKnowledgeGo?.markOpened?.('art:'+a.id);
 }
 function closeArtifactPanel(){
  var panel=$('#artPanel');
@@ -583,7 +581,7 @@ function renderArtPanel(syncSource){
  var tile=$('#artPanelTile');
  tile.style.background=t.color;tile.innerHTML=t.icon;
  $('#artPanelTitle').textContent=a.title;
- $('#artPanelMeta').textContent=t.label+' · 版本 '+ver.version+' / 共 '+a.versions.length+' 个 · '+artTimeText(a.updatedAt)+'更新'+(a.shared?' · 已分享':'');
+ $('#artPanelMeta').textContent=t.label+' · 版本 '+ver.version+' / 共 '+a.versions.length+' 个 · '+artTimeText(a.updatedAt)+'更新';
  var pinBtn=$('#artPanelPin');
  if(pinBtn){
   pinBtn.classList.toggle('pin-on',!!artPanelState.pinned);
@@ -657,7 +655,6 @@ $('#artPanelStar').onclick=async function(){
  var a=artPanelArt();if(!a)return;
  try{await artInvoke('artifact_favorite',{artifactId:a.id,favorite:!a.star});await refreshArtifacts();artPanelState.id=a.id;renderArtPanel(false);renderArtifacts();toast(a.star?'已取消收藏':'已收藏「'+a.title+'」');}catch(error){toast(String(error));}
 };
-$('#artPanelShare').onclick=function(){var a=artPanelArt();if(a)openArtShare(a.id)};
 function artToggleMenu(menuId,btn){
  var menu=$(menuId),wasOpen=menu.classList.contains('open');
  closeArtMenus();
@@ -760,11 +757,10 @@ document.addEventListener('keydown',function(e){
  if(document.querySelector('.art-menu.open')){closeArtMenus();return}
  var dirty=$('#artDirtyOverlay');if(dirty&&dirty.classList.contains('open')){dirty.classList.remove('open');return}
  var rootOv=$('#artRootOverlay');if(rootOv){rootOv.remove();return}
- var shareOv=$('#artShareOverlay');if(shareOv&&shareOv.classList.contains('open')){closeArtShare();return}
  var renameOv=$('#artRenameOverlay');if(renameOv&&renameOv.classList.contains('open')){closeArtRename();return}
  var artPanel=$('#artPanel');if(artPanel&&artPanel.classList.contains('open'))guardArtDirty(closeArtifactPanel);
 });
-/* ----- 产物操作：重命名 / 复制 / 分享 / 下载 / 删除 ----- */
+/* ----- 产物操作：重命名 / 复制 / 下载 / 删除 ----- */
 async function artAction(act,id,contentOverride){
  var a=artById(id);if(!a)return;
  if(act==='open'){if(a.trashed){toast('这个产物在回收站里，先恢复再打开');return}openArtifact(id);return}
@@ -788,7 +784,6 @@ async function artAction(act,id,contentOverride){
   return;
  }
  if(act==='rename'){openArtRename(id);return}
- if(act==='share'){openArtShare(id);return}
  if(act==='download'||act==='save-local'){
   var fmt=artDownloadFormats(a)[0];
   if(fmt)fmt.run(contentOverride!=null?contentOverride:artLatest(a).content,a);
@@ -843,119 +838,6 @@ $('#artRenameForm').addEventListener('submit',async function(e){
   toast('已重命名为「'+name+'」');
  }catch(error){toast(String(error));}
 });
-var artShareState=null;
-function artShareLink(a){return (artShareState&&artShareState.url)||a.shareUrl||''}
-function openArtShare(id){
- var a=artById(id);if(!a)return;
- artShareId=id;
- artShareState={enabled:!!a.shared,days:(a.shared?(a.shareDays==null?30:a.shareDays):30),code_on:!!a.shareCodeOn,code:a.shareCode||'',url:a.shareUrl||'',expires_at:a.shareExpiresAt||0,qr_data:null,configured:false,logged_in:false};
- $('#artShareDesc').textContent='「'+a.title+'」（'+ART_TYPES[a.type].label+'，共 '+a.versions.length+' 个版本）';
- syncArtShare();
- $('#artShareOverlay').classList.add('open');
- loadArtShare(id);
-}
-async function loadArtShare(id){
- try{
-  var state=await artInvoke('artifact_share_get',{artifactId:id});
-  if(artShareId!==id)return;
-  artShareState={enabled:!!state.enabled,days:(state.enabled?(state.days==null?30:state.days):30),code_on:!!state.code_on,code:state.code||'',url:state.url||'',expires_at:state.expires_at||0,qr_data:state.qr_data||null,configured:!!state.configured,logged_in:!!state.logged_in};
-  syncArtShare();
- }catch(error){toast(String(error));}
-}
-function artShareUnavailableMessage(){
- if(!artShareState)return 'CloudBase 分享中继未开通';
- if(!artShareState.configured)return 'CloudBase 分享中继未开通：未配置登录/分享服务地址，不生成链接';
- if(!artShareState.logged_in)return '请先在研伴登录账号后再分享；分享走 CloudBase 中转';
- return '';
-}
-function syncArtShare(){
- var a=artShareId!=null?artById(artShareId):null;if(!a||!artShareState)return;
- var sw=$('#artShareSwitch');
- sw.classList.toggle('on',!!artShareState.enabled);
- sw.setAttribute('aria-checked',artShareState.enabled?'true':'false');
- $('#artLinkRow').classList.toggle('show',!!artShareState.enabled);
- $('#artShareQrWrap').classList.toggle('show',!!artShareState.enabled);
- $('#artShareOpts').classList.toggle('show',!!artShareState.enabled);
- if(artShareState.enabled){
-  $('#artShareQr').innerHTML=artShareState.qr_data?'<img src="'+artShareState.qr_data+'" alt="分享二维码">':'';
- }
- $('#artShareLink').value=artShareState.url||'';
- $('#artShareDays').querySelectorAll('button').forEach(function(b){
-  b.classList.toggle('on',+b.dataset.days===artShareState.days);
- });
- var cw=$('#artCodeSwitch');
- cw.classList.toggle('on',!!artShareState.code_on);
- cw.setAttribute('aria-checked',artShareState.code_on?'true':'false');
- $('#artCodeVal').hidden=!artShareState.code_on;
- $('#artCodeRefresh').hidden=!artShareState.code_on;
- if(artShareState.code_on)$('#artCodeVal').textContent=artShareState.code||'开启后生成';
-}
-async function applyArtShare(opts){
- opts=opts||{};
- var a=artShareId!=null?artById(artShareId):null;if(!a||!artShareState)return false;
- var confirmed=Object.assign({},artShareState);
- try{
-  var result=await artInvoke('artifact_share_enable',{artifactId:a.id,days:artShareState.days,codeOn:artShareState.code_on});
-  artShareState.enabled=true;artShareState.days=(result.days==null?artShareState.days:result.days);artShareState.code_on=result.code_on;artShareState.code=result.code||'';artShareState.url=result.url||'';artShareState.expires_at=result.expires_at||0;artShareState.qr_data=result.qr_data||null;artShareState.configured=true;artShareState.logged_in=true;
-  await refreshArtifacts();renderArtifacts();syncArtShare();
-  if(artPanelState.id===a.id)renderArtPanel(false);
-  if(!opts.quiet)toast('公开链接已打开，复制后发微信、QQ 就行');
-  return true;
- }catch(error){
-  /* 失败按最后确认的服务端状态展示，不报成功、不假装已关闭 */
-  artShareState=Object.assign({},confirmed,opts.rollback||{});
-  syncArtShare();
-  toast(String(error));
-  return false;
- }
-}
-function closeArtShare(){$('#artShareOverlay').classList.remove('open');artShareId=null;artShareState=null}
-$('#artShareClose').onclick=closeArtShare;
-$('#artShareX').onclick=closeArtShare;
-$('#artShareOverlay').addEventListener('click',function(e){if(e.target===this)closeArtShare()});
-$('#artShareSwitch').onclick=async function(){
- var a=artShareId!=null?artById(artShareId):null;if(!a||!artShareState)return;
- if(!artShareState.enabled){
-  var unavailable=artShareUnavailableMessage();
-  if(unavailable){toast(unavailable);return;}
-  await applyArtShare();
-  return;
- }
- try{
-  await artInvoke('artifact_share_disable',{artifactId:a.id});
-  artShareState.enabled=false;artShareState.url='';artShareState.qr_data=null;
-  await refreshArtifacts();renderArtifacts();syncArtShare();
-  if(artPanelState.id===a.id)renderArtPanel(false);
-  toast('公开链接已关闭，之前的链接已失效');
- }catch(error){toast(String(error));}
-};
-$('#artShareDays').addEventListener('click',async function(e){
- var b=e.target.closest('[data-days]');if(!b)return;
- var a=artShareId!=null?artById(artShareId):null;if(!a||!artShareState)return;
- var prevDays=artShareState.days;
- artShareState.days=+b.dataset.days;
- if(artShareState.enabled){await applyArtShare({rollback:{days:prevDays}});}
- else{syncArtShare();toast(artShareState.days?'链接有效期已设为 '+artShareState.days+' 天':'链接已设为长期有效');}
-});
-$('#artCodeSwitch').onclick=async function(){
- var a=artShareId!=null?artById(artShareId):null;if(!a||!artShareState)return;
- var prevCodeOn=artShareState.code_on;
- artShareState.code_on=!artShareState.code_on;
- if(artShareState.enabled){await applyArtShare({rollback:{code_on:prevCodeOn}});}
- else{syncArtShare();toast(artShareState.code_on?'提取码已打开，打开链接要先输提取码':'提取码已关闭');}
-};
-$('#artCodeRefresh').onclick=async function(){
- var a=artShareId!=null?artById(artShareId):null;if(!a||!artShareState)return;
- if(!artShareState.enabled){toast('开启公开链接后才能生成提取码');return;}
- if(await applyArtShare({quiet:true}))toast('提取码已更换，旧提取码失效');
-};
-$('#artCopyLink').onclick=function(){
- var a=artShareId!=null?artById(artShareId):null;if(!a||!artShareState||!artShareState.enabled)return;
- var text='【研伴产物】'+a.title+'\n链接：'+artShareState.url;
- if(artShareState.code_on&&artShareState.code)text+='\n提取码：'+artShareState.code;
- text+='\n'+(artShareState.days?'链接 '+artShareState.days+' 天内有效':'链接长期有效')+'，打开就能看，不用登录。';
- copyTextFallback(text,function(ok){toast(ok===false?'复制失败，请手动复制':'已复制，粘贴到微信、QQ 就能发')});
-};
 function artFileName(a,ext){
  return a.title.replace(/[\\/:*?"<>|]/g,'').trim()||'产物';
 }
@@ -1066,6 +948,12 @@ function attachmentForTask(taskId){
 }
 window.ArtifactsUI={
  open:openArtifacts,
+ openOne:openArtifact,
+ load:refreshArtifacts,
+ matches:artMatchesQuery,
+ restore:id=>artAction('restore',id),
+ create:createBlankArtifact,
+ closeForFile:proceed=>guardArtDirty(()=>{closeArtifactPanel();proceed()}),
  refresh:async function(){await refreshArtifacts();renderArtifacts();},
  attachTaskCards:attachTaskCards,
  beforeViewChange:function(view){

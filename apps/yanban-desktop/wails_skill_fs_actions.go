@@ -21,6 +21,9 @@ func (s *ecosystemService) actionSkillCreate(raw json.RawMessage) (any, bool, er
 		SkillMD      string `json:"skill_md"`
 		Markdown     string `json:"markdown"`
 		Overwrite    bool   `json:"overwrite"`
+		// 创建后立即应用启用/自动匹配状态（前端「创建后立即启用」勾选与 auto_match:false）。
+		Enabled   *bool `json:"enabled"`
+		AutoMatch *bool `json:"auto_match"`
 	}
 	if err := s.decode(raw, &in); err != nil {
 		return nil, true, err
@@ -61,7 +64,7 @@ func (s *ecosystemService) actionSkillCreate(raw json.RawMessage) (any, bool, er
 		if err != nil {
 			return nil, true, err
 		}
-		return s.skillCreateResponse(meta, manifest, warnings)
+		return s.skillCreateResponse(meta, manifest, warnings, in.Enabled, in.AutoMatch)
 	}
 	if name == "" || strings.TrimSpace(in.Description) == "" || strings.TrimSpace(content) == "" {
 		return nil, true, errors.New("name, description and content are required")
@@ -79,18 +82,35 @@ func (s *ecosystemService) actionSkillCreate(raw json.RawMessage) (any, bool, er
 		if err != nil {
 			return nil, true, err
 		}
-		return s.skillCreateResponse(meta, manifest, warnings)
+		return s.skillCreateResponse(meta, manifest, warnings, in.Enabled, in.AutoMatch)
 	}
 	meta, manifest, warnings, err := s.fsSkills.create(name, in.Description, content, in.Scope, in.Overwrite)
 	if err != nil {
 		return nil, true, err
 	}
-	return s.skillCreateResponse(meta, manifest, warnings)
+	return s.skillCreateResponse(meta, manifest, warnings, in.Enabled, in.AutoMatch)
 }
 
-func (s *ecosystemService) skillCreateResponse(meta filesystemSkillMeta, manifest []byte, warnings []string) (any, bool, error) {
+func (s *ecosystemService) skillCreateResponse(meta filesystemSkillMeta, manifest []byte, warnings []string, enabled, autoMatch *bool) (any, bool, error) {
 	s.mu.Lock()
 	st, e := s.loadStateLocked()
+	if e == nil && (enabled != nil || autoMatch != nil) {
+		if enabled != nil {
+			if *enabled {
+				st.SkillPolicy.Disabled = removeString(st.SkillPolicy.Disabled, meta.ID)
+			} else if !hasString(st.SkillPolicy.Disabled, meta.ID) {
+				st.SkillPolicy.Disabled = uniqStrings(append(st.SkillPolicy.Disabled, meta.ID))
+			}
+		}
+		if autoMatch != nil {
+			if *autoMatch {
+				st.SkillPolicy.AutoMatchDisabled = removeString(st.SkillPolicy.AutoMatchDisabled, meta.ID)
+			} else if !hasString(st.SkillPolicy.AutoMatchDisabled, meta.ID) {
+				st.SkillPolicy.AutoMatchDisabled = uniqStrings(append(st.SkillPolicy.AutoMatchDisabled, meta.ID))
+			}
+		}
+		e = s.saveStateLocked(st)
+	}
 	s.mu.Unlock()
 	if e != nil {
 		return nil, true, e

@@ -213,6 +213,9 @@ func TestConnectorOAuthDeviceFlowAndCallback(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"user_code":"ABCD-1234"`) || !strings.Contains(w.Body.String(), `"device_code":"dev-123"`) {
 		t.Fatalf("device start: %d %s", w.Code, w.Body)
 	}
+	if !strings.Contains(w.Body.String(), `"verification_uri_complete":"https://github.com/login/device?user_code=ABCD-1234"`) {
+		t.Fatalf("device start should carry verification_uri_complete with prefilled user_code: %s", w.Body)
+	}
 	w = connectorCall(t, s, `{"action":"oauth_device_poll","id":"github","device_code":"dev-123"}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"pending_authorization"`) || !strings.Contains(w.Body.String(), "authorization_pending") {
 		t.Fatalf("device poll pending: %d %s", w.Code, w.Body)
@@ -511,5 +514,38 @@ func TestConnectorCloudBaseTC3SignedRequestMock(t *testing.T) {
 	w = connectorCall(t, s, `{"action":"call_tool","id":"tencent-cloudbase","tool":"describe_env"}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"failed"`) || !strings.Contains(w.Body.String(), "AuthFailure.SignatureFailure") || strings.Contains(w.Body.String(), "SECRETKEY_test_9876") {
 		t.Fatalf("cloudbase error: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestConnectorOAuthDeviceStartUsesBuiltinClientID(t *testing.T) {
+	var seen string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/login/device/code" {
+			seen = r.Form.Get("client_id")
+			if seen == "" {
+				fmt.Fprint(w, `{"error":"invalid_client"}`)
+				return
+			}
+			fmt.Fprint(w, `{"device_code":"dev-builtin","user_code":"WXYZ-7890","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	old := githubOAuthClientIDDefault
+	githubOAuthClientIDDefault = "Iv1.builtin-default"
+	defer func() { githubOAuthClientIDDefault = old }()
+
+	s := &connectorStore{path: filepath.Join(t.TempDir(), "connectors-state.json"), getenv: func(string) string { return "" }, httpClient: srv.Client(),
+		githubDeviceCodeURL: srv.URL + "/login/device/code", githubTokenURL: srv.URL + "/login/oauth/access_token"}
+	w := connectorCall(t, s, `{"action":"oauth_device_start","id":"github"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"device_code":"dev-builtin"`) || !strings.Contains(w.Body.String(), `user_code=WXYZ-7890`) {
+		t.Fatalf("builtin client id should start device flow: %d %s", w.Code, w.Body)
+	}
+	if seen != "Iv1.builtin-default" {
+		t.Fatalf("device flow used client_id %q, want builtin default", seen)
 	}
 }

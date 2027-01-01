@@ -88,8 +88,8 @@ func (c *miniQRClient) callJSON(ctx context.Context, fields map[string]any, out 
 		return &miniCloudError{Code: "NETWORK_UNAVAILABLE", Message: "无法连接账号服务，请检查网络后重试"}
 	}
 	defer r.Body.Close()
-	raw, e := io.ReadAll(io.LimitReader(r.Body, 4<<20))
-	if e != nil || len(raw) >= 4<<20 {
+	raw, e := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	if e != nil || len(raw) >= 32<<20 {
 		return errors.New("invalid login response")
 	}
 	var envelope struct {
@@ -150,6 +150,17 @@ func (c *miniQRClient) bindPassword(ctx context.Context, accessToken, email, pas
 	var out miniAuthUser
 	e := c.callJSON(ctx, map[string]any{"action": "account_bind_password", "access_token": accessToken, "account": email, "password": password}, &out)
 	return out, e
+}
+
+func (c *miniQRClient) passwordResetCode(ctx context.Context, email string) (miniEmailCodeResult, error) {
+	var out miniEmailCodeResult
+	e := c.callJSON(ctx, map[string]any{"action": "password_reset_code", "email": email}, &out)
+	return out, e
+}
+
+func (c *miniQRClient) passwordReset(ctx context.Context, email, code, password string) error {
+	var out map[string]any
+	return c.callJSON(ctx, map[string]any{"action": "password_reset", "email": email, "code": code, "password": password}, &out)
 }
 
 func (c *miniQRClient) loginPassword(ctx context.Context, email, password string) (miniPasswordLoginResult, error) {

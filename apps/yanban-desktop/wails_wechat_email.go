@@ -37,6 +37,12 @@ const (
 var wechatEmailRe = regexp.MustCompile(`^[a-z0-9.!#$%&'*+/=?^_` + "`" + `{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
 var wechatCodeRe = regexp.MustCompile(`^[0-9]{6}$`)
 
+// miniPasswordResetService 找回密码：未登录状态发邮箱验证码并凭码重置密码。
+type miniPasswordResetService interface {
+	passwordResetCode(context.Context, string) (miniEmailCodeResult, error)
+	passwordReset(context.Context, string, string, string) error
+}
+
 type miniEmailAuthService interface {
 	emailCodeRequest(context.Context, string, string) (miniEmailCodeResult, error)
 	emailCodeVerify(context.Context, string, string) (miniEmailVerifyResult, error)
@@ -285,7 +291,29 @@ func (d *miniQRDesktop) updateSessionUserLocked(rec miniSavedSession, user *mini
 // `session`; failures are ignored (view stays truthful with needs_binding).
 func (d *miniQRDesktop) refreshProfileLocked(ctx context.Context) {
 	rec, ok := d.parseSessionLocked()
-	if !ok || rec.User != nil && (rec.User.ID != "" || rec.User.EmailMasked != "" || rec.User.PasswordSet || rec.User.EmailVerified) {
+	if !ok {
+		return
+	}
+	if rec.User != nil && rec.User.ID != "" {
+		// 已登录会话定期从云端补拉资料：小程序里更新头像/昵称后，电脑端会自动读取。
+		if !d.profileSyncNext.IsZero() && time.Now().Before(d.profileSyncNext) {
+			return
+		}
+		d.profileSyncNext = time.Now().Add(8 * time.Second)
+		es, ok := d.svc.(miniEmailAuthService)
+		if !ok {
+			return
+		}
+		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		user, e := es.sessionProfile(cctx, rec.Access)
+		if e != nil || user.ID == "" {
+			return
+		}
+		d.updateProfile(ctx, user)
+		return
+	}
+	if rec.User != nil && (rec.User.EmailMasked != "" || rec.User.PasswordSet || rec.User.EmailVerified) {
 		return
 	}
 	es, ok := d.svc.(miniEmailAuthService)
@@ -531,6 +559,84 @@ func (d *miniQRDesktop) handleEmailBind(w http.ResponseWriter, r *http.Request, 
 	v.EmailMasked = user.EmailMasked
 	v.Message = "邮箱绑定成功，已可使用邮箱和密码登录"
 	emitChat(w, v)
+}
+
+func (d *miniQRDesktop) passwordResetService() (miniPasswordResetService, *miniAPIError) {
+	if d.svc == nil {
+		return nil, newMiniErr(503, "login_service_unconfigured", "登录服务尚未配置，暂时不能找回密码")
+	}
+	es, ok := d.svc.(miniPasswordResetService)
+	if !ok {
+		return nil, newMiniErr(503, "password_reset_unavailable", "当前登录服务未接入找回密码通道")
+	}
+	return es, nil
+}
+
+// handlePasswordResetCode 匿名发送找回密码验证码：不要求已登录，也不暴露邮箱是否已注册。
+func (d *miniQRDesktop) handlePasswordResetCode(w http.ResponseWriter, r *http.Request, rawEmail string) {
+	es, apiErr := d.passwordResetService()
+	if apiErr != nil {
+		miniJSONError(w, apiErr.Status, apiErr.Code, apiErr.Message, apiErr.Extra)
+		return
+	}
+	email, e := normalizeWechatEmail(rawEmail)
+	if e != nil {
+		miniJSONError(w, 400, "invalid_email", e.Error(), nil)
+		return
+	}
+	now := d.clock()
+	g := d.loadGuardLocked()
+	emailKey := wechatHashKey("email:", email)
+	userKey := wechatHashKey("reset:", email)
+	if apiErr := d.checkEmailSendLimitsLocked(g, userKey, emailKey, now); apiErr != nil {
+		miniJSONError(w, apiErr.Status, apiErr.Code, apiErr.Message, apiErr.Extra)
+		return
+	}
+	res, e := es.passwordResetCode(r.Context(), email)
+	if e != nil {
+		apiErr := miniCloudErrorToAPI(e)
+		miniJSONError(w, apiErr.Status, apiErr.Code, apiErr.Message, apiErr.Extra)
+		return
+	}
+	d.recordEmailSendLocked(g, userKey, emailKey, wechatHashKey("pending-reset:", email), now)
+	msg := strings.TrimSpace(res.Message)
+	if msg == "" {
+		msg = "如果该邮箱已注册，验证码已发送，5 分钟内有效"
+	}
+	expires := res.ExpiresInSeconds
+	if expires <= 0 {
+		expires = 300
+	}
+	emitChat(w, map[string]any{"ok": true, "email_code_sent": true, "expires_in_seconds": expires, "message": msg})
+}
+
+// handlePasswordReset 校验邮箱验证码并重置密码，成功后用新密码自动登录。
+func (d *miniQRDesktop) handlePasswordReset(w http.ResponseWriter, r *http.Request, rawEmail, code, password string) {
+	es, apiErr := d.passwordResetService()
+	if apiErr != nil {
+		miniJSONError(w, apiErr.Status, apiErr.Code, apiErr.Message, apiErr.Extra)
+		return
+	}
+	email, e := normalizeWechatEmail(rawEmail)
+	if e != nil {
+		miniJSONError(w, 400, "invalid_email", e.Error(), nil)
+		return
+	}
+	code = strings.TrimSpace(code)
+	if !wechatCodeRe.MatchString(code) {
+		miniJSONError(w, 400, "code_invalid", "请输入 6 位数字验证码", nil)
+		return
+	}
+	if !validWechatPassword(password) {
+		miniJSONError(w, 400, "weak_password", "密码至少 8 位且必须同时包含字母和数字", nil)
+		return
+	}
+	if e := es.passwordReset(r.Context(), email, code, password); e != nil {
+		apiErr := miniCloudErrorToAPI(e)
+		miniJSONError(w, apiErr.Status, apiErr.Code, apiErr.Message, apiErr.Extra)
+		return
+	}
+	d.handlePasswordLogin(w, r, email, password)
 }
 
 func (d *miniQRDesktop) handlePasswordLogin(w http.ResponseWriter, r *http.Request, rawEmail, password string) {

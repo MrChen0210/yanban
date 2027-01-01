@@ -16,7 +16,7 @@ func publicMiniApproval(rec miniApprovalRecord) map[string]any {
 	}
 	return map[string]any{
 		"approval_id": rec.ID, "task_id": rec.TaskID, "connector_id": rec.ConnectorID, "tool": rec.Tool,
-		"kind": kind, "actor": rec.Actor,
+		"kind": kind, "actor": rec.Actor, "source": rec.Source,
 		"permission": rec.Permission, "args_summary": rec.ArgsSummary, "status": rec.Status,
 		"created_at_ms": rec.CreatedAtMS, "decided_at_ms": rec.DecidedAtMS, "finished_at_ms": rec.FinishedAtMS,
 		"expires_at_ms": rec.ExpiresAtMS, "result_summary": rec.ResultSummary,

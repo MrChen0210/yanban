@@ -52,6 +52,8 @@ type roomMessage struct {
 	MergedInto uint64       `json:"merged_into,omitempty"`
 	RelayRound int          `json:"relay_round,omitempty"`
 	Process    *roomProcess `json:"process,omitempty"`
+	// Result 标记助理提交给主人的最终结果汇报（前端结果卡高亮）。
+	Result bool `json:"result,omitempty"`
 }
 type roomStoredMessage struct {
 	Message   roomMessage
@@ -88,6 +90,8 @@ type roomMessages struct {
 	syncPush func(items []roomSyncItem) error
 	// gate 是主人的停/暂停开关；协作单停与全停驱动同一 gate（本地 1.3.24）。
 	gate *roomGate
+	// eco 提供审批存储（approval_decide）访问；单测/旧夹具可为 nil（如实报不可用）。
+	eco *ecosystemService
 	// now/boot 是协作调度测试缝：boot 标识本进程运行，上一进程遗留的
 	// working 回合读作 interrupted。
 	now  func() time.Time
@@ -650,6 +654,10 @@ func (r *roomMessages) desktop(next http.Handler) http.Handler {
 			ContinueLast    bool           `json:"continue_last"`
 			After           uint64         `json:"after"`
 			Messages        []roomSyncItem `json:"messages"`
+			// 协作审批决定（P0）：与 mini_task_approval_decide 同源。
+			ApprovalID string `json:"approval_id"`
+			Allow      bool   `json:"allow"`
+			Requester  string `json:"requester"`
 			// 本地 1.3.24 协作窗口字段（编辑/回合动作/设置）。
 			MentionAll bool           `json:"mention_all"`
 			ReplyTo    uint64         `json:"reply_to"`
@@ -695,6 +703,8 @@ func (r *roomMessages) desktop(next http.Handler) http.Handler {
 				return
 			}
 			emitChat(w, map[string]any{"ok": true, "message": r.messageView(x), "members": r.profiles()})
+		case "approval_decide":
+			r.handleRoomApprovalDecide(w, q.Context(), in.ApprovalID, in.Allow)
 		case "sync-status":
 			info := r.roomSyncStatus()
 			emitChat(w, map[string]any{"ok": true, "sync": map[string]any{

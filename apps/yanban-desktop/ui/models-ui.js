@@ -17,6 +17,7 @@
   let providerQuery = '';
   let providerPreferences = null;
   let providerLoading = null;
+  let cliLoginFlow = null;
 
   function definitionFor(kind) {
     return providerDefs.find((definition) => definition.kind === kind) || null;
@@ -140,6 +141,8 @@
   const CLI_INSTALLABLE = { codex: '@openai/codex', claude: '@anthropic-ai/claude-code' };
   function providerActionHtml(provider) {
     const kind = provider.kind || '';
+    const normKind = window.normalizeCliKind ? window.normalizeCliKind(kind) : kind;
+    if (cliLoginFlow && cliLoginFlow.active && cliLoginFlow.kind === normKind) return '';
     if (provider.status === 'not_found' || provider.status === 'unavailable' || provider.status === 'unsupported') {
       if (CLI_INSTALLABLE[kind]) {
         return '<div class="prov-field-row"><div><div class="ft">尚未安装</div><div class="fd">点安装将通过官方 npm 包 ' + esc(CLI_INSTALLABLE[kind]) + ' 自动安装，装好后自动重新检测；未接通前不会出现在模型选择里</div></div>' +
@@ -153,7 +156,7 @@
         '<div class="fc"><button class="prov-btn btn btn-secondary" data-cli-redetect>重新检测</button></div></div>';
     }
     if (provider.status === 'not_logged_in' || provider.status === 'installed_unchecked' || provider.status === 'command_failed' || provider.status === 'timeout') {
-      return '<div class="prov-field-row"><div><div class="ft">需要登录</div><div class="fd">已安装但未确认登录。点登录只打开浏览器（研伴独立授权，不挤本机原登录，不弹黑窗），完成后自动回检；未接通前不会出现在模型选择里</div></div>' +
+      return '<div class="prov-field-row"><div><div class="ft">需要登录</div><div class="fd">已安装但未确认登录。点击登录打开官方浏览器授权；部分智能体若给出授权码可按提示粘贴回填，完成后自动回检</div></div>' +
         '<div class="fc"><button class="prov-btn primary btn btn-primary" data-cli-login="' + esc(kind) + '">登录 ' + esc(provider.label) + '</button><button class="prov-btn btn btn-secondary" data-cli-redetect>重新检测</button></div></div>';
     }
     return '';
@@ -163,18 +166,17 @@
       providerPreferences.default_channel === model.channel_id &&
       providerPreferences.default_model === model.id);
   }
-  function defaultModelOptions() {
+  // 每个模型来源的「默认模型」只列它自己的模型（各来源分开显示），不混入其它来源。
+  function defaultModelOptions(provider) {
     const options = [];
-    providers.forEach((provider) => {
-      if (!provider.enabled || provider.status !== 'available') return;
-      (provider.models || []).forEach((model) => {
-        if (model.channel_id) options.push({ channel: model.channel_id, id: model.id, label: model.name + ' · ' + provider.label });
-      });
+    if (!provider || !provider.enabled || provider.status !== 'available') return options;
+    (provider.models || []).forEach((model) => {
+      if (model.channel_id) options.push({ channel: model.channel_id, id: model.id, label: model.name || model.id });
     });
     return options;
   }
-  function defaultModelRowHtml() {
-    const options = defaultModelOptions();
+  function defaultModelRowHtml(provider) {
+    const options = defaultModelOptions(provider);
     if (!options.length) {
       return '<div class="prov-default-row"><div><div class="ft">默认模型</div><div class="fd">先在左侧接通一个 CLI，或添加厂商预设 / 自定义连接</div></div>' +
         '<span class="prov-status-val">暂无可用模型</span></div>';
@@ -184,9 +186,9 @@
       : null;
     const opts = options.map((o) => '<option value="' + esc(o.channel) + '|' + esc(o.id) + '"' +
       (current && o.channel === current.channel && o.id === current.id ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('');
-    return '<div class="prov-default-row"><div><div class="ft">默认模型</div><div class="fd">新对话默认使用这个模型</div></div>' +
+    return '<div class="prov-default-row"><div><div class="ft">默认模型</div><div class="fd">新对话默认使用这个模型（仅当前来源的模型）</div></div>' +
       '<select class="prov-input prov-default-select" data-default-model aria-label="默认模型">' +
-      (current ? '' : '<option value="" selected>自动选择</option>') + opts + '</select></div>';
+      '<option value=""' + (current ? '' : ' selected') + '>自动选择</option>' + opts + '</select></div>';
   }
   async function setDefaultModel(root, channel, modelId) {
     if (!channel || !modelId) return;
@@ -198,6 +200,17 @@
       renderProviders(root);
       if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
       toast('已设为默认模型');
+    } catch (error) { toast(error); renderProviders(root); }
+  }
+  async function clearDefaultModel(root) {
+    try {
+      const prefs = providerPreferences || await invoke('preferences');
+      providerPreferences = await invoke('save_preferences', {
+        value: Object.assign({}, prefs, { default_channel: '', default_model: '' })
+      });
+      renderProviders(root);
+      if (typeof window.__refreshModelCatalog === 'function') window.__refreshModelCatalog().catch(() => {});
+      toast('已恢复自动选择默认模型');
     } catch (error) { toast(error); renderProviders(root); }
   }
   function renderProviderEditor(root) {
@@ -220,8 +233,8 @@
       '<div class="prov-sec-switch"><span>启用</span>' + switchHtml(provider) + '</div></div>' +
       (provider.detail || failureDetail(provider)
         ? '<div class="prov-detail-note">' + esc(provider.detail || '') + (failureDetail(provider) ? ' · ' + failureDetail(provider) : '') + '</div>' : '') +
-      providerActionHtml(provider) +
-      defaultModelRowHtml() +
+      providerActionHtml(provider) + cliLoginSlotHtml(provider) +
+      defaultModelRowHtml(provider) +
       '<div class="prov-sub-head">模型 <span class="prov-model-count">' + modelCount + ' 个</span></div>' +
       '<div class="prov-models-tools"><input class="prov-input" data-provider-model-search value="' + esc(providerModelQuery) + '" placeholder="搜索模型" aria-label="搜索模型"></div>' +
       '<div class="prov-model-list">' + providerModelRows(provider) + '</div>' +
@@ -279,23 +292,126 @@
       toast('环境变量已保存');
     } catch (error) { toast(error); }
   }
+  function cliLoginSlotHtml(provider) {
+    if (!cliLoginFlow || !cliLoginFlow.active) return '';
+    const kind = provider.kind || '';
+    const normKind = window.normalizeCliKind ? window.normalizeCliKind(kind) : kind;
+    if (normKind !== cliLoginFlow.kind) return '';
+    return '<div class="prov-cli-login-slot" style="margin:10px 0 14px">' +
+      window.__cliLoginCardHtml({ kind: normKind, url: cliLoginFlow.url, foldOpen: cliLoginFlow.foldOpen, needsInput: cliLoginFlow.needsInput, statusText: cliLoginFlow.statusText || '自动检测中…' }) +
+      '</div>';
+  }
+  function cancelCliFlow(silent, root) {
+    const flow = cliLoginFlow;
+    if (!flow) return;
+    flow.cancelled = true; flow.active = false;
+    cliLoginFlow = null;
+    if (flow.sid) invoke('cli_login_cancel', { id: flow.sid }).catch(() => {});
+    if (!silent) { if (root && root.isConnected) renderProviders(root); toast('已取消登录'); }
+  }
+  async function runCliLoginPoll(root, kind, label, sid) {
+    const deadline = Date.now() + 300000;
+    for (let i = 0; i < 200; i += 1) {
+      await new Promise((r) => setTimeout(r, i === 0 ? 1000 : 1500));
+      if (!cliLoginFlow || cliLoginFlow.cancelled || cliLoginFlow.sid !== sid || cliLoginFlow.kind !== kind) return;
+      if (!root.isConnected) { cliLoginFlow.active = false; return; }
+      if (Date.now() > deadline) break;
+      const st = await invoke('cli_login_status', { id: sid }).catch(() => null);
+      if (!cliLoginFlow || cliLoginFlow.cancelled || cliLoginFlow.sid !== sid || cliLoginFlow.kind !== kind) return;
+      if (!st) continue;
+      const card = root.querySelector('.prov-cli-login-slot [data-cli-card]');
+      if (st.url || st.login_url) {
+        cliLoginFlow.url = st.url || st.login_url;
+        if (card) {
+          const a = card.querySelector('a.cli-login-reopen');
+          if (a) a.setAttribute('href', cliLoginFlow.url);
+          else {
+            const btn = card.querySelector('button[data-cli-reopen]');
+            if (btn) { const link = document.createElement('a'); link.className = 'cli-login-reopen'; link.target = '_blank'; link.rel = 'noreferrer'; link.textContent = '重新打开登录页'; link.href = cliLoginFlow.url; btn.replaceWith(link); }
+          }
+        }
+      }
+      if (st.state === 'succeeded') {
+        cliLoginFlow = null;
+        toast(st.message || (label + ' 登录成功，已接通'));
+        await loadProviders(true);
+        if (root.isConnected) renderProviders(root);
+        if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
+        return;
+      }
+      if (st.state === 'failed' || st.state === 'cancelled') {
+        cliLoginFlow = null;
+        toast(st.message || (label + ' 登录未完成'));
+        await loadProviders(true);
+        if (root.isConnected) renderProviders(root);
+        return;
+      }
+      if (card) {
+        const stTxt = card.querySelector('.cli-login-status-text');
+        if (kind === 'codex') {
+          if (st.needs_input && stTxt) stTxt.textContent = '请在浏览器窗口完成登录';
+        } else if (kind === 'antigravity') {
+          if (st.needs_input === true) {
+            cliLoginFlow.needsInput = true;
+            const box = card.querySelector('.cli-code-box');
+            if (box) box.classList.add('is-needs-input');
+            const inp = card.querySelector('.cli-login-code-input');
+            if (inp) inp.classList.add('is-highlight');
+            if (stTxt) stTxt.textContent = '请粘贴页面授权码';
+          } else if (stTxt && !cliLoginFlow.needsInput) {
+            stTxt.textContent = st.message ? '自动检测中 · 等待授权' : '自动检测中…';
+          }
+        } else if (kind === 'claude') {
+          if (st.needs_input === true) {
+            cliLoginFlow.foldOpen = true;
+            const fold = card.querySelector('.login-code-fold');
+            if (fold) fold.classList.add('open');
+            const fb = card.querySelector('.cli-login-fold-btn');
+            if (fb) fb.setAttribute('aria-expanded', 'true');
+            if (stTxt) stTxt.textContent = '可粘贴登录码或等待自动检测';
+          } else if (stTxt && !card.querySelector('.login-code-fold.open')) {
+            stTxt.textContent = '自动检测中…';
+          }
+        }
+      }
+    }
+    if (cliLoginFlow && cliLoginFlow.sid === sid) {
+      cliLoginFlow = null;
+      if (root.isConnected) renderProviders(root);
+      toast('登录超时未完成，可重新点击登录');
+    }
+  }
   function askLoginCode(st) {
     return new Promise((resolve) => {
       const overlay = document.createElement('div');
-      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.38);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
-      overlay.innerHTML = '<div style="background:var(--card,#fff);color:var(--ink,#111);border-radius:16px;padding:24px;width:min(420px,100%);box-shadow:0 24px 64px rgba(0,0,0,.28)">' +
-        '<h2 style="font-size:17px;margin:0 0 8px">填回验证码</h2>' +
-        '<p style="font-size:13.5px;line-height:1.6;color:var(--sub,#555);margin:0 0 14px">' + esc(st.message || '把浏览器页面显示的验证码填回来。') + '</p>' +
-        (st.url ? '<p style="font-size:12.5px;word-break:break-all;margin:0 0 14px"><a href="' + esc(st.url) + '" target="_blank" rel="noreferrer">浏览器没打开？点这里打开登录页</a></p>' : '') +
-        '<input type="text" autocomplete="one-time-code" placeholder="验证码" style="width:100%;height:40px;border:1px solid var(--border,#ddd);border-radius:8px;padding:0 12px;font:inherit;box-sizing:border-box">' +
-        '<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px"><button data-cancel class="prov-btn btn btn-secondary">取消登录</button><button data-ok class="prov-btn primary btn btn-primary">提交</button></div></div>';
+      overlay.className = 'prov-code-overlay';
+      overlay.innerHTML =
+        '<div class="prov-code-modal" role="dialog" aria-modal="true" aria-labelledby="provCodeTitle">' +
+          '<button type="button" class="prov-code-close" data-cancel aria-label="关闭">×</button>' +
+          '<h2 class="prov-code-title" id="provCodeTitle">填入浏览器显示的登录码</h2>' +
+          '<p class="prov-code-desc">' + esc(st.message || '如果浏览器页面没有自动完成跳转，请把它显示的那串登录码粘贴到这里。') + '</p>' +
+          (st.url ? '<a class="prov-code-link" href="' + esc(st.url) + '" target="_blank" rel="noreferrer">浏览器没打开？点这里打开登录页</a>' : '') +
+          '<input class="prov-code-input" type="text" autocomplete="one-time-code" spellcheck="false" placeholder="粘贴登录码" aria-label="登录码">' +
+          '<p class="prov-code-err" aria-live="polite"></p>' +
+          '<div class="prov-code-foot">' +
+            '<button type="button" class="prov-btn btn btn-secondary" data-cancel>暂不填写</button>' +
+            '<button type="button" class="prov-btn primary btn btn-primary" data-ok>提交代码</button>' +
+          '</div>' +
+        '</div>';
       document.body.appendChild(overlay);
-      const input = overlay.querySelector('input');
-      input.focus();
-      const done = (v) => { overlay.remove(); resolve(v); };
-      overlay.querySelector('[data-ok]').onclick = () => done(input.value.trim());
-      overlay.querySelector('[data-cancel]').onclick = () => done(null);
-      input.onkeydown = (e) => { if (e.key === 'Enter') done(input.value.trim()); if (e.key === 'Escape') done(null); };
+      const input = overlay.querySelector('.prov-code-input');
+      const err = overlay.querySelector('.prov-code-err');
+      const done = (v) => { document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(v); };
+      const submit = () => { const v = input.value.trim(); if (!v) { err.textContent = '先粘贴登录码再提交'; input.focus(); return; } done(v); };
+      overlay.querySelector('[data-ok]').onclick = submit;
+      overlay.querySelectorAll('[data-cancel]').forEach((b) => { b.onclick = () => done(null); });
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) done(null); });
+      function onKey(e) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+        else if (e.key === 'Enter' && document.activeElement === input) { e.preventDefault(); submit(); }
+      }
+      document.addEventListener('keydown', onKey, true);
+      setTimeout(() => input.focus(), 20);
     });
   }
   function initProvUI(root) {
@@ -332,6 +448,58 @@
       };
     }
     root.onclick = async (event) => {
+      const foldBtn = event.target.closest('.cli-login-fold-btn');
+      if (foldBtn) {
+        const fold = foldBtn.closest('.login-code-fold');
+        const open = fold.classList.toggle('open');
+        foldBtn.setAttribute('aria-expanded', String(open));
+        if (cliLoginFlow) cliLoginFlow.foldOpen = open;
+        return;
+      }
+      const submitCodeBtn = event.target.closest('.cli-login-code-submit');
+      if (submitCodeBtn) {
+        const card = submitCodeBtn.closest('[data-cli-card]');
+        const inp = card && card.querySelector('.cli-login-code-input');
+        const code = (inp && inp.value || '').trim();
+        if (!cliLoginFlow || !cliLoginFlow.active) { toast('登录会话已结束，请重新点登录'); return; }
+        if (!code) { toast('先粘贴代码再提交'); if (inp) inp.focus(); return; }
+        submitCodeBtn.disabled = true;
+        try {
+          await invoke('cli_login_input', { id: cliLoginFlow.sid, text: code });
+          toast('授权码已提交，正在验证…');
+          if (inp) inp.classList.remove('is-highlight');
+        } catch (err) { toast('提交没成功：' + (err && err.message || err)); }
+        finally { submitCodeBtn.disabled = false; }
+        return;
+      }
+      const cancelBtn = event.target.closest('[data-cli-cancel]');
+      if (cancelBtn) { cancelCliFlow(false, root); return; }
+      const reopenLink = event.target.closest('a.cli-login-reopen');
+      if (reopenLink) {
+        event.preventDefault();
+        const url = reopenLink.getAttribute('href') || (cliLoginFlow && cliLoginFlow.url) || '';
+        if (!url) return;
+        const sid = (cliLoginFlow && cliLoginFlow.sid) || '';
+        try {
+          await invoke('cli_login_open', { id: sid, session_id: sid, url });
+          toast('已在系统浏览器打开登录页');
+        } catch (err) { window.open(url, '_blank', 'noopener,noreferrer'); }
+        return;
+      }
+      const reopenBtn = event.target.closest('button[data-cli-reopen]');
+      if (reopenBtn && cliLoginFlow) {
+        const kind = cliLoginFlow.kind, label = cliLoginFlow.label;
+        cancelCliFlow(true, null);
+        try {
+          const session = await invoke('cli_login', { kind });
+          const sid = session && session.id;
+          if (!sid) throw new Error('未获取到登录会话 ID');
+          cliLoginFlow = { kind, label, sid, url: session.url || session.auth_url || session.login_url || '', active: true, cancelled: false, foldOpen: false, needsInput: false, statusText: '自动检测中…' };
+          renderProviders(root);
+          runCliLoginPoll(root, kind, label, sid);
+        } catch (err) { toast(err && err.message || String(err)); }
+        return;
+      }
       const installBtn = event.target.closest('[data-cli-install]');
       if (installBtn) {
         const kind = installBtn.dataset.cliInstall;
@@ -347,35 +515,23 @@
       }
       const loginBtn = event.target.closest('[data-cli-login]');
       if (loginBtn) {
-        const kind = loginBtn.dataset.cliLogin;
-        loginBtn.disabled = true;
+        const provider = providers.find((item) => item.instance_id === selectedProviderId) || providers.find((p) => p.kind === loginBtn.dataset.cliLogin);
+        const kind = window.normalizeCliKind ? window.normalizeCliKind(loginBtn.dataset.cliLogin) : loginBtn.dataset.cliLogin;
+        const label = (provider && provider.label) || kind;
+        if (cliLoginFlow && cliLoginFlow.active) { toast('当前已有正在进行的登录，请先完成或取消'); return; }
         try {
           const session = await invoke('cli_login', { kind });
-          toast((session && session.message) || '已打开浏览器登录');
           const sid = session && session.id;
-          let promptedFor = '';
-          for (let i = 0; i < 300 && sid; i += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-            const st = await invoke('cli_login_status', { id: sid }).catch(() => null);
-            if (!st) continue;
-            if (st.needs_input && promptedFor !== (st.output || '')) {
-              promptedFor = st.output || '';
-              const code = await askLoginCode(st);
-              if (code === null) { await invoke('cli_login_cancel', { id: sid }).catch(() => {}); toast('已取消登录，本机原登录未受影响'); break; }
-              if (code) await invoke('cli_login_input', { id: sid, text: code });
-              continue;
-            }
-            if (st.state === 'succeeded') {
-              toast(st.message || '登录成功，已接通');
-              await loadProviders(true); renderProviders(root);
-              if (typeof window.__refreshModelCatalog === 'function') await window.__refreshModelCatalog().catch(() => {});
-              return;
-            }
-            if (st.state === 'failed' || st.state === 'cancelled') { toast(st.message || '登录未完成'); break; }
-          }
-          await loadProviders(true); renderProviders(root);
-        } catch (error) { toast(error); }
-        finally { loginBtn.disabled = false; }
+          if (!sid) throw new Error('未获取到登录会话 ID');
+          toast((session && session.message) || '已打开浏览器登录');
+          cliLoginFlow = {
+            kind, label, sid,
+            url: session.url || session.auth_url || session.login_url || '',
+            active: true, cancelled: false, foldOpen: false, needsInput: false, statusText: '自动检测中…'
+          };
+          renderProviders(root);
+          runCliLoginPoll(root, kind, label, sid);
+        } catch (error) { toast(error && error.message || String(error)); }
         return;
       }
       if (event.target.closest('[data-cli-redetect]')) {
@@ -405,6 +561,9 @@
       }
       const row = event.target.closest('[data-provider-row]');
       if (row) {
+        const targetP = providers.find((p) => String(p.instance_id) === String(row.dataset.providerRow));
+        const targetKind = targetP && window.normalizeCliKind ? window.normalizeCliKind(targetP.kind) : (targetP && targetP.kind);
+        if (cliLoginFlow && cliLoginFlow.active && targetKind !== cliLoginFlow.kind) cancelCliFlow(true, null);
         selectedProviderId = row.dataset.providerRow;
         providerModelQuery = '';
         renderProviders(root);
@@ -455,7 +614,9 @@
     };
     root.addEventListener('change', async (event) => {
       if (event.target.matches('[data-default-model]')) {
-        const parts = String(event.target.value || '').split('|');
+        const raw = String(event.target.value || '');
+        if (!raw) { await clearDefaultModel(root); return; }
+        const parts = raw.split('|');
         if (parts.length >= 2) await setDefaultModel(root, parts[0], parts.slice(1).join('|'));
         return;
       }
@@ -506,9 +667,19 @@
       if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
     });
     root.addEventListener('keydown', (event) => {
+      if (event.target && event.target.classList && event.target.classList.contains('cli-login-code-input') && event.key === 'Enter') {
+        event.preventDefault();
+        const card = event.target.closest('[data-cli-card]');
+        const sb = card && card.querySelector('.cli-login-code-submit');
+        if (sb) sb.click();
+        return;
+      }
       const row = event.target.closest && event.target.closest('[data-provider-row]');
       if (row && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
+        const targetP = providers.find((p) => String(p.instance_id) === String(row.dataset.providerRow));
+        const targetKind = targetP && window.normalizeCliKind ? window.normalizeCliKind(targetP.kind) : (targetP && targetP.kind);
+        if (cliLoginFlow && cliLoginFlow.active && targetKind !== cliLoginFlow.kind) cancelCliFlow(true, null);
         selectedProviderId = row.dataset.providerRow;
         providerModelQuery = '';
         renderProviders(root);

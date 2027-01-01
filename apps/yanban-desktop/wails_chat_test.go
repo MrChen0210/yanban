@@ -110,3 +110,45 @@ func TestConversationLifecycle(t *testing.T) {
 		t.Fatal(string(got), e)
 	}
 }
+
+func TestConversationListIncludesMessageCountWithoutPersisting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "chat.json")
+	s := newChatStore(path)
+	s.models["ok"] = staticChatModel{text: "回复"}
+	call := func(q chatRequest, want int) []byte {
+		t.Helper()
+		b, e := json.Marshal(q)
+		if e != nil {
+			t.Fatal(e)
+		}
+		r := httptest.NewRequest("POST", "/migration/chat", bytes.NewReader(b))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.middleware(http.NotFoundHandler()).ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s got %d want %d: %s", q.Action, w.Code, want, w.Body)
+		}
+		return w.Body.Bytes()
+	}
+	var c conversation
+	if e := json.Unmarshal(call(chatRequest{Action: "create"}, 200), &c); e != nil {
+		t.Fatal(e)
+	}
+	call(chatRequest{Action: "send", ID: c.ID, Model: "ok", Text: "你好"}, 200)
+	call(chatRequest{Action: "send", ID: c.ID, Model: "ok", Text: "第二句"}, 200)
+
+	var rows []conversation
+	if e := json.Unmarshal(call(chatRequest{Action: "list"}, 200), &rows); e != nil {
+		t.Fatal(e)
+	}
+	if len(rows) != 1 || rows[0].MessageCount != 4 || rows[0].Messages != nil {
+		t.Fatalf("list should carry message_count=4 and omit messages: %+v", rows)
+	}
+	raw, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if strings.Contains(string(raw), "message_count") {
+		t.Fatalf("message_count must not be persisted: %s", raw)
+	}
+}

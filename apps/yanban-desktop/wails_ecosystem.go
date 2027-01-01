@@ -59,6 +59,7 @@ type taskExecutionScope struct {
 	TaskID       string   `json:"task_id"`
 	ConnectorIDs []string `json:"connector_ids"`
 	Permission   string   `json:"permission"`
+	Workdir      string   `json:"workdir,omitempty"`
 	UpdatedAtMS  int64    `json:"updated_at_ms"`
 }
 
@@ -131,6 +132,7 @@ func newEcosystemService(dir string, experts *expertStore, connectors *connector
 	}
 	s.sandbox = newSandboxRunner(filepath.Join(dir, "sandbox"), skills, experts)
 	s.delegation = newDelegationService(filepath.Join(dir, "delegation-runs.json"), nil)
+	s.delegation.eco = s
 	s.approvals = newMiniApprovalStore(filepath.Join(dir, "mini-task-approvals.json"), time.Now)
 	return s
 }
@@ -709,9 +711,11 @@ func (s *ecosystemService) prepareExecutionScoped(sel ecosystemSelection, prompt
 		autoSkills := []string{}
 		skillWarnings := []string{}
 		if s.fsSkills != nil && strings.TrimSpace(prompt) != "" {
+			// 技能启用（enabled）为主依据：未被停用的技能都参与 description 自动匹配，
+			// auto_match 仅保留为兼容字段（不再作为模型能否感知该技能的硬门槛）。
 			explicitFS, autoFS := s.fsSkills.matchSkills(prompt,
 				func(id string) bool { _, disabled := skillDisabled(id); return !disabled },
-				func(id string) bool { return !hasString(st.SkillPolicy.AutoMatchDisabled, id) })
+				func(id string) bool { _, disabled := skillDisabled(id); return !disabled })
 			explicitSkills = append(explicitSkills, explicitFS...)
 			autoSkills = append(autoSkills, autoFS...)
 			for _, id := range append(append([]string{}, explicitFS...), autoFS...) {
@@ -1969,6 +1973,11 @@ func (s *ecosystemService) actionSetConnectorPolicy(raw json.RawMessage) (any, b
 }
 
 func (s *ecosystemService) actionCallConnectorTool(raw json.RawMessage) (any, bool, error) {
+	return s.actionCallConnectorToolAs(context.Background(), "", raw)
+}
+
+// actionCallConnectorToolAs 携带调用方 actor 执行连接器工具（审批记录据此关联请求助理）。
+func (s *ecosystemService) actionCallConnectorToolAs(ctx context.Context, actor string, raw json.RawMessage) (any, bool, error) {
 	var in struct {
 		ConnectorID string          `json:"connector_id"`
 		ID          string          `json:"id"`
@@ -2064,7 +2073,11 @@ func (s *ecosystemService) actionCallConnectorTool(raw json.RawMessage) (any, bo
 		if approvalTask == "" {
 			approvalTask = "desktop"
 		}
-		rec, aerr := s.approvals.Create(approvalTask, id, tool, in.Args, mode)
+		src := ecosystemCallSource(ctx)
+		if src == "" && strings.EqualFold(strings.TrimSpace(actor), "chat") {
+			src = "chat"
+		}
+		rec, aerr := s.approvals.CreateForWithSource(src, "connector_tool", actor, approvalTask, id, tool, in.Args, mode)
 		if aerr != nil {
 			return map[string]any{
 				"status": "blocked_by_policy", "executed": false, "authorized": false,

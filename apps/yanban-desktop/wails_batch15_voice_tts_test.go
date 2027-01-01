@@ -245,6 +245,8 @@ func TestBatch15TencentTTSStreamSignatureSentencesUsageAndQuota(t *testing.T) {
 		t.Fatalf("usage ledger not persisted: %s", rawUsage)
 	}
 	sReload := newVoiceService(s.root, &fakeVoiceRunner{})
+	// 重载服务必须沿用测试时钟，否则跨月运行会按真实月份读不到当月账本。
+	sReload.ttsNow = func() time.Time { return *now }
 	if u := sReload.TTSStatus().Usage; u.MonthChars != wantChars || u.MonthRequests != 3 {
 		t.Fatalf("reloaded usage wrong: %+v", u)
 	}

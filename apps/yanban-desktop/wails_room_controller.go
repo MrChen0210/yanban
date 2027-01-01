@@ -180,9 +180,10 @@ func (c *roomPairController) poll(ctx context.Context, id string) error {
 		if q.Tool == "status" {
 			return map[string]any{
 				"assistant": b.Name, "bound": true,
-				"tools":   []string{"pair", "status", "list_windows", "new_window", "send_instruction", "read_result", "wait_complete", "collab_message_send", "collab_message_list", "collab_status", "list_actions", "action"},
-				"note":    "已连接助理权限相同、同时生效；专家/技能/连接器/资料库的选择与执行走 action（先调用 list_actions 查看参数）；连接器需要外部授权时返回 pending_authorization 与下一步，不会假成功。",
-				"stopped": c.gate.state().Stopped, "paused": c.gate.state().Paused[id],
+				"tools":        []string{"pair", "status", "list_windows", "new_window", "send_instruction", "read_result", "wait_complete", "collab_message_send", "collab_message_list", "collab_status", "list_actions", "action"},
+				"note":         "已连接助理权限相同、同时生效；专家/技能/连接器/资料库的选择与执行走 action（先调用 list_actions 查看参数）；连接器需要外部授权时返回 pending_authorization 与下一步，不会假成功。",
+				"collab_rules": roomCollabRules,
+				"stopped":      c.gate.state().Stopped, "paused": c.gate.state().Paused[id],
 			}, nil
 		}
 		if c.windows != nil {
@@ -218,7 +219,7 @@ func (c *roomPairController) poll(ctx context.Context, id string) error {
 				return nil, e
 			}
 			switch a.Action {
-			case "collab_message_send", "collab_message_list":
+			case "collab_message_send", "collab_message_list", "collab_progress_update":
 				return c.room.invoke(actor, q.RequestID, a.Action, a.Params)
 			case "collab_memory_write", "collab_memory_read":
 				return c.memoryAction(b.Name, a.Action, a.Params)
@@ -229,7 +230,7 @@ func (c *roomPairController) poll(ctx context.Context, id string) error {
 					}
 				}
 				if c.ecosystem != nil {
-					if v, handled, e := c.ecosystem.action(b.Name, a.Action, a.Params); handled {
+					if v, handled, e := c.ecosystem.actionForRoom(b.Name, a.Action, a.Params); handled {
 						return v, e
 					}
 				}
@@ -291,14 +292,32 @@ func (c *roomPairController) collabStatus(actor string) (any, error) {
 	}
 	sort.Strings(members)
 	sort.Slice(profiles, func(i, j int) bool { return profiles[i].Name < profiles[j].Name })
+	memberLookup := map[string]string{}
+	for _, p := range profiles {
+		if p.ID != "" {
+			memberLookup[strings.ToLower(p.ID)] = p.Name
+		}
+		if p.Name != "" {
+			memberLookup[strings.ToLower(p.Name)] = p.Name
+		}
+	}
+	approvals := []map[string]any{}
+	if c.ecosystem != nil {
+		approvals = c.ecosystem.roomPendingApprovals(memberLookup)
+	}
 	out := map[string]any{
 		"members": members, "member_profiles": profiles, "active": members,
 		"tasks": []any{}, "shared_memory": []any{}, "messages": []any{}, "events": []any{},
+		"approvals": approvals, "rules": roomCollabRules,
 	}
+	var rawTasks []roomTask
 	if c.tasks != nil {
 		if v, e := c.tasks.perform(roomActor{ID: actor}, "list", nil); e == nil {
 			if rows, ok := v.(map[string]any)["tasks"]; ok {
 				out["tasks"] = rows
+				if typed, ok := rows.([]roomTask); ok {
+					rawTasks = typed
+				}
 			}
 		}
 	}
@@ -317,15 +336,50 @@ func (c *roomPairController) collabStatus(actor string) (any, error) {
 		out["collab_sync_status"] = c.room.room.roomSyncStatus().State
 	}
 	if c.room.room != nil {
-		if page, e := c.room.room.page(roomActor{ID: c.room.room.owner, Owner: true}, 0); e == nil {
-			rows := make([]roomWire, 0, len(page.Messages))
+		// 分页取完整历史后只保留用户可见对话（隐藏事件仍占内部 Seq 与游标，不影响下标）。
+		rows := []roomWire{}
+		cursor := uint64(0)
+		for guard := 0; guard < 400; guard++ {
+			page, e := c.room.room.page(roomActor{ID: c.room.room.owner, Owner: true}, cursor)
+			if e != nil {
+				break
+			}
 			for _, m := range page.Messages {
+				if !roomUserVisibleMessage(m) {
+					continue
+				}
 				rows = append(rows, c.room.wire(m))
 			}
-			if len(rows) > 100 {
-				rows = rows[len(rows)-100:]
+			if page.Cursor <= cursor && !page.More {
+				break
 			}
-			out["messages"] = rows
+			cursor = page.Cursor
+			if !page.More {
+				break
+			}
+		}
+		if len(rows) > 100 {
+			rows = rows[len(rows)-100:]
+		}
+		out["messages"] = rows
+		r := c.room.room
+		gateStopped := false
+		if c.gate != nil {
+			gateStopped = c.gate.state().Stopped
+		}
+		r.mu.Lock()
+		st, stErr := r.loadState()
+		all, loadErr := r.load()
+		r.mu.Unlock()
+		if stErr == nil && loadErr == nil {
+			out["progress"] = r.buildProgressView(st, all, rawTasks, approvals, gateStopped, func(id string) string {
+				if name, ok := c.reg.member(id); ok {
+					return name
+				}
+				return ""
+			})
+		} else {
+			out["progress"] = nil
 		}
 	}
 	return out, nil

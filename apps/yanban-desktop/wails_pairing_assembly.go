@@ -31,8 +31,9 @@ func startLegacyPairingHost(ctx context.Context, dir string, room *roomPairContr
 		case "status":
 			return map[string]any{
 				"assistant": name, "bound": true,
-				"tools": []string{"pair", "status", "list_windows", "new_window", "send_instruction", "read_result", "wait_complete", "collab_message_send", "collab_message_list", "collab_status", "list_actions", "action"},
-				"note":  "旧版绑定通道；新助理接入走研伴助理页连接。",
+				"tools":        []string{"pair", "status", "list_windows", "new_window", "send_instruction", "read_result", "wait_complete", "collab_message_send", "collab_message_list", "collab_status", "list_actions", "action"},
+				"note":         "旧版绑定通道；新助理接入走研伴助理页连接。",
+				"collab_rules": roomCollabRules,
 			}, nil
 		case "list_actions":
 			actions := roomTaskActionCatalog()
@@ -51,7 +52,7 @@ func startLegacyPairingHost(ctx context.Context, dir string, room *roomPairContr
 				return nil, err
 			}
 			switch a.Action {
-			case "collab_message_send", "collab_message_list":
+			case "collab_message_send", "collab_message_list", "collab_progress_update":
 				return room.room.invoke(name, "", a.Action, a.Params)
 			case "collab_memory_write", "collab_memory_read":
 				return room.memoryAction(name, a.Action, a.Params)
@@ -62,7 +63,7 @@ func startLegacyPairingHost(ctx context.Context, dir string, room *roomPairContr
 				}
 			}
 			if room.ecosystem != nil {
-				if v, handled, err := room.ecosystem.action(name, a.Action, a.Params); handled {
+				if v, handled, err := room.ecosystem.actionForRoom(name, a.Action, a.Params); handled {
 					return v, err
 				}
 			}

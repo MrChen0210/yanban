@@ -303,3 +303,78 @@ func TestProjectBotAccountSwitchInterruptsRunning(t *testing.T) {
 	}
 	t.Fatalf("acct-a bot was not marked interrupted after account switch: %+v", call(`{"action":"bot_list"}`, 200).Bots[0])
 }
+
+func TestProjectBotWorkdirAgentTemplateAndPermissionOut(t *testing.T) {
+	eco, _, _, _, _, dir := newTestEcosystem(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"data":[{"id":"demo"}]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	gateway := newMagpieGateway()
+	gateway.key = func() string { return "" }
+	gateway.candidates = func() []magpieCandidate { return []magpieCandidate{{Base: srv.URL + "/v1"}} }
+	eco.delegation.hub = newModelHub(nil, nil, gateway, nil)
+	newHandler := func() http.Handler {
+		p := &projects{path: filepath.Join(dir, "projects.json"), bots: newProjectBots(dir, eco, func() string { return "u" })}
+		return p.middleware(http.NotFoundHandler())
+	}
+	h := newHandler()
+	type result struct {
+		Bots []projectBot
+		Code string `json:"error_code"`
+	}
+	call := func(body string, code int) result {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/migration/projects", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		var res result
+		if w.Code != code || json.Unmarshal(w.Body.Bytes(), &res) != nil {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body.String())
+		}
+		return res
+	}
+
+	first := call(`{"action":"bot_save","role":"文献调研","goal":"整理文献","model":"magpie:demo","workdir":"D:/research/lab","agent":"claude","templateId":"bth-abc","permission":"confirm"}`, 200)
+	if len(first.Bots) != 1 {
+		t.Fatalf("bots: %+v", first.Bots)
+	}
+	b := first.Bots[0]
+	if b.Workdir != "D:/research/lab" || b.Agent != "claude" || b.TemplateRef != "bth-abc" || b.Permission != "confirm" {
+		t.Fatalf("new bot fields: %+v", b)
+	}
+
+	// 未提交这些字段的编辑保留旧值
+	edit := call(`{"action":"bot_save","bot_id":"`+b.ID+`","role":"文献调研","goal":"整理文献2","model":"magpie:demo"}`, 200).Bots[0]
+	if edit.Workdir != "D:/research/lab" || edit.Agent != "claude" || edit.TemplateRef != "bth-abc" || edit.Permission != "confirm" {
+		t.Fatalf("edit should keep fields: %+v", edit)
+	}
+
+	// 显式清空 + 改为 full 回读为 full
+	edit2 := call(`{"action":"bot_save","bot_id":"`+b.ID+`","role":"文献调研","goal":"整理文献3","model":"magpie:demo","workdir":"","agent":"","templateId":"","permission":"full"}`, 200).Bots[0]
+	if edit2.Workdir != "" || edit2.Agent != "" || edit2.TemplateRef != "" || edit2.Permission != "full" {
+		t.Fatalf("explicit clear: %+v", edit2)
+	}
+
+	ro := call(`{"action":"bot_save","bot_id":"`+b.ID+`","role":"文献调研","goal":"整理文献4","model":"magpie:demo","permission":"readonly"}`, 200).Bots[0]
+	if ro.Permission != "readonly" {
+		t.Fatalf("readonly should round-trip: %+v", ro)
+	}
+
+	bad := call(`{"action":"bot_save","role":"文献调研","goal":"x","model":"magpie:demo","agent":"unknown"}`, 400)
+	if bad.Code != "invalid_agent" {
+		t.Fatalf("invalid agent should be rejected: %+v", bad)
+	}
+
+	// 重启后字段仍落盘：worker 账本文件按账号区分，重新挂一个 handler 读回
+	h = newHandler()
+	list := call(`{"action":"bot_list"}`, 200)
+	if len(list.Bots) != 1 || list.Bots[0].Permission != "readonly" || list.Bots[0].Agent != "" || list.Bots[0].TemplateRef != "" {
+		t.Fatalf("persisted bot: %+v", list.Bots)
+	}
+}

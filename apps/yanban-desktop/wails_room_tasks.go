@@ -93,8 +93,9 @@ func roomTaskActionCatalog() []map[string]any {
 		{"name": "collab_task_handoff", "params": []string{"task_id", "operation_id", "revision", "note"}},
 		{"name": "collab_task_approve", "params": []string{"task_id", "operation_id", "revision", "note"}},
 		{"name": "collab_task_reject", "params": []string{"task_id", "operation_id", "revision", "note"}},
-		{"name": "collab_message_send", "params": []string{"text", "mentions", "operation_id"}},
+		{"name": "collab_message_send", "params": []string{"text", "mentions", "operation_id", "result"}},
 		{"name": "collab_message_list", "params": []string{"since_id", "limit"}},
+		{"name": "collab_progress_update", "params": []string{"goal", "lead", "items", "bots"}},
 		{"name": "collab_memory_write", "params": []string{"text"}},
 		{"name": "collab_memory_read", "params": []string{}},
 	}

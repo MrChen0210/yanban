@@ -164,22 +164,23 @@ func TestBatch13SkillCreateFilesystemDiscoveryAndDualSwitches(t *testing.T) {
 		t.Fatalf("skill body was not re-read at invocation: %q err=%v", prep2.SystemContext, e)
 	}
 
-	// 5) description 自动匹配；双开关独立：关闭 auto_match 后不自动但可 /name；关闭 enabled 后两者都不可。
+	// 5) description 自动匹配以 enabled 为主依据：auto_match=false（前端只保留「启用」开关后的常态）
+	// 不再阻止模型感知；停用 enabled 后自动与 /name 显式都不再注入。
 	prep3, e := eco.prepareExecutionScoped(ecosystemSelection{ExpertID: "general"}, "请帮我做地下水氟含量检测并评价风险", "tester")
 	if e != nil || !hasString(prep3.Applied["auto_skills"].([]string), "fluoride-check") || !strings.Contains(prep3.SystemContext, "NEW-BODY-ON-CALL") {
 		t.Fatalf("description auto match failed: %+v err=%v", prep3, e)
 	}
-	autoOff := mustEcoAction(t, eco, "set_skill_enabled", `{"skill_id":"fluoride-check","auto_match":false}`)
+	autoOff := mustEcoAction(t, eco, "set_skill_enabled", `{"skill_id":"fluoride-check","enabled":true,"auto_match":false}`)
 	if autoOff["auto_match"] != false || autoOff["enabled"] != true {
 		t.Fatalf("auto_match toggle should not disable skill: %+v", autoOff)
 	}
 	prep4, e := eco.prepareExecutionScoped(ecosystemSelection{ExpertID: "general"}, "请帮我做地下水氟含量检测并评价风险", "tester")
-	if e != nil || hasString(prep4.Applied["auto_skills"].([]string), "fluoride-check") || strings.Contains(prep4.SystemContext, "NEW-BODY-ON-CALL") {
-		t.Fatalf("auto_match off still auto invoked: %+v err=%v", prep4, e)
+	if e != nil || !hasString(prep4.Applied["auto_skills"].([]string), "fluoride-check") || !strings.Contains(prep4.SystemContext, "NEW-BODY-ON-CALL") {
+		t.Fatalf("enabled skill should stay auto-invoked when auto_match=false: %+v err=%v", prep4, e)
 	}
 	prep5, e := eco.prepareExecutionScoped(ecosystemSelection{ExpertID: "general"}, "请 /fluoride-check 显式调用", "tester")
 	if e != nil || !strings.Contains(prep5.SystemContext, "NEW-BODY-ON-CALL") || !hasString(prep5.Applied["explicit_skills"].([]string), "fluoride-check") {
-		t.Fatalf("auto_match off should still allow /name explicit: %+v err=%v", prep5, e)
+		t.Fatalf("/name explicit should work while enabled: %+v err=%v", prep5, e)
 	}
 	disabled := mustEcoAction(t, eco, "set_skill_enabled", `{"skill_id":"fluoride-check","enabled":false}`)
 	if disabled["enabled"] != false {

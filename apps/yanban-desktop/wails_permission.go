@@ -190,6 +190,31 @@ func (s *ecosystemService) actionWithPermission(ctx context.Context, actor, name
 	return s.actionWithPermissionEx(ctx, actor, name, raw, "", "", false)
 }
 
+type ecosystemCallSourceKey struct{}
+
+// withEcosystemCallSource 给生态动作调用打来源标记（room/chat/desktop），审批记录据此归属。
+func withEcosystemCallSource(ctx context.Context, source string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, ecosystemCallSourceKey{}, strings.TrimSpace(source))
+}
+
+func ecosystemCallSource(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if v, ok := ctx.Value(ecosystemCallSourceKey{}).(string); ok {
+		return strings.ToLower(strings.TrimSpace(v))
+	}
+	return ""
+}
+
+// actionForRoom 供助理协作小房间调用生态动作：审批记录标记 source=room。
+func (s *ecosystemService) actionForRoom(actor, name string, raw json.RawMessage) (any, bool, error) {
+	return s.actionWithPermission(withEcosystemCallSource(context.Background(), "room"), actor, name, raw)
+}
+
 func (s *ecosystemService) actionWithPermissionEx(ctx context.Context, actor, name string, raw json.RawMessage, taskID, override string, bypass bool) (any, bool, error) {
 	name = strings.TrimSpace(name)
 	if !bypass && permissionActionIsWrite(name, raw) {
@@ -223,7 +248,13 @@ func (s *ecosystemService) actionWithPermissionEx(ctx context.Context, actor, na
 			if approvalTask == "" {
 				approvalTask = "desktop"
 			}
-			rec, err := s.approvals.CreateFor("ecosystem_action", actor, approvalTask, "", name, raw, mode)
+			src := ecosystemCallSource(ctx)
+			if src == "" && strings.EqualFold(strings.TrimSpace(actor), "chat") {
+				src = "chat"
+			} else if src == "" && strings.EqualFold(strings.TrimSpace(actor), "desktop") {
+				src = "desktop"
+			}
+			rec, err := s.approvals.CreateForWithSource(src, "ecosystem_action", actor, approvalTask, "", name, raw, mode)
 			if err != nil {
 				return map[string]any{
 					"ok": false, "status": "blocked_by_policy", "executed": false, "error_code": "approval_create_failed",
@@ -249,7 +280,7 @@ func (s *ecosystemService) action(actor, name string, raw json.RawMessage) (any,
 }
 
 // actionExecute 是不含权限门的实际 action 分发（供已批准/驳回后的真实执行）。
-func (s *ecosystemService) actionExecute(_ context.Context, actor, name string, raw json.RawMessage) (any, bool, error) {
+func (s *ecosystemService) actionExecute(ctx context.Context, actor, name string, raw json.RawMessage) (any, bool, error) {
 	if strings.HasPrefix(name, "orchestration_") {
 		return s.actionOrchestration(name, raw)
 	}
@@ -289,7 +320,7 @@ func (s *ecosystemService) actionExecute(_ context.Context, actor, name string, 
 	case "set_connector_policy":
 		return s.actionSetConnectorPolicy(raw)
 	case "call_connector_tool":
-		return s.actionCallConnectorTool(raw)
+		return s.actionCallConnectorToolAs(ctx, actor, raw)
 	case "mini_task_approval_list":
 		return s.actionMiniTaskApprovalList(raw)
 	case "mini_task_approval_decide":

@@ -525,6 +525,8 @@ func (s *connectorStore) callQQMailTool(ctx context.Context, st connectorState, 
 		return s.sendQQMail(st, creds, args)
 	case "check", "check_connection":
 		return s.checkQQIMAP(st, creds, connectorStringArg(args, "mailbox", "folder"))
+	case "list_emails", "list", "inbox", "search_emails", "search_mail", "read_email", "read", "get_email":
+		return s.callIMAPReceiveTool(st, creds, tool, args)
 	default:
 		return nil, connectorToolFail("unsupported_tool", "QQ 邮箱不支持工具 "+tool, "可用工具："+connectorToolNames("qq-mail"))
 	}
@@ -640,10 +642,18 @@ func (s *connectorStore) callCloudBaseTool(ctx context.Context, st connectorStat
 
 // ---------------- OAuth: GitHub Device Flow + 回调换令牌 ----------------
 
+// githubOAuthClientIDDefault 是研伴桌面端内置的 GitHub OAuth App Client ID（公开值，可放客户端）。
+// 未在连接器里配置、也没有环境变量时用它：点连接器的 + 直接打开 GitHub 授权页，只需在浏览器点一次 Authorize。
+// 由发布方填一次真实值即可全量用户一键授权；保持空字符串时退回首次配置引导。
+var githubOAuthClientIDDefault = ""
+
 func (s *connectorStore) githubClientCreds(st connectorState, creds map[string]string) (clientID, clientSecret, redirectURI string) {
 	clientID = strings.TrimSpace(st.Values["client_id"])
 	if clientID == "" {
 		clientID = strings.TrimSpace(s.env("YANBAN_GITHUB_OAUTH_CLIENT_ID"))
+	}
+	if clientID == "" {
+		clientID = strings.TrimSpace(githubOAuthClientIDDefault)
 	}
 	clientSecret = strings.TrimSpace(creds["client_secret"])
 	if clientSecret == "" {
@@ -695,13 +705,14 @@ func (s *connectorStore) handleOAuthDeviceStart(w http.ResponseWriter, ctx conte
 		return
 	}
 	var out struct {
-		DeviceCode       string `json:"device_code"`
-		UserCode         string `json:"user_code"`
-		VerificationURI  string `json:"verification_uri"`
-		ExpiresIn        int    `json:"expires_in"`
-		Interval         int    `json:"interval"`
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
+		DeviceCode              string `json:"device_code"`
+		UserCode                string `json:"user_code"`
+		VerificationURI         string `json:"verification_uri"`
+		VerificationURIComplete string `json:"verification_uri_complete"`
+		ExpiresIn               int    `json:"expires_in"`
+		Interval                int    `json:"interval"`
+		Error                   string `json:"error"`
+		ErrorDescription        string `json:"error_description"`
 	}
 	if json.Unmarshal(body, &out) != nil || out.Error != "" || out.DeviceCode == "" || out.UserCode == "" || out.VerificationURI == "" {
 		msg := out.ErrorDescription
@@ -714,11 +725,22 @@ func (s *connectorStore) handleOAuthDeviceStart(w http.ResponseWriter, ctx conte
 	if out.Interval <= 0 {
 		out.Interval = 5
 	}
+	// GitHub 不返回 verification_uri_complete 时按 RFC 8628 习惯拼上 user_code，
+	// 浏览器打开后 GitHub 会预填一次性代码，用户点一次 Authorize 即可。
+	complete := strings.TrimSpace(out.VerificationURIComplete)
+	if complete == "" {
+		sep := "?"
+		if strings.Contains(out.VerificationURI, "?") {
+			sep = "&"
+		}
+		complete = out.VerificationURI + sep + "user_code=" + url.QueryEscape(out.UserCode)
+	}
 	connectorWriteJSON(w, 200, map[string]any{
 		"ok": true, "status": "pending_authorization", "connected": false, "authorized": false,
 		"connector_id": "github", "device_code": out.DeviceCode, "user_code": out.UserCode,
-		"verification_uri": out.VerificationURI, "expires_in": out.ExpiresIn, "interval": out.Interval,
-		"next_step": "在浏览器打开 verification_uri 并输入 user_code 完成 GitHub 授权，然后调用 oauth_device_poll（带 connector_id 与 device_code）换取 Token；令牌自动加密保存",
+		"verification_uri": out.VerificationURI, "verification_uri_complete": complete,
+		"expires_in": out.ExpiresIn, "interval": out.Interval,
+		"next_step": "在浏览器打开 verification_uri_complete（已预填一次性代码）点一次 Authorize 完成 GitHub 授权，然后调用 oauth_device_poll（带 connector_id 与 device_code）换取 Token；令牌自动加密保存",
 	})
 }
 

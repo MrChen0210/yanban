@@ -111,18 +111,6 @@
     return { total: (memories || []).length, duplicates };
   }
 
-  // 首页个性化推荐：从真实对话标题生成「继续推进」，没有对话就空。
-  function homePersonalItems(conversations) {
-    return (conversations || [])
-      .map((c) => String((c && c.title) || '').trim())
-      .filter((t) => t && t !== 'New conversation')
-      .slice(0, 4)
-      .map((title) => ({
-        kind: 'continue', title,
-        prompt: '继续推进「' + title.slice(0, 40) + '」：先回顾上次的结论和未完成项，再给出下一步并开始执行',
-      }));
-  }
-
   // token 粗估：中文约 1 字 1 token、拉丁约 4 字符 1 token。
   // 只作上下文环估算并在界面标注「估算」，不冒充上游回报。
   function estimateTokens(text) {
@@ -348,14 +336,6 @@
       const reports = [report, ...store.get('memory-tidy-reports', [])].slice(0, 20);
       store.set('memory-tidy-reports', reports);
       return report;
-    },
-
-    /* task17 B20 首页推荐（真实对话标题） */
-    home_recommendations: async () => {
-      const p = await prefs().catch(() => ({}));
-      if (p.pers_home_recommend === false) return { enabled: false, items: [] };
-      const all = await chat('list').catch(() => []);
-      return { enabled: true, items: homePersonalItems(all) };
     },
 
     /* task17 B22 本地预测模型：真后端（下载/引擎/推理生命周期） */
@@ -652,6 +632,6 @@
 
   window.__yanbanTaskBridge = {
     invoke, listen,
-    _test: { scoreRecommendations, tidyPlan, homePersonalItems, estimateTokens, usageDetailFromEvents, tokensOf },
+    _test: { scoreRecommendations, tidyPlan, estimateTokens, usageDetailFromEvents, tokensOf },
   };
 })();

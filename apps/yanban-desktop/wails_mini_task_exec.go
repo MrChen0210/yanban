@@ -1050,6 +1050,11 @@ func (e *miniTaskExecutor) resolveMiniTaskConnectors(names []string) ([]map[stri
 }
 
 func (s *ecosystemService) setMiniTaskConnectorScope(taskID string, connectorIDs []string, permission string) error {
+	return s.setTaskScope(taskID, connectorIDs, permission, "")
+}
+
+// setTaskScope 写入任务级执行作用域（连接器白名单 + 权限档 + 可选工作目录）。
+func (s *ecosystemService) setTaskScope(taskID string, connectorIDs []string, permission, workdir string) error {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" || len(taskID) > 64 {
 		return errors.New("invalid task id")
@@ -1079,7 +1084,11 @@ func (s *ecosystemService) setMiniTaskConnectorScope(taskID string, connectorIDs
 		mode = permReadonly
 	}
 	nowMS := s.clock().UnixMilli()
-	st.TaskScopes[taskID] = taskExecutionScope{TaskID: taskID, ConnectorIDs: ids, Permission: mode, UpdatedAtMS: nowMS}
+	wDir := strings.TrimSpace(workdir)
+	if len([]rune(wDir)) > 500 {
+		wDir = string([]rune(wDir)[:500])
+	}
+	st.TaskScopes[taskID] = taskExecutionScope{TaskID: taskID, ConnectorIDs: ids, Permission: mode, Workdir: wDir, UpdatedAtMS: nowMS}
 	if len(st.TaskScopes) > miniTaskConnectorScopeLimit {
 		type pair struct {
 			key string

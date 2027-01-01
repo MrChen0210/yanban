@@ -464,6 +464,58 @@ function createService(deps) {
     return { email_masked: maskEmail(record.new_email), verified: true, message: '邮箱绑定成功' };
   }
 
+  // 找回密码：未登录状态凭邮箱验证码重置密码。
+  // 无论邮箱是否已注册都返回同样的结果，避免暴露账号是否存在。
+  async function passwordResetCode(event) {
+    const email = validateEmail(event.email);
+    const key = sha256Hex('pwd-reset:' + email);
+    const user = typeof store.findUserByEmail === 'function' ? await store.findUserByEmail(email) : null;
+    if (user && user._id) {
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      await store.createEmailToken({
+        _id: key, user_id: user._id, new_email: email,
+        code_hash: sha256Hex(code + ':' + user._id),
+        expires_at_ms: now() + 5 * 60 * 1000, used: false, attempts: 0, created_at_ms: now()
+      });
+      try {
+        await sendMail({
+          to: email,
+          subject: '研伴找回密码验证码：' + code,
+          text: '你正在找回研伴账号的登录密码，验证码是 ' + code + '，5 分钟内有效。若非本人操作请忽略本邮件。',
+          html: '<div style="font-family:sans-serif;max-width:520px;margin:auto"><h2>研伴找回密码</h2><p>你的验证码是：</p><p style="font-size:32px;letter-spacing:6px;font-weight:700">' + code + '</p><p style="color:#666">5 分钟内有效。若非本人操作请忽略本邮件。</p></div>'
+        });
+      } catch (error) {
+        throw new CloudError('EMAIL_SEND_FAILED', error.message || '验证码发送失败');
+      }
+    }
+    return { email_code_sent: true, expires_in_seconds: 300, message: '如果该邮箱已注册，验证码已发送，5 分钟内有效' };
+  }
+
+  async function passwordReset(event) {
+    const email = validateEmail(event.email);
+    const code = String(event.code || '').trim();
+    if (!/^\d{6}$/.test(code)) throw new CloudError('EMAIL_CODE_INVALID', '请输入 6 位数字验证码');
+    const password = validatePassword(event.password);
+    const user = typeof store.findUserByEmail === 'function' ? await store.findUserByEmail(email) : null;
+    if (!user || !user._id) throw new CloudError('EMAIL_CODE_INVALID', '验证码不正确，请核对后重试');
+    const key = sha256Hex('pwd-reset:' + email);
+    const record = await store.getEmailToken(key);
+    if (!record || record.used) throw new CloudError('EMAIL_CODE_EXPIRED', '验证码无效或已使用，请重新发送');
+    if (Number(record.expires_at_ms) <= now()) {
+      await store.deleteEmailToken(key);
+      throw new CloudError('EMAIL_CODE_EXPIRED', '验证码已过期，请重新发送');
+    }
+    if (Number(record.attempts || 0) >= 5) throw new CloudError('EMAIL_CODE_LOCKED', '尝试次数过多，请重新发送验证码');
+    if (record.code_hash !== sha256Hex(code + ':' + user._id)) {
+      await store.updateEmailToken(key, { attempts: Number(record.attempts || 0) + 1 });
+      throw new CloudError('EMAIL_CODE_INVALID', '验证码不正确，请核对后重试');
+    }
+    const hash = await hasher.hashPassword(password);
+    await store.updateUser(user._id, { password_hash: hash, updated_at_ms: now() });
+    await store.updateEmailToken(key, { used: true });
+    return { ok: true, message: '密码已重置，请使用新密码登录' };
+  }
+
   async function releaseNotify(event) {
     const expected = process.env.RELEASE_NOTIFY_TOKEN || '';
     if (!expected) throw new CloudError('RELEASE_NOTIFY_NOT_CONFIGURED', 'RELEASE_NOTIFY_TOKEN 未配置，未发送更新邮件');
@@ -1460,6 +1512,8 @@ function createService(deps) {
         case 'email_request': data = await emailRequest(bearer, event); break;
         case 'email_code_request': data = await emailCodeRequest(bearer, event); break;
         case 'email_code_verify': data = await emailCodeVerify(bearer, event); break;
+        case 'password_reset_code': data = await passwordResetCode(event); break;
+        case 'password_reset': data = await passwordReset(event); break;
         case 'release_notify': data = await releaseNotify(event); break;
         case 'mail_queue_poll': data = await mailQueuePoll(event); break;
         case 'mail_queue_ack': data = await mailQueueAck(event); break;

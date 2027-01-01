@@ -45,26 +45,50 @@
     const members = data.members || [];
     const bound = members.filter((m) => m.state === 'bound');
     const nameByID = new Map(members.map((m) => [m.id, m.name]));
-    const messages = (data.messages || []).map((m) => ({
-      id: m.id,
-      from: m.from === 'Owner' ? '主人' : m.from,
-      to: m.to === 'Owner' ? '主人' : (m.to || ''),
-      ts_ms: m.ts_ms,
-      text: m.text,
-      recipients: m.recipients || [],
-      pending: m.pending || [],
-      mentions: m.mentions || [],
-      mode: m.mode || '',
-      reply_to: m.reply_to || 0,
-      ref_seq: m.ref_seq || 0,
-      kind: m.kind || '',
-      edited: !!m.edited,
-      merged_into: m.merged_into || 0,
-      relay_round: m.relay_round || 0,
-      process: m.process || null,
-      quote_from: m.quote_from || '',
-      quote_text: m.quote_text || '',
-    })).reverse(); // UI expects newest first
+    const displayName = (v) => {
+      const raw = String(v == null ? '' : v);
+      if (!raw) return '';
+      if (raw === 'Owner' || raw === 'owner' || raw === 'desktop-owner') return '主人';
+      return nameByID.get(raw) || raw;
+    };
+    const displayList = (arr) => (Array.isArray(arr) ? arr : []).map(displayName).filter(Boolean);
+    // 后端 wire 的 to 可能是「Owner、小豆」这类拼接标签，逐段映射主人/成员显示名。
+    const displayTo = (v) => {
+      const raw = String(v == null ? '' : v);
+      if (!raw) return '';
+      return raw.split('、').map(displayName).filter(Boolean).join('、');
+    };
+    // 后端内部协议事件（[PASS] / wake 提示等）不进入聊天气泡，避免噪声泄漏到界面。
+    const rawMessages = (data.messages || []).filter((m) => m && !m.hidden && m.kind !== 'pass' && m.kind !== 'wake');
+    const bySeq = new Map(rawMessages.map((m) => [m.id != null ? m.id : m.seq, m]));
+    const messages = rawMessages.map((m) => {
+      const src = m.reply_to ? bySeq.get(m.reply_to) : null;
+      const quoteFrom = m.quote_from || (src ? src.from : '');
+      const quoteText = m.quote_text || (src ? src.text : '');
+      const fromName = displayName(m.from || m.from_id || m.sender || m.name);
+      return {
+        id: m.id,
+        from: fromName,
+        to: displayTo(m.to || ''),
+        ts_ms: Number(m.ts_ms != null ? m.ts_ms : (m.time || 0)) || 0,
+        text: m.text || '',
+        recipients: displayList(m.recipients),
+        pending: displayList(m.pending),
+        mentions: displayList(m.mentions),
+        mode: m.mode || '',
+        reply_to: m.reply_to || 0,
+        ref_seq: m.ref_seq || 0,
+        kind: m.kind || '',
+        edited: !!m.edited,
+        merged_into: m.merged_into || 0,
+        relay_round: m.relay_round || 0,
+        process: m.process || null,
+        result: !!m.result,
+        approval: m.approval || null,
+        quote_from: displayName(quoteFrom),
+        quote_text: quoteText || '',
+      };
+    }).reverse(); // UI expects newest first
     const stateMap = { queued: 'waiting', editing: 'running', review: 'review', changes_requested: 'running', approved: 'done', cancelled: 'failed' };
     const tasks = (data.tasks || []).map((t) => ({
       title: t.Title,
@@ -74,17 +98,16 @@
       wait_reason: t.State === 'queued' ? '等待负责修改的助理领取' : '',
       resources: t.Files || [],
     }));
-    return { members, bound, messages, tasks, sharedMemory: data.shared_memory || [], stopped: !!data.stopped, collab: data.collab || null };
+    return {
+      members, bound, messages, tasks,
+      progress: data.progress || null,
+      approvals: data.approvals || (data.progress && data.progress.approvals) || [],
+      sharedMemory: data.shared_memory || [], stopped: !!data.stopped, collab: data.collab || null,
+    };
   }
 
   function assistantList(view) {
     const boundNames = new Set(view.bound.map((m) => m.name.toLowerCase()));
-    const stats = (name) => {
-      const msgs = view.messages.filter((m) => m.from === name).length;
-      const doing = view.tasks.filter((t) => t.owner === name).length;
-      const reviewing = view.tasks.filter((t) => t.reviewer === name).length;
-      return '已发 ' + msgs + ' 条 · 执行任务 ' + doing + ' · 验收任务 ' + reviewing;
-    };
     const memberOf = (name) => view.bound.find((m) => m.name.toLowerCase() === name.toLowerCase());
     const assistants = AGENTS.map((a) => {
       const member = a.id !== 'custom' ? memberOf(a.name) : null;
@@ -93,14 +116,12 @@
         id: a.id, name: a.name, connected,
         active: connected,
         paused: !!(member && member.paused),
-        status: connected
-          ? (member.paused ? '已暂停 · ' : '已连接 · ') + stats(a.name)
-          : '未连接',
+        status: connected ? (member.paused ? '已暂停' : '已连接') : '未连接',
       };
     });
     for (const m of view.bound) {
       if (!AGENTS.some((a) => a.name.toLowerCase() === m.name.toLowerCase())) {
-        assistants.push({ id: 'custom-' + m.name, name: m.name, connected: true, active: true, paused: !!m.paused, status: (m.paused ? '已暂停 · ' : '已连接 · ') + stats(m.name) });
+        assistants.push({ id: 'custom-' + m.name, name: m.name, connected: true, active: true, paused: !!m.paused, status: m.paused ? '已暂停' : '已连接' });
       }
     }
     const first = assistants.find((a) => a.connected);
@@ -158,7 +179,28 @@
   const commands = {
     async collaboration_state() {
       const view = await overview();
-      return { members: view.bound.map((m) => m.name), messages: view.messages, collab: view.collab, stopped: view.stopped };
+      return {
+        members: view.bound.map((m) => m.name),
+        memberProfiles: view.bound,
+        messages: view.messages,
+        tasks: view.tasks,
+        progress: view.progress,
+        approvals: view.approvals,
+        collab: view.collab,
+        stopped: view.stopped,
+      };
+    },
+    async collab_approval_decide(args) {
+      const approvalId = String((args && args.approval_id) || '');
+      const allow = !!(args && args.allow);
+      const result = await post('/migration/collaboration', {
+        action: 'approval_decide', approval_id: approvalId, allow,
+      });
+      if (!result || result.ok !== true || (result.approval_id != null && result.approval_id !== approvalId) ||
+          (result.allow != null && result.allow !== allow)) {
+        throw new Error(result?.message || '未收到有效审批回执，请刷新核对');
+      }
+      return result;
     },
     async collab_room_send(args) {
       return post('/migration/collaboration', {
@@ -198,9 +240,13 @@
       return pairingBegin(args && args.assistant);
     },
     async pairing_approve(args) {
-      const pending = await pendingMember();
-      if (!pending) throw new Error('当前没有等待允许的连接请求，请让助理先调用 pair');
-      await pair({ action: args && args.allow ? 'allow' : 'deny', id: pending.id });
+      let targetId = args && args.id;
+      if (!targetId) {
+        const pending = await pendingMember();
+        if (!pending) throw new Error('当前没有等待允许的连接请求，请让助理先调用 pair');
+        targetId = pending.id;
+      }
+      await pair({ action: args && args.allow ? 'allow' : 'deny', id: targetId });
       return { ok: true };
     },
     async pairing_clear() {
@@ -275,8 +321,8 @@
       if (!reply.ok) throw new Error('CLI 检测失败');
       const rows = await reply.json();
       return (rows || []).map((r) => ({
-        kind: r.id, installed: !!r.detected, login: 'unknown', version: '',
-        detail: r.detected ? '已检测到（登录状态未检测）' : '未检测到',
+        kind: r.id, installed: !!r.detected, login: r.logged_in ? 'logged_in' : 'unknown', version: r.version || '',
+        detail: r.detected ? (r.logged_in ? '已登录' : '已安装，未登录') : '未检测到',
       }));
     },
     async cli_install(args) { return cliAction('install', args); },
@@ -289,6 +335,16 @@
     },
     async cli_login_input(args) { return cliAction('login/input', { kind: args && args.id, text: args && args.text }); },
     async cli_login_cancel(args) { return cliAction('login/cancel', { kind: args && args.id }); },
+    async cli_login_open(args) {
+      const sid = String((args && (args.session_id || args.id)) || '');
+      const reply = await fetch('/migration/cli/login/open', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: sid, session_id: sid, url: (args && args.url) || '' }),
+      });
+      const data = await reply.json().catch(() => ({}));
+      if (!reply.ok || (data && data.ok === false)) throw new Error((data && data.message) || '打开系统浏览器失败');
+      return data;
+    },
     async magpie_detect() {
       // 与模型页同一口径：真读后端 /migration/magpie（零设置探测本机
       // 网关），可用且有真模型才算检测到，不再写死未检测到。

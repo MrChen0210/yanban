@@ -305,7 +305,7 @@
   function applyThemePrecise() {
     const p = prefs();
     if (!p) return;
-    const dark = p.appearance === 'dark' || (p.appearance === 'system' && (systemDark !== null ? systemDark : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)));
+    const dark = p.appearance === 'dark';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   }

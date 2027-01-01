@@ -436,13 +436,32 @@
       event.preventDefault();
       $('#cpAddModel').click();
     };
+    function syncModelSelectionInPlace(model) {
+      const list = $('#cpModelList');
+      if (!list || !state) return;
+      const all = state.models || [];
+      const count = $('#cpModelCount');
+      const selectedCount = all.filter((m) => m.checked).length;
+      if (count) count.textContent = '显示 ' + all.length + ' 个模型（已启用优先）· 已选 ' + selectedCount;
+      const row = list.querySelector('[data-cp-model-row="' + CSS.escape(model.id) + '"]');
+      if (state.onlySelected && !model.checked) {
+        if (row) row.remove();
+        if (!list.querySelector('[data-cp-model-row]')) renderModelList();
+        return;
+      }
+      if (row) {
+        row.classList.toggle('sel', !!model.checked);
+        const cb = row.querySelector('[data-cp-model-check]');
+        if (cb && cb.checked !== !!model.checked) cb.checked = !!model.checked;
+      }
+    }
     $('#cpModelList').addEventListener('change', (event) => {
       const box = event.target.closest('[data-cp-model-check]');
       if (!box || !state) return;
       const model = (state.models || []).find((item) => item.id === box.dataset.cpModelCheck);
       if (!model) return;
       model.checked = box.checked;
-      renderModelList();
+      syncModelSelectionInPlace(model);
     });
     $('#cpModelList').addEventListener('click', (event) => {
       if (!state || event.target.closest('input')) return;
@@ -451,7 +470,7 @@
       const model = (state.models || []).find((item) => item.id === row.dataset.cpModelRow);
       if (!model) return;
       model.checked = !model.checked;
-      renderModelList();
+      syncModelSelectionInPlace(model);
     });
     $('#cpIconBuiltin').onchange = () => setIcon($('#cpIconBuiltin').value);
     $('#cpIconFile').onclick = () => $('#cpIconFileInput').click();

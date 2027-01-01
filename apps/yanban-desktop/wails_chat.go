@@ -31,6 +31,8 @@ type conversation struct {
 	Partial     map[int]string           `json:"partial,omitempty"`
 	// BATCH16: 仅随响应返回本次请求思考等级采用情况，不写入 conversations.json。
 	Effort *streamEffortInfo `json:"effort,omitempty"`
+	// MessageCount 仅在 list 响应里填充（全部对话页展示「N 条消息」），不写入 conversations.json。
+	MessageCount int `json:"message_count,omitempty"`
 }
 
 type usageEffortMeta struct {
@@ -46,9 +48,10 @@ type chatModel interface {
 type chatStore struct {
 	ecosystem *ecosystemService
 	prefs     *preferences // ECC 常驻规则开关 + personal 上下文来源；nil = ECC 默认开启、personal 不注入
-	// contextWindowFor 按模型 id 返回上下文窗口（字符口径）；nil/<=0 =
-	// 未知，personal 组装不截断（Rust None 等价）。当前模型目录不带
-	// context_window，装配处暂未注入（见 wails_rustgo_follow.go）。
+	// contextWindowFor 按模型 id 返回模型物理上下文上限（token 口径）；
+	// nil/<=0 = 未知，personal 组装不截断（Rust None 等价）。装配处通过
+	// modelContextWindowCap(hub) 注入；personal 预算按 1 token≈1 字符的保守
+	// 上限折算，中文场景下不会超过模型窗口。
 	contextWindowFor func(modelID string) int
 	provider         *providerSettings
 	hub              *modelHub
@@ -57,6 +60,7 @@ type chatStore struct {
 	path             string
 	models           map[string]chatModel
 	mu               sync.Mutex
+	ctxMu            sync.Mutex
 	busy             map[string]bool
 	active           map[string]*chatFlight
 	// BATCH7/9: 聊天流式断线重连缓冲（每会话保留最近一次流的有界事件日志）
@@ -86,6 +90,9 @@ type chatRequest struct {
 	StreamID string `json:"stream_id,omitempty"`
 	// BATCH8: 可选的调用方任务标识，仅用于用量账本按任务聚合，不落盘会话。
 	Task string `json:"task,omitempty"`
+	// 上下文窗口选择（token 数）：set/get_context_window 与 send/stream 可携带。
+	ContextWindow int64  `json:"context_window,omitempty"`
+	WindowID      string `json:"window_id,omitempty"`
 	// BATCH16: 思考等级（reasoning_effort 或旧别名 thinking_level/effort）与权限档（校验后接受）。
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	ThinkingLevel   string `json:"thinking_level,omitempty"`
@@ -95,6 +102,42 @@ type chatRequest struct {
 	// SystemContext 是助理窗口任务携带的专家/技能/资料库上下文，仅由内部
 	// 派发路径填充，不接受 HTTP JSON 注入，不落盘到会话记录。
 	SystemContext string `json:"-"`
+}
+
+// modelContextWindowCap 把模型目录的真实上下文上限（token）包装为 chatStore 的
+// contextWindowFor 钩子；未知模型返回 0（不截断），绝不瞎填极小值。
+func modelContextWindowCap(hub *modelHub) func(modelID string) int {
+	return func(modelID string) int {
+		if hub == nil || strings.TrimSpace(modelID) == "" {
+			return 0
+		}
+		cap, _ := hub.modelContextMeta(context.Background(), modelID)
+		if cap <= 0 {
+			return 0
+		}
+		maxInt := int64(^uint(0) >> 1)
+		if cap > maxInt {
+			return int(maxInt)
+		}
+		return int(cap)
+	}
+}
+
+// savedContextWindow 读取会话/项目窗口已通过 set_context_window 保存的上下文长度（token）。
+func (s *chatStore) savedContextWindow(convID, windowID string) int64 {
+	s.ctxMu.Lock()
+	defer s.ctxMu.Unlock()
+	st := s.loadContextSettings()
+	if strings.TrimSpace(convID) != "" && st.Conversations[convID] > 0 {
+		return st.Conversations[convID]
+	}
+	if strings.TrimSpace(windowID) != "" && st.Windows[windowID] > 0 {
+		return st.Windows[windowID]
+	}
+	if st.Default > 0 {
+		return st.Default
+	}
+	return 0
 }
 
 func newChatStore(path string) *chatStore {
@@ -254,6 +297,23 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 			s.resumeStream(w, q)
 			return
 		}
+		if q.Action == "set_context_window" || q.Action == "get_context_window" {
+			s.handleContextWindowAction(w, r, q)
+			return
+		}
+		if q.Action == "send" || q.Action == "stream" {
+			if q.ContextWindow > 0 {
+				if err := s.validateContextWindow(r.Context(), q.Model, q.ContextWindow); err != nil {
+					var ce *chatContextError
+					if errors.As(err, &ce) {
+						writeJSONError(w, 400, ce.code, ce.msg)
+					} else {
+						writeJSONError(w, 400, "invalid_context_window", err.Error())
+					}
+					return
+				}
+			}
+		}
 		s.mu.Lock()
 		all, e := s.read()
 		if e != nil {
@@ -323,6 +383,7 @@ func (s *chatStore) middleware(next http.Handler) http.Handler {
 		switch q.Action {
 		case "list":
 			for i := range all {
+				all[i].MessageCount = len(all[i].Messages)
 				all[i].Messages = nil
 				all[i].Attachments = nil
 				all[i].Partial = nil
@@ -504,6 +565,10 @@ func (s *chatStore) performSendWithModel(ctx context.Context, q chatRequest, mod
 		effInfo = info
 	}
 	effMeta := usageEffortMeta{Requested: effInfo.Requested, Applied: effInfo.Applied, Source: effInfo.Source, Note: effInfo.Note}
+	ctxWindow, ctxErr := s.resolveChatContextWindow(ctx, q, q.ID)
+	if ctxErr != nil {
+		return conversation{}, ctxErr
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// 锁屏运行=关闭且会话锁定时，新任务等解锁再开始（ctx 取消即退出）。
@@ -537,6 +602,9 @@ func (s *chatStore) performSendWithModel(ctx context.Context, q chatRequest, mod
 	// 发送前强制脱敏：用户消息、历史与附件文本只以占位符形式发给模型，
 	// 落盘仍是原文。脱敏失败直接拦下不发、不落假回复，用户消息保留可重试。
 	modelMessages, mapping, e := s.modelInputMessagesForModel(q.Model, msgs, c.Attachments, q.SystemContext)
+	if e == nil && ctxWindow > 0 {
+		modelMessages = truncateChatMessagesToWindow(modelMessages, ctxWindow)
+	}
 	if e != nil {
 		s.mu.Lock()
 		delete(s.busy, c.ID)
@@ -592,6 +660,11 @@ func (s *chatStore) performSendWithModel(ctx context.Context, q chatRequest, mod
 func (s *chatStore) send(w http.ResponseWriter, r *http.Request, q chatRequest) {
 	c, e := s.performSend(r.Context(), q)
 	if e != nil {
+		var ctxErr *chatContextError
+		if errors.As(e, &ctxErr) {
+			writeJSONError(w, 400, ctxErr.code, ctxErr.msg)
+			return
+		}
 		code := 502
 		switch {
 		case errors.Is(e, errChatInvalid), errors.Is(e, errChatRedact), errors.Is(e, errChatEffort):
@@ -909,4 +982,350 @@ func (s *chatStore) modelInputMessagesForModel(modelID string, msgs []chatMessag
 		in = next
 	}
 	return redactModelMessages(in)
+}
+
+// ---------------- 上下文窗口（按会话/窗口持久化 + 聊天截断） ----------------
+
+type chatContextError struct {
+	code string
+	msg  string
+}
+
+func (e *chatContextError) Error() string { return e.msg }
+
+type chatContextSettings struct {
+	Conversations map[string]int64 `json:"conversations,omitempty"`
+	Windows       map[string]int64 `json:"windows,omitempty"`
+	Default       int64            `json:"default,omitempty"`
+}
+
+func (s *chatStore) contextPath() string {
+	if strings.TrimSpace(s.path) == "" {
+		return ""
+	}
+	return s.path + ".context.json"
+}
+
+func (s *chatStore) loadContextSettings() chatContextSettings {
+	st := chatContextSettings{Conversations: map[string]int64{}, Windows: map[string]int64{}}
+	path := s.contextPath()
+	if path == "" {
+		return st
+	}
+	data, e := os.ReadFile(path)
+	if e != nil || len(data) > 1<<20 {
+		return st
+	}
+	var got chatContextSettings
+	if json.Unmarshal(data, &got) != nil {
+		return st
+	}
+	if got.Conversations == nil {
+		got.Conversations = map[string]int64{}
+	}
+	if got.Windows == nil {
+		got.Windows = map[string]int64{}
+	}
+	return got
+}
+
+func (s *chatStore) saveContextSettings(st chatContextSettings) error {
+	path := s.contextPath()
+	if path == "" {
+		return nil
+	}
+	raw, e := json.Marshal(st)
+	if e != nil {
+		return e
+	}
+	return durableAtomicWrite(path, raw, 0600)
+}
+
+func (s *chatStore) validateContextWindow(ctx context.Context, model string, tokens int64) error {
+	if tokens < 4096 || tokens > 10_000_000 {
+		return &chatContextError{code: "invalid_context_window", msg: "上下文长度不合法：需为 4096 到 10000000 之间的整数 token 值"}
+	}
+	if s.hub != nil && strings.TrimSpace(model) != "" {
+		cap, tiers := s.hub.modelContextMeta(ctx, model)
+		if cap > 0 && tokens > cap {
+			return &chatContextError{code: "context_window_exceeded", msg: "所选上下文长度超过模型物理上限"}
+		}
+		if len(tiers) > 0 {
+			found := false
+			for _, v := range tiers {
+				if v == tokens {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return &chatContextError{code: "context_window_unsupported", msg: "该模型不支持所选上下文长度档位"}
+			}
+		}
+	}
+	return nil
+}
+
+func (s *chatStore) resolveChatContextWindow(ctx context.Context, q chatRequest, convID string) (int64, error) {
+	s.ctxMu.Lock()
+	st := s.loadContextSettings()
+	s.ctxMu.Unlock()
+	window := q.ContextWindow
+	if window <= 0 {
+		if convID != "" && st.Conversations[convID] > 0 {
+			window = st.Conversations[convID]
+		} else if q.WindowID != "" && st.Windows[q.WindowID] > 0 {
+			window = st.Windows[q.WindowID]
+		} else if st.Default > 0 {
+			window = st.Default
+		}
+	}
+	if window <= 0 {
+		return 0, nil
+	}
+	if err := s.validateContextWindow(ctx, q.Model, window); err != nil {
+		return 0, err
+	}
+	return window, nil
+}
+
+func (s *chatStore) handleContextWindowAction(w http.ResponseWriter, r *http.Request, q chatRequest) {
+	if q.Action == "get_context_window" {
+		s.ctxMu.Lock()
+		st := s.loadContextSettings()
+		s.ctxMu.Unlock()
+		window := int64(0)
+		switch {
+		case q.ID != "" && st.Conversations[q.ID] > 0:
+			window = st.Conversations[q.ID]
+		case q.WindowID != "" && st.Windows[q.WindowID] > 0:
+			window = st.Windows[q.WindowID]
+		case st.Default > 0:
+			window = st.Default
+		}
+		pending := false
+		if q.ID != "" {
+			pending = s.isBusy(q.ID)
+		}
+		emitChat(w, map[string]any{"ok": true, "context_window": window, "model": q.Model, "pending": pending})
+		return
+	}
+	if err := s.validateContextWindow(r.Context(), q.Model, q.ContextWindow); err != nil {
+		var ce *chatContextError
+		if errors.As(err, &ce) {
+			writeJSONError(w, 400, ce.code, ce.msg)
+		} else {
+			writeJSONError(w, 400, "invalid_context_window", err.Error())
+		}
+		return
+	}
+	keyID, keyWin := strings.TrimSpace(q.ID), strings.TrimSpace(q.WindowID)
+	pending := false
+	if keyID != "" {
+		pending = s.isBusy(keyID)
+	} else if keyWin != "" {
+		s.mu.Lock()
+		pending = len(s.busy) > 0
+		s.mu.Unlock()
+	}
+	s.ctxMu.Lock()
+	st := s.loadContextSettings()
+	if keyID != "" {
+		st.Conversations[keyID] = q.ContextWindow
+	} else if keyWin != "" {
+		st.Windows[keyWin] = q.ContextWindow
+	} else {
+		st.Default = q.ContextWindow
+		pending = false
+	}
+	// 有界保存，避免无限增长。
+	if len(st.Conversations) > 200 {
+		st.Conversations = map[string]int64{keyID: q.ContextWindow}
+	}
+	if len(st.Windows) > 100 {
+		st.Windows = map[string]int64{}
+	}
+	err := s.saveContextSettings(st)
+	s.ctxMu.Unlock()
+	if err != nil {
+		writeJSONError(w, 500, "context_window_storage_error", "上下文设置保存失败")
+		return
+	}
+	emitChat(w, map[string]any{"ok": true, "context_window": q.ContextWindow, "model": q.Model, "pending": pending, "next_round": pending})
+}
+
+func estimateChatTokens(s string) int64 {
+	ascii, other := 0, 0
+	for _, r := range s {
+		if r < 128 {
+			ascii++
+		} else {
+			other++
+		}
+	}
+	return int64((ascii+3)/4 + other)
+}
+
+func chatMessageTokens(m chatMessage) int64 {
+	return estimateChatTokens(m.Content) + 4
+}
+
+// chatContentTokensPrefix estimates tokens for the first n runes of r
+// using the same 口径 as estimateChatTokens (content only).
+func chatContentTokensPrefix(r []rune, n int) int64 {
+	if n > len(r) {
+		n = len(r)
+	}
+	ascii, other := 0, 0
+	for _, c := range r[:n] {
+		if c < 128 {
+			ascii++
+		} else {
+			other++
+		}
+	}
+	return int64((ascii+3)/4 + other)
+}
+
+// truncateChatContentToTokens keeps the longest prefix of s whose estimated
+// tokens fit budget (always keeps at least 1 rune so content is never empty).
+func truncateChatContentToTokens(s string, budget int64) string {
+	r := []rune(s)
+	if len(r) <= 1 {
+		return s
+	}
+	if budget < 0 {
+		budget = 0
+	}
+	// 先按预算直接定位前缀长度：ASCII 约 4 字符/token，其余约 1 字符/token。
+	ascii, other, cut := 0, 0, len(r)
+	for i, c := range r {
+		if c < 128 {
+			ascii++
+		} else {
+			other++
+		}
+		if int64((ascii+3)/4+other) > budget {
+			cut = i
+			break
+		}
+	}
+	if cut < 1 {
+		cut = 1
+	}
+	return string(r[:cut])
+}
+
+// truncateChatMessagesToWindow keeps system prompt messages and the newest
+// conversational messages that fit the selected context window (token 口径).
+func truncateChatMessagesToWindow(msgs []chatMessage, window int64) []chatMessage {
+	if window <= 0 || len(msgs) == 0 {
+		return msgs
+	}
+	var total int64
+	keep := make([]bool, len(msgs))
+	lastNonSystem := -1
+	for i, m := range msgs {
+		if m.Role == "system" {
+			keep[i] = true
+			total += chatMessageTokens(m)
+		} else {
+			lastNonSystem = i
+		}
+	}
+	if lastNonSystem >= 0 {
+		// 从最新消息向前保留连续后缀；当前用户消息必留。
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Role == "system" {
+				continue
+			}
+			t := chatMessageTokens(msgs[i])
+			if i == lastNonSystem || total+t <= window {
+				keep[i] = true
+				total += t
+			} else {
+				break
+			}
+		}
+	}
+	out := make([]chatMessage, 0, len(msgs))
+	for i, m := range msgs {
+		if keep[i] {
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, msgs[len(msgs)-1])
+		total = chatMessageTokens(out[0])
+	}
+	// 仍超出窗口（系统提示或单条消息本身过长）时按优先级直接截断正文：
+	// 先裁较早的历史消息，再裁最新消息，最后才裁系统提示。每次按预算前缀
+	// 一次截到位，避免长 ASCII 消息在取整边界上逐字循环导致平方级耗时。
+	latestIdx := -1
+	for i := range out {
+		if out[i].Role != "system" {
+			latestIdx = i
+		}
+	}
+	trimOne := func(idx int, excess int64) bool {
+		if idx < 0 || idx >= len(out) || excess <= 0 {
+			return false
+		}
+		if len([]rune(out[idx].Content)) <= 1 {
+			return false
+		}
+		contentTokens := chatMessageTokens(out[idx]) - 4
+		budget := contentTokens - excess
+		if budget < 0 {
+			budget = 0
+		}
+		next := truncateChatContentToTokens(out[idx].Content, budget)
+		if next == out[idx].Content {
+			return false
+		}
+		oldTokens := chatMessageTokens(out[idx])
+		out[idx].Content = next
+		total += chatMessageTokens(out[idx]) - oldTokens
+		return true
+	}
+	for total > window {
+		excess := total - window
+		trimmed := false
+		// 1) 较早的历史消息（优先最长者）
+		best, bestTokens := -1, int64(0)
+		for i := range out {
+			if i == latestIdx || out[i].Role == "system" {
+				continue
+			}
+			if t := chatMessageTokens(out[i]); t > bestTokens {
+				best, bestTokens = i, t
+			}
+		}
+		if best >= 0 {
+			trimmed = trimOne(best, excess)
+		}
+		// 2) 最新一条消息
+		if !trimmed && latestIdx >= 0 {
+			trimmed = trimOne(latestIdx, excess)
+		}
+		// 3) 系统提示
+		if !trimmed {
+			best, bestTokens = -1, int64(0)
+			for i := range out {
+				if out[i].Role != "system" {
+					continue
+				}
+				if t := chatMessageTokens(out[i]); t > bestTokens {
+					best, bestTokens = i, t
+				}
+			}
+			if best >= 0 {
+				trimmed = trimOne(best, excess)
+			}
+		}
+		if !trimmed {
+			break
+		}
+	}
+	return out
 }

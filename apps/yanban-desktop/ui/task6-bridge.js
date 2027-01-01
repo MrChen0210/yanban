@@ -53,7 +53,7 @@
   function applyPrefsToWb() {
     if (!prefs || typeof wbGeneral === 'undefined') return;
     wbGeneral.lang = prefs.language === 'en' ? 'English' : '简体中文';
-    wbGeneral.theme = prefs.appearance === 'dark' ? '深色' : prefs.appearance === 'system' ? '跟随系统' : '浅色';
+    wbGeneral.theme = prefs.appearance === 'dark' ? 'ZCode 暗色' : '淡蓝浅色';
     wbGeneral.fontStep = Math.max(0, Math.min(5, (prefs.font_scale || 3) - 1));
     wbGeneral.link = LINK_NAMES[prefs.link_open] || '智能打开';
     wbGeneral.file = FILE_NAMES[prefs.file_open] || '已设置 1 类';
@@ -155,7 +155,7 @@
   function mappedMutation(key, value) {
     switch (key) {
       case 'lang': return { language: value === 'English' ? 'en' : 'zh-CN' };
-      case 'theme': return { appearance: value === '深色' ? 'dark' : value === '跟随系统' ? 'system' : 'light' };
+      case 'theme': return { appearance: (value === 'ZCode 暗色' || value === '深色') ? 'dark' : 'light' };
       case 'link': return { link_open: LINK_KEYS[value] || 'smart' };
       case 'file': return { file_open: FILE_KEYS[value] || 'one_type' };
       case 'lock': return { lock_run: LOCK_KEYS[value] || 'off' };
@@ -335,7 +335,7 @@
     applyFontScale(step);
     // 字号走与外观设置页相同的保存接口，并保留当前主题，
     // 避免只改字号把 appearance 冲掉。
-    const appearance = (prefs && prefs.appearance) || 'system';
+    const appearance = prefs && prefs.appearance === 'dark' ? 'dark' : 'light';
     fetch('/migration/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appearance, font_scale: step }) })
       .then((reply) => { if (!reply.ok) throw new Error('HTTP ' + reply.status); return reply.json(); })
       .then((saved) => { prefs = Object.assign({}, prefs, saved); setStatus('字体大小已保存'); })
@@ -368,8 +368,11 @@
       smRow('电子邮件', '', '<input class="sm-input" id="accountEmail" type="email" maxlength="120" value="' + escHtml(email) + '" placeholder="未设置" aria-label="电子邮件">') +
       '</div>' +
       '<div class="sm-section"><div class="wb-cap">绑定的账号</div><div class="wb-card">' +
-      '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定 · 手机号绑定即将推出，当前可用微信或邮箱登录</div></div>' +
-      '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" disabled title="手机号绑定即将推出">绑定即将推出</button></div></div>' +
+      (window.__YANBAN_PREVIEW_DEMO__
+        ? '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定 · 可绑定手机号用于登录与安全验证</div></div>' +
+          '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" type="button" data-preview-act="绑定手机号">绑定</button></div></div>'
+        : '<div class="wb-row"><div><div class="wb-label">手机号</div><div class="wb-desc">未绑定 · 手机号绑定即将推出，当前可用微信或邮箱登录</div></div>' +
+          '<div class="wb-ctrl"><button class="wb-btn-outline btn btn-secondary" disabled title="手机号绑定即将推出">绑定即将推出</button></div></div>') +
       '<div class="wb-row"><div><div class="wb-label">微信</div><div class="wb-desc">' +
       (session ? '已连接' + (nickname ? ' · ' + escHtml(nickname) : '') + '，无需重新登录' : '未登录') + '</div></div>' +
       '<div class="wb-ctrl">' +
@@ -819,7 +822,7 @@
   /* ---------- project page ---------- */
   async function refreshProjects() {
     const projects = await invoke('project_list');
-    realProjects = projects.filter((project) => project.id !== 'default-project');
+    realProjects = (Array.isArray(projects) ? projects : (projects && (projects.projects || projects.items)) || []).filter((project) => project && project.id !== 'default-project');
   }
 
   function projectDate(ms) {
@@ -830,15 +833,19 @@
   window.renderProjects = function () {
     const body = $('#projBody');
     if (!body) return;
-    if (!realProjects.length) {
+    // 已整体归档的项目不在项目卡片列表显示，在「已归档 → 项目归档」集中管理
+    const visibleProjects = realProjects.filter((project) => !(window.YanbanArchive && window.YanbanArchive.isProjectArchived(project.id)));
+    if (!visibleProjects.length) {
+      const archCount = realProjects.length;
       body.innerHTML = '<div class="proj-empty"><span class="proj-illus">' + PROJ_ILLUS + '</span>' +
-        '<h2>想要创建项目吗？</h2>' +
-        '<p>创建项目并配置描述与项目指令。</p>' +
+        '<h2>' + (archCount ? '当前项目均已归档' : '想要创建项目吗？') + '</h2>' +
+        '<p>' + (archCount ? '共 ' + archCount + ' 个已归档项目，可在归档中心取消归档恢复。' : '创建项目并配置描述与项目指令。') + '</p>' +
+        (archCount ? '<button class="proj-empty-btn btn btn-secondary" type="button" data-open-archive-center="projects" style="margin-right:8px">查看已归档</button>' : '') +
         '<button class="proj-empty-btn btn btn-primary" data-proj-new>新建项目</button></div>';
       return;
     }
     const query = (projState.query || '').trim().toLowerCase();
-    const list = realProjects.filter((project) => !query || (project.name + ' ' + project.description).toLowerCase().includes(query));
+    const list = visibleProjects.filter((project) => !query || (project.name + ' ' + project.description).toLowerCase().includes(query));
     list.sort((a, b) => projState.sort === 'name' ? a.name.localeCompare(b.name, 'zh-Hans-CN') : (b.updated_at_ms - a.updated_at_ms));
     if (!list.length) { body.innerHTML = '<div class="proj-no-result">没有找到匹配的项目</div>'; return; }
     body.innerHTML = '<div class="proj-grid">' + list.map((project) => {
@@ -849,14 +856,17 @@
       return '<article class="proj-card' + (open ? ' open' : '') + '" data-proj-card="' + project.id + '" tabindex="0">' +
         '<button class="proj-more' + (projState.menuId === project.id ? ' open' : '') + '" data-proj-more="' + project.id + '" title="更多选项" aria-label="「' + escHtml(project.name) + '」的更多选项" aria-haspopup="menu" aria-expanded="' + (projState.menuId === project.id ? 'true' : 'false') + '">' + ICONS.dots + '</button>' +
         '<div class="proj-menu' + (projState.menuId === project.id ? ' open' : '') + '" role="menu">' +
-        '<button data-proj-orch="' + project.id + '" role="menuitem">项目编排</button>' +
+        '<button data-proj-orch="' + project.id + '" role="menuitem">项目窗口与群聊</button>' +
         '<button data-proj-rename="' + project.id + '" role="menuitem">重命名</button>' +
+        '<button data-proj-archive="' + project.id + '" role="menuitem">归档</button>' +
         '<button class="danger" data-proj-delete="' + project.id + '" role="menuitem">删除</button></div>' +
         '<div class="proj-card-top"><span class="proj-folder">' + ICONS.folder + '</span><h3>' + escHtml(project.name) + '</h3></div>' +
         '<p class="proj-desc">' + escHtml(project.description || '暂无描述') + '</p>' +
         '<div class="proj-meta">更新于 ' + projectDate(project.updated_at_ms) + '</div>' + sessionHtml + '</article>';
     }).join('') + '</div>';
   };
+
+  window.__projCloseMenu = function () { projState.menuId = null; };
 
   window.openProjects = async function () {
     setActiveNav('projects');
@@ -868,6 +878,7 @@
   };
 
   window.openProjModal = function (editing) {
+    if (window.__pjwOpenModal && window.__pjwOpenModal !== window.openProjModal) return window.__pjwOpenModal(editing);
     projState.editingId = editing ? editing.id : null;
     $('#projModalTitle').textContent = editing ? '重命名项目' : '新建项目';
     $('#projCreate').textContent = editing ? '保存' : '创建';
@@ -895,18 +906,15 @@
     if (orch) {
       event.preventDefault(); event.stopImmediatePropagation();
       const project = realProjects.find((item) => item.id === orch.dataset.projOrch);
-      projState.menuId = null; renderProjects();
+      projState.menuId = null;
+      if (window.hydrateProjectMeta && project) window.hydrateProjectMeta(project);
+      window.__orchProjects = realProjects;
+      renderProjects();
       if (project && window.__orchOpen) {
-        // 角色 bot 本地保存（按项目分键），派活走后端 delegate_task。
-        try { project.bots = JSON.parse(localStorage.getItem('yanban-orch-bots-' + project.id) || '[]'); } catch { project.bots = []; }
-        window.__orchProjects = realProjects;
-        window.__orchSaveProjects = () => {
-          try { localStorage.setItem('yanban-orch-bots-' + project.id, JSON.stringify(project.bots || [])); } catch {}
-        };
         window.__orchRenderProjects = renderProjects;
         window.__orchOpen(project);
       } else {
-        toast('编排模块未加载');
+        toast('项目群模块未加载');
       }
       return;
     }
@@ -923,6 +931,7 @@
       event.preventDefault(); event.stopImmediatePropagation();
       const project = realProjects.find((item) => item.id === rename.dataset.projRename);
       projState.menuId = null;
+      if (project && window.hydrateProjectMeta) window.hydrateProjectMeta(project);
       if (project) window.openProjModal(project);
       return;
     }
@@ -966,15 +975,19 @@
     const card = event.target.closest('[data-proj-card]');
     if (card) {
       event.preventDefault(); event.stopImmediatePropagation();
-      const id = card.dataset.projCard;
-      projState.openId = projState.openId === id ? null : id;
-      window.activeProjectId = id;
-      renderProjects();
+      const project = realProjects.find((item) => item.id === card.dataset.projCard);
+      window.activeProjectId = card.dataset.projCard;
+      if (project && window.__orchOpen) {
+        if (window.hydrateProjectMeta) window.hydrateProjectMeta(project);
+        window.__orchProjects = realProjects;
+        window.__orchOpen(project);
+      }
     }
   }, true);
 
   const projectForm = $('#projForm');
   if (projectForm) projectForm.addEventListener('submit', async (event) => {
+    if (window.__projWizardSubmit) { event.preventDefault(); event.stopImmediatePropagation(); await window.__projWizardSubmit(event); return; }
     event.preventDefault(); event.stopImmediatePropagation();
     const name = $('#projName').value.trim();
     const description = $('#projDesc').value.trim();

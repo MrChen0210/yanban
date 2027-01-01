@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -48,6 +49,20 @@ func hiddenCommand(ctx context.Context, exe string, args ...string) *exec.Cmd {
 	}
 	hideConsole(cmd)
 	return cmd
+}
+
+// launchLoginBrowser 用系统默认浏览器打开登录/授权链接。
+// rundll32 本身就是 GUI 子系统程序，不产生控制台黑框；这里不设 HideWindow，
+// 避免隐藏标志经 ShellExecute 传给被拉起的浏览器窗口导致页面看不见。
+func launchLoginBrowser(rawURL string) error {
+	cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL)
+	// 不设 HideWindow / CREATE_NO_WINDOW：rundll32 自身不建控制台窗口，
+	// 设隐藏标志反而可能经 STARTUPINFO 影响被拉起的浏览器窗口显示。
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("打开系统浏览器失败：%w", err)
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 // killTree terminates a background child and any grandchildren it spawned.

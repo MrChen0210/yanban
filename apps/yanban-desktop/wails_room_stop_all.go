@@ -2,6 +2,7 @@ package main
 
 import (
 	"sort"
+	"strings"
 )
 
 // BATCH13: 房间「全部停止」真实停止实现。
@@ -71,6 +72,17 @@ func (c *roomPairController) stopAll() map[string]any {
 		if _, e := c.gate.set(&stopped, "", nil); e != nil {
 			out["gate_error"] = e.Error()
 		}
+	}
+	// 急停即取消当前房间所有挂起审批：不允许急停后旧审批继续放行写入。
+	if c.ecosystem != nil {
+		lookup := map[string]string{}
+		for _, id := range c.reg.ids() {
+			if name, ok := c.reg.member(id); ok {
+				lookup[strings.ToLower(id)] = name
+				lookup[strings.ToLower(name)] = name
+			}
+		}
+		out["canceled_approvals"] = c.ecosystem.cancelRoomApprovals(lookup, "room_stopped", "主人已急停全部助理，待审批操作已取消且未执行")
 	}
 	runResults := map[string][]map[string]any{}
 	canceledConv := []string{}

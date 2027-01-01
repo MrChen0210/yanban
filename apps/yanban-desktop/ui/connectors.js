@@ -23,7 +23,8 @@
       h + ',55%,45%)"/><text x="12" y="16.5" font-size="11" font-weight="600" fill="#fff" ' +
       'text-anchor="middle" font-family="system-ui,sans-serif">' + esc(ch) + '</text></svg>';
   };
-  const iconOf = (c) => c.id === 'rea-reverse' ? REA_ICON
+  const iconOf = (c) => c.id === 'tencent-ses' && window.YanbanSesMail ? window.YanbanSesMail.iconSvg
+    : c.id === 'rea-reverse' ? REA_ICON
     : ((typeof CONN_ICONS !== 'undefined' && CONN_ICONS[ICON_KEY[c.id] || c.id]) || letterIcon(c.name));
   let cache = null;      // 后端目录（含每项配置状态），null=未读到
   let loadError = '';
@@ -91,18 +92,312 @@
     return c.enabled ? '已连接 · 已启用' : c.configured ? '已配置 · 未启用' : '未配置';
   }
 
+  const PLUS_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  const REFRESH_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 5v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 19v-4h-4"/></svg>';
+
+  function isConnected(c) { return !!(c && c.enabled && c.authorized); }
+
+  // 卡片右侧只放一个主操作：未连接是「+」（点一下走网页授权/极简连接），
+  // 已连接是一个绿点（+ 刷新小图标），对齐 WorkBuddy 连接器的简洁样式。
+  function cardSideHtml(c) {
+    if (c.availability !== 'available') return '<span class="cn-soon">即将推出</span>';
+    if (isConnected(c)) {
+      return '<span class="cn-dot on" title="已连接" aria-label="已连接"></span>' +
+        '<button type="button" class="cn-icon-btn" data-conn-refresh="' + esc(c.id) + '" title="刷新连接状态" aria-label="刷新「' + esc(c.name) + '」连接状态">' + REFRESH_SVG + '</button>';
+    }
+    return '<button type="button" class="cn-add-btn" data-conn-connect="' + esc(c.id) + '" title="连接「' + esc(c.name) + '」" aria-label="连接「' + esc(c.name) + '」">' + PLUS_SVG + '</button>';
+  }
+
   function cardHtml(c) {
     const icon = iconOf(c);
-    const soon = c.availability !== 'available'
-      ? '<span class="cn-soon">即将推出</span>' : '';
-    return '<article class="plug-item cn-item cn-card-v2' + (c.enabled && c.authorized ? ' cn-connected' : '') + '" data-connector-id="' + esc(c.id) +
-      '" tabindex="0" role="button" aria-label="配置连接器「' + esc(c.name) + '」">' +
+    return '<article class="plug-item cn-item cn-card-v2' + (isConnected(c) ? ' cn-connected' : '') + '" data-connector-id="' + esc(c.id) +
+      '" tabindex="0" role="button" aria-label="' + esc(c.name) + '">' +
       '<span class="conn-tile" aria-hidden="true">' + icon + '</span>' +
-      '<div class="plug-info"><div class="plug-name"><span>' + esc(c.name) + '</span>' + soon + '</div>' +
-      '<div class="plug-desc">' + esc(c.description) + '</div>' +
-      '<div class="plug-meta">' + esc(metaText(c)) + (c.custom ? ' · 自定义' : '') + '</div></div>' +
-      '<div class="cn-side"><button type="button" class="cn-config-btn" data-conn-config="' +
-      esc(c.id) + '">配置</button></div></article>';
+      '<div class="plug-info"><div class="plug-name"><span>' + esc(c.name) + '</span>' +
+      (c.custom ? '<span class="cn-soon">自定义</span>' : '') + '</div>' +
+      '<div class="plug-desc">' + esc(c.description) + '</div></div>' +
+      '<div class="cn-side">' + cardSideHtml(c) + '</div></article>';
+  }
+
+  /* ---------- 简化连接：点 + 走网页授权/极简表单，连接后显示绿点 ---------- */
+  const toastMsg = (m) => { if (typeof toast === 'function') toast(String(m)); };
+  const plugIsOpen = () => { const o = document.getElementById('plugOverlay'); return !!(o && o.classList.contains('open')); };
+
+  // 用系统默认浏览器打开 http/https 链接（WebView 里 window.open 打不开系统浏览器）。
+  async function openUrlExternally(url) {
+    if (!/^https?:\/\//i.test(String(url || ''))) return false;
+    try {
+      const r = await fetch('/migration/open-url', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }), cache: 'no-store'
+      });
+      return !!(r && r.ok);
+    } catch (e) { return false; }
+  }
+
+  async function refreshConnector(id) {
+    await load(true);
+    if (typeof renderPlugins === 'function') renderPlugins();
+    const c = find(id);
+    toastMsg(c && isConnected(c) ? '「' + c.name + '」已连接' : '已刷新连接状态');
+  }
+
+  async function enableConnector(c) {
+    await api({ action: 'toggle', id: c.id, enabled: true });
+    await load(true);
+    const now = find(c.id) || c;
+    closePlugModal();
+    if (typeof renderPlugins === 'function') renderPlugins();
+    toastMsg(isConnected(now) ? '已连接「' + c.name + '」' : '已保存「' + c.name + '」配置');
+  }
+
+  // GitHub：Device Flow —— 点一下 + 直接用系统浏览器打开 GitHub 授权页（已预填一次性代码），
+  // 在浏览器里点一下 Authorize，后台轮询到令牌后自动变绿点。
+  // 用户曾经填过的公开 Client ID 记在本地（不是密钥）：断开后重连或更新后仍能一键授权。
+  const GH_CID_KEY = 'yb-gh-oauth-client-id';
+  async function githubDeviceConnect(c) {
+    let start = null;
+    try {
+      start = await api({ action: 'oauth_device_start', id: 'github' });
+    } catch (e) {
+      const msg = String(e && e.message || e);
+      if (/client_id|Client ID/i.test(msg)) {
+        let cached = '';
+        try { cached = String(localStorage.getItem(GH_CID_KEY) || '').trim(); } catch (err) {}
+        if (cached) {
+          try {
+            await api({ action: 'configure', id: 'github', values: { client_id: cached } });
+            await load(true);
+            start = await api({ action: 'oauth_device_start', id: 'github' });
+          } catch (e2) { start = null; }
+        }
+        if (!start) { openGitHubSetupModal(c); return; }
+      } else {
+        openQuickForm(c, { github: true, hint: msg });
+        return;
+      }
+    }
+    if (!start || !start.device_code || !start.user_code) { toastMsg('GitHub 授权发起失败，请稍后再试'); return; }
+    const base = String(start.verification_uri || 'https://github.com/login/device');
+    const full = String(start.verification_uri_complete ||
+      (base + (base.indexOf('?') >= 0 ? '&' : '?') + 'user_code=' + encodeURIComponent(start.user_code)));
+    await openUrlExternally(full);
+    openPlugModal(
+      '<div class="plug-modal-head"><span class="conn-tile" aria-hidden="true">' + iconOf(find('github') || c) + '</span>' +
+      '<div><h2>连接 GitHub</h2><div class="plug-modal-meta">已在浏览器打开授权页，点一下 Authorize 即可自动完成</div></div></div>' +
+      '<p class="cn-note" id="cnDeviceState" role="status">正在等待浏览器中的 GitHub 授权…</p>' +
+      '<details class="cn-device-fallback"><summary>浏览器没有自动填代码？</summary>' +
+      '<div class="cn-device-code" id="cnDeviceCode">' + esc(start.user_code) + '</div>' +
+      '<p class="cn-note">在授权页输入上面的代码即可。</p></details>' +
+      '<div class="plug-modal-actions">' +
+      '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnDeviceReopen">重新打开授权页</button>' +
+      '<button type="button" class="plug-btn-ghost btn btn-secondary" data-plug-close>关闭</button></div>',
+      '连接 GitHub');
+    const myCodeEl = document.getElementById('cnDeviceCode');
+    const reopen = document.getElementById('cnDeviceReopen');
+    if (reopen) reopen.addEventListener('click', () => openUrlExternally(full));
+    const stateEl = () => document.getElementById('cnDeviceState');
+    let delay = Math.max(5, Number(start.interval) || 5) * 1000;
+    const deadline = Date.now() + Math.min(900, Math.max(60, Number(start.expires_in) || 900)) * 1000;
+    let timer = null;
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+    const tick = async () => {
+      if (!plugIsOpen() || document.getElementById('cnDeviceCode') !== myCodeEl) { stop(); return; }
+      if (Date.now() > deadline) { stop(); if (stateEl()) stateEl().textContent = '授权超时，请关闭后重新点 + 连接'; return; }
+      try {
+        const r = await api({ action: 'oauth_device_poll', id: 'github', device_code: start.device_code });
+        if (r && (r.connected || r.authorized)) {
+          stop();
+          if (stateEl()) stateEl().textContent = '授权成功，正在完成连接…';
+          try { await api({ action: 'toggle', id: 'github', enabled: true }); } catch (e) {}
+          await load(true);
+          closePlugModal();
+          if (typeof renderPlugins === 'function') renderPlugins();
+          toastMsg('已连接「GitHub」');
+          return;
+        }
+        if (r && r.reason === 'slow_down') {
+          const next = Math.max(10, Number(r.interval) || 10) * 1000;
+          if (next !== delay) { delay = next; stop(); timer = setInterval(tick, delay); }
+        }
+      } catch (e) {
+        const msg = String(e && e.message || e);
+        if (/expired|denied|过期|拒绝|授权失败/i.test(msg)) { stop(); if (stateEl()) stateEl().textContent = msg; }
+      }
+    };
+    timer = setInterval(tick, delay);
+  }
+
+  // 首次接入 GitHub 的「一次登记」引导：只填公开的 Client ID 一项，之后永久点一下即可。
+  function openGitHubSetupModal(c) {
+    const createUrl = 'https://github.com/settings/applications/new?name=' + encodeURIComponent('研伴') +
+      '&url=' + encodeURIComponent('https://github.com') + '&callback_url=' + encodeURIComponent('https://github.com');
+    openPlugModal(
+      '<div class="plug-modal-head"><span class="conn-tile" aria-hidden="true">' + iconOf(c) + '</span>' +
+      '<div><h2>连接 GitHub</h2><div class="plug-modal-meta">首次登记一次（约 1 分钟），之后点 + 直接跳授权页</div></div></div>' +
+      '<ol class="cn-setup-steps">' +
+      '<li><button type="button" class="cn-link-btn" id="cnGhCreate">打开 GitHub 创建应用页</button>（名称已预填），勾选 Enable Device Flow 后点 Register application</li>' +
+      '<li>复制页面上的 Client ID，粘贴到下面</li></ol>' +
+      '<form id="cnGhSetupForm" class="cn-quick-form">' +
+      '<label class="cn-field"><span>GitHub OAuth Client ID</span>' +
+      '<input type="text" id="cnGhClientId" placeholder="Iv1.xxxxxxxxxxxxxxxx" autocomplete="off" spellcheck="false"></label>' +
+      '<p class="cn-error" id="cnGhSetupErr" role="alert"></p>' +
+      '<div class="plug-modal-actions">' +
+      '<button type="button" class="plug-btn-ghost btn btn-secondary" data-plug-close>取消</button>' +
+      '<button type="submit" class="plug-btn-primary btn btn-primary" id="cnGhSetupSubmit">保存并授权</button></div></form>' +
+      '<p class="cn-note">Client ID 是公开标识、不是密钥，只需填这一次。</p>',
+      '连接 GitHub');
+    const createBtn = document.getElementById('cnGhCreate');
+    if (createBtn) createBtn.addEventListener('click', () => { openUrlExternally(createUrl); });
+    const form = document.getElementById('cnGhSetupForm');
+    if (form) form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const err = document.getElementById('cnGhSetupErr');
+      if (err) err.textContent = '';
+      const cid = String((document.getElementById('cnGhClientId') || {}).value || '').trim();
+      if (!cid) { if (err) err.textContent = '请粘贴 GitHub 创建页上的 Client ID'; return; }
+      if (!/^[A-Za-z0-9._-]{6,64}$/.test(cid)) { if (err) err.textContent = 'Client ID 格式看起来不对，应类似 Iv1.xxxxxxxx 或 Ov23li...'; return; }
+      const btn = document.getElementById('cnGhSetupSubmit');
+      if (btn) btn.disabled = true;
+      try {
+        try { localStorage.setItem(GH_CID_KEY, cid); } catch (err) {}
+        await api({ action: 'configure', id: 'github', values: { client_id: cid } });
+        await load(true);
+        await githubDeviceConnect(find('github') || c);
+      } catch (e) {
+        if (err) err.textContent = String(e && e.message || e);
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  // 腾讯文档等 OAuth：打开授权页，授权后把浏览器回调地址粘回来完成连接。
+  function openCallbackPasteModal(c, authUrl) {
+    openPlugModal(
+      '<div class="plug-modal-head"><span class="conn-tile" aria-hidden="true">' + iconOf(c) + '</span>' +
+      '<div><h2>连接 ' + esc(c.name) + '</h2><div class="plug-modal-meta">已在浏览器打开授权页</div></div></div>' +
+      '<p class="cn-note">在浏览器完成授权后，把跳转后的完整地址（带 code 与 state 的那一串）粘贴到下面，点「完成连接」。</p>' +
+      '<form id="cnCbForm" class="cn-quick-form">' +
+      '<label class="cn-field"><span>授权后的回调地址</span>' +
+      '<input type="url" id="cnCbUrl" placeholder="https://…?code=…&state=…" autocomplete="off" spellcheck="false"></label>' +
+      '<p class="cn-error" id="cnCbErr" role="alert"></p>' +
+      '<div class="plug-modal-actions">' +
+      '<button type="button" class="plug-btn-ghost btn btn-secondary" data-plug-close>稍后再填</button>' +
+      '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnCbReopen">重新打开授权页</button>' +
+      '<button type="submit" class="plug-btn-primary btn btn-primary" id="cnCbSubmit">完成连接</button></div></form>',
+      '连接「' + c.name + '」');
+    const reopenBtn = document.getElementById('cnCbReopen');
+    if (reopenBtn) reopenBtn.addEventListener('click', () => openUrlExternally(authUrl));
+    document.getElementById('cnCbForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const errBox = document.getElementById('cnCbErr');
+      errBox.textContent = '';
+      const link = String((document.getElementById('cnCbUrl') || {}).value || '').trim();
+      if (!link) { errBox.textContent = '请先粘贴浏览器地址栏里的回调链接'; return; }
+      const btn = document.getElementById('cnCbSubmit');
+      if (btn) btn.disabled = true;
+      try {
+        await api({ action: 'oauth_callback', id: c.id, redirect_url: link });
+        try { await api({ action: 'toggle', id: c.id, enabled: true }); } catch (e) {}
+        await load(true);
+        closePlugModal();
+        if (typeof renderPlugins === 'function') renderPlugins();
+        toastMsg('已连接「' + c.name + '」');
+      } catch (e) {
+        errBox.textContent = String(e && e.message || e);
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  async function startOAuthAuthorize(c) {
+    let r;
+    try {
+      r = await api({ action: 'authorize', id: c.id });
+    } catch (e) {
+      const msg = String(e && e.message || e);
+      if (c.id === 'tencent-docs') { openQuickForm(c, { oauthSetup: true, hint: msg }); return; }
+      openQuickForm(c, { github: true, hint: msg });
+      return;
+    }
+    if (!r || !r.authorize_url) { toastMsg('后端没有返回授权地址'); return; }
+    if (!(await openUrlExternally(r.authorize_url))) window.open(r.authorize_url, '_blank');
+    openCallbackPasteModal(c, r.authorize_url);
+  }
+
+  function quickFieldKeys(c, opts) {
+    const fields = c.fields || [];
+    const pick = (keys) => keys.map((k) => fields.find((f) => f.key === k)).filter(Boolean);
+    if (opts.github) return pick(['client_id', 'token']);
+    if (opts.oauthSetup) return pick(['app_id', 'auth_url', 'redirect_uri', 'token_url', 'client_secret']);
+    const req = fields.filter((f) => f.required);
+    return req.length ? req : fields.slice(0, 2);
+  }
+
+  // 极简连接弹窗：只列当前连接方式真正需要的字段；其它都收进「高级配置」。
+  function openQuickForm(c, opts) {
+    opts = opts || {};
+    const keys = quickFieldKeys(c, opts);
+    const intro = opts.hint ? '<p class="cn-note">' + esc(opts.hint) + '</p>'
+      : opts.github ? '<p class="cn-note">填入 GitHub OAuth Client ID 后在浏览器完成授权；也可以只贴 Personal Access Token 直接连接。</p>'
+      : opts.oauthSetup ? '<p class="cn-note">填入开放平台应用参数后点「授权」，会打开浏览器授权页。</p>'
+      : '<p class="cn-note">填入后用系统凭据库加密保存在本机，点「连接」即可。</p>';
+    openPlugModal(
+      '<div class="plug-modal-head"><span class="conn-tile" aria-hidden="true">' + iconOf(c) + '</span>' +
+      '<div><h2>' + esc(c.name) + '</h2><div class="plug-modal-meta">' + esc(c.description) + '</div></div></div>' +
+      intro +
+      '<form id="cnQuickForm" class="cn-quick-form">' + keys.map((f) => fieldHtml(c, f)).join('') +
+      '<p class="cn-error" id="cnQuickError" role="alert"></p>' +
+      '<div class="plug-modal-actions">' +
+      '<button type="button" class="plug-btn-ghost btn btn-secondary" data-plug-close>取消</button>' +
+      '<button type="button" class="cn-adv-link" data-conn-config="' + esc(c.id) + '">高级配置</button>' +
+      '<button type="submit" class="plug-btn-primary btn btn-primary" data-plug-primary id="cnQuickSubmit">' +
+      (c.auth_type === 'oauth' ? '授权' : '连接') + '</button></div></form>',
+      '连接「' + c.name + '」');
+    const form = document.getElementById('cnQuickForm');
+    const errBox = document.getElementById('cnQuickError');
+    const submit = document.getElementById('cnQuickSubmit');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errBox.textContent = '';
+      const values = {};
+      form.querySelectorAll('[data-cn-field]').forEach((input) => {
+        if (input.disabled) return;
+        const v = input.value.trim();
+        if (input.dataset.cnSecret && v === '') return;
+        values[input.dataset.cnField] = v;
+      });
+      if (submit) submit.disabled = true;
+      try {
+        const r = await api({ action: 'configure', id: c.id, values });
+        const i = cache.findIndex((x) => x.id === c.id);
+        const cur = (r && r.connector) || c;
+        if (i >= 0) cache[i] = cur;
+        if (c.id === 'github') {
+          if (values.token && !values.client_id) { await enableConnector(cur); return; }
+          closePlugModal();
+          await githubDeviceConnect(find(c.id) || cur);
+          return;
+        }
+        if (c.auth_type === 'oauth') { await startOAuthAuthorize(find(c.id) || cur); return; }
+        await enableConnector(cur);
+      } catch (e2) {
+        errBox.textContent = String(e2 && e2.message || e2);
+        if (submit) submit.disabled = false;
+      }
+    });
+  }
+
+  async function quickConnect(id) {
+    if (!cache) await load();
+    const c = find(id);
+    if (!c) { toastMsg('连接器目录还没读到，请稍后再试'); return; }
+    if (c.availability !== 'available') { toastMsg('「' + c.name + '」即将推出'); return; }
+    if (isConnected(c)) { toastMsg('「' + c.name + '」已连接'); return; }
+    if (c.id === 'tencent-ses' && window.YanbanSesMail) { window.YanbanSesMail.openConnect(c); return; }
+    if (c.id === 'github') { await githubDeviceConnect(c); return; }
+    if (c.auth_type === 'oauth') { await startOAuthAuthorize(c); return; }
+    openQuickForm(c, {});
   }
 
   // 覆盖 index.html 的假渲染：只画后端目录，读不到就如实说读不到。
@@ -158,6 +453,8 @@
 
   // 点卡片直接进配置：保存真落盘；OAuth 型另有「去授权」真跳转。
   window.openConnectorModal = async function (idOrName) {
+    const pm = document.getElementById('plugModal');
+    if (pm) pm.classList.remove('ses-wide');
     if (!cache) await load();
     const c = find(idOrName);
     if (!c) { if (typeof toast === 'function') toast('连接器目录还没读到，请稍后再试'); return; }
@@ -175,7 +472,8 @@
           '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnReaSkillInstall">安装内置技能</button>' +
           '<div class="cn-meta" id="cnReaOut" role="status">先确认用途并保存，再检测工具；只分析自有或已授权软件。</div></div>'
         : '') +
-      '<form id="cnConfigForm">' + (c.fields || []).map((f) => fieldHtml(c, f)).join('') +
+      '<form id="cnConfigForm">' + (c.id === 'qq-mail' && c.configured ? '<p class="cn-note">提示：QQ 邮箱/企业邮箱已可打开专属收发工作台。<button type="button" class="ses-btn" id="cnOpenMailbox" style="margin-left:8px">打开邮箱工作台</button></p>' : '') +
+      (c.fields || []).map((f) => fieldHtml(c, f)).join('') +
       '<p class="cn-error" id="cnConfigError" role="alert"></p>' +
       (c.tools && c.tools.length ? '<details class="cn-tools-box" id="cnToolsBox"><summary>测试调用工具（' + c.tools.length + ' 个）</summary>' +
         '<label class="cn-field"><span>选择工具</span><select id="cnToolSel">' +
@@ -238,7 +536,7 @@
         await save(); // 先存刚填的 Client ID/AppID，授权跳转才用得上
         const r = await api({ action: 'authorize', id: c.id });
         if (!r.authorize_url) throw new Error('后端没有返回授权地址');
-        window.open(r.authorize_url, '_blank');
+        if (!(await openUrlExternally(r.authorize_url))) window.open(r.authorize_url, '_blank');
         if (typeof toast === 'function') {
           toast('已打开「' + c.name + '」授权页' +
             (r.note ? '；' + r.note : ''));
@@ -289,6 +587,16 @@
         if (typeof renderPlugins === 'function') renderPlugins();
         toast('已删除自定义连接器「' + c.name + '」');
       } catch (err) { errBox.textContent = '删除失败：' + String(err && err.message || err); delCustomBtn.disabled = false; }
+    });
+    const openMbBtn = document.getElementById('cnOpenMailbox');
+    if (openMbBtn) openMbBtn.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      try {
+        await save();
+        await load(true);
+        const fresh = find(c.id) || c;
+        if (window.YanbanSesMail) window.YanbanSesMail.openWorkbench(fresh);
+      } catch (err) { errBox.textContent = String(err && err.message || err); }
     });
     const toolSel = document.getElementById('cnToolSel');
     if (toolSel) {
@@ -380,15 +688,26 @@
   // 捕获阶段拦截：卡片/配置按钮/+菜单连接器行都直达配置，
   // 不让 index.html 的假切换/假连接/选芯片逻辑先跑。
   document.addEventListener('click', (e) => {
+    const connectBtn = e.target.closest && e.target.closest('[data-conn-connect]');
+    const refreshBtn = e.target.closest && e.target.closest('[data-conn-refresh]');
     const btn = e.target.closest && e.target.closest('[data-conn-config]');
     const card = e.target.closest && e.target.closest('[data-connector-id]');
     const row = e.target.closest && e.target.closest('.conn-item');
-    if (!btn && !card && !row) return;
+    if (!connectBtn && !refreshBtn && !btn && !card && !row) return;
     e.preventDefault();
     e.stopPropagation();
+    if (connectBtn) { quickConnect(connectBtn.dataset.connConnect); return; }
+    if (refreshBtn) { refreshConnector(refreshBtn.dataset.connRefresh); return; }
     const id = btn ? btn.dataset.connConfig
       : card ? card.dataset.connectorId
       : (row.querySelector('.conn-name') || {}).textContent;
+    if ((id === 'tencent-ses' || id === 'qq-mail') && window.YanbanSesMail) {
+      const sc = find(id);
+      if (sc && isConnected(sc)) window.YanbanSesMail.openWorkbench(sc);
+      else if (id === 'tencent-ses') window.YanbanSesMail.openConnect(sc);
+      else window.openConnectorModal(id);
+      return;
+    }
     if (id) window.openConnectorModal(id);
   }, true);
   document.addEventListener('keydown', (e) => {

@@ -1,6 +1,5 @@
-/* 技能仓库（Go/Wails 版）：真目录 + 启停/自动匹配/选用/调用/预览安装/卸载。
- * 机制参考 skills-manager（市场搜索 → SKILL.md 预览 → 确认安装）与 ZCode 开关样式；
- * 所有状态以 skill_library 回读为准，重启后从 enabled/auto_match 恢复。 */
+/* 技能仓库（Go/Wails 版）：真目录 + 启停/预览安装/卸载。
+ * 启用的技能自动出现在新建窗口「+ → 技能」列表中供调用；状态以 skill_library 回读为准。 */
 (() => {
   'use strict';
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g,
@@ -32,7 +31,11 @@
   function rerender() {
     if (window.state && state.view === 'plugins' &&
         typeof plugState !== 'undefined' && plugState.tab === 'skill' &&
-        typeof renderPlugins === 'function') renderPlugins();
+        typeof renderPlugins === 'function') {
+      const sc = document.getElementById('scroll'), top = sc ? sc.scrollTop : 0;
+      renderPlugins();
+      if (sc) sc.scrollTop = top;
+    }
   }
 
   async function load(force) {
@@ -71,21 +74,18 @@
   function installedItem(s) {
     const dis = busyIds.has(s.id);
     const enabled = s.enabled !== false;
-    return '<article class="plug-item static sk-card">' + letterIcon(s.name || s.id) +
+    return '<article class="plug-item static sk-card" data-sk-card="' + esc(s.id) + '">' +
+      '<div class="sk-card-top">' + letterIcon(s.name || s.id) +
       '<div class="plug-info"><div class="plug-name"><span>' + esc(s.name || s.id) + '</span>' +
       (s.id && s.name && s.id !== s.name ? '<span class="plug-en">' + esc(s.id) + '</span>' : '') +
-      (!enabled ? '<span class="sk-off-tag">已停用</span>' : '') +
-      (s.selected ? '<span class="sk-sel-tag">已选用</span>' : '') + '</div>' +
+      (!enabled ? '<span class="sk-off-tag">已停用</span>' : '') + '</div>' +
       '<div class="plug-desc">' + esc(s.description || '') + '</div>' +
-      '<div class="plug-meta">' + esc(sourceLabel(s)) +
-      (s.scripts && s.scripts.length ? ' · 含脚本（默认不启用）' : '') + '</div>' +
-      '<div class="sk-ctrl-row">' +
-      '<span class="sk-ctrl-item">' + switchHtml(s.id, 'enabled', enabled, (enabled ? '停用' : '启用') + '「' + (s.name || s.id) + '」', dis) + '<small>启用</small></span>' +
-      '<span class="sk-ctrl-item">' + switchHtml(s.id, 'auto_match', !!s.auto_match, '自动匹配「' + (s.name || s.id) + '」', dis || !enabled) + '<small>自动匹配</small></span>' +
-      '<button type="button" class="btn btn-secondary btn-sm sk-mini-btn" data-sk-act="select" data-sk-id="' + esc(s.id) + '"' + (dis || !enabled ? ' disabled' : '') + '>' + (s.selected ? '取消选用' : '选用') + '</button>' +
-      '<button type="button" class="btn btn-secondary btn-sm sk-mini-btn" data-sk-act="invoke" data-sk-id="' + esc(s.id) + '"' + (dis || !enabled ? ' disabled' : '') + '>调用</button>' +
+      '<div class="plug-meta">' + esc(sourceLabel(s)) + '</div>' +
       '</div></div>' +
-      '<div class="plug-side"><button class="plug-uninstall btn btn-danger-soft btn-sm" data-sk-act="uninstall" data-sk-id="' + esc(s.id) + '"' + (dis ? ' disabled' : '') + ' aria-label="卸载「' + esc(s.name || s.id) + '」">卸载</button></div></article>';
+      '<div class="sk-card-foot">' +
+      '<span class="sk-ctrl-item sk-enable-item">' + switchHtml(s.id, 'enabled', enabled, (enabled ? '停用' : '启用') + '「' + (s.name || s.id) + '」', dis) + '<small>启用</small></span>' +
+      '<button type="button" class="sk-uninstall-btn" data-sk-act="uninstall" data-sk-id="' + esc(s.id) + '"' + (dis ? ' disabled' : '') + ' aria-label="卸载「' + esc(s.name || s.id) + '」">卸载</button>' +
+      '</div></article>';
   }
   function marketItem(m) {
     const done = (installed || []).some((s) => s.id === m.skillId);
@@ -208,14 +208,33 @@
     } finally { btn.disabled = false; }
   }
 
-  function invokeSkillInComposer(s) {
-    const target = (state.view === 'chat' && typeof dockTa !== 'undefined' && dockTa) || (typeof homeTa !== 'undefined' ? homeTa : null);
-    if (!target) { pageError = '找不到输入框，无法填入调用指令'; rerender(); return; }
-    const tag = '/' + s.id + ' ';
-    if (target.value.indexOf(tag) === -1) target.value = (target.value ? target.value.replace(/\s*$/, '') + ' ' : '') + tag;
-    target.dispatchEvent(new Event('input', { bubbles: true }));
-    setActiveNav('new'); showView('home'); focusComposer();
-    toast('已在输入框填入 ' + tag + '（发送后由后端注入 SKILL.md 正文执行）');
+  async function toggleEnabled(id, b) {
+    const s = (installed || []).find((x) => x.id === id);
+    if (!s || b.disabled) return;
+    const next = !(s.enabled !== false);
+    b.disabled = true;
+    pageError = '';
+    try {
+      await eco('set_skill_enabled', { skill_id: id, enabled: next, auto_match: false });
+      s.enabled = next;
+      s.auto_match = false;
+      const card = b.closest('[data-sk-card]');
+      if (card) {
+        b.classList.toggle('on', next);
+        b.setAttribute('aria-checked', next ? 'true' : 'false');
+        b.setAttribute('aria-label', (next ? '停用' : '启用') + '「' + (s.name || id) + '」');
+        const nameWrap = card.querySelector('.plug-name'), tag = card.querySelector('.sk-off-tag');
+        if (!next && !tag && nameWrap) nameWrap.insertAdjacentHTML('beforeend', '<span class="sk-off-tag">已停用</span>');
+        else if (next && tag) tag.remove();
+      }
+      window.__YANBAN_SKILLS__ = installed;
+      if (typeof window.__refreshPlusMenus === 'function') window.__refreshPlusMenus();
+      toast(next ? '已启用「' + (s.name || id) + '」，新建窗口「+ 技能」可直接调用' : '已停用「' + (s.name || id) + '」');
+    } catch (err) {
+      toast('操作失败：' + String(err && err.message || err));
+    } finally {
+      b.disabled = false;
+    }
   }
 
   async function uninstallSkill(id, force, btn) {
@@ -242,6 +261,13 @@
   }
 
   document.addEventListener('click', async (e) => {
+    const lbl = e.target.closest && e.target.closest('.sk-ctrl-item small');
+    if (lbl) {
+      const wrap = lbl.closest('.sk-ctrl-item');
+      const sw = wrap && wrap.querySelector('.sk-switch');
+      if (sw && !sw.disabled) { e.preventDefault(); e.stopPropagation(); sw.click(); }
+      return;
+    }
     const ins = e.target.closest && e.target.closest('[data-repo-install]');
     if (ins) { previewInstall(ins.dataset.repoInstall, ins.dataset.repoSource, ins); return; }
     const b = e.target.closest && e.target.closest('[data-sk-act]');
@@ -250,25 +276,7 @@
     const act = b.dataset.skAct, id = b.dataset.skId;
     if (act === 'reload') { load(true); return; }
     if (act === 'uninstall') { uninstallSkill(id, false, b); return; }
-    const s = (installed || []).find((x) => x.id === id);
-    if (!s || busyIds.has(id)) return;
-    if (act === 'invoke') { invokeSkillInComposer(s); return; }
-    pageError = '';
-    busyIds.add(id); rerender();
-    try {
-      if (act === 'enabled' || act === 'auto_match') {
-        const next = act === 'enabled' ? !(s.enabled !== false) : !s.auto_match;
-        await eco('set_skill_enabled', { skill_id: id, [act]: next });
-      } else if (act === 'select') {
-        await eco('select_skill', { skill_id: id, selected: !s.selected });
-      }
-      await load(true);
-      if (act === 'select') toast(s.selected ? '已取消选用「' + (s.name || id) + '」' : '已选用「' + (s.name || id) + '」（后端在对话中注入 SKILL.md）');
-    } catch (err) {
-      pageError = '操作「' + (s.name || id) + '」失败：' + String(err && err.message || err);
-      try { await load(true); } catch (_) {}
-      rerender();
-    } finally { busyIds.delete(id); rerender(); }
+    if (act === 'enabled') { await toggleEnabled(id, b); return; }
   }, true);
 
   load();

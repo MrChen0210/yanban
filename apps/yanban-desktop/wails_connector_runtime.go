@@ -223,7 +223,9 @@ func connectorToolIdempotent(connectorID, tool string) bool {
 			return true
 		}
 	case "qq-mail":
-		return tool == "check_connection"
+		return tool == "check_connection" || tool == "list_emails"
+	case "tencent-ses":
+		return tool == "check_connection" || tool == "list_emails" || tool == "read_email"
 	case "tencent-cloudbase":
 		return tool == "describe_env" || tool == "describe_environments"
 	case "tencent-docs":
