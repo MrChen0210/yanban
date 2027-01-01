@@ -13,7 +13,7 @@
 
 Unicode True
 !ifndef VERSION
-  !define VERSION "1.3.35"
+  !define VERSION "1.3.36"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "yanban-desktop.exe"
@@ -100,6 +100,14 @@ Function .onInit
   ${GetOptions} $0 "--scope" $SilScope
   ${GetOptions} $0 "--target" $SilTarget
   ${GetOptions} $0 "--result-file" $SilResult
+  ; GetOptions 读取含 '-' 的值会提前截断（"all-users" 只读到 "all"、"current-user" 只读到 "current"），
+  ; 这里归一化，否则全用户安装的静默更新会被误判成「仅当前用户」，重装成用户级快捷方式与 HKCU 卸载项
+  ; （表现为桌面/开始菜单出现两个「研伴」图标、设置里两条卸载记录）。
+  ${If} $SilScope == "all"
+    StrCpy $SilScope "all-users"
+  ${ElseIf} $SilScope == "current"
+    StrCpy $SilScope "current-user"
+  ${EndIf}
   ClearErrors
   ${GetOptions} $0 "--restart" $1
   IfErrors +2
@@ -140,6 +148,16 @@ Section "研伴" SecMain
       StrCpy $ScopeJson "User"
       StrCpy $ModeReg "current"
     ${EndIf}
+  ${EndIf}
+
+  ; 清理另一作用域可能遗留的重复快捷方式与卸载项，避免出现两个「研伴」图标或两条卸载记录
+  ; （旧版静默更新把全用户安装误写成当前用户作用域后留下的用户级副本）。
+  ${If} $ScopeJson == "Machine"
+    SetShellVarContext current
+    Delete "$DESKTOP\研伴.lnk"
+    Delete "$SMPROGRAMS\研伴.lnk"
+    DeleteRegKey HKCU "${UNINSTKEY}"
+    SetShellVarContext all
   ${EndIf}
 
   ; 陌生目录拦截：非空且没有研伴安装记录/主程序的目录不写入，避免误删

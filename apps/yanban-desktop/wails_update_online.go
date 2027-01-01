@@ -1130,18 +1130,65 @@ func readInstallScope(installDir string) (string, bool) {
 		return "", false
 	}
 	var rec struct {
-		Scope string `json:"scope"`
+		Scope       string `json:"scope"`
+		InstallMode string `json:"install_mode"`
 	}
 	if json.Unmarshal(raw, &rec) != nil {
 		return "", false
 	}
-	switch strings.ToLower(rec.Scope) {
-	case "machine", "all-users":
+	return effectiveInstallScope(rec.Scope, rec.InstallMode, installDir, os.Getenv)
+}
+
+// effectiveInstallScope 归一 install.json 里的安装范围。旧版静默更新因 NSIS 参数解析
+// 把全用户安装误写成了 scope=User/install_mode=current，而文件实际装在受保护的程序目录
+// （Program Files / Program Files (x86)）：这种安装仍按全用户处理，否则更新时不会申请
+// 管理员权限，既写不进程序目录，也会再次生成用户级快捷方式。
+func effectiveInstallScope(scope, installMode, installDir string, getenv func(string) string) (string, bool) {
+	norm := strings.ToLower(strings.TrimSpace(scope))
+	if norm == "" {
+		switch strings.ToLower(strings.TrimSpace(installMode)) {
+		case "all":
+			norm = "machine"
+		case "current":
+			norm = "user"
+		}
+	}
+	switch norm {
+	case "machine", "all-users", "all":
 		return "all-users", true
-	case "user", "current-user":
+	case "user", "current-user", "current":
+		if dirUnderProgramFiles(installDir, getenv) {
+			return "all-users", true
+		}
 		return "current-user", true
 	}
 	return "", false
+}
+
+// dirUnderProgramFiles 判断目录是否位于系统程序目录（Program Files / Program Files (x86)）之内。
+func dirUnderProgramFiles(dir string, getenv func(string) string) bool {
+	dir = strings.TrimSpace(dir)
+	if dir == "" || getenv == nil {
+		return false
+	}
+	cleanPath := func(p string) string {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return ""
+		}
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+		return strings.ToLower(filepath.Clean(p))
+	}
+	d := cleanPath(dir)
+	for _, envName := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
+		root := cleanPath(getenv(envName))
+		if root != "" && (d == root || strings.HasPrefix(d, root+string(filepath.Separator))) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- 更新日志（更新后只弹一次）----
