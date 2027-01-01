@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,6 +62,10 @@ func TestBatch6RealUpdateCheckReadOnly(t *testing.T) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "yanban-desktop-readonly-check")
+	// 优先复用本机已登录的只读令牌：未认证 API 在共享出口 IP 上会触发 60 次/小时的 403 限流。
+	if token := githubReadOnlyToken(); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	client := &http.Client{Timeout: 25 * time.Second}
 	resp, e := client.Do(req)
@@ -157,4 +162,20 @@ func TestBatch6RealUpdateCheckReadOnly(t *testing.T) {
 		started.Format(time.RFC3339), time.Since(started).Milliseconds(), view["current_version"], latest, view["phase"],
 		view["delta_available"], view["delta_from_version"], deltaInfo, m.Windows.Name, m.Windows.Size,
 		m.Windows.SHA256[:12], len(noteBuf), rel.PublishedAt, view["published_at"], view["full_changelog_url"], len(rel.Assets))
+}
+
+// githubReadOnlyToken 提供只读校验用的 GitHub 令牌：优先环境变量，其次复用本机 gh CLI 的登录态；不打印、不落盘。
+func githubReadOnlyToken() string {
+	for _, k := range []string{"YANBAN_TEST_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
