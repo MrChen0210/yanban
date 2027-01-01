@@ -87,6 +87,7 @@ type delegationModelInput struct {
 	Goal          string              `json:"goal"`
 	Prompt        string              `json:"prompt"`
 	Effort        string              `json:"effort,omitempty"`
+	ServiceTier   string              `json:"service_tier,omitempty"`
 	BotName       string              `json:"bot_name,omitempty"`
 	BotID         string              `json:"bot_id,omitempty"`
 	WindowID      string              `json:"window_id,omitempty"`
@@ -103,15 +104,16 @@ type delegationModelInput struct {
 }
 
 type delegationChildSpec struct {
-	ID       string   `json:"id,omitempty"`
-	Model    string   `json:"model"`
-	Prompt   string   `json:"prompt"`
-	Role     string   `json:"role,omitempty"`
-	BotName  string   `json:"bot_name,omitempty"`
-	BotID    string   `json:"bot_id,omitempty"`
-	WindowID string   `json:"window_id,omitempty"`
-	Effort   string   `json:"effort,omitempty"`
-	Skills   []string `json:"skills,omitempty"`
+	ID          string   `json:"id,omitempty"`
+	Model       string   `json:"model"`
+	Prompt      string   `json:"prompt"`
+	Role        string   `json:"role,omitempty"`
+	BotName     string   `json:"bot_name,omitempty"`
+	BotID       string   `json:"bot_id,omitempty"`
+	WindowID    string   `json:"window_id,omitempty"`
+	Effort      string   `json:"effort,omitempty"`
+	ServiceTier string   `json:"service_tier,omitempty"`
+	Skills      []string `json:"skills,omitempty"`
 	// 上下文长度（token）：子节点可单独指定，未指定时继承顶层。
 	ContextWindow      int64 `json:"context_window,omitempty"`
 	ContextWindowCamel int64 `json:"contextWindow,omitempty"`
@@ -177,6 +179,7 @@ type delegationNode struct {
 	BotID         string              `json:"bot_id,omitempty"`
 	WindowID      string              `json:"window_id,omitempty"`
 	Effort        string              `json:"effort,omitempty"`
+	ServiceTier   string              `json:"service_tier,omitempty"`
 	Skills        []string            `json:"skills,omitempty"`
 	ExpertType    string              `json:"expert_type,omitempty"`
 	ExpertID      string              `json:"expert_id,omitempty"`
@@ -439,6 +442,9 @@ func (s *delegationService) executeModel(ctx context.Context, run *delegationRun
 		if applied, _, effortErr := applyEffortToModel(modelID, m, in.Effort); effortErr == nil && applied != nil {
 			m = applied
 		}
+	}
+	if normalizeServiceTierRequest(in.ServiceTier) != "" {
+		m = applyServiceTierToModel(m, in.ServiceTier)
 	}
 	reply, e := m.reply(ctx, masked)
 	if e != nil {
@@ -1018,7 +1024,7 @@ func (s *delegationService) executeDelegationNode(ctx context.Context, run *dele
 	effort := delegationResolveEffort(node.Effort, prompt)
 	input := delegationModelInput{
 		TaskID: run.TaskID, NodeID: nodeID, ParentID: parentID, Model: model, Depth: depth, Goal: run.Goal,
-		Prompt: prompt, Effort: effort, BotName: node.BotName, BotID: node.BotID, WindowID: node.WindowID,
+		Prompt: prompt, Effort: effort, ServiceTier: node.ServiceTier, BotName: node.BotName, BotID: node.BotID, WindowID: node.WindowID,
 		Connectors: append([]string{}, run.Connectors...), Skills: append([]string{}, node.Skills...),
 		ExpertType: node.ExpertType, ExpertID: node.ExpertID, ExpertName: node.ExpertName, ContextWindow: ctxWindow,
 		Permission: node.Permission, Workdir: node.Workdir, Agent: node.Agent,
@@ -1145,6 +1151,7 @@ func (s *delegationService) executeDelegationNode(ctx context.Context, run *dele
 			childBotID := firstNonEmpty(c.BotID, delegationExtraString(c.Extra, "bot_id"))
 			childWindowID := firstNonEmpty(c.WindowID, run.WindowID)
 			childEffort := firstNonEmpty(c.Effort, delegationExtraString(c.Extra, "effort"))
+			childServiceTier := firstNonEmpty(c.ServiceTier, delegationExtraString(c.Extra, "service_tier"))
 			childSkills := normalizeBotSkills(c.Skills)
 			childExpertType, childExpertID, childExpertName, _ := normalizeBotExpertBinding(
 				c.expertTypeValue(), c.expertIDValue(), c.expertNameValue(), "")
@@ -1173,7 +1180,7 @@ func (s *delegationService) executeDelegationNode(ctx context.Context, run *dele
 			}
 			childNode := delegationNode{
 				ID: cid, ParentID: nodeID, Model: c.Model, Depth: depth + 1, Role: childRole,
-				BotName: childBotName, BotID: childBotID, WindowID: childWindowID, Effort: childEffort,
+				BotName: childBotName, BotID: childBotID, WindowID: childWindowID, Effort: childEffort, ServiceTier: childServiceTier,
 				Skills: childSkills, ExpertType: childExpertType, ExpertID: childExpertID, ExpertName: childExpertName,
 				Permission: childPerm, Workdir: childWorkdir, Agent: childAgent,
 				ContextWindow: childWindow, Prompt: childPrompt, Status: "running",

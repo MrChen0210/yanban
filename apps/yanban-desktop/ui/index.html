@@ -5745,6 +5745,7 @@ async function sendMessage(text,chips,attachments){
  window.dispatchEvent(new CustomEvent('yanban:task-start',{detail:{convId:window.__yanbanConvId,title:title}}));
  var reply=addAssistant('正在思考…');
  var body=reply.querySelector('.body');
+ window.__yanbanStreaming=true;
  try{
   if(!window.__yanbanConvId){
    var conv=await chatApi('create');
@@ -5753,6 +5754,8 @@ async function sendMessage(text,chips,attachments){
   var permObj=permMode(),sendBody={action:'stream',id:window.__yanbanConvId,model:chatModel,text:sendText,permission:permObj.backend,permission_mode:permObj.backend};
   if(attachments&&attachments.length)sendBody.attachments=attachments;
   if(currentEffortId())sendBody.reasoning_effort=currentEffortId();
+  var fastActive=!!(window.FastBoost&&window.FastBoost.isActiveForCurrentModel&&window.FastBoost.isActiveForCurrentModel());
+  if(fastActive)sendBody.service_tier='fast';
   var exChip=(chips||[]).filter(function(c){return c&&c.kind==='expert'&&c.expert_id})[0];
   var skIds=(chips||[]).filter(function(c){return c&&c.kind==='skill'&&c.skill_id}).map(function(c){return c.skill_id});
   if(exChip&&!window.__yanbanTeamChatId){
@@ -5762,8 +5765,19 @@ async function sendMessage(text,chips,attachments){
   }
   if(window.__yanbanTeamChatId)sendBody.expert_team_id=window.__yanbanTeamChatId;
   if(skIds.length)sendBody.skill_ids=Array.from(new Set(skIds));
-  var response=await fetch('/migration/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify(sendBody),cache:'no-store'});
+  var postChatStream=function(){return fetch('/migration/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(sendBody),cache:'no-store'})};
+  var response=await postChatStream();
+  if(!response.ok&&response.status===400&&fastActive){
+   /* 旧后端不认 service_tier（DisallowUnknownFields 会 400 unknown field）：去掉字段安全重试 1 次并提示；
+      402/403/429 等计费/鉴权/限流错误不自动重发。 */
+   var err400='';try{err400=await response.clone().text()}catch(e){}
+   if(/service_tier|unknown field/i.test(err400)){
+    delete sendBody.service_tier;fastActive=false;
+    response=await postChatStream();
+    if(response.ok&&typeof toast==='function')toast('当前后端还不支持快速模式，已按标准模式发送');
+   }
+  }
   if(!response.ok||!response.body)throw new Error('无法打开回复流（HTTP '+response.status+'）');
   var reader=response.body.getReader(),decoder=new TextDecoder(),buf='',acc='',final=null,streamError='';
   var consume=function(line){
@@ -5798,17 +5812,20 @@ async function sendMessage(text,chips,attachments){
   }else if(final.state==='stopped'){
    body.textContent=(acc?acc+'\n':'')+'（已停止）';
   }else{
+   window.__yanbanStreaming=false;
    body.textContent=(acc?acc+'\n':'')+(streamError?('回复失败：'+streamError+'。'):'回复中断，没有自动重试。')+'草稿已保留，可修改后重发。';
    finishRecentRun(run);
    window.dispatchEvent(new CustomEvent('yanban:task-done',{detail:{convId:window.__yanbanConvId,title:currentChatTitle,ok:false}}));
    return false;
   }
  }catch(err){
+  window.__yanbanStreaming=false;
   body.textContent='发送失败：'+String(err&&err.message||err)+'。草稿已保留，可重试。';
   finishRecentRun(run);
   window.dispatchEvent(new CustomEvent('yanban:task-done',{detail:{convId:window.__yanbanConvId,title:currentChatTitle,ok:false}}));
   return false;
  }
+ window.__yanbanStreaming=false;
  scrollBottom();
  finishRecentRun(run);
  window.dispatchEvent(new CustomEvent('yanban:task-done',{detail:{convId:window.__yanbanConvId,title:currentChatTitle,ok:true}}));
@@ -9390,6 +9407,7 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 <link rel="stylesheet" href="visual-unify.css">
 <link rel="stylesheet" href="alice-theme.css?v=20261229bot2">
 <link rel="stylesheet" href="workbuddy-align.css?v=20270101archive">
+<link rel="stylesheet" href="fast-boost.css?v=20270102fast">
 <script src="help-tips.js?v=20261231helptip"></script>
 <script src="ctx-ring.js?v=20270101ctxcompact"></script>
 <script src="prompt-enhance.js?v=20261230pemodel"></script>
@@ -9439,5 +9457,6 @@ if(window.innerWidth>760&&$('#loginAccount'))$('#loginAccount').focus();
 </script>
 <script src="project-wizard.js?v=20270101wizlib"></script>
 <script src="cloud-sync-bridge.js?v=20261230sync1"></script>
+<script src="fast-boost.js?v=20270102fast"></script>
 </body>
 </html>

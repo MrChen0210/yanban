@@ -65,6 +65,10 @@ type catalogModel struct {
 	EffortSupported bool          `json:"effort_supported"`
 	EffortParameter string        `json:"effort_parameter,omitempty"`
 	EffortNote      string        `json:"effort_note,omitempty"`
+	// Codex Fast 加速：service_tiers（Fast 档元数据）、additional_speed_tiers 与 Magpie 原始归属。
+	ServiceTiers         []serviceTierMeta `json:"service_tiers,omitempty"`
+	AdditionalSpeedTiers []string          `json:"additional_speed_tiers,omitempty"`
+	OwnedBy              string            `json:"owned_by,omitempty"`
 	// 上下文窗口（token）：物理上限/输入上限与可选档位（有效 2 或 3 档）。
 	ContextWindow           int64   `json:"context_window,omitempty"`
 	MaxInputTokens          int64   `json:"max_input_tokens,omitempty"`
@@ -289,7 +293,10 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 			cm := catalogModel{ID: "magpie:" + m.ID, Model: m.ID, Name: m.Name,
 				Provider: "magpie", ProviderName: "Magpie 网关", Source: "magpie",
 				ContextWindow: m.ContextWindow, MaxInputTokens: m.MaxInputTokens,
-				SupportedContextWindows: append([]int64{}, m.SupportedContextWindows...)}
+				SupportedContextWindows: append([]int64{}, m.SupportedContextWindows...),
+				ServiceTiers:            append([]serviceTierMeta{}, m.ServiceTiers...),
+				AdditionalSpeedTiers:    append([]string{}, m.AdditionalSpeedTiers...),
+				OwnedBy:                 m.OwnedBy}
 			if cm.ContextWindow == 0 {
 				cm.ContextWindow = cm.MaxInputTokens
 			}
@@ -313,7 +320,9 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 				for _, m := range row.Models {
 					cp.Models = append(cp.Models, m.ID)
 					cm := catalogModel{ID: "cli:" + row.ID + ":" + m.ID, Model: m.ID, Name: m.Name,
-						Provider: "cli:" + row.ID, ProviderName: row.Name, Source: "cli"}
+						Provider: "cli:" + row.ID, ProviderName: row.Name, Source: "cli",
+						ServiceTiers:         append([]serviceTierMeta{}, m.ServiceTiers...),
+						AdditionalSpeedTiers: append([]string{}, m.AdditionalSpeedTiers...)}
 					if len(m.Efforts) > 0 {
 						// Antigravity 合并后的基础模型：档位是它真实存在的变体后缀。
 						fillCatalogEffort(&cm, antigravityModelEffortProfile(m.Efforts, m.DefaultEffort))

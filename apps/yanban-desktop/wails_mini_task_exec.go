@@ -388,6 +388,14 @@ func (e *miniTaskExecutor) executeTask(ctx context.Context, token string, cloud 
 	if thinkingRequested != "" && thinkingApplied == "" && modelErr == nil {
 		adopted["thinking_applied"] = ""
 	}
+	if modelErr == nil {
+		if st := normalizeServiceTierRequest(task.ServiceTier); st != "" {
+			tiered := applyServiceTierToModel(execModel, st)
+			adopted["service_tier"] = st
+			adopted["service_tier_supported"] = tiered != execModel
+			execModel = tiered
+		}
+	}
 
 	// 3) 专家/专家团解析（内置/自定义/缓存，按名称或 ID，重名/未知明确失败）。
 	expertEntries, extraExpertContext, expertErr := e.resolveMiniTaskExperts(eff.Experts)

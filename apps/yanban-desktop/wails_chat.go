@@ -99,6 +99,8 @@ type chatRequest struct {
 	Effort          string `json:"effort,omitempty"`
 	Permission      string `json:"permission,omitempty"`
 	PermissionMode  string `json:"permission_mode,omitempty"`
+	// 服务档位（Codex Fast 加速）：前端传 "fast" 开启；Standard 不传/空；不支持 Fast 的模型忽略。
+	ServiceTier string `json:"service_tier,omitempty"`
 	// SystemContext 是助理窗口任务携带的专家/技能/资料库上下文，仅由内部
 	// 派发路径填充，不接受 HTTP JSON 注入，不落盘到会话记录。
 	SystemContext string `json:"-"`
@@ -534,6 +536,7 @@ func (s *chatStore) performSend(ctx context.Context, q chatRequest) (conversatio
 		}
 		return conversation{}, errChatInvalid
 	}
+	appliedModel = applyServiceTierToModel(appliedModel, q.ServiceTier)
 	return s.performSendWithModel(ctx, q, appliedModel, info)
 }
 
@@ -564,6 +567,7 @@ func (s *chatStore) performSendWithModel(ctx context.Context, q chatRequest, mod
 		}
 		effInfo = info
 	}
+	model = applyServiceTierToModel(model, q.ServiceTier)
 	effMeta := usageEffortMeta{Requested: effInfo.Requested, Applied: effInfo.Applied, Source: effInfo.Source, Note: effInfo.Note}
 	ctxWindow, ctxErr := s.resolveChatContextWindow(ctx, q, q.ID)
 	if ctxErr != nil {

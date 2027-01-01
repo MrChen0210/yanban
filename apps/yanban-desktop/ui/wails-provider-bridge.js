@@ -175,6 +175,10 @@
     const tiers = rawTiers.map((n) => Number(n)).filter((n) => isFinite(n) && n >= 4096)
       .filter((n, i, arr) => arr.indexOf(n) === i).sort((a, b) => a - b);
     const supportedWindows = (tiers.length === 2 || tiers.length === 3) ? tiers : [];
+    // Codex Fast 加速：service_tiers / additional_speed_tiers / 原始归属 owned_by 原样带给模型选择器。
+    const serviceTiers = Array.isArray(entry.service_tiers) ? entry.service_tiers : [];
+    const additionalSpeedTiers = Array.isArray(entry.additional_speed_tiers) ? entry.additional_speed_tiers : [];
+    const ownedBy = String(entry.owned_by || entry.ownedBy || '');
     const mk = (key, name, icon, modelId, chatId) => ({
       key, name, icon, glyph: '', color: '#1F1F1F', enabled: true, status: 'Available',
       models: [{
@@ -182,6 +186,7 @@
         effortSupported: supported, effort_supported: supported,
         effortsSource: entry.efforts_source || '', defaultEffort: supported ? defaultEffort : '',
         default_effort: supported ? defaultEffort : '',
+        service_tiers: serviceTiers.slice(), additional_speed_tiers: additionalSpeedTiers.slice(), owned_by: ownedBy,
         contextWindow: ctxWindow, maxInputTokens: maxInput,
         supportedContextWindows: supportedWindows.slice(),
         supported_context_windows: supportedWindows.slice(),
@@ -247,6 +252,9 @@
         if (e.context_window != null) item.context_window = e.context_window;
         if (e.max_input_tokens != null) item.max_input_tokens = e.max_input_tokens;
         if (Array.isArray(e.supported_context_windows)) item.supported_context_windows = e.supported_context_windows;
+        if (e.owned_by != null) item.owned_by = e.owned_by;
+        if (Array.isArray(e.service_tiers)) item.service_tiers = e.service_tiers;
+        if (Array.isArray(e.additional_speed_tiers)) item.additional_speed_tiers = e.additional_speed_tiers;
         return item;
       });
       if (models.length && fresh && fresh.available !== false) {
@@ -879,6 +887,9 @@
         if (m.context_window != null) item.context_window = m.context_window;
         if (m.max_input_tokens != null) item.max_input_tokens = m.max_input_tokens;
         if (Array.isArray(m.supported_context_windows)) item.supported_context_windows = m.supported_context_windows;
+        if (m.owned_by != null) item.owned_by = m.owned_by;
+        if (Array.isArray(m.service_tiers)) item.service_tiers = m.service_tiers;
+        if (Array.isArray(m.additional_speed_tiers)) item.additional_speed_tiers = m.additional_speed_tiers;
         return item;
       });
       if (list.length) channels.push({ key: 'magpie', name: 'Magpie', icon: 'magpie', glyph: 'M', color: '#16283F', enabled: true, status: 'Available', models: list });

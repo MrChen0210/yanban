@@ -1,0 +1,124 @@
+/* Codex Fast 正式版样式：行右侧小闪电 + 黑底 tooltip + 原思考滑杆加速紫渐变（不新增任何弹层行） */
+
+/* 勾永远最右固定 16px（与无闪电行严格右对齐） */
+html:root body#yanbanApp .mpop .mrow .mrow-check{
+  order:1!important;width:16px!important;height:16px!important;flex:0 0 16px!important;margin-left:0!important;
+}
+html:root body#yanbanApp .mpop .mrow.sel .mrow-check{
+  color:#0669D6!important;
+}
+html:root[data-theme="dark"] body#yanbanApp .mpop .mrow.sel .mrow-check{
+  color:#38BDF8!important;
+}
+
+/* 闪电按钮：插在 .mrow-star 后、.mrow-check 前 */
+html:root body#yanbanApp .mpop .mrow .mrow-fast-btn{
+  order:0;
+  width:22px!important;height:22px!important;min-width:22px!important;max-width:22px!important;
+  flex:0 0 22px!important;padding:0!important;margin:0 -4px!important;
+  border-radius:6px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  cursor:pointer;position:relative;float:none;
+  color:#7A8B9E!important;background-color:transparent!important;background-image:none!important;
+  border:0 solid transparent!important;border-color:transparent!important;box-shadow:none!important;
+  text-decoration:none;outline:none;transition:none!important;animation:none!important;
+  appearance:none;-webkit-appearance:none;
+}
+html:root body#yanbanApp .mpop .mrow .mrow-fast-btn svg{width:15px;height:15px;display:block;pointer-events:none}
+html:root body#yanbanApp .mpop .mrow .mrow-fast-btn:not(.is-on):hover{
+  background-color:rgba(36,115,181,.08)!important;background-image:none!important;
+  color:#2373B5!important;border-color:transparent!important;box-shadow:none!important;
+}
+html:root body#yanbanApp .mpop .mrow .mrow-fast-btn.is-on,
+html:root body#yanbanApp .mpop .mrow .mrow-fast-btn.is-on:hover,
+html:root body#yanbanApp .mpop .mrow .mrow-fast-btn.is-on:focus{
+  color:#0669D6!important;background-color:transparent!important;background-image:none!important;
+  border-color:transparent!important;box-shadow:none!important;
+}
+html:root body#yanbanApp .mpop .mrow .mrow-fast-btn:focus-visible{
+  box-shadow:0 0 0 2px rgba(6,105,214,.28)!important;
+}
+html:root[data-theme="dark"] body#yanbanApp .mpop .mrow .mrow-fast-btn{
+  color:#9BA6B3!important;background-color:transparent!important;background-image:none!important;
+  border-color:transparent!important;box-shadow:none!important;
+}
+html:root[data-theme="dark"] body#yanbanApp .mpop .mrow .mrow-fast-btn:not(.is-on):hover{
+  background-color:rgba(56,189,248,.10)!important;background-image:none!important;color:#38BDF8!important;
+}
+html:root[data-theme="dark"] body#yanbanApp .mpop .mrow .mrow-fast-btn.is-on,
+html:root[data-theme="dark"] body#yanbanApp .mpop .mrow .mrow-fast-btn.is-on:hover,
+html:root[data-theme="dark"] body#yanbanApp .mpop .mrow .mrow-fast-btn.is-on:focus{
+  color:#38BDF8!important;background-color:transparent!important;background-image:none!important;
+  border-color:transparent!important;box-shadow:none!important;
+}
+
+/* 弹层底部保持原紧凑结构（思考强度区后直接收尾，.mfoot 原生隐藏不显示） */
+html:root body#yanbanApp .mpop .mfoot{display:none!important}
+html:root body#yanbanApp .mpop{max-height:min(460px,calc(100dvh - 24px))}
+
+/* 黑底圆角 tooltip 单例（挂 document.body，position:fixed，无尖角） */
+#fastBoltTip{
+  position:fixed!important;z-index:99999!important;pointer-events:none!important;
+  background-color:rgba(28,28,30,.96)!important;background-image:none!important;
+  border:0!important;border-radius:12px!important;padding:8px 12px!important;
+  box-shadow:0 8px 24px rgba(0,0,0,.24)!important;white-space:nowrap!important;
+  color:#FFFFFF!important;margin:0!important;min-width:0!important;max-width:none!important;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif!important;
+  text-align:left!important;transform:none!important;opacity:1!important;
+}
+#fastBoltTip .fast-bolt-tip-l1{
+  font-size:14px!important;font-weight:600!important;line-height:20px!important;
+  color:#FFFFFF!important;margin:0;padding:0;background:transparent;border:0;
+}
+#fastBoltTip .fast-bolt-tip-l2{
+  font-size:12px!important;font-weight:400!important;line-height:17px!important;
+  color:#A1A1AA!important;margin-top:1px!important;margin-left:0;margin-right:0;margin-bottom:0;
+  padding:0;background:transparent;border:0;
+}
+
+/* 原思考强度滑杆 Fast 态：右端深紫渐变 + 覆盖 ::before */
+html:root body#yanbanApp .mpop .effort-fill.is-fast-on{
+  background-color:#2EB872!important;
+  background-image:linear-gradient(90deg,#2EB872 0%,#16A39B 24%,#22A8E8 48%,#2E6BF0 72%,#6D28D9 100%)!important;
+  border-radius:999px!important;
+}
+html:root[data-theme="dark"] body#yanbanApp .mpop .effort-fill.is-fast-on{
+  background-color:#2A6B5E!important;
+  background-image:linear-gradient(90deg,#2A9D6E 0%,#149A94 24%,#1D97D6 48%,#2B63DC 72%,#7C3AED 100%)!important;
+}
+html:root body#yanbanApp .mpop .effort-fill.is-fast-on::before{
+  opacity:0!important;background-image:none!important;transition:none!important;
+}
+
+/* 气泡：保持原版右→左运动轨迹，流速约 1.0s/轮（3 倍提速），峰值更晶莹，圆点圆润 */
+@keyframes fastBubbleFlow{
+  0%{opacity:0;transform:translate(104%)}
+  12%,85%{opacity:.92}
+  100%{opacity:0;transform:translate(-4%)}
+}
+html:root body#yanbanApp .mpop .effort-fill.is-fast-on .effort-bubble{
+  animation-name:fastBubbleFlow!important;
+  animation-duration:1.0s!important;
+  animation-timing-function:linear!important;
+  animation-iteration-count:infinite!important;
+}
+html:root body#yanbanApp .mpop .effort-fill.is-fast-on .effort-bubble:nth-child(3n+2){
+  animation-duration:0.86s!important;
+}
+html:root body#yanbanApp .mpop .effort-fill.is-fast-on .effort-bubble:nth-child(3n){
+  animation-duration:1.14s!important;
+}
+html:root body#yanbanApp .mpop .effort-fill.is-fast-on .effort-bubble>i{
+  border-radius:50%!important;background:#FFFFFF!important;opacity:1!important;
+  box-shadow:0 0 4px rgba(255,255,255,.5)!important;
+}
+@media (prefers-reduced-motion: reduce){
+  html:root body#yanbanApp .mpop .effort-fill.is-fast-on .effort-bubble{
+    animation:none!important;opacity:0!important;
+  }
+}
+
+/* Fast 时隐藏思考滑杆静止刻度点，避免与流动圆气泡混杂成方点 */
+html:root body#yanbanApp .mpop .effort-track:has(.effort-fill.is-fast-on) .effort-stops,
+html:root body#yanbanApp .mpop .effort-track.is-fast-track .effort-stops{
+  display:none!important;opacity:0!important;
+}

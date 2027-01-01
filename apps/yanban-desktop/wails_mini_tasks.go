@@ -40,6 +40,7 @@ type miniTaskSummary struct {
 	Truncated        bool                 `json:"result_truncated"`
 	Model            string               `json:"model"`
 	Thinking         string               `json:"thinking"`
+	ServiceTier      string               `json:"service_tier,omitempty"`
 	Permission       string               `json:"permission"`
 	ConversationSync string               `json:"conversation_sync_id"`
 	TaskKind         string               `json:"task_kind"`

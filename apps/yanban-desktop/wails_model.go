@@ -27,7 +27,10 @@ type compatibleModel struct {
 	effortProfile       string
 	effortCaps          *effortProfile
 	requestEffortFields map[string]any
-	client              *http.Client
+	// Codex Fast：本次请求下发的 service_tier（如 priority）与模型元数据里的可用服务档位。
+	serviceTier  string
+	serviceTiers []serviceTierMeta
+	client       *http.Client
 	usageMu             sync.Mutex
 	lastInputTokens     int64
 	lastOutputTokens    int64
@@ -43,12 +46,29 @@ func (m *compatibleModel) cloneWithEffort(fields map[string]any, applied string)
 		endpoint: m.endpoint, key: m.key, name: m.name, reasoningEffort: m.reasoningEffort,
 		protocol: m.protocol, baseURL: m.baseURL,
 		effortProfile: m.effortProfile, effortCaps: m.effortCaps,
-		requestEffortFields: fields, client: m.client,
+		requestEffortFields: fields,
+		serviceTier:         m.serviceTier, serviceTiers: m.serviceTiers,
+		client: m.client,
 	}
 	if strings.TrimSpace(applied) != "" {
 		cp.reasoningEffort = applied
 	}
 	return cp
+}
+
+// cloneWithServiceTier 生成带本次服务档位（service_tier）的独立实例（保留思考映射与元数据）。
+func (m *compatibleModel) cloneWithServiceTier(tier string) *compatibleModel {
+	if m == nil {
+		return nil
+	}
+	return &compatibleModel{
+		endpoint: m.endpoint, key: m.key, name: m.name, reasoningEffort: m.reasoningEffort,
+		protocol: m.protocol, baseURL: m.baseURL,
+		effortProfile: m.effortProfile, effortCaps: m.effortCaps,
+		requestEffortFields: m.requestEffortFields,
+		serviceTier:         tier, serviceTiers: m.serviceTiers,
+		client: m.client,
+	}
 }
 
 func (m *compatibleModel) resetUsage() {
@@ -264,9 +284,19 @@ func (m *compatibleModel) chatRich(ctx context.Context, input, tools any, stream
 		client.http = &clone
 	}
 	options := cpChatOptions{Streaming: streaming}
+	extra := map[string]any{}
 	if protocol == cpOpenAIChat || protocol == cpSystemOne {
 		// OpenAI 形状协议保留厂商思考字段（thinking.type 等）。
-		options.ExtraBody = m.effectiveEffortFields()
+		for k, v := range m.effectiveEffortFields() {
+			extra[k] = v
+		}
+	}
+	// Fast 加速服务档位：OpenAI Chat / System One / Responses 都放请求体顶层 service_tier。
+	if strings.TrimSpace(m.serviceTier) != "" && (protocol == cpOpenAIChat || protocol == cpSystemOne || protocol == cpOpenAIResponses) {
+		extra["service_tier"] = m.serviceTier
+	}
+	if len(extra) > 0 {
+		options.ExtraBody = extra
 	}
 	result, e := client.cpChat(ctx, m.cpBaseURL(), protocol, m.key, m.name,
 		m.cpEffort(protocol), input, tools, options, publish)

@@ -52,6 +52,9 @@ type cliModel struct {
 	// 档位由「思考强度」滑杆选择，对话时按所选档位拼回带后缀的变体模型 ID。
 	Efforts       []modelEffort `json:"efforts,omitempty"`
 	DefaultEffort string        `json:"default_effort,omitempty"`
+	// Codex Fast 加速：Codex CLI 模型目录自带的 service_tiers / additional_speed_tiers 原样透传。
+	ServiceTiers         []serviceTierMeta `json:"service_tiers,omitempty"`
+	AdditionalSpeedTiers []string          `json:"additional_speed_tiers,omitempty"`
 }
 
 type cliSpec struct {
@@ -378,9 +381,11 @@ func sanitizeVersion(out string) string {
 func parseCodexModels(out string) []cliModel {
 	var payload struct {
 		Models []struct {
-			Slug        string `json:"slug"`
-			DisplayName string `json:"display_name"`
-			Visibility  string `json:"visibility"`
+			Slug                 string            `json:"slug"`
+			DisplayName          string            `json:"display_name"`
+			Visibility           string            `json:"visibility"`
+			ServiceTiers         []serviceTierMeta `json:"service_tiers"`
+			AdditionalSpeedTiers []string          `json:"additional_speed_tiers"`
 		} `json:"models"`
 	}
 	if json.Unmarshal([]byte(out), &payload) != nil {
@@ -401,7 +406,7 @@ func parseCodexModels(out string) []cliModel {
 		if name == "" {
 			name = id
 		}
-		res = append(res, cliModel{ID: id, Name: name})
+		res = append(res, cliModel{ID: id, Name: name, ServiceTiers: normalizeServiceTierMetas(row.ServiceTiers), AdditionalSpeedTiers: normalizeStringList(row.AdditionalSpeedTiers)})
 		if len(res) >= 64 {
 			break
 		}

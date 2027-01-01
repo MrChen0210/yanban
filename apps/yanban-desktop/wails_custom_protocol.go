@@ -1482,6 +1482,10 @@ func (c *cpClient) cpChat(ctx context.Context, baseURL string, protocol cpProtoc
 		if arr, ok := tools.([]any); ok && len(arr) > 0 {
 			body["tools"] = tools
 		}
+		// 额外字段（如 Fast 加速的 service_tier）同样合并到 Responses 请求体顶层。
+		for k, v := range options.ExtraBody {
+			body[k] = v
+		}
 		resp, e := post(cpJoin(base, "responses"), body)
 		if e != nil {
 			return nil, e

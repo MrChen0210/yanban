@@ -22,6 +22,8 @@ type cliChatModel struct {
 	// BATCH16: 应用思考等级后由 clone 携带（只支持真实 CLI flag；不支持则 ignored 在响应/用量标注）。
 	effort    string
 	effortSet bool
+	// Codex Fast 加速：serviceTier="fast" 时给 codex exec 追加 --service-tier fast。
+	serviceTier string
 	// 派发子任务带入的执行策略：工作目录（仅绝对路径且存在目录时生效）与权限档（仅允许时放开可写沙箱）。
 	cwd        string
 	permission string
@@ -100,6 +102,7 @@ func (c *cliChatModel) stream(ctx context.Context, messages []chatMessage, emit 
 			args = append(args, "-m", model)
 		}
 		args = append(args, cliEffortArgs("codex", c.effort)...)
+		args = append(args, cliServiceTierArgs("codex", c.serviceTier)...)
 		args = append(args, "-")
 		stdinPrompt = prompt
 	case "claude":

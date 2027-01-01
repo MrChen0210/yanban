@@ -36,6 +36,9 @@ type magpieModel struct {
 	ContextWindow           int64             `json:"context_window,omitempty"`
 	MaxInputTokens          int64             `json:"max_input_tokens,omitempty"`
 	SupportedContextWindows []int64           `json:"supported_context_windows,omitempty"`
+	// Codex Fast 加速：上游 /v1/models 自带的 service_tiers（如 priority=Fast 2x）与附加速度档原样透传。
+	ServiceTiers         []serviceTierMeta `json:"service_tiers,omitempty"`
+	AdditionalSpeedTiers []string          `json:"additional_speed_tiers,omitempty"`
 }
 
 type magpieStatus struct {
@@ -187,6 +190,8 @@ type magpieModelWire struct {
 	SupportedContextWindows  []int64           `json:"supported_context_windows"`
 	SupportedContextCamel    []int64           `json:"supportedContextWindows"`
 	ContextWindows           []int64           `json:"context_windows"`
+	ServiceTiers             []serviceTierMeta `json:"service_tiers"`
+	AdditionalSpeedTiers     []string          `json:"additional_speed_tiers"`
 }
 
 func parseMagpieModelEffortList(raws []json.RawMessage) (levels []string, defaultID string, descs map[string]string) {
@@ -315,6 +320,8 @@ func parseMagpieModels(b []byte) ([]magpieModel, error) {
 			ReasoningDescriptions: descs,
 			ContextWindow:         ctxWin, MaxInputTokens: maxInput,
 			SupportedContextWindows: normalizeSupportedContextWindows(tiersRaw),
+			ServiceTiers:            normalizeServiceTierMetas(row.ServiceTiers),
+			AdditionalSpeedTiers:    normalizeStringList(row.AdditionalSpeedTiers),
 		})
 		if len(out) >= 64 {
 			break
@@ -477,10 +484,12 @@ func (g *magpieGateway) resolve(ctx context.Context, modelID string) (chatModel,
 		key = g.key()
 	}
 	var caps *effortProfile
+	var tiers []serviceTierMeta
 	for _, mm := range st.Models {
 		if mm.ID == modelID {
 			p := magpieEffortProfile(mm)
 			caps = &p
+			tiers = mm.ServiceTiers
 			break
 		}
 	}
@@ -491,6 +500,7 @@ func (g *magpieGateway) resolve(ctx context.Context, modelID string) (chatModel,
 		client:        newMagpieHTTPClient(st.BaseURL),
 		effortProfile: "magpie",
 		effortCaps:    caps,
+		serviceTiers:  tiers,
 	}, nil
 }
 

@@ -49,6 +49,9 @@ type magpieModelsEntry struct {
 	MaxInputTokens          int64    `json:"max_input_tokens,omitempty"`
 	MaxOutputTokens         int64    `json:"max_output_tokens,omitempty"`
 	SupportedContextWindows []int64  `json:"supported_context_windows,omitempty"`
+	// Codex Fast 加速：上游 service_tiers / additional_speed_tiers 原样透传给设置页与模型选择器。
+	ServiceTiers         []serviceTierMeta `json:"service_tiers,omitempty"`
+	AdditionalSpeedTiers []string          `json:"additional_speed_tiers,omitempty"`
 }
 
 // magpieModelsResult 永远可序列化返回前端：失败也带 status/message，
@@ -235,6 +238,8 @@ func magpieParseModels(body []byte) ([]magpieModelsEntry, bool) {
 		SupportedContextWindows []int64 `json:"supported_context_windows"`
 		SupportedContextCamel   []int64 `json:"supportedContextWindows"`
 		ContextWindows          []int64 `json:"context_windows"`
+		ServiceTiers            []serviceTierMeta `json:"service_tiers"`
+		AdditionalSpeedTiers    []string          `json:"additional_speed_tiers"`
 	}
 	var rows []rawModel
 	var wrapped struct {
@@ -307,6 +312,8 @@ func magpieParseModels(body []byte) ([]magpieModelsEntry, bool) {
 			ChannelID: "magpie", ThinkingLevels: levels, Efforts: levels, DefaultImport: true,
 			ContextWindow: ctxWin, MaxInputTokens: maxIn, MaxOutputTokens: r.MaxOutputTokens,
 			SupportedContextWindows: normalizeSupportedContextWindows(tiersRaw),
+			ServiceTiers:            normalizeServiceTierMetas(r.ServiceTiers),
+			AdditionalSpeedTiers:    normalizeStringList(r.AdditionalSpeedTiers),
 		})
 		if len(models) >= magpieModelsMax {
 			break

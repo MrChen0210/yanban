@@ -314,6 +314,7 @@ func (s *chatStore) streamChat(w http.ResponseWriter, r *http.Request, q chatReq
 	if appliedModel != nil {
 		model = appliedModel
 	}
+	model = applyServiceTierToModel(model, q.ServiceTier)
 	effMeta := usageEffortMeta{Requested: effInfo.Requested, Applied: effInfo.Applied, Source: effInfo.Source, Note: effInfo.Note}
 	ctxWindow, ctxErr := s.resolveChatContextWindow(r.Context(), q, c.ID)
 	if ctxErr != nil {
