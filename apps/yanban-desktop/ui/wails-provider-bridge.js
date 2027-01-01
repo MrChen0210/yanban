@@ -885,15 +885,103 @@
     } catch {}
     return visible(channels);
   }
+  // Antigravity CLI 旧版把思考档位拆成独立模型（gemini-4-neon-high/-medium/…）。
+  // 新目录把同一模型合并成一条（档位交给「思考强度」滑杆），这里把旧的默认模型、
+  // 收藏与每模型档位记忆迁移到合并后的基础模型，避免升级后收藏与当前选择丢失。
+  const AGY_CHANNEL_RE = /^(?:cli:)?antigravity(?::|$)/;
+  const AGY_VARIANT_RE = /^(?:cli:antigravity:)?(.+?)-(low|medium|high|xhigh)(?:\s+·.*)?$/;
+  function migrateAgyModelPrefs(channels) {
+    const result = { effort: '' };
+    const ch = (channels || []).find((c) => c.key === 'antigravity');
+    if (!ch || !Array.isArray(ch.models) || !ch.models.length) return result;
+    const byBase = new Map();
+    ch.models.forEach((m) => { if (m && m.id) byBase.set(String(m.id), m); });
+    const effortIds = new Set(['low', 'medium', 'high', 'xhigh']);
+    for (const key of ['yanban-preferences', 'preferences']) {
+      let prefs = null;
+      try { prefs = JSON.parse(localStorage.getItem(key) || 'null'); } catch { prefs = null; }
+      if (!prefs || typeof prefs !== 'object') continue;
+      let changed = false;
+      if (typeof prefs.default_model === 'string' && prefs.default_model.trim() && (AGY_CHANNEL_RE.test(String(prefs.default_channel || '')) || !prefs.default_channel)) {
+        const hit = AGY_VARIANT_RE.exec(prefs.default_model.trim());
+        if (hit && byBase.has(hit[1])) {
+          prefs.default_model = hit[1];
+          prefs.default_channel = 'antigravity';
+          result.effort = hit[2];
+          changed = true;
+        }
+      }
+      if (Array.isArray(prefs.favorite_models)) {
+        const seen = new Set();
+        const next = [];
+        for (const f of prefs.favorite_models) {
+          if (!f) continue;
+          let item = f;
+          const chId = String(f.channel_id || '');
+          if (AGY_CHANNEL_RE.test(chId)) {
+            const hit = AGY_VARIANT_RE.exec(String(f.model || '').trim());
+            const target = hit ? byBase.get(hit[1]) : null;
+            if (target) {
+              item = Object.assign({}, f, { channel_id: 'antigravity', model: target.name });
+              changed = true;
+            } else {
+              const plain = byBase.get(String(f.model || '').trim());
+              if (plain && (chId === 'antigravity' || chId === 'cli:antigravity')) {
+                item = Object.assign({}, f, { channel_id: 'antigravity', model: plain.name });
+                if (item.model !== f.model) changed = true;
+              }
+            }
+          }
+          const k = String(item.channel_id || '') + '|' + String(item.model || '');
+          if (seen.has(k)) { changed = true; continue; }
+          seen.add(k);
+          next.push(item);
+        }
+        if (changed) prefs.favorite_models = next;
+      }
+      if (changed) {
+        try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {}
+        if (key === 'yanban-preferences') syncSelectorFavs(prefs);
+      }
+    }
+    // 每模型档位记忆：antigravity|<变体 ID> → antigravity|<基础模型 ID>
+    try {
+      const raw = JSON.parse(localStorage.getItem('yb-model-efforts-v1') || 'null');
+      if (raw && typeof raw === 'object') {
+        let changed = false;
+        for (const k of Object.keys(raw)) {
+          const m = /^antigravity\|(.+?)-(low|medium|high|xhigh)$/.exec(k);
+          if (!m || !byBase.has(m[1])) continue;
+          const newKey = 'antigravity|' + m[1];
+          if (!(newKey in raw)) raw[newKey] = effortIds.has(raw[k]) ? raw[k] : m[2];
+          delete raw[k];
+          changed = true;
+        }
+        if (changed) localStorage.setItem('yb-model-efforts-v1', JSON.stringify(raw));
+      }
+    } catch {}
+    return result;
+  }
+
   window.__refreshModelCatalog = async function () {
     const channels = await modelCatalog();
     window.T3_PROVIDERS = channels;
+    const agyMig = migrateAgyModelPrefs(channels);
     if (channels.length && window.state) {
       const curKey = window.state.provider;
       const matchIn = (c) => c && c.models.find((m) =>
         m.id === window.state.modelId || m.name === window.state.model || m.chatId === window.state.modelId);
       let cur = channels.find((c) => c.key === window.state.provider);
       let model = matchIn(cur);
+      let migratedEffort = agyMig.effort || '';
+      // 内存里还停留在旧版 Antigravity 变体模型时，同样迁移到合并后的基础模型并带出档位。
+      if (cur && !model && cur.key === 'antigravity' && window.state.modelId) {
+        const hit = AGY_VARIANT_RE.exec(String(window.state.modelId).trim());
+        if (hit) {
+          const base = cur.models.find((m) => m.id === hit[1]);
+          if (base) { model = base; if (!migratedEffort) migratedEffort = hit[2]; }
+        }
+      }
       if (cur && !model && cur.models.length) { model = cur.models[0]; }
       if (!model) {
         const prefs = store.get('preferences', {});
@@ -907,6 +995,9 @@
       if (!window.state.effort) {
         const prefs = store.get('preferences', {});
         window.state.effort = prefs.default_effort || model.defaultEffort || '';
+      }
+      if (migratedEffort && Array.isArray(model.efforts) && model.efforts.some((e) => e.id === migratedEffort)) {
+        window.state.effort = migratedEffort;
       }
       window.state.provider = cur.key; window.state.model = model.name; window.state.modelId = model.id;
     } else if (window.state) {

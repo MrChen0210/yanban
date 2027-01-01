@@ -47,6 +47,11 @@ type supportedCLI struct {
 type cliModel struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Efforts 非空表示该 CLI 把思考档位编码在模型名后缀里（Antigravity CLI：
+	// gemini-4-neon-low/-medium/-high/-xhigh）。同一基础模型只返回一条模型展示，
+	// 档位由「思考强度」滑杆选择，对话时按所选档位拼回带后缀的变体模型 ID。
+	Efforts       []modelEffort `json:"efforts,omitempty"`
+	DefaultEffort string        `json:"default_effort,omitempty"`
 }
 
 type cliSpec struct {
@@ -216,6 +221,10 @@ type cliManager struct {
 	// gen 在 invalidate 时递增，旧探测结果不写回已失效的缓存。
 	inflight chan struct{}
 	gen      uint64
+
+	// 最近一次 Antigravity 探测到的合并模型（基础模型 ID → 带 Efforts 的条目）。
+	// 对话时用它把「基础模型 + 思考档位」还原成 agy 认识的具体变体模型 ID。
+	agyModels map[string]cliModel
 }
 
 func defaultCLIAuthRoot() string {
@@ -432,9 +441,50 @@ func parseClaudeAliases(help string) []cliModel {
 	return res
 }
 
+// agyEffortSuffixes 是 Antigravity CLI 在模型名末尾追加的思考档位后缀（按档位从高到低匹配，防止误截断）。
+var agyEffortSuffixes = []string{"xhigh", "medium", "high", "low"}
+
+// agyEffortParenRe 去掉显示名末尾的 "(High)"/"(XHigh)"/"(Medium)"/"(Low)" 括号标注。
+var agyEffortParenRe = regexp.MustCompile(`(?i)\s*\((?:low|medium|high|xhigh|extra[ -]?high|minimal|max)\)\s*$`)
+
+// splitAgyEffortSuffix 把 "gemini-4-neon-high" 拆成基础模型 "gemini-4-neon" 与档位 "high"。
+// 不以档位后缀结尾的模型（如 Orchestrator）返回 ok=false，表示它没有档位变体。
+func splitAgyEffortSuffix(id string) (base, level string, ok bool) {
+	for _, lv := range agyEffortSuffixes {
+		suffix := "-" + lv
+		if strings.HasSuffix(id, suffix) && len(id) > len(suffix) {
+			return strings.TrimSuffix(id, suffix), lv, true
+		}
+	}
+	return id, "", false
+}
+
+// antigravityModel 返回最近一次 Antigravity 探测到的合并模型条目，传基础模型 ID
+// 或旧版带档位后缀的变体模型 ID 都能找到（用于对话时解析档位与拼回变体名）。
+func (m *cliManager) antigravityModel(model string) (cliModel, bool) {
+	if m == nil {
+		return cliModel{}, false
+	}
+	base, _, _ := splitAgyEffortSuffix(strings.TrimSpace(model))
+	m.mu.Lock()
+	mm, ok := m.agyModels[base]
+	m.mu.Unlock()
+	return mm, ok
+}
+
+// parseAgyModels 解析 `agy models` 输出。Antigravity 把同一模型的思考档位拆成
+// 多个模型名（gemini-4-neon-low/-medium/-high/-xhigh，显示名带 "(High)" 等标注）。
+// 这里按基础模型合并：目录里每个模型只出现一次，可用档位写进 Efforts 供
+// 「思考强度」滑杆使用；没有档位后缀的模型（Orchestrator 等）原样单列。
 func parseAgyModels(out string) []cliModel {
-	res := []cliModel{}
-	seen := map[string]bool{}
+	type agyGroup struct {
+		id      string
+		display string
+		levels  []string
+		seen    map[string]bool
+	}
+	groups := map[string]*agyGroup{}
+	order := []string{}
 	skip := map[string]bool{"model": true, "models": true, "available": true, "name": true, "id": true, "usage": true, "no": true, "not": true}
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Fields(strings.TrimSpace(line))
@@ -448,22 +498,59 @@ func parseAgyModels(out string) []cliModel {
 		if !strings.ContainsAny(id, "-._") && !strings.ContainsAny(id, "0123456789") {
 			continue
 		}
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		name := id
+		rest := ""
 		if len(fields) > 1 {
-			rest := strings.TrimSpace(strings.Join(fields[1:], " "))
-			rest = strings.TrimLeft(rest, "-–—: ")
-			if rest != "" && len([]rune(rest)) <= 80 {
-				name = id + " · " + rest
+			rest = strings.TrimLeft(strings.TrimSpace(strings.Join(fields[1:], " ")), "-–—: ")
+			if len([]rune(rest)) > 80 {
+				rest = ""
 			}
 		}
-		res = append(res, cliModel{ID: id, Name: name})
+		base, level, hasLevel := splitAgyEffortSuffix(id)
+		display := strings.TrimSpace(agyEffortParenRe.ReplaceAllString(rest, ""))
+		if hasLevel {
+			g := groups[base]
+			if g == nil {
+				g = &agyGroup{id: base, seen: map[string]bool{}}
+				groups[base] = g
+				order = append(order, base)
+			}
+			if g.display == "" && display != "" {
+				g.display = display
+			}
+			if !g.seen[level] {
+				g.seen[level] = true
+				g.levels = append(g.levels, level)
+			}
+			continue
+		}
+		if _, dup := groups[id]; dup {
+			continue
+		}
+		name := display
+		if name == "" {
+			name = id
+		}
+		groups[id] = &agyGroup{id: id, display: name}
+		order = append(order, id)
+	}
+	res := []cliModel{}
+	for _, key := range order {
 		if len(res) >= 64 {
 			break
 		}
+		g := groups[key]
+		m := cliModel{ID: g.id, Name: g.display}
+		if m.Name == "" {
+			m.Name = g.id
+		}
+		if len(g.levels) > 0 {
+			ids := append([]string{}, g.levels...)
+			sort.SliceStable(ids, func(i, j int) bool { return effortRank(ids[i]) < effortRank(ids[j]) })
+			def := defaultEffortFromIDs(ids)
+			m.Efforts = makeModelEfforts(ids, def, nil)
+			m.DefaultEffort = def
+		}
+		res = append(res, m)
 	}
 	return res
 }
@@ -618,6 +705,16 @@ func (m *cliManager) probe(ctx context.Context, spec cliSpec) supportedCLI {
 	}
 	if res.Models == nil {
 		res.Models = []cliModel{}
+	}
+	if spec.id == "antigravity" {
+		// 记住本次真实探测到的模型档位，供对话时按思考档位选具体变体模型。
+		snap := make(map[string]cliModel, len(res.Models))
+		for _, cm := range res.Models {
+			snap[cm.ID] = cm
+		}
+		m.mu.Lock()
+		m.agyModels = snap
+		m.mu.Unlock()
 	}
 	return res
 }

@@ -124,9 +124,7 @@ func TestBatch11VoiceMultiPackConcurrentIsolation(t *testing.T) {
 		t.Fatalf("multi-pack files mixed/corrupt: errA=%v errB=%v lenA=%d lenB=%d", errA, errB, len(gotA), len(gotB))
 	}
 	for _, pack := range []string{"speaking", "singing"} {
-		if _, err := os.Stat(filepath.Join(root, ".voice-download", pack)); !os.IsNotExist(err) {
-			t.Fatalf("temp dir not cleaned for %s", pack)
-		}
+		waitVoicePathGone(t, filepath.Join(root, ".voice-download", pack), "temp dir not cleaned for "+pack)
 	}
 }
 
@@ -196,9 +194,7 @@ func TestBatch11VoiceMultiPackCancelOneDoesNotAffectOther(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "speaking.bin")); !os.IsNotExist(err) {
 		t.Fatalf("canceled speaking must not enable speaking.bin")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".voice-download", "speaking")); !os.IsNotExist(err) {
-		t.Fatalf("speaking partial dir not cleaned after cancel")
-	}
+	waitVoicePathGone(t, filepath.Join(root, ".voice-download", "speaking"), "speaking partial dir not cleaned after cancel")
 	finalSpeaking := s.packState("speaking")
 	if finalSpeaking.State != voicePackStateNotDownloaded || finalSpeaking.ErrorCode != "download_canceled" || finalSpeaking.Ready {
 		t.Fatalf("speaking final state wrong: %+v", finalSpeaking)

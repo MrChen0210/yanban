@@ -236,6 +236,93 @@ func magpieEffortProfile(m magpieModel) effortProfile {
 		"Magpie 上游声明该模型不支持思考（reasoning=false）；选择档位将被忽略并在响应/用量中如实标注", "medium")
 }
 
+// antigravityModelEffortProfile：Antigravity CLI 没有 --effort 参数，思考档位编码在
+// 模型名后缀里（-low/-medium/-high/-xhigh）。目录合并后每个基础模型可用的档位就是
+// 它真实存在的变体后缀，选定档位后由 cliChatModel 拼回对应的变体模型 ID。
+func antigravityModelEffortProfile(efforts []modelEffort, defaultID string) effortProfile {
+	ids := make([]string, 0, len(efforts))
+	for _, e := range efforts {
+		ids = append(ids, e.ID)
+	}
+	if defaultID == "" {
+		defaultID = defaultEffortFromIDs(ids)
+	}
+	if defaultID == "" {
+		defaultID = "medium"
+	}
+	return effortProfile{
+		Key: "antigravity_model", Efforts: append([]modelEffort{}, efforts...),
+		Source: "cli_models", DefaultEffort: defaultID, Parameter: "model", Supported: len(efforts) > 0,
+		Note: "Antigravity CLI 按模型名后缀区分思考档位（low/medium/high/xhigh）；选择档位会切换到对应的模型变体，不传额外参数",
+	}
+}
+
+// antigravityCliEffortProfile 解析 Antigravity 模型的档位配置：优先取最近一次
+// 探测到的该基础模型真实可用后缀；没有目录快照时，仅对旧版带后缀的变体 ID 回落到标准四档。
+func antigravityCliEffortProfile(mgr *cliManager, model string) (effortProfile, bool) {
+	if mm, ok := mgr.antigravityModel(model); ok {
+		if len(mm.Efforts) == 0 {
+			return effortProfile{}, false // Orchestrator 等无档位后缀的模型
+		}
+		return antigravityModelEffortProfile(mm.Efforts, mm.DefaultEffort), true
+	}
+	if _, lv, ok := splitAgyEffortSuffix(strings.TrimSpace(model)); ok && lv != "" {
+		prof := antigravityModelEffortProfile(makeModelEfforts([]string{"low", "medium", "high", "xhigh"}, "medium", nil), "medium")
+		return prof, true
+	}
+	return effortProfile{}, false
+}
+
+// effortProfile 返回该 CLI 模型的真实思考档位配置：Antigravity 走模型名后缀，
+// 其余 CLI 沿用 cliEffortProfile（Claude/Codex 用 --effort）。
+func (c *cliChatModel) effortProfile() effortProfile {
+	if strings.EqualFold(strings.TrimSpace(c.id), "antigravity") {
+		if prof, ok := antigravityCliEffortProfile(c.mgr, c.model); ok {
+			return prof
+		}
+	}
+	return cliEffortProfile(c.id, c.model)
+}
+
+// antigravityRequestModel 把「合并后的基础模型 + 思考档位」还原成 agy 认识的具体
+// 变体模型 ID（如 gemini-4-neon + high → gemini-4-neon-high）。未指定档位时：
+// 旧版带后缀 ID 保持原后缀，基础模型用该模型默认档；无档位变体的模型原样返回。
+func (c *cliChatModel) antigravityRequestModel(model string) string {
+	model = strings.TrimSpace(model)
+	base, existing, hasSuffix := splitAgyEffortSuffix(model)
+	effort := ""
+	if c.effortSet || strings.TrimSpace(c.effort) != "" {
+		effort, _ = normalizeEffortRequest(c.effort)
+	}
+	allowed := []string{}
+	defaultID := ""
+	if mm, ok := c.mgr.antigravityModel(base); ok {
+		for _, e := range mm.Efforts {
+			allowed = append(allowed, e.ID)
+		}
+		defaultID = mm.DefaultEffort
+	}
+	if len(allowed) == 0 {
+		if !hasSuffix {
+			return model // 无档位后缀的模型（如 Orchestrator）原样使用
+		}
+		allowed = []string{"low", "medium", "high", "xhigh"}
+		defaultID = "medium"
+	}
+	if effort == "" {
+		if hasSuffix {
+			effort = existing
+		} else {
+			effort = defaultID
+		}
+	}
+	if effort == "" {
+		effort = "medium"
+	}
+	effort = mapEffortToAllowed(effort, allowed)
+	return base + "-" + effort
+}
+
 func cliEffortProfile(cliID, modelID string) effortProfile {
 	switch strings.ToLower(strings.TrimSpace(cliID)) {
 	case "claude":
@@ -249,7 +336,7 @@ func cliEffortProfile(cliID, modelID string) effortProfile {
 			"本机 codex exec 提供 --effort，但帮助未声明完整枚举；默认五档展示，low/medium/high 原样传递，xhigh/max 映射为 high，实际支持以 CLI 为准", "medium")
 	default:
 		return defaultFallbackProfile("none_cli", false, "",
-			"该 CLI 未检测到思考等级参数（如 Antigravity），选择档位将被忽略并在响应/用量中如实标注", "medium")
+			"该 CLI 未检测到可选思考档位（Antigravity 仅在模型带档位后缀时支持按档位切换），选择档位将被忽略并在响应/用量中如实标注", "medium")
 	}
 }
 
@@ -537,6 +624,19 @@ func applyEffortProfile(profile effortProfile, requested string) (fields map[str
 	case "claude_cli":
 		applied = req
 		note = baseNote
+	case "antigravity_model":
+		// 档位通过模型名后缀生效：把请求档位收敛到该模型真实存在的后缀，
+		// 具体变体模型 ID 由 cliChatModel.antigravityRequestModel 拼出。
+		allowed := profileAllowedIDs(profile)
+		if len(allowed) > 0 {
+			mapped = mapEffortToAllowed(req, allowed)
+		}
+		applied = mapped
+		if mapped != req {
+			note = req + " 映射为 " + mapped + "（Antigravity 该模型可用档位 " + strings.Join(allowed, "/") + "）"
+		} else {
+			note = baseNote
+		}
 	case "codex_cli":
 		if req == "none" {
 			return nil, "", true, "Codex CLI --effort 未声明 none，已忽略并标注", req, nil
@@ -589,7 +689,7 @@ func applyEffortToModel(modelID string, model chatModel, requested string) (chat
 			prof := effortProfileForCompatibleModel(cm)
 			info.Supported, info.Source, info.Note = prof.Supported, prof.Source, prof.Note
 		} else if cli, ok := model.(*cliChatModel); ok {
-			prof := cliEffortProfile(cli.id, cli.model)
+			prof := cli.effortProfile()
 			info.Supported, info.Source, info.Note = prof.Supported, prof.Source, prof.Note
 		} else {
 			info.Supported, info.Source = true, "custom"
@@ -601,7 +701,7 @@ func applyEffortToModel(modelID string, model chatModel, requested string) (chat
 	case *compatibleModel:
 		prof = effortProfileForCompatibleModel(m)
 	case *cliChatModel:
-		prof = cliEffortProfile(m.id, m.model)
+		prof = m.effortProfile()
 	default:
 		// 未知/测试替身模型：不支持透传，明确忽略并标注（不假称已生效）。
 		prof = effortProfile{Key: "none_cli", Source: "unsupported", Supported: false, Note: "该模型通道不支持按请求传参思考等级，选择 " + req + " 已忽略并如实标注"}

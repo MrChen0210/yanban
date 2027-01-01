@@ -110,6 +110,10 @@ func (c *cliChatModel) stream(ctx context.Context, messages []chatMessage, emit 
 		args = append(args, cliEffortArgs("claude", c.effort)...)
 		stdinPrompt = prompt
 	case "antigravity":
+		// agy 用模型名后缀区分思考档位：基础模型 + 选定档位 → 具体变体模型 ID。
+		if resolved := c.antigravityRequestModel(model); resolved != "" {
+			model = resolved
+		}
 		args = []string{"-p", prompt, "--output-format", "json", "--print-timeout", "5m"}
 		if model != "" {
 			args = append(args, "--model="+model)

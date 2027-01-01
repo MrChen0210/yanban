@@ -294,7 +294,12 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 					cp.Models = append(cp.Models, m.ID)
 					cm := catalogModel{ID: "cli:" + row.ID + ":" + m.ID, Model: m.ID, Name: m.Name,
 						Provider: "cli:" + row.ID, ProviderName: row.Name, Source: "cli"}
-					fillCatalogEffort(&cm, cliEffortProfile(row.ID, m.ID))
+					if len(m.Efforts) > 0 {
+						// Antigravity 合并后的基础模型：档位是它真实存在的变体后缀。
+						fillCatalogEffort(&cm, antigravityModelEffortProfile(m.Efforts, m.DefaultEffort))
+					} else {
+						fillCatalogEffort(&cm, cliEffortProfile(row.ID, m.ID))
+					}
 					out.Models = append(out.Models, cm)
 				}
 			}
