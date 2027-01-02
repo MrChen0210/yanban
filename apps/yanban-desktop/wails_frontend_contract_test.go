@@ -147,3 +147,65 @@ func TestFrontendContract(t *testing.T) {
 		t.Errorf("recent filter must be real cycling filter")
 	}
 }
+
+// 2027-01-02 前端增强契约：协作输入 @提及 图标镜像层与 IME 护栏、WorkBuddy 导入安全预算/已安装白名单过滤。
+func TestFrontendMentionMirrorAndWbImportContract(t *testing.T) {
+	read := func(file string) string {
+		body, e := os.ReadFile(file)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return string(body)
+	}
+	index := read("ui/index.html")
+	if !strings.Contains(index, `src="collab-mention-polish.js`) || !strings.Contains(index, `src="ime-anchor.js`) {
+		t.Errorf("index.html must load collab-mention-polish.js and ime-anchor.js")
+	}
+	if strings.Index(index, `src="collab-mention-polish.js`) > strings.Index(index, `src="ime-anchor.js`) {
+		t.Errorf("ime-anchor.js should load after collab-mention-polish.js")
+	}
+	mirror := read("ui/collab-mention-polish.js")
+	for _, want := range []string{
+		"cmx-highlight", "cmx-caret", "cmx-m-txt", "cmx-at-sym",
+		"collabInput", "collabSetText", "collabInsertMention", "collabPickAt",
+		"caret-color", "compositionstart", "compositionend",
+	} {
+		if !strings.Contains(mirror, want) {
+			t.Errorf("collab-mention-polish.js missing %q", want)
+		}
+	}
+	anchor := read("ui/ime-anchor.js")
+	for _, want := range []string{"失锚护栏", "preventScroll", "compositionstart", "selectionStart"} {
+		if !strings.Contains(anchor, want) {
+			t.Errorf("ime-anchor.js missing %q", want)
+		}
+	}
+	css := read("ui/workbuddy-align.css")
+	for _, want := range []string{
+		".cmx-highlight", ".cmx-m .cmx-at-sym", ".cmx-m .yb-tico",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("workbuddy-align.css missing %q", want)
+		}
+	}
+	// @ 符号在名称前、图标居中且不再自带分隔字符；顺序不得回退成图标在前
+	if strings.Index(mirror, `class="cmx-at-sym">@</span>' + iconHtmlFor`) < 0 {
+		t.Errorf("collab-mention-polish.js must render @ before the member icon")
+	}
+	hub := read("ui/plugin-hub-plus.js")
+	for _, want := range []string{
+		"ECO_JSON_BYTE_BUDGET", "saveExpertSafe", "installSkillFolderSafe",
+		"isWbItemCompleteForImport", "loadWbInstalledWhitelist", "applyWbListFilters",
+		"wb-local-state.txt", // read_document 文本直读已安装清单，避免 32KB 请求体限制
+	} {
+		if !strings.Contains(hub, want) {
+			t.Errorf("plugin-hub-plus.js missing %q", want)
+		}
+	}
+	mock := read("ui/preview-mock.js")
+	for _, want := range []string{"enforceEcoRoomArgs", "invalid ecosystem action arguments", "WB_MOCK_DAILY_PATH"} {
+		if !strings.Contains(mock, want) {
+			t.Errorf("preview-mock.js missing %q", want)
+		}
+	}
+}

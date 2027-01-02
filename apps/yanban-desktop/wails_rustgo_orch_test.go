@@ -279,6 +279,21 @@ func TestRustgoOrchSupervisorDAGAndReport(t *testing.T) {
 	if err != nil || !out.Settled || out.TerminalAlive || out.Output != "完成 t3" {
 		t.Fatalf("task_output 不对：%+v %v", out, err)
 	}
+	// 终态先于收尾进度事件落库，emit 还需同步写 checkpoint；留出等待窗口避免全量测试高 IO 下抢跑
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		pmu.Lock()
+		n := len(progress)
+		last := ""
+		if n > 0 {
+			last = progress[n-1].Message
+		}
+		pmu.Unlock()
+		if last == "编排运行已完成" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	pmu.Lock()
 	defer pmu.Unlock()
 	if len(progress) == 0 || progress[len(progress)-1].Message != "编排运行已完成" {

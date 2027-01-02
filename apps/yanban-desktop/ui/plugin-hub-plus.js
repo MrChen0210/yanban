@@ -279,6 +279,240 @@
     return { fm: fm, body: body };
   }
 
+  /* ---------- WorkBuddy 导入安全与完整性过滤（2027-01-02 修复 invalid ecosystem action arguments） ---------- */
+  // 后端 roomArgs 硬限制：去掉 action 后的参数 JSON 不得超过 32768 字节，且 DisallowUnknownFields；
+  // normalizeCustomExpert 另有限制：persona 不得超过 16000 Unicode 字符、非空。
+  var ECO_JSON_BYTE_BUDGET = 27000; // 27KB 预算，严格低于 32KB 硬上限，留足安全余量
+
+  function utf8ByteLen(str) {
+    var s = String(str || '');
+    if (typeof TextEncoder !== 'undefined') {
+      try { return new TextEncoder().encode(s).length; } catch (e) {}
+    }
+    try { return unescape(encodeURIComponent(s)).length; } catch (e) {}
+    return s.length * 3;
+  }
+
+  function fitUtf8Budget(str, maxBytes, maxRunes) {
+    var s = String(str || '');
+    if (maxRunes && maxRunes > 0) {
+      // 按 Unicode code point 截断，避免切坏代理对
+      var arr = Array.from(s);
+      if (arr.length > maxRunes) s = arr.slice(0, maxRunes).join('');
+    }
+    if (utf8ByteLen(s) <= maxBytes) return s;
+    // 二分查找满足 UTF-8 字节预算的最大长度
+    var lo = 0, hi = s.length;
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2);
+      if (utf8ByteLen(s.slice(0, mid)) <= maxBytes) lo = mid; else hi = mid - 1;
+    }
+    // 避免截在代理对中间
+    var out = s.slice(0, lo);
+    if (out.length && out.charCodeAt(out.length - 1) >= 0xD800 && out.charCodeAt(out.length - 1) <= 0xDBFF) {
+      out = out.slice(0, -1);
+    }
+    return out;
+  }
+
+  // 安全保存专家：只传后端 expertInputDef 允许的字段，persona 严格按 JSON 字节预算与 15500 字符双重限制裁剪
+  function saveExpertSafe(expert) {
+    var clean = {
+      id: String(expert.id || '').slice(0, 78),
+      name: fitUtf8Budget(expert.name || '导入专家', 900, 110),
+      department: fitUtf8Budget(expert.department || '自定义', 240, 40),
+      description: fitUtf8Budget(expert.description || '', 1800, 580),
+      avatar_text: Array.from(String(expert.avatar_text || '专')).slice(0, 2).join(''),
+      avatar_color: /^#[0-9A-Fa-f]{6}$/.test(String(expert.avatar_color || '')) ? expert.avatar_color : '#2B6CB0',
+      deliverables: [],
+      persona: ''
+    };
+    var rawPersona = String(expert.persona || '').trim();
+    // 计算固定字段开销时必须将 persona 置空，避免把长文本自身误算进固定开销导致预算缩水
+    var baseOverhead = utf8ByteLen(JSON.stringify({ expert: Object.assign({}, clean, { persona: '' }) }));
+    var budget = ECO_JSON_BYTE_BUDGET - baseOverhead;
+    clean.persona = fitUtf8Budget(rawPersona, Math.max(600, budget), 15500);
+    // 双保险：确保最终序列化参数体严格低于预算
+    var guard = 0;
+    while (utf8ByteLen(JSON.stringify({ expert: clean })) > ECO_JSON_BYTE_BUDGET && guard++ < 8) {
+      clean.persona = fitUtf8Budget(clean.persona, Math.floor(utf8ByteLen(clean.persona) * 0.85), 15000);
+    }
+    if (!clean.persona.trim()) clean.persona = fitUtf8Budget(expert.name || '专业助手', 1200, 400);
+    return eco('save_expert', { expert: clean });
+  }
+
+  // 安装附带技能包：优先 directory（后端直读磁盘，不占 32KB 请求体）；否则对 files 按 27KB 预算装箱（优先保留 SKILL.md）
+  function installSkillFolderSafe(options) {
+    if (options && options.directory) {
+      var dirBody = { directory: String(options.directory) };
+      if (utf8ByteLen(JSON.stringify(dirBody)) <= ECO_JSON_BYTE_BUDGET) {
+        return eco('install_skill_folder', dirBody);
+      }
+    }
+    var rawFiles = (options && Array.isArray(options.files)) ? options.files : [];
+    var cleanFiles = rawFiles.map(function (f) {
+      if (!f || !f.path) return null;
+      var o = { path: String(f.path).replace(/\\/g, '/') };
+      if (typeof f.content === 'string' && f.content.length) o.content = f.content;
+      else if (typeof f.bytes === 'string' && f.bytes.length) o.bytes = f.bytes;
+      else o.content = '';
+      return o;
+    }).filter(Boolean);
+
+    function sizeOf(arr) { return utf8ByteLen(JSON.stringify({ files: arr })); }
+    if (sizeOf(cleanFiles) <= ECO_JSON_BYTE_BUDGET) {
+      return eco('install_skill_folder', { files: cleanFiles });
+    }
+    // 超预算时优先保证 SKILL.md 完整装入，其他小附件按剩余预算挑选
+    var mdFile = cleanFiles.filter(function (f) { return f.path === 'SKILL.md' || /\/SKILL\.md$/i.test(f.path); })[0];
+    var restFiles = cleanFiles.filter(function (f) { return f !== mdFile; });
+    var chosen = [];
+    if (mdFile) {
+      var mdObj = { path: 'SKILL.md' };
+      // 优先 content 文本（比 base64 少 33% 体积开销）
+      if (typeof mdFile.content === 'string' && mdFile.content) {
+        mdObj.content = mdFile.content;
+      } else {
+        mdObj.bytes = mdFile.bytes || '';
+      }
+      if (sizeOf([mdObj]) > ECO_JSON_BYTE_BUDGET - 300) {
+        // SKILL.md 本身超预算：转纯文本 content 并按字节截断（frontmatter 在文件开头不受影响）
+        var txt = '';
+        try {
+          if (mdObj.bytes) {
+            var bin = atob(mdObj.bytes);
+            var u8 = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            txt = new TextDecoder('utf-8').decode(u8);
+          }
+        } catch (e) {}
+        if (!txt && typeof mdFile.content === 'string') txt = mdFile.content;
+        mdObj = { path: 'SKILL.md', content: fitUtf8Budget(txt, ECO_JSON_BYTE_BUDGET - 500, 22000) };
+      }
+      chosen.push(mdObj);
+    }
+    // 按体积从小到大放入附属小文件（易装下更多辅助模板）
+    restFiles.sort(function (a, b) {
+      var sa = (a.content ? utf8ByteLen(a.content) : (a.bytes || '').length);
+      var sb = (b.content ? utf8ByteLen(b.content) : (b.bytes || '').length);
+      return sa - sb;
+    });
+    restFiles.forEach(function (f) {
+      if (sizeOf(chosen.concat([f])) <= ECO_JSON_BYTE_BUDGET - 100) chosen.push(f);
+    });
+    if (!chosen.length) return Promise.reject(new Error('技能包缺少可用的 SKILL.md 或体积超出单次上限'));
+    return eco('install_skill_folder', { files: chosen });
+  }
+
+  function normalizeAbsPath(p) {
+    return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  }
+
+  // 判断条目是否「文件完整可导入」：残缺目录、卸载空壳（无 plugin.json 或无真实人设正文）一律 false
+  function isWbItemCompleteForImport(it) {
+    if (!it || typeof it !== 'object') return false;
+    var name = String(it.name || '').trim();
+    if (!name) return false;
+    if (it.sourceKind === 'local-md') {
+      return it.valid !== false && !!String(it.filePath || it.path || '').trim();
+    }
+    // WorkBuddy 插件包：必须至少有一份真实非空人设正文（>= 20 个非空白字符），绝不靠占位假人设充数
+    var agents = Array.isArray(it.agents) ? it.agents : [];
+    var nonEmptyAgents = agents.filter(function (a) {
+      return a && String(a.persona || '').replace(/\s+/g, '').length >= 20;
+    });
+    if (it.expertType === 'team') {
+      return nonEmptyAgents.length >= 1;
+    }
+    var singleP = String(it.persona || '').replace(/\s+/g, '');
+    return nonEmptyAgents.length >= 1 || singleP.length >= 20;
+  }
+
+  // 通过后端现有 read_document 接口读取本地 JSON 文件文本（name 传 .txt 使后端按文本原文返回）
+  function readLocalJsonText(filePath) {
+    return eco('read_document', { name: 'wb-local-state.txt', path: filePath }).then(function (res) {
+      var txt = res && res.document && typeof res.document.text === 'string' ? res.document.text : '';
+      if (!txt) throw new Error('文件内容为空');
+      return txt;
+    });
+  }
+
+  // 动态获取 WorkBuddy 当前已安装专家路径白名单（实时读 expert.json 的 recents，随用户安装/卸载自动变化）
+  function loadWbInstalledWhitelist(sampleItems) {
+    var paths = [];
+    (sampleItems || []).forEach(function (it) {
+      if (it && it.path) paths.push(String(it.path).replace(/\\/g, '/'));
+    });
+    // 推断 .workbuddy 根目录（如 C:/Users/xxx/.workbuddy）
+    var wbHome = '';
+    for (var i = 0; i < paths.length; i++) {
+      var m = paths[i].match(/^(.*?\/\.workbuddy)(?=\/|$)/i);
+      if (m) { wbHome = m[1]; break; }
+    }
+    if (!wbHome) return Promise.resolve(null);
+
+    var dailyPath = wbHome + '/plugin-status-daily.json';
+    return readLocalJsonText(dailyPath).then(function (dailyTxt) {
+      var daily = JSON.parse(dailyTxt);
+      if (!daily || typeof daily !== 'object') return null;
+      var userKeys = Object.keys(daily).filter(function (k) { return k && typeof k === 'string'; });
+      if (!userKeys.length) return null;
+      var expPaths = [];
+      userKeys.forEach(function (k) {
+        // 常见键形如 "0a95...-personal"，对应 storage/user-0a95...-personal/global/expert.json
+        var dir = k.indexOf('user-') === 0 ? k : ('user-' + k);
+        expPaths.push(wbHome + '/storage/' + dir + '/global/expert.json');
+      });
+      // 兜底：也直接尝试已知名路径（若 wbHome 即 storage 根）
+      return Promise.all(expPaths.map(function (ep) {
+        return readLocalJsonText(ep).then(function (txt) { return JSON.parse(txt); }).catch(function () { return null; });
+      })).then(function (docs) {
+        var pathSet = {}, nameSet = {}, found = 0;
+        docs.forEach(function (d) {
+          if (!d || !Array.isArray(d.recents) || !d.recents.length) return;
+          found++;
+          d.recents.forEach(function (r) {
+            if (!r) return;
+            if (r.localPath) pathSet[normalizeAbsPath(r.localPath)] = true;
+            if (r.pluginName) nameSet[String(r.pluginName)] = true;
+          });
+        });
+        if (!found) return null;
+        return { paths: pathSet, pluginNames: nameSet, ok: true };
+      });
+    }).catch(function () { return null; });
+  }
+
+  // 过滤主入口：先剔除文件残缺不可导入项，再在自动/缓存目录场景下剔除卸载残留（不在白名单中的插件包）
+  function applyWbListFilters(rawItems, whitelist, applyWhitelist) {
+    var kept = [], droppedIncomplete = 0, droppedRemnant = 0;
+    (rawItems || []).forEach(function (it) {
+      if (!isWbItemCompleteForImport(it)) {
+        droppedIncomplete++;
+        return;
+      }
+      if (applyWhitelist && whitelist && whitelist.ok && it.sourceKind === 'wb') {
+        var pOk = it.path && whitelist.paths[normalizeAbsPath(it.path)];
+        // 仅在 path 未命中时再按 pluginName 兜底（注意：不同目录同名时以 path 为准；无 path 才看名字）
+        var nameOk = !it.path && it.key && whitelist.pluginNames[it.key];
+        if (!pOk && !nameOk) {
+          droppedRemnant++;
+          return;
+        }
+      }
+      kept.push(it);
+    });
+    return { kept: kept, droppedIncomplete: droppedIncomplete, droppedRemnant: droppedRemnant };
+  }
+
+  function filterNoteText(baseText, fRes, scannedTotal) {
+    var extra = '';
+    if (fRes && (fRes.droppedRemnant || fRes.droppedIncomplete)) {
+      extra = '（已自动忽略 ' + (fRes.droppedRemnant || 0) + ' 个已卸载残留、' + (fRes.droppedIncomplete || 0) + ' 个文件残缺项）';
+    }
+    return baseText + extra;
+  }
+
   function normalizeSeedItem(s) {
     var isTeam = s.expertType === 'team';
     return {
@@ -371,41 +605,53 @@
     renderWbBody();
     renderWbFooter();
     return eco('scan_local_experts', { root: wbState.root }).then(function (r) {
-      if (sess !== wbState.sess) return;
+      if (sess !== wbState.sess) return null;
       if (!wbState.root && r && r.root) {
         wbState.root = String(r.root);
         var rootInp = byId('wbRootInput');
         if (rootInp && !rootInp.value.trim()) rootInp.value = wbState.root;
       }
-      var items = [], note = '';
+      var rawItems = [], baseNote = '';
       if (r && Array.isArray(r.workbuddy) && r.workbuddy.length) {
-        items = r.workbuddy.map(normalizeSeedItem);
-        note = '已读取本机 WorkBuddy 最近使用的 ' + items.filter(function (x) { return x.expertType === 'agent'; }).length +
-          ' 个专家与 ' + items.filter(function (x) { return x.expertType === 'team'; }).length + ' 个专家团（含插件清单与角色人设）。也可点「选择文件夹读取」实时读取磁盘目录。';
+        rawItems = r.workbuddy.map(normalizeSeedItem);
+        baseNote = '已从 WorkBuddy 本机插件目录读取 ' + rawItems.length + ' 个候选包';
       } else if (r && Array.isArray(r.entries)) {
-        var validCnt = 0;
         r.entries.forEach(function (e, i) {
-          if (e.valid) { items.push(normalizeScannedEntry(e, i)); validCnt++; }
+          if (e && e.valid) rawItems.push(normalizeScannedEntry(e, i));
         });
-        var skipped = r.entries.length - validCnt;
-        note = '后端扫描返回 ' + r.entries.length + ' 个 Markdown 文件，其中 ' + validCnt + ' 个可直接导入' +
-          (skipped ? '，' + skipped + ' 个因 frontmatter 非研伴格式已略过（WorkBuddy 插件包请点右侧「选择文件夹读取」）' : '') + '。';
-      } else {
-        note = '当前环境未返回目录扫描结果，可点击「选择文件夹读取」直接读取本机 WorkBuddy 专家文件夹。';
+        baseNote = '后端扫描到 ' + r.entries.length + ' 个本地 Markdown，其中 ' + rawItems.length + ' 个可直接导入';
       }
-      wbState.items = items;
-      wbState.selectedExplicit = {};
-      return computeWbInstalled().then(function () {
+      var hasPluginPkgs = rawItems.some(function (x) { return x.sourceKind === 'wb'; });
+      var wlPromise = hasPluginPkgs ? loadWbInstalledWhitelist(rawItems) : Promise.resolve(null);
+      return wlPromise.then(function (whitelist) {
         if (sess !== wbState.sess) return;
+        var fRes = applyWbListFilters(rawItems, whitelist, hasPluginPkgs && !!(whitelist && whitelist.ok));
+        // 若白名单读取成功但匹配后一项不剩（异常数据保护：避免把可用列表清空成误解），保留完整性过滤后的结果并注明
+        var kept = fRes.kept;
+        var droppedRem = fRes.droppedRemnant;
+        if (whitelist && whitelist.ok && rawItems.length > 0 && kept.length === 0 && hasPluginPkgs) {
+          fRes = applyWbListFilters(rawItems, null, false);
+          kept = fRes.kept;
+          droppedRem = 0;
+          baseNote = 'WorkBuddy 已安装清单与目录未匹配上，已按文件完整性显示 ' + kept.length + ' 个可用包';
+        } else {
+          baseNote = filterNoteText(kept.length ? ('已就绪 ' + kept.filter(function (x) { return x.expertType === 'agent'; }).length + ' 个专家、' +
+            kept.filter(function (x) { return x.expertType === 'team'; }).length + ' 个专家团（均为文件完整可导入项）') : '当前没有文件完整且已安装的 WorkBuddy 专家可导入', fRes);
+        }
+        wbState.items = kept;
+        wbState.selectedExplicit = {};
         wbState.loading = false;
-        wbState.statusNote = note;
-        renderWbAll();
+        wbState.statusNote = baseNote;
+        return computeWbInstalled().then(function () {
+          if (sess !== wbState.sess) return;
+          renderWbAll();
+        });
       });
     }).catch(function (err) {
       if (sess !== wbState.sess) return;
       wbState.loading = false;
       wbState.items = [];
-      wbState.statusNote = '自动扫描未完成：' + errText(err) + '。可直接点击右侧「选择文件夹读取」，选择 .workbuddy 下的专家目录。';
+      wbState.statusNote = '自动扫描未完成：' + errText(err) + '。可直接点击右侧「选择文件夹读取」选择本机 WorkBuddy 专家目录。';
       renderWbAll();
     });
   }
@@ -615,18 +861,30 @@
       renderWbBody();
       renderWbFooter();
       parseWbFileList(files).then(function (items) {
-        if (sess !== wbState.sess) return;
-        wbState.items = items;
-        wbState.openKeys = {};
-        return computeWbInstalled().then(function () {
+        if (sess !== wbState.sess) return null;
+        var firstRel = (files[0].webkitRelativePath || '').split('/')[0] || '所选文件夹';
+        // 仅当所选目录正是 WorkBuddy 插件缓存目录（含 marketplaces/.../plugins 批量包）时套用已安装白名单；
+        // 用户主动点选单个独立专家目录或外部目录时，只按文件完整性过滤（尊重用户显式选择）。
+        var isCacheDirScan = items.some(function (it) {
+          var p = normalizeAbsPath(it && it.path);
+          return /\/marketplaces\/[^/]+\/plugins$/.test(p) || (it.path && it.skillFileGroups && items.length > 3 && /\.workbuddy\//.test(p));
+        });
+        return loadWbInstalledWhitelist(items).then(function (whitelist) {
           if (sess !== wbState.sess) return;
-          wbState.loading = false;
-          var firstRel = (files[0].webkitRelativePath || '').split('/')[0] || '所选文件夹';
-          wbState.statusNote = items.length
-            ? ('已从「' + firstRel + '」实时读取到 ' + items.filter(function (x) { return x.expertType === 'agent'; }).length + ' 个专家、' +
-               items.filter(function (x) { return x.expertType === 'team'; }).length + ' 个专家团（直接解析磁盘 plugin.json 与 agents 人设文件）。')
-            : ('在「' + firstRel + '」中未找到含 plugin.json / agents 的 WorkBuddy 专家包或可用 Markdown。');
-          renderWbAll();
+          var applyWl = isCacheDirScan && !!(whitelist && whitelist.ok);
+          var fRes = applyWbListFilters(items, whitelist, applyWl);
+          wbState.items = fRes.kept;
+          wbState.openKeys = {};
+          var keepN = fRes.kept.length;
+          return computeWbInstalled().then(function () {
+            if (sess !== wbState.sess) return;
+            wbState.loading = false;
+            wbState.statusNote = keepN
+              ? filterNoteText('已从「' + firstRel + '」读取到 ' + fRes.kept.filter(function (x) { return x.expertType === 'agent'; }).length + ' 个专家、' +
+                  fRes.kept.filter(function (x) { return x.expertType === 'team'; }).length + ' 个专家团（仅显示文件完整可导入项）', fRes)
+              : ('在「' + firstRel + '」中未找到文件完整可导入的专家包（已自动忽略卸载残留与残缺项）。');
+            renderWbAll();
+          });
         });
       }).catch(function (err) {
         if (sess !== wbState.sess) return;
@@ -666,12 +924,14 @@
         var buildP;
         if (job.group) {
           var files = job.group.files, total = 0;
+          // SKILL.md 本体始终保留（后续 installSkillFolderSafe 按预算安全处理）；附属附件限小体积控制请求体大小
           var okFiles = files.filter(function (x) {
             if (!x.rel || x.rel.indexOf('..') >= 0 || x.rel.charAt(0) === '/') return false;
-            if (x.file.size > 2 * 1024 * 1024) return false;
+            if (x.rel === 'SKILL.md' || /\/SKILL\.md$/i.test(x.rel)) return true;
+            if (x.file.size > 20 * 1024) return false;
             total += x.file.size;
-            return total <= 14 * 1024 * 1024;
-          }).slice(0, 60);
+            return total <= 20 * 1024;
+          }).slice(0, 40);
           if (!okFiles.some(function (x) { return x.rel === 'SKILL.md'; })) return;
           var bp = Promise.resolve([]);
           okFiles.forEach(function (x) {
@@ -691,15 +951,40 @@
         }
         return buildP.then(function (payload) {
           if (!payload) return;
-          return eco('install_skill_folder', { files: payload }).then(function (r2) {
+          var opts = { files: payload };
+          // 若已知技能在磁盘上的目录，优先让后端直接读取目录（不占 32KB 请求体限制且保留完整附件）
+          var absBase = String(it.path || '').replace(/\\/g, '/');
+          var isAbsBase = /^[A-Za-z]:\//.test(absBase) || absBase.indexOf('/') === 0;
+          if (isAbsBase && job.group && job.group.dir) {
+            opts.directory = absBase.replace(/\/+$/, '') + '/skills/' + job.group.dir;
+          } else if (isAbsBase && job.meta) {
+            opts.directory = absBase.replace(/\/+$/, '') + '/skills/' + kebabSkillName(job.meta.name);
+          }
+          var handleOk = function (r2) {
             res.skillsAdded++;
             var sid = (r2 && (r2.skill_id || (r2.skill && r2.skill.id))) || (job.meta && kebabSkillName(job.meta.name)) || '';
             if (sid) return eco('set_skill_enabled', { skill_id: sid, enabled: true, auto_match: false }).catch(function () {});
-          }).catch(function (e2) {
+          };
+          var onErr = function (e2) {
             var em = errText(e2);
             if (/已安装|已存在|同名|冲突|exist/i.test(em)) { res.skillsSkipped++; return; }
+            // directory 直读失败时（例如技能目录名与 name 不同）回退小体积 files 方式再试一次
+            if (opts.directory && payload && payload.length) {
+              opts.directory = '';
+              return installSkillFolderSafe(opts).then(handleOk).catch(function (e3) {
+                var em3 = errText(e3);
+                if (/已安装|已存在|同名|冲突|exist/i.test(em3)) { res.skillsSkipped++; return; }
+                res.skillsSkipped++;
+                res.skillErrs.push(em3);
+              });
+            }
+            res.skillsSkipped++;
             res.skillErrs.push(em);
-          });
+          };
+          if (opts.directory) {
+            return installSkillFolderSafe(opts).then(handleOk).catch(onErr);
+          }
+          return installSkillFolderSafe(opts).then(handleOk).catch(onErr);
         });
       });
     });
@@ -709,7 +994,7 @@
   function runWbImport() {
     if (wbState.importing || wbState.loading) return;
     var chosen = wbState.items.filter(function (it) {
-      return it.selected && !it.installed && it.status !== 'invalid';
+      return it.selected && !it.installed && it.status !== 'invalid' && isWbItemCompleteForImport(it);
     });
     if (!chosen.length) { toast('请先勾选要导入的专家或专家团'); return; }
 
@@ -746,20 +1031,18 @@
           var persona = String(it.persona || (it.agents[0] && it.agents[0].persona) || '').trim();
           if (!persona) persona = '你是「' + it.name + '」（' + (it.profession || it.description || '专业助手') + '）。请结合用户的具体任务，给出专业、严谨、结构化且可直接落地的交付成果。';
           var expId = safeWbId('wb-', it.key);
-          pMain = eco('save_expert', {
-            expert: {
-              id: expId,
-              name: String(it.name || '导入专家').slice(0, 110),
-              department: String(it.department || '自定义').slice(0, 40),
-              description: String(it.description || it.profession || '').slice(0, 900),
-              avatar_text: String(it.name || '专').slice(0, 1),
-              avatar_color: it.color || '#2B6CB0',
-              deliverables: [],
-              persona: persona.slice(0, 15000)
-            }
+          pMain = saveExpertSafe({
+            id: expId,
+            name: String(it.name || '导入专家'),
+            department: String(it.department || '自定义'),
+            description: String(it.description || it.profession || ''),
+            avatar_text: String(it.name || '专').slice(0, 1),
+            avatar_color: it.color || '#2B6CB0',
+            persona: persona
           }).then(function (r) { it._importedId = (r && r.expert && r.expert.id) || expId; });
         } else {
-          var members = (it.agents || []).slice(0, 20);
+          var members = (it.agents || []).filter(function (a) { return a && String(a.persona || '').trim(); }).slice(0, 16);
+          if (!members.length) members = (it.agents || []).slice(0, 16);
           if (!members.length) {
             members = [{ agentName: 'lead', name: it.name, profession: it.profession, persona: it.description || it.name }];
           }
@@ -771,14 +1054,12 @@
               var mId = safeWbId('wb-', it.key + '-' + (a.agentName || a.file || mi));
               var mPersona = String(a.persona || '').trim() ||
                 ('你是「' + it.name + '」专家团的成员「' + mName + '」，负责方向：' + (a.profession || it.description || '专业协作') + '。请在团长协调下高质量完成分工并给出专业结论。');
-              return eco('save_expert', {
-                expert: {
-                  id: mId, name: mName,
-                  department: String(it.department || '自定义').slice(0, 40),
-                  description: String(a.profession || it.description || '').slice(0, 300),
-                  avatar_text: mName.slice(0, 1), avatar_color: it.color || '#5B4BD6',
-                  deliverables: [], persona: mPersona.slice(0, 15000)
-                }
+              return saveExpertSafe({
+                id: mId, name: mName,
+                department: String(it.department || '自定义'),
+                description: String(a.profession || it.description || ''),
+                avatar_text: mName.slice(0, 1), avatar_color: it.color || '#5B4BD6',
+                persona: mPersona
               }).then(function (r) {
                 var realId = (r && r.expert && r.expert.id) || mId;
                 var realName = (r && r.expert && r.expert.name) || mName;

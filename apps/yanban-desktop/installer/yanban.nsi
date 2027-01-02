@@ -13,7 +13,7 @@
 
 Unicode True
 !ifndef VERSION
-  !define VERSION "1.3.48"
+  !define VERSION "1.3.49"
 !endif
 !ifndef PAYLOAD
   !define PAYLOAD "yanban-desktop.exe"

@@ -3566,3 +3566,10 @@ html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight .cmx-txt{
 html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight .cmx-m{background-color:rgba(124,194,255,.16)!important;color:#A5D6FF!important}
 html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight .cmx-caret{background-color:#8CC8FF!important}
 html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight .cmx-sel-box{background-color:rgba(124,194,255,.26)!important}
+
+/* @提及 标签内部顺序：@ 在前、图标居中、名称在后 */
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-m .cmx-at-sym{
+  display:inline!important;padding:0!important;margin:0!important;background:transparent!important;
+  font-size:inherit!important;line-height:inherit!important;color:inherit!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-m .yb-tico{
+  margin:0 4px 0 1px!important}
