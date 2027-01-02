@@ -188,8 +188,10 @@ func (d *miniQRDesktop) middleware(next http.Handler) http.Handler {
 		}
 		d.mu.Lock()
 		defer d.mu.Unlock()
+		// 启动或任意账号操作前先按需用 refresh 静默续期：GET 状态查询、POST 绑邮箱/
+		// 改昵称头像等动作共用，避免 access 刚过期就被判未登录/401。
+		d.ensureFresh(r.Context())
 		if r.Method == "GET" {
-			d.ensureFresh(r.Context())
 			d.syncProfile(r.Context())
 			d.refreshProfileLocked(r.Context())
 			if r.URL.Path == "/migration/mobile/sync-status" || r.URL.Path == "/migration/auth/session" {

@@ -1,9 +1,12 @@
 package main
 
-// 合并说明（1.3.25）：本地 1.3.24 微信账号资料动作（昵称/头像/刷新/
-// 续期/退出）与服务器批次的绑邮箱链路并存。refresh_token 只在内存会话
-// 里用于本次运行续期，落盘时剥离（保留服务器批次「refresh 不落盘」
-// 安全契约）；重启后 access 过期需重新扫码，view 如实呈现。
+// 合并说明（1.3.25，1.3.45 修复重启掉登录）：本地 1.3.24 微信账号资料动作（昵称/
+// 头像/刷新/续期/退出）与服务器批次的绑邮箱链路并存。1.3.44 及更早版本把
+// refresh_token 落盘前剥离，access_token 只有 2 小时有效；应用升级重启时若 access
+// 已过期（或正好跨过 2 小时），load 直接判会话失效 → 界面显示未登录。现改为
+// access + refresh 一起经 DPAPI 加密落盘（仅当前 Windows 用户可解密），启动/临期
+// 用 refresh 静默续期并轮换新 refresh；网络暂时失败保留登录态稍后重试，只有云端
+// 明确 SESSION_EXPIRED 才打回未登录。
 
 import (
 	"bytes"
@@ -120,25 +123,39 @@ func (d *miniQRDesktop) updateProfile(ctx context.Context, p miniProfile) {
 	d.syncAvatarLocked(ctx, rec)
 }
 
-// ensureFresh 在 access 临近/已经过期时用内存中的 refresh 续期（云端
-// 轮换 refresh，新会话只留内存、access 落盘）。网络类失败保留登录态、
-// 30 秒后重试；云端明确说会话失效才打回过期。调用方须持有 d.mu。
+// ensureFresh 在 access 临近/已经过期时用落盘或内存中的 refresh 续期（云端
+// 轮换 refresh，新旧会话一并加密落盘）。网络类失败保留登录态、30 秒后重试，
+// 不因断网/超时把已登录账号踢成未登录；云端明确说会话失效才打回过期。
+// 调用方须持有 d.mu。
 func (d *miniQRDesktop) ensureFresh(ctx context.Context) {
 	rec, ok := d.saved()
-	if !ok || rec.Expiry > time.Now().Add(time.Minute).UnixMilli() {
+	if !ok {
+		return
+	}
+	// 提前 5 分钟续期，避免跨过 2 小时边界后请求刚好过期。
+	if rec.Expiry > time.Now().Add(5*time.Minute).UnixMilli() {
 		return
 	}
 	svc := d.account()
-	if rec.Refresh == "" || svc == nil {
-		clear(d.session)
-		d.session = nil
-		d.state = "expired"
+	if strings.TrimSpace(rec.Refresh) == "" || svc == nil {
+		// 旧版会话（无 refresh）或服务不可用：只有 access 真过期才如实过期。
+		if rec.Expiry <= time.Now().UnixMilli() {
+			clear(d.session)
+			d.session = nil
+			d.state = "expired"
+			if d.disk != nil {
+				_ = d.disk.forget()
+			}
+		}
 		return
 	}
 	if time.Now().Before(d.refreshRetryAfter) {
 		return
 	}
-	raw, e := svc.refreshSession(ctx, rec.Refresh)
+	// 刷新请求限时：远端无响应时不让界面/接口干等 20 秒；失败保留登录态稍后重试。
+	rctx, rcancel := context.WithTimeout(ctx, 8*time.Second)
+	raw, e := svc.refreshSession(rctx, rec.Refresh)
+	rcancel()
 	if e != nil {
 		var q *miniCloudError
 		var qr *miniQRError
@@ -154,6 +171,7 @@ func (d *miniQRDesktop) ensureFresh(ctx context.Context) {
 		d.refreshRetryAfter = time.Now().Add(30 * time.Second)
 		return
 	}
+	d.refreshRetryAfter = time.Time{}
 	_ = d.adoptSession(ctx, raw)
 }
 

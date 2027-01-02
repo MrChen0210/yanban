@@ -39,6 +39,7 @@ type fakeCloudAuth struct {
 	accounts   map[string]*fakeAuthAccount
 	byAccount  map[string]string
 	tokens     map[string]string
+	refreshes  map[string]string
 	nextToken  int
 	configured bool
 }
@@ -49,7 +50,7 @@ func fakeHashPassword(p string) string {
 }
 
 func newFakeCloudAuth(now func() time.Time) *fakeCloudAuth {
-	f := &fakeCloudAuth{now: now, accounts: map[string]*fakeAuthAccount{}, byAccount: map[string]string{}, tokens: map[string]string{}, configured: true}
+	f := &fakeCloudAuth{now: now, accounts: map[string]*fakeAuthAccount{}, byAccount: map[string]string{}, tokens: map[string]string{}, refreshes: map[string]string{}, configured: true}
 	f.accounts["u1"] = &fakeAuthAccount{User: miniAuthUser{ID: "u1", Nickname: "微信用户", WechatBound: true}}
 	f.tokens["wechat-access-token"] = "u1"
 	return f
@@ -193,7 +194,33 @@ func (f *fakeCloudAuth) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.nextToken++
 		tok := fmt.Sprintf("login-token-%d", f.nextToken)
 		f.tokens[tok] = u.User.ID
-		f.writeOK(w, map[string]any{"access_token": tok, "refresh_token": "refresh-should-not-persist", "expires_at_ms": f.now().Add(2 * time.Hour).UnixMilli(), "user": f.publicUser(u)})
+		rt := fmt.Sprintf("refresh-token-%d", f.nextToken)
+		f.refreshes[rt] = u.User.ID
+		f.writeOK(w, map[string]any{"access_token": tok, "refresh_token": rt, "expires_at_ms": f.now().Add(2 * time.Hour).UnixMilli(), "user": f.publicUser(u)})
+	case "refresh":
+		rt := strings.TrimSpace(fmt.Sprint(in["refresh_token"]))
+		if rt == "" {
+			f.writeErr(w, "SESSION_EXPIRED", "缺少刷新令牌")
+			return
+		}
+		id, ok := f.refreshes[rt]
+		if !ok {
+			f.writeErr(w, "SESSION_EXPIRED", "登录已过期，请重新登录")
+			return
+		}
+		u, ok := f.accounts[id]
+		if !ok {
+			f.writeErr(w, "SESSION_EXPIRED", "账号不存在")
+			return
+		}
+		// 刷新即轮换：旧 refresh 立即作废，返回新 access + 新 refresh。
+		delete(f.refreshes, rt)
+		f.nextToken++
+		tok := fmt.Sprintf("login-token-%d", f.nextToken)
+		f.tokens[tok] = u.User.ID
+		nrt := fmt.Sprintf("refresh-token-%d", f.nextToken)
+		f.refreshes[nrt] = u.User.ID
+		f.writeOK(w, map[string]any{"access_token": tok, "refresh_token": nrt, "expires_at_ms": f.now().Add(2 * time.Hour).UnixMilli(), "user": f.publicUser(u)})
 	case "password_reset_code":
 		email := strings.ToLower(strings.TrimSpace(fmt.Sprint(in["email"])))
 		if !f.configured {
@@ -462,8 +489,8 @@ func TestWechatEmailBindAndPasswordLoginFlow(t *testing.T) {
 		t.Fatal("password login did not establish session")
 	}
 	loginDisk, _ := os.ReadFile(dLogin.disk.path)
-	if strings.Contains(string(loginDisk), "StrongPass1") || strings.Contains(string(loginDisk), "refresh-should-not-persist") {
-		t.Fatal("password login persisted password/refresh token")
+	if strings.Contains(string(loginDisk), "StrongPass1") || strings.Contains(string(loginDisk), "login-token-") || strings.Contains(string(loginDisk), "refresh-token-") {
+		t.Fatal("password login persisted password/access/refresh token in plaintext")
 	}
 	// 错密码/不存在邮箱
 	w, out = callWechatQR(hLogin, "POST", map[string]any{"Action": "password_login", "email": "test@example.com", "password": "WrongPass1"})

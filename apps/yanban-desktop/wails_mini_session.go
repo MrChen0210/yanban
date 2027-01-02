@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -24,8 +25,9 @@ type miniAuthUser struct {
 type miniSavedSession struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	Access   string `json:"access_token"`
-	// Refresh 只活在内存会话里供本次运行续期；disk.save 落盘前剥离，
-	// refresh_token 永不落盘（服务器批次安全契约）。
+	// Refresh 用于 access 过期后静默续期（服务端刷新即轮换）：
+	// 与 access 一样只在 DPAPI 加密的会话文件里落盘（仅当前 Windows 用户可解密），
+	// 明文绝不写入磁盘或日志；旧版落盘无 refresh 的会话仍按原规则处理。
 	Refresh string        `json:"refresh_token,omitempty"`
 	Expiry  int64         `json:"expires_at_ms"`
 	User    *miniAuthUser `json:"user,omitempty"`
@@ -48,11 +50,16 @@ type miniSessionDisk struct{ path, endpoint string }
 
 func (s *miniSessionDisk) save(raw json.RawMessage) error {
 	rec, err := parseMiniSession(raw)
-	if err != nil || rec.Expiry <= time.Now().UnixMilli() {
+	if err != nil {
 		return errors.New("cannot store invalid login")
 	}
+	// access 已过期但带 refresh 的会话仍要保存：重启后先凭 refresh 静默续期，
+	// 避免更新/重启时恰好卡在 2 小时 access 边界就掉登录。
+	if rec.Expiry <= time.Now().UnixMilli() && strings.TrimSpace(rec.Refresh) == "" {
+		return errors.New("cannot store expired login without refresh token")
+	}
 	rec.Endpoint = s.endpoint
-	rec.Refresh = "" // refresh_token 永不落盘
+	// access + refresh 一并经 DPAPI 加密后落盘（仅当前系统用户可解密），明文不落盘。
 	plain, err := json.Marshal(rec)
 	if err != nil {
 		return err
@@ -82,12 +89,14 @@ func (s *miniSessionDisk) load() (json.RawMessage, error) {
 	}
 	defer clear(plain)
 	var rec miniSavedSession
-	if json.Unmarshal(plain, &rec) != nil || rec.Endpoint != s.endpoint || rec.Access == "" || len(rec.Access) > 4096 || rec.Expiry <= time.Now().UnixMilli() {
+	if json.Unmarshal(plain, &rec) != nil || rec.Endpoint != s.endpoint || rec.Access == "" || len(rec.Access) > 4096 || len(rec.Refresh) > 4096 {
 		return nil, errors.New("login unavailable")
 	}
-	// rec intentionally keeps only access token, expiry and public user
-	// summary; refresh_token is never persisted on disk.
-	rec.Refresh = ""
+	// 旧版落盘的会话没有 refresh_token：access 过期即视为不可用（与旧行为一致）；
+	// 新版落盘带 refresh 的会话即使 access 已过期也返回，由 ensureFresh 启动时续期。
+	if rec.Expiry <= time.Now().UnixMilli() && strings.TrimSpace(rec.Refresh) == "" {
+		return nil, errors.New("login expired")
+	}
 	rec.Endpoint = ""
 	return json.Marshal(rec)
 }

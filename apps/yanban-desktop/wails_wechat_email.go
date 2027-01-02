@@ -673,7 +673,7 @@ func (d *miniQRDesktop) handlePasswordLogin(w http.ResponseWriter, r *http.Reque
 	}
 	user.EmailVerified = true
 	user.PasswordSet = true
-	rec := miniSavedSession{Access: res.AccessToken, Expiry: res.ExpiresAtMS, User: &user}
+	rec := miniSavedSession{Access: res.AccessToken, Refresh: strings.TrimSpace(res.RefreshToken), Expiry: res.ExpiresAtMS, User: &user}
 	raw, e := json.Marshal(rec)
 	if e != nil {
 		miniJSONError(w, 500, "session_save_failed", "登录状态保存失败，请重试", nil)
@@ -688,6 +688,8 @@ func (d *miniQRDesktop) handlePasswordLogin(w http.ResponseWriter, r *http.Reque
 	d.session = raw
 	d.current = miniQRStart{}
 	d.state = "confirmed"
+	d.persisted = d.disk != nil
+	d.profileFetched = user.Nickname != ""
 	v := d.view()
 	v.Message = "邮箱密码登录成功"
 	emitChat(w, v)
