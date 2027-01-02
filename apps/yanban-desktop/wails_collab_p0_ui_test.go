@@ -20,10 +20,11 @@ func TestCollabP0UIContract(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, want := range []string{
-		`id="collabInput" contenteditable="true"`, // @ tag editor, not a textarea
-		`id="collabRecipient"`,                    // who this message goes to, above the box
+		`<textarea class="collab-input" id="collabInput"`, // 原生 textarea：WebView2 下 contenteditable 中文 IME 候选窗失锚
+		`id="collabRecipient"`,                            // who this message goes to, above the box
 		`id="collabTurns"`,
-		"collabMentionNode", "data-collab-mention", // whole tags, click tag to @ again
+		`src="ime-anchor.js`,                                    // WebView2 窗口几何变化后 IME 候选窗锚点护栏
+		"collabSetText", "collabGetText", "data-collab-mention", // 点气泡 @ 标签回填输入框
 		"collabComposerMentions", "mention_all", "reply_to",
 		"data-collab-reply", "data-collab-edit", "data-collab-jump",
 		"collabProcessHtml",

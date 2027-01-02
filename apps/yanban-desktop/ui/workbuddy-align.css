@@ -3381,3 +3381,188 @@ html:root body#yanbanApp #settingsBtn{padding:0 8px!important;gap:0!important}
 html:root body#yanbanApp #settingsBtn .avatar{margin-right:8px!important;flex-shrink:0!important}
 html:root body#yanbanApp #settingsBtnDot:not([hidden]){
   margin-left:10px!important;margin-right:5px!important}
+
+
+/* 状态指示小圆点恢复正圆：压过 alma-square.css 全局直角（只改圆角，不改尺寸/颜色/间距） */
+html:root body#yanbanApp :is(.asst-dot, .prov-dot, .plug-conn-dot, .usage-dot, .mag-dot, .cp-dot, .orch-dot, .orca-dot, .cn-dot){
+  border-radius:50%!important}
+
+
+/* ================= 全站「圆点/圆环/滑钮」直角误压普查修复（只改圆角，不动 Alma 卡片/按钮/标签/输入框/头像/开关外壳直角） ================= */
+/* 1) 状态指示小圆点 / 未读小红点 / 告警小圆点 */
+html:root body#yanbanApp :is(
+  .unread-dot, .ses-unread-dot, .update-dot, .set-update-dot, .run-dot, .ctx-dot, .bp-dot,
+  .kgo-chip .dot, .tprev-dot
+){border-radius:50%!important}
+html:root body#yanbanApp #browserPanel .bp-live-dot{border-radius:50%!important}
+html:root body#yanbanApp :is(.rail-btn.warn, .rail-btn.bad)::before{border-radius:50%!important}
+html:root body#yanbanApp :is(.glyph-done, .glyph-failed, .glyph-idle)::before,
+html:root body#yanbanApp .glyph-running::after{border-radius:50%!important}
+html:root body#yanbanApp .ctb-scope .ctb-item.is-active .ctb-box i,
+html:root body#yanbanApp .ctb-scope .ctb-mini-ico.is-dot i{border-radius:50%!important}
+html:root body#yanbanApp #asstGuideModal #asstGuidePanel #asstGuideCodeBox #asstGuideCodeMeta::before,
+html:root body#yanbanApp #asstGuideCodeMeta::before{border-radius:50%!important}
+
+/* 2) 加载转圈圆环 spinner（恢复圆环旋转，不再方框旋转） */
+html:root body#yanbanApp :is(
+  .cp-spinner, .wb-spinner, .plug-spinner, .mag-spin, .restart-spin, .setup-spin, .glyph-running
+){border-radius:50%!important}
+
+/* 3) 「正在输入…」跳动小圆点 */
+html:root body#yanbanApp #orchView .orch-typing i{border-radius:50%!important}
+
+/* 4) 滑块圆钮与滑杆刻度小圆点（轨道保持原样） */
+html:root body#yanbanApp .ctx-slider .ctx-knob{border-radius:50%!important}
+html:root body#yanbanApp .wb-thumb{border-radius:999px!important}
+html:root body#yanbanApp .mpop .effort-stop,
+html:root body#yanbanApp .effort-stop{border-radius:50%!important}
+
+/* 5) 浏览器窗口红黄绿装饰圆点 & 列表小圆点 */
+html:root body#yanbanApp :is(.pv-web-bar i, .setup-browser-dots i){border-radius:50%!important}
+html:root body#yanbanApp :is(.cl-list, .plug-modal-caps) li::before{border-radius:50%!important}
+
+/* 6) 圆形选择球 / 步骤数字圆 / 单选与勾选小圆牌 */
+html:root body#yanbanApp :is(
+  .accent-dot, .run-ico-letter, .glyph-approval, .glyph-input,
+  .prov-step-num, .gs-step i, .setup-step-num, .orch-flow li span,
+  .prov-opt-check, .mag-check, .ob-check, .pm-check, .login-radio
+){border-radius:50%!important}
+
+/* 思考滑杆气泡圆点在非 Fast 普通模式下同样保持正圆（原仅 .is-fast-on 有 important） */
+html:root body#yanbanApp .mpop .effort-bubble > i,
+html:root body#yanbanApp .effort-bubble > i{border-radius:50%!important}
+
+
+/* ================= 协作输入区：真实助理图标与 @标签/正文对齐协调优化 ================= */
+/* 1) 微缩版官方助理图标徽章（沿用设置页助理图标视觉规范：浅蓝底圆角小框放品牌图标，图片头像铺满圆角框） */
+html:root body#yanbanApp .yb-tico{
+  display:inline-flex!important;align-items:center;justify-content:center;flex:none;
+  width:18px;height:18px;padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;
+  border-radius:5px!important;background-color:#EDF5FE!important;background-image:none!important;
+  color:#2B6CB0!important;overflow:hidden;vertical-align:middle;box-sizing:border-box}
+html:root body#yanbanApp .yb-tico svg{width:14px!important;height:14px!important;display:block!important;max-width:none!important}
+html:root body#yanbanApp .yb-tico.is-svg svg{width:78%!important;height:78%!important}
+html:root body#yanbanApp .yb-tico.is-line{color:#2373B5!important;background-color:#EAF3FF!important}
+html:root body#yanbanApp .yb-tico.is-img{background-color:#F2F6FB!important;border-radius:5px!important}
+html:root body#yanbanApp .yb-tico.is-img img{width:100%!important;height:100%!important;object-fit:cover;display:block!important;border-radius:inherit!important;margin:0!important;padding:0!important}
+html:root[data-theme="dark"] body#yanbanApp .yb-tico{background-color:rgba(88,166,232,.15)!important;color:#9CCFFF!important}
+html:root[data-theme="dark"] body#yanbanApp .yb-tico.is-line{background-color:rgba(88,166,232,.18)!important;color:#8CC8FF!important}
+html:root[data-theme="dark"] body#yanbanApp .yb-tico.is-img{background-color:#26303E!important}
+
+/* 2) 上方「发送给谁」勾选胶囊：去掉首字彩块，换成 20px 真实助理图标，微调排布比例 */
+html:root body#yanbanApp #collabRecipient .cr-check{
+  height:29px!important;padding:0 11px 0 8px!important;gap:7px!important;align-items:center!important}
+html:root body#yanbanApp #collabRecipient .cr-check .cr-ava,
+html:root body#yanbanApp #collabRecipient .cr-check .cr-ava.cr-ava-real{
+  background-color:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important;
+  width:20px!important;height:20px!important;flex:0 0 20px!important;border-radius:5px!important;
+  padding:0!important;margin:0!important;font-size:0!important;display:inline-flex!important;align-items:center;justify-content:center}
+html:root body#yanbanApp #collabRecipient .cr-check .cr-ava .yb-tico{
+  width:20px!important;height:20px!important;border-radius:5px!important}
+html:root body#yanbanApp #collabRecipient .cr-check .cr-txt{line-height:1!important;display:inline-flex;align-items:center}
+
+/* 3) 输入框内的 @提及 标签：与正文文字（14.5px）字号一致、共享同一基线、轻量不突兀 */
+/* 注意：仅作用于 #collabInput 内的标签，聊天气泡里的 .collab-mention 保持原内联文字样式不动 */
+html:root body#yanbanApp #collabPage #collabInput .collab-mention{
+  display:inline-block!important;height:auto!important;min-height:0!important;
+  padding:1px 7px 1px 5px!important;margin:0 1px!important;line-height:21px!important;
+  font-size:inherit!important;font-weight:500!important;font-family:inherit!important;letter-spacing:normal!important;
+  vertical-align:baseline!important;white-space:nowrap;cursor:text;
+  background-color:rgba(88,166,232,.09)!important;background-image:none!important;
+  border:0!important;border-radius:6px!important;box-shadow:none!important;
+  color:#2373B5!important;text-decoration:none!important}
+html:root body#yanbanApp #collabPage #collabInput .collab-mention .yb-tico{
+  display:inline-block!important;width:16px!important;height:16px!important;border-radius:4px!important;
+  vertical-align:-2.5px!important;margin:0 4px 0 0!important;flex:none}
+html:root body#yanbanApp #collabPage #collabInput .collab-mention .yb-tico svg{
+  width:12px!important;height:12px!important;display:inline-block!important;vertical-align:middle}
+html:root body#yanbanApp #collabPage #collabInput .collab-mention .yb-tico.is-svg svg{
+  width:11.5px!important;height:11.5px!important}
+html:root body#yanbanApp #collabPage #collabInput .collab-mention .collab-m-atext{
+  display:inline!important;padding:0!important;margin:0!important;background:transparent!important;
+  font-size:inherit!important;line-height:inherit!important;color:inherit!important}
+html:root body#yanbanApp #collabPage #collabInput .collab-mention:hover{
+  background-color:rgba(88,166,232,.15)!important;color:#175D96!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage #collabInput .collab-mention{
+  background-color:rgba(124,194,255,.13)!important;color:#9CD0FF!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage #collabInput .collab-mention:hover{
+  background-color:rgba(124,194,255,.2)!important;color:#BFE3FF!important}
+
+/* 4) 输入 @ 弹出的助理选择列表：同样换成 24px 真实助理图标 */
+html:root body#yanbanApp #collabPage .collab-at-item{
+  display:inline-flex!important;align-items:center;gap:8px}
+html:root body#yanbanApp #collabPage .collab-at-item .collab-at-ava,
+html:root body#yanbanApp #collabPage .collab-at-item .collab-at-real{
+  background-color:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important;
+  width:24px!important;height:24px!important;flex:0 0 24px!important;border-radius:6px!important;
+  font-size:0!important;display:inline-flex!important;align-items:center;justify-content:center}
+html:root body#yanbanApp #collabPage .collab-at-item .yb-tico{
+  width:24px!important;height:24px!important;border-radius:6px!important}
+html:root body#yanbanApp #collabPage .collab-at-item .yb-tico svg{width:14px!important;height:14px!important}
+
+/* 助理协作输入框（原生 textarea）：与主输入框同字体/占位色，WebView2 下中文输入法候选窗跟随光标不跑左上角 */
+html:root body#yanbanApp #collabPage #collabInput.collab-input{
+  display:block;box-sizing:border-box;resize:none;min-height:44px;max-height:180px;padding:2px 2px 0;
+  font-size:14.5px;line-height:1.55;color:#182A3A;background-color:transparent!important;background-image:none!important;
+  border:0!important;border-radius:0!important;box-shadow:none!important;outline:none;width:100%;overflow-y:hidden;
+  white-space:pre-wrap;word-break:break-word;scrollbar-width:thin}
+html:root body#yanbanApp #collabPage #collabInput.collab-input::placeholder{font-size:14.5px;color:#8BA1B8;opacity:1}
+html:root[data-theme="dark"] body#yanbanApp #collabPage #collabInput.collab-input{color:#ECEFF4}
+html:root[data-theme="dark"] body#yanbanApp #collabPage #collabInput.collab-input::placeholder{color:#7F8C9B}
+
+
+/* ================= 协作输入框高亮镜像层（原生 textarea 输入不动，@提及 显示真实图标且与正文同基线） ================= */
+html:root body#yanbanApp #collabPage .collab-ta-wrap.cmx-wrap-on{
+  position:relative!important}
+html:root body#yanbanApp #collabPage #collabInput.cmx-ghost{
+  position:relative!important;z-index:2!important;
+  color:transparent!important;background-color:transparent!important;background-image:none!important;
+  caret-color:transparent}
+html:root body#yanbanApp #collabPage #collabInput.cmx-ghost::selection{
+  background-color:transparent!important;color:transparent!important}
+html:root body#yanbanApp #collabPage .cmx-highlight{
+  position:absolute!important;margin:0!important;border:0 solid transparent!important;
+  background-color:transparent!important;background-image:none!important;box-shadow:none!important;
+  overflow:hidden!important;pointer-events:none!important;z-index:1!important;
+  white-space:pre-wrap!important;word-break:normal!important;overflow-wrap:break-word!important;
+  word-wrap:break-word!important;tab-size:4;color:var(--cmx-text-color,#1F2937)!important;
+  border-radius:0!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-inner{
+  position:relative!important;width:100%!important;display:block!important;
+  font:inherit!important;line-height:inherit!important;color:inherit!important;
+  white-space:pre-wrap!important;overflow-wrap:break-word!important;word-break:normal!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-txt{
+  color:var(--cmx-text-color,#1F2937)!important;background:transparent!important;padding:0!important;margin:0!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-m{
+  display:inline-block!important;padding:0 6px 0 4px!important;margin:0 1px!important;
+  border-radius:5px!important;background-color:rgba(88,166,232,.12)!important;background-image:none!important;
+  color:#2373B5!important;border:0!important;box-shadow:none!important;
+  font-size:inherit!important;font-weight:500!important;line-height:inherit!important;
+  vertical-align:baseline!important;letter-spacing:0!important;white-space:nowrap}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-m.is-owner{
+  background-color:rgba(88,166,232,.09)!important;color:#2A6EBB!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-m .yb-tico{
+  display:inline-block!important;width:16px!important;height:16px!important;border-radius:4px!important;
+  vertical-align:-2.5px!important;margin:0 3px 0 0!important;flex:none}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-m .yb-tico svg{
+  width:12px!important;height:12px!important;display:inline-block!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-m .yb-tico.is-svg svg{
+  width:11.5px!important;height:11.5px!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-m .cmx-m-txt{
+  display:inline!important;padding:0!important;margin:0!important;background:transparent!important;
+  font-size:inherit!important;line-height:inherit!important;color:inherit!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-eof{
+  display:inline!important;font-size:0!important;line-height:0!important;padding:0!important;margin:0!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-sel-box{
+  position:absolute!important;background-color:rgba(88,166,232,.24)!important;background-image:none!important;
+  border-radius:3px!important;border:0!important;pointer-events:none!important;z-index:1!important;margin:0!important}
+html:root body#yanbanApp #collabPage .cmx-highlight .cmx-caret{
+  position:absolute!important;width:1.5px!important;background-color:#2373B5!important;background-image:none!important;
+  border-radius:1px!important;margin:0!important;padding:0!important;border:0!important;z-index:5!important;
+  pointer-events:none!important;animation:cmxCaretBlink 1.08s steps(1) infinite}
+@keyframes cmxCaretBlink{0%,55%{opacity:1}56%,100%{opacity:0}}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight{color:#DCE8F5!important;--cmx-text-color:#DCE8F5!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight .cmx-txt{color:#DCE8F5!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight .cmx-m{background-color:rgba(124,194,255,.16)!important;color:#A5D6FF!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight .cmx-caret{background-color:#8CC8FF!important}
+html:root[data-theme="dark"] body#yanbanApp #collabPage .cmx-highlight .cmx-sel-box{background-color:rgba(124,194,255,.26)!important}
