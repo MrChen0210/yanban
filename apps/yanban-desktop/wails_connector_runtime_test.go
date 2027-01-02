@@ -199,7 +199,10 @@ func TestConnectorOAuthDeviceFlowAndCallback(t *testing.T) {
 	s := &connectorStore{path: path, getenv: func(string) string { return "" }, httpClient: srv.Client(),
 		githubDeviceCodeURL: srv.URL + "/login/device/code", githubTokenURL: srv.URL + "/login/oauth/access_token"}
 
-	// 缺 client_id 如实报错
+	// 缺 client_id 如实报错（临时清空内置默认值，验证未配置时的兜底路径）
+	oldBuiltin := githubOAuthClientIDDefault
+	githubOAuthClientIDDefault = ""
+	defer func() { githubOAuthClientIDDefault = oldBuiltin }()
 	w := connectorCall(t, s, `{"action":"oauth_device_start","id":"github"}`)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "missing_client_id") || strings.Contains(w.Body.String(), "device_code") {
 		t.Fatalf("device start missing client_id: %d %s", w.Code, w.Body)
@@ -547,5 +550,40 @@ func TestConnectorOAuthDeviceStartUsesBuiltinClientID(t *testing.T) {
 	}
 	if seen != "Iv1.builtin-default" {
 		t.Fatalf("device flow used client_id %q, want builtin default", seen)
+	}
+}
+
+// 回归：研伴内置的 GitHub OAuth App（公开 Client ID）在未配置任何连接器值时即生效，
+// 用户点连接器「+」无需登记直接拿到带一次性代码的授权链接（浏览器点一次 Authorize 即可）。
+func TestGitHubBuiltinOAuthClientIDDefaultFlow(t *testing.T) {
+	if githubOAuthClientIDDefault != "Ov23lihx7uDAqk0RMsME" {
+		t.Fatalf("内置 GitHub OAuth Client ID 未正确写入：%q", githubOAuthClientIDDefault)
+	}
+	var seen string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/login/device/code" {
+			seen = r.Form.Get("client_id")
+			if seen != githubOAuthClientIDDefault || !strings.Contains(r.Form.Get("scope"), "repo") {
+				fmt.Fprint(w, `{"error":"invalid_client"}`)
+				return
+			}
+			fmt.Fprint(w, `{"device_code":"dev-default","user_code":"ABCD-1234","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	s := &connectorStore{path: filepath.Join(t.TempDir(), "connectors-state.json"), getenv: func(string) string { return "" }, httpClient: srv.Client(),
+		githubDeviceCodeURL: srv.URL + "/login/device/code", githubTokenURL: srv.URL + "/login/oauth/access_token"}
+	w := connectorCall(t, s, `{"action":"oauth_device_start","id":"github"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"device_code":"dev-default"`) ||
+		!strings.Contains(w.Body.String(), `verification_uri_complete`) ||
+		!strings.Contains(w.Body.String(), `https://github.com/login/device?user_code=ABCD-1234`) {
+		t.Fatalf("内置 Client ID 应直接发起 Device Flow 并返回预填授权链接：%d %s", w.Code, w.Body)
+	}
+	if seen != githubOAuthClientIDDefault {
+		t.Fatalf("设备流 client_id=%q，应为内置 %q", seen, githubOAuthClientIDDefault)
 	}
 }

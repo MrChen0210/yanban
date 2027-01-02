@@ -643,9 +643,11 @@ func (s *connectorStore) callCloudBaseTool(ctx context.Context, st connectorStat
 // ---------------- OAuth: GitHub Device Flow + 回调换令牌 ----------------
 
 // githubOAuthClientIDDefault 是研伴桌面端内置的 GitHub OAuth App Client ID（公开值，可放客户端）。
-// 未在连接器里配置、也没有环境变量时用它：点连接器的 + 直接打开 GitHub 授权页，只需在浏览器点一次 Authorize。
-// 由发布方填一次真实值即可全量用户一键授权；保持空字符串时退回首次配置引导。
-var githubOAuthClientIDDefault = ""
+// 已内置研伴自己的 GitHub OAuth App（仅启用 Device Flow，无 client_secret）：
+// 用户在连接器点「+」直接跳转 GitHub 授权页（verification_uri_complete 已预填一次性代码），
+// 浏览器里登录着 GitHub 时只需点一次 Authorize 即自动完成连接。
+// 优先级：连接器配置 > 环境变量 YANBAN_GITHUB_OAUTH_CLIENT_ID > 本内置值。
+var githubOAuthClientIDDefault = "Ov23lihx7uDAqk0RMsME"
 
 func (s *connectorStore) githubClientCreds(st connectorState, creds map[string]string) (clientID, clientSecret, redirectURI string) {
 	clientID = strings.TrimSpace(st.Values["client_id"])
