@@ -24,16 +24,19 @@ func TestFrontendContract(t *testing.T) {
 		"微信扫码登录", `id="loginQr"`, `id="loginEmailPanel"`,
 		`id="bindEmail"`, `id="bindCode"`, `id="bindPassword"`,
 		"保存并继续", "微信登录后需绑定邮箱并设置密码",
-		// 左下角菜单只有登录/设置，登录过不显示登录；用量/在线更新保持原图标不进菜单
+		// 左下角菜单：登录/设置 + 2027-01-02 更新中心入口（检查更新菜单项与红点/版本号）；
+		// 用量保持原图独立按钮，旧更新箭头由 update.js 隐藏
 		`id="setLoginItem"`, `data-set-action="login"`, `data-set-action="settings"`,
 		`class="usage-btn" id="usageBtn" aria-haspopup="dialog"`, `class="update-btn" id="updateBtn"`,
+		`id="updateCenterMenuItem"`, `data-set-action="update"`, `id="updMenuDot"`, `id="updMenuVer"`,
+		`plugin-hub-plus.js`, `src="update.js`,
 		"loginItem.hidden=logged", "renderAccountMenu", "#usageBtn,#updateBtn",
 	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("index.html missing %q", want)
 		}
 	}
-	for _, stale := range []string{`data-set-action="account"`, `data-set-action="auth"`, `id="setHeadName"`, `data-set-action="usage"`, `data-set-action="update"`, `id="setUpdateHint"`, `id="usageBtn" hidden`} {
+	for _, stale := range []string{`data-set-action="account"`, `data-set-action="auth"`, `id="setHeadName"`, `data-set-action="usage"`, `id="setUpdateHint"`, `id="usageBtn" hidden`} {
 		if strings.Contains(index, stale) {
 			t.Errorf("index.html stale account-menu entry %q", stale)
 		}

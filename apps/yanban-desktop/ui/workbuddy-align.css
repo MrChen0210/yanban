@@ -2774,3 +2774,610 @@ html:root[data-theme="dark"] body#yanbanApp #collabPage .collab-bubble.is-result
 /* ===== 超长称呼防破版（@称呼与设置称呼对齐） ===== */
 html:root body#yanbanApp #collabPage .collab-bubble .collab-mention{max-width:100%;overflow-wrap:anywhere;word-break:break-word}
 html:root body#yanbanApp #collabPage .collab-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 连接器卡片状态点恢复圆形（压过 alma-square 全局直角 important） */
+html:root body#yanbanApp .cn-dot,
+html:root body#yanbanApp .cn-dot.on{border-radius:50%!important}
+
+
+/* ===== 检查更新中心（账户菜单入口 + 统一更新详情弹窗，覆盖全局直角/渐变样式） ===== */
+html:root body#yanbanApp #updateBtn{display:none!important}
+html:root body#yanbanApp #settingsBtn{position:relative!important}
+html:root body#yanbanApp #settingsMenu .set-item-update::after{content:none!important;display:none!important}
+html:root body#yanbanApp #settingsMenu .set-item-update{gap:10px!important;white-space:nowrap!important}
+html:root body#yanbanApp #settingsMenu .set-item-update svg{width:32px!important;height:32px!important;flex:0 0 32px!important;padding:7px!important;background-color:#5B7C99!important;background-image:none!important;color:#FFFFFF!important;border-radius:9px!important}
+html:root body#yanbanApp .upd-menu-label{flex:0 0 auto}
+html:root body#yanbanApp .upd-menu-ver{margin-left:auto!important;font-size:12.5px!important;color:#8A94A3!important;font-weight:400!important;flex:0 0 auto}
+html:root[data-theme="dark"] body#yanbanApp .upd-menu-ver{color:#8C97A8!important}
+html:root body#yanbanApp .upd-menu-dot,
+html:root body#yanbanApp .upd-menu-dot:not([hidden]){width:7px!important;height:7px!important;flex:0 0 7px!important;border-radius:50%!important;background-color:#E5484D!important;background-image:none!important;padding:0!important;margin:0 0 0 5px!important;display:inline-block!important;box-shadow:none!important}
+html:root body#yanbanApp .upd-menu-dot[hidden],
+html:root body#yanbanApp #settingsBtnDot[hidden]{display:none!important}
+html:root body#yanbanApp #settingsBtnDot,
+html:root body#yanbanApp #settingsBtnDot:not([hidden]){position:absolute!important;top:3px!important;left:28px!important;width:8px!important;height:8px!important;border-radius:50%!important;background-color:#E5484D!important;background-image:none!important;padding:0!important;margin:0!important;display:block!important;z-index:2!important;box-shadow:0 0 0 2px rgba(255,255,255,.9)!important;pointer-events:none!important}
+html:root[data-theme="dark"] body#yanbanApp #settingsBtnDot{box-shadow:0 0 0 2px rgba(30,32,36,.95)!important}
+
+html:root body#yanbanApp #updateCenterOverlay.uc-overlay{position:fixed!important;inset:0!important;z-index:160!important;display:none!important;align-items:center!important;justify-content:center!important;padding:20px!important;background-color:rgba(28,56,88,.24)!important;background-image:none!important;-webkit-backdrop-filter:blur(6px)!important;backdrop-filter:blur(6px)!important;margin:0!important}
+html:root body#yanbanApp #updateCenterOverlay.uc-overlay.open{display:flex!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-card{width:min(480px, calc(100vw - 32px))!important;max-width:100%!important;max-height:calc(100dvh - 40px)!important;overflow-y:auto!important;border-radius:22px!important;padding:24px 26px 22px!important;background-color:#FFFFFF!important;background-image:none!important;color:#182A3A!important;border:1px solid rgba(15,40,80,.08)!important;box-shadow:0 24px 64px -18px rgba(15,35,70,.28)!important;font-family:inherit!important;text-align:left!important;box-sizing:border-box!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-card{background-color:#23262B!important;color:#ECEFF4!important;border-color:rgba(255,255,255,.08)!important;box-shadow:0 24px 64px -18px rgba(0,0,0,.55)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-head{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;margin:0 0 16px!important;padding:0!important;border:0!important}
+html:root body#yanbanApp #updateCenterOverlay #ucTitle{margin:0!important;font-size:16px!important;font-weight:600!important;line-height:1.4!important;color:inherit!important;padding:0!important;border:0!important;background:none!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-head-right{display:flex!important;align-items:center!important;gap:8px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-demo-select{height:26px!important;padding:0 22px 0 10px!important;font-size:11.5px!important;line-height:24px!important;border-radius:999px!important;background-color:#F3F6FA!important;color:#63768D!important;border:1px solid rgba(15,40,80,.10)!important;box-shadow:none!important;outline:none!important;cursor:pointer;appearance:auto;min-width:0;width:auto}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-demo-select{background-color:#2B323D!important;color:#AAB6C6!important;border-color:rgba(255,255,255,.12)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-close{width:28px!important;height:28px!important;min-width:28px!important;padding:0!important;display:flex!important;align-items:center!important;justify-content:center!important;border-radius:8px!important;background-color:transparent!important;background-image:none!important;color:#7B8794!important;border:0!important;box-shadow:none!important;transform:none!important;cursor:pointer;margin:0!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-close:hover:not(:disabled){background-color:#F2F5F8!important;color:#3D556E!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-close{color:#AAB6C6!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-close:hover:not(:disabled){background-color:rgba(255,255,255,.08)!important;color:#ECEFF4!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-body{min-height:236px!important;color:inherit!important;font-size:13px!important;line-height:1.5!important}
+
+html:root body#yanbanApp #updateCenterOverlay .uc-foot{display:flex!important;justify-content:flex-start!important;align-items:center!important;gap:10px!important;margin:20px 0 0!important;padding:0!important;border:0!important;background:none!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn{height:38px!important;min-height:38px!important;line-height:36px!important;font-size:14px!important;box-shadow:none!important;transform:none!important;margin:0!important;cursor:pointer;display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:auto!important;min-width:0!important;transition:none!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn:active{transform:none!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn:focus-visible,
+html:root body#yanbanApp #updateCenterOverlay .uc-link:focus-visible,
+html:root body#yanbanApp #updateCenterOverlay .uc-close:focus-visible{outline:2px solid rgba(35,115,181,.45)!important;outline-offset:2px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn-primary,
+html:root body#yanbanApp #updateCenterOverlay .uc-btn-primary:link,
+html:root body#yanbanApp #updateCenterOverlay .uc-btn-primary:visited{padding:0 22px!important;border-radius:999px!important;background-color:#2373B5!important;background-image:none!important;color:#FFFFFF!important;border:1px solid transparent!important;box-shadow:none!important;font-weight:600!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn-primary:hover:not(:disabled){background-color:#1B5FA3!important;background-image:none!important;color:#FFFFFF!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn-primary:disabled{background-color:#C5D9EE!important;background-image:none!important;color:#FFFFFF!important;border-color:transparent!important;cursor:default!important;opacity:1!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn-secondary{padding:0 20px!important;border-radius:999px!important;background-color:#FFFFFF!important;background-image:none!important;color:#3D556E!important;border:1px solid rgba(15,40,80,.14)!important;box-shadow:none!important;font-weight:500!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn-secondary:hover:not(:disabled){background-color:#F4F7FA!important;background-image:none!important;color:#2373B5!important;border-color:rgba(35,115,181,.25)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-btn-secondary:disabled{background-color:#F4F6F9!important;background-image:none!important;color:#9AA7B6!important;border-color:rgba(15,40,80,.08)!important;cursor:default!important;opacity:1!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-btn-secondary{background-color:#2A3442!important;background-image:none!important;color:#E5EAF2!important;border-color:rgba(255,255,255,.16)!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-btn-secondary:hover:not(:disabled){background-color:#334155!important;color:#FFFFFF!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-btn-secondary:disabled{background-color:#262D37!important;color:#6F7D8F!important}
+
+html:root body#yanbanApp #updateCenterOverlay .uc-center-state{text-align:center!important;padding:36px 0!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-spinner{width:40px!important;height:40px!important;border:3px solid rgba(35,115,181,.18)!important;border-top-color:#2373B5!important;border-radius:50%!important;animation:ucSpin .9s linear infinite!important;margin:0 auto 16px!important;background:none!important;padding:0!important}
+@keyframes ucSpin{to{transform:rotate(360deg)}}
+html:root body#yanbanApp #updateCenterOverlay .uc-state-title{font-size:14px!important;font-weight:600!important;color:inherit!important;margin:0 0 6px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-state-sub{font-size:12.5px!important;color:#7A8898!important;margin:0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-state-sub{color:#9AA8B8!important}
+
+html:root body#yanbanApp #updateCenterOverlay .uc-badge-row{display:flex!important;align-items:center!important;justify-content:space-between!important;margin:0 0 10px!important;gap:10px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-badge{display:inline-block!important;padding:3px 10px!important;font-size:12px!important;font-weight:600!important;line-height:1.4!important;color:#2373B5!important;background-color:#EAF4FE!important;border-radius:999px!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-badge{color:#8CC8FF!important;background-color:rgba(88,166,232,.16)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-pubdate{font-size:12px!important;color:#8A96A5!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-hero-title{font-size:20px!important;font-weight:700!important;margin:0 0 6px!important;line-height:1.35!important;color:inherit!important;letter-spacing:-.01em}
+html:root body#yanbanApp #updateCenterOverlay .uc-sub{font-size:12.5px!important;color:#6E7F91!important;margin:0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-sub{color:#A5B2C2!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-notes-head{display:flex!important;justify-content:space-between!important;align-items:center!important;margin:16px 0 8px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-notes-label{font-size:13px!important;font-weight:600!important;color:inherit!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-link{padding:0!important;border:0!important;background:none!important;background-color:transparent!important;box-shadow:none!important;font-size:12.5px!important;color:#2373B5!important;cursor:pointer;height:auto!important;min-height:0!important;transform:none!important;border-radius:4px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-link:hover{background:none!important;color:#1B5FA3!important;text-decoration:none!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-notes{background-color:#F6F9FC!important;border-radius:14px!important;padding:12px 14px!important;max-height:212px!important;overflow-y:auto!important;border:1px solid rgba(15,40,80,.04)!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-notes{background-color:#1D232C!important;border-color:rgba(255,255,255,.05)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-note-group{margin:0!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-tag{display:inline-flex!important;align-items:center!important;justify-content:center!important;height:20px!important;font-size:11px!important;font-weight:600!important;padding:0 8px!important;border-radius:999px!important;line-height:20px!important;margin:0!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-tag.tag-new{background-color:#E3F1FE!important;color:#1B5FA3!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-tag.tag-opt{background-color:#E7F7EF!important;color:#16804A!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-tag.tag-fix{background-color:#FFF1E4!important;color:#C2610F!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-tag.tag-new{background-color:rgba(56,152,236,.18)!important;color:#8CC8FF!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-tag.tag-opt{background-color:rgba(34,197,94,.16)!important;color:#6EE7A0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-tag.tag-fix{background-color:rgba(245,158,11,.16)!important;color:#FDBA74!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-note-list{list-style:none!important;margin:6px 0 10px!important;padding:0!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-note-group:last-child .uc-note-list{margin-bottom:2px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-note-list li{position:relative!important;display:block!important;padding-left:12px!important;margin:0 0 4px!important;font-size:13px!important;line-height:1.65!important;color:inherit!important;background:none!important;box-shadow:none!important;border:0!important;border-radius:0!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-note-list li::before{content:""!important;position:absolute!important;left:0!important;top:.68em!important;width:5px!important;height:5px!important;border-radius:50%!important;background-color:#2373B5!important;background-image:none!important;padding:0!important;margin:0!important;display:block!important}
+html:root body#yanbanApp #updateCenterOverlay .g-opt .uc-note-list li::before{background-color:#22A06B!important}
+html:root body#yanbanApp #updateCenterOverlay .g-fix .uc-note-list li::before{background-color:#EA7B24!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-empty-note{margin:0!important;font-size:13px!important;color:#7A8898!important}
+
+html:root body#yanbanApp #updateCenterOverlay .uc-progress-wrap{padding:16px 0 12px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-dl-title{font-size:16px!important;font-weight:600!important;color:inherit!important;margin:0 0 4px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-progress-track{height:8px!important;border-radius:999px!important;background-color:#E8EEF5!important;overflow:hidden!important;margin:18px 0 10px!important;padding:0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-progress-track{background-color:rgba(255,255,255,.1)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-progress-bar{height:100%!important;border-radius:999px!important;background-color:#2373B5!important;background-image:linear-gradient(90deg,#2373B5,#38BDF8)!important;transition:width .25s ease-out!important;margin:0!important;padding:0!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-progress-meta{display:flex!important;justify-content:space-between!important;align-items:center!important;gap:12px!important;font-size:12px!important;color:#7A8898!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-dl-hint{margin:12px 0 0!important;font-size:12px!important;color:#8A96A5!important;line-height:1.5!important}
+
+html:root body#yanbanApp #updateCenterOverlay .uc-ready-card{padding:14px 16px!important;border-radius:14px!important;background-color:#EDF8F2!important;border:1px solid rgba(22,163,74,.14)!important;margin:8px 0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-ready-card{background-color:rgba(34,197,94,.10)!important;border-color:rgba(34,197,94,.2)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-ready-title{font-size:15px!important;font-weight:600!important;color:#15803D!important;margin:0 0 6px!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-ready-title{color:#6EE7A0!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-ready-desc{font-size:12.5px!important;color:#4B6474!important;line-height:1.65!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-ready-desc{color:#C4D2DE!important}
+
+html:root body#yanbanApp #updateCenterOverlay .uc-latest-box{text-align:center!important;padding:18px 0 8px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-latest-badge{margin:0 auto 14px!important;width:48px!important;height:48px!important;border-radius:50%!important;background-color:#E8F8F0!important;background-image:none!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-latest-badge{background-color:rgba(34,197,94,.14)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-latest-title{font-size:16px!important;font-weight:600!important;color:inherit!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-latest-sub{font-size:13px!important;color:#6E7F91!important;margin:6px 0 0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-latest-sub{color:#A5B2C2!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-latest-time{font-size:12px!important;color:#9AA5B1!important;margin:12px 0 0!important}
+
+html:root body#yanbanApp #updateCenterOverlay .uc-fail-box{display:flex!important;align-items:flex-start!important;gap:12px!important;padding:18px 16px!important;border-radius:14px!important;background-color:#FEF7F7!important;border:1px solid rgba(220,38,38,.10)!important;margin:4px 0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-fail-box{background-color:rgba(220,38,38,.08)!important;border-color:rgba(248,113,113,.16)!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-fail-icon{flex:0 0 40px!important;width:40px!important;height:40px!important;border-radius:50%!important;background-color:#FDECEC!important;color:#DC2626!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:0!important;margin:0!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-fail-icon{background-color:rgba(220,38,38,.18)!important;color:#F87171!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-fail-main{flex:1 1 auto;min-width:0}
+html:root body#yanbanApp #updateCenterOverlay .uc-fail-title{font-size:15px!important;font-weight:600!important;color:inherit!important;margin:1px 0 5px!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-fail-desc{font-size:13px!important;color:#526474!important;line-height:1.6!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-fail-desc{color:#D4DCE6!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-fail-raw{margin:8px 0 0!important;padding:7px 9px!important;border-radius:8px!important;background-color:rgba(15,40,80,.04)!important;font-size:12px!important;color:#7A8898!important;line-height:1.5!important;word-break:break-word!important}
+html:root[data-theme="dark"] body#yanbanApp #updateCenterOverlay .uc-fail-raw{background-color:rgba(255,255,255,.05)!important;color:#9AA8B8!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-fail-safe{margin:9px 0 0!important;font-size:12px!important;color:#8A96A5!important}
+html:root body#yanbanApp #restartOverlay:not(.show){pointer-events:none!important}
+
+/* 「+」连接器浮层与连接器页统一的 + 圆按钮与状态区（压过全局按钮/直角 important 规则） */
+html:root body#yanbanApp .cn-add-btn{width:28px!important;height:28px!important;min-width:28px!important;min-height:28px!important;flex:0 0 28px!important;padding:0!important;margin:0!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;border-radius:50%!important;border:1px solid #E3E8EF!important;background-color:#FFFFFF!important;background-image:none!important;color:#3D556E!important;box-shadow:none!important;cursor:pointer;transition:none!important}
+html:root body#yanbanApp .cn-add-btn:hover,html:root body#yanbanApp .cn-add-btn:focus-visible{background-color:#F0F7FE!important;background-image:none!important;border:1px solid #BFD8F2!important;color:#2373B5!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp .cn-add-btn{background-color:#2A3442!important;background-image:none!important;border:1px solid rgba(255,255,255,.14)!important;color:#DCE6F2!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp .cn-add-btn:hover,html:root[data-theme="dark"] body#yanbanApp .cn-add-btn:focus-visible{background-color:#344052!important;background-image:none!important;border:1px solid rgba(124,194,255,.32)!important;color:#8CC8FF!important}
+html:root body#yanbanApp .plus-sub-item .conn-status{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px}
+html:root body#yanbanApp .plus-sub-item .conn-status .cn-dot.on{flex:0 0 9px;border-radius:50%!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .cn-icon-btn{width:24px!important;height:24px!important;min-width:24px!important;padding:0!important;margin:0!important;border:0!important;border-radius:50%!important;background-color:transparent!important;background-image:none!important;color:#6E7F91!important;box-shadow:none!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;cursor:pointer}
+html:root body#yanbanApp .plus-sub-item .conn-status .cn-icon-btn:hover{background-color:rgba(88,166,232,.12)!important;color:#2373B5!important}
+html:root[data-theme="dark"] body#yanbanApp .plus-sub-item .conn-status .cn-icon-btn{color:#9FB0C4!important;background-color:transparent!important}
+html:root[data-theme="dark"] body#yanbanApp .plus-sub-item .conn-status .cn-icon-btn:hover{background-color:rgba(124,194,255,.14)!important;color:#8CC8FF!important}
+html:root body#yanbanApp .plus-sub-item.conn-item{font-family:inherit;cursor:pointer}
+
+/* 「+」连接器浮层：开关与「连接」入口样式适配 */
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-switch{border-radius:999px!important}
+html:root body#yanbanApp .plus-sub-item .conn-switch::after{border-radius:50%!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-connect{display:inline-flex!important;align-items:center;gap:4px;height:24px;min-height:24px;padding:0 2px!important;margin:0!important;border:0!important;border-radius:6px!important;background-color:transparent!important;background-image:none!important;color:#5B7086!important;box-shadow:none!important;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transform:none!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-connect:hover{background-color:rgba(88,166,232,.10)!important;color:#2373B5!important}
+html:root[data-theme="dark"] body#yanbanApp .plus-sub-item .conn-status .conn-connect{color:#A8B3C0!important;background-color:transparent!important}
+html:root[data-theme="dark"] body#yanbanApp .plus-sub-item .conn-status .conn-connect:hover{color:#8CC8FF!important;background-color:rgba(124,194,255,.12)!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-switch::after{border-radius:50%!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-connect:hover{background-image:none!important}
+html:root body#yanbanApp .plus-sub-list .conn-switch::before{top:0!important;bottom:0!important;left:-4px!important;right:-4px!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-switch{background:#D7D9DD!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-switch.on{background:#34C759!important}
+html:root[data-theme="dark"] body#yanbanApp .plus-sub-item .conn-status .conn-switch{background:rgba(120,120,128,.32)!important}
+html:root[data-theme="dark"] body#yanbanApp .plus-sub-item .conn-status .conn-switch.on{background:#34C759!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-switch:not(.on){background-color:#D7D9DD!important;background-image:none!important}
+html:root[data-theme="dark"] body#yanbanApp .plus-sub-item .conn-status .conn-switch:not(.on){background-color:rgba(120,120,128,.38)!important;background-image:none!important}
+html:root body#yanbanApp .plus-sub-item .conn-status .conn-switch.on{background-color:#34C759!important;background-image:none!important}
+
+
+/* ================= 2027-01-02 「添加」按钮 hover 美化与下拉菜单 / WorkBuddy 导入 / 仓库安装商店 ================= */
+/* 1) 「添加」主按钮：保留爱丽丝浅蓝身份，hover/展开/按下有清晰反馈（压过 alice-theme 的 transform:none / brightness(1.015)） */
+html:root body#yanbanApp #plugAdd{
+  height:34px!important;min-height:34px!important;padding:0 17px!important;border-radius:999px!important;
+  border:0!important;cursor:pointer!important;
+  background-color:#C7E5FF!important;background-image:linear-gradient(165deg,#CBE7FF 0%,#A8D6FD 100%)!important;
+  color:#15334F!important;font-size:13px!important;font-weight:600!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.88),inset 0 0 0 1px rgba(72,155,228,.18),0 5px 14px -7px rgba(56,139,214,.38)!important;
+  filter:none!important;transform:none!important;
+  transition:background-color .18s ease,background-image .18s ease,box-shadow .22s ease,transform .2s cubic-bezier(.2,.8,.2,1),color .18s ease!important}
+html:root body#yanbanApp #plugAdd svg{
+  width:13px!important;height:13px!important;transition:transform .22s cubic-bezier(.2,.8,.2,1)!important}
+html:root body#yanbanApp #plugAdd:hover:not([aria-expanded="true"]){
+  background-color:#AEDBFF!important;background-image:linear-gradient(165deg,#AEDBFF 0%,#7EC1FC 100%)!important;
+  color:#0D2B47!important;transform:translateY(-2px)!important;filter:none!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 0 1px rgba(46,132,220,.30),0 12px 24px -10px rgba(46,139,230,.52)!important}
+html:root body#yanbanApp #plugAdd:hover:not([aria-expanded="true"]) svg{transform:translateY(1.5px)!important}
+html:root body#yanbanApp #plugAdd[aria-expanded="true"]{
+  background-color:#A2D4FF!important;background-image:linear-gradient(165deg,#A4D6FF 0%,#6FB8FA 100%)!important;
+  color:#0D2B47!important;transform:translateY(-1px)!important;filter:none!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.92),inset 0 0 0 1px rgba(46,132,220,.34),0 10px 22px -10px rgba(46,139,230,.46)!important}
+html:root body#yanbanApp #plugAdd[aria-expanded="true"] svg{transform:rotate(180deg)!important}
+html:root body#yanbanApp #plugAdd:active{transform:scale(.96)!important;transition-duration:.08s!important}
+html:root body#yanbanApp #plugAdd:focus-visible{
+  outline:none!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.92),0 0 0 4px rgba(88,166,232,.28),0 10px 22px -10px rgba(46,139,230,.4)!important}
+html:root[data-theme="dark"] body#yanbanApp #plugAdd{
+  background-color:rgba(88,162,232,.32)!important;background-image:linear-gradient(165deg,rgba(88,162,232,.36),rgba(62,134,212,.28))!important;
+  color:#DDF0FF!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 0 1px rgba(124,194,255,.24)!important}
+html:root[data-theme="dark"] body#yanbanApp #plugAdd:hover:not([aria-expanded="true"]),
+html:root[data-theme="dark"] body#yanbanApp #plugAdd[aria-expanded="true"]{
+  background-color:rgba(110,180,250,.52)!important;background-image:linear-gradient(165deg,rgba(112,182,250,.56),rgba(76,150,232,.44))!important;
+  color:#FFFFFF!important;transform:translateY(-2px)!important;filter:none!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 0 0 1px rgba(140,204,255,.42),0 12px 26px -10px rgba(56,152,236,.42)!important}
+
+/* 2) 添加下拉菜单：圆润浮层 + 菜单项蓝色高亮 */
+html:root body#yanbanApp .plug-add-menu{
+  width:214px!important;top:calc(100% + 8px)!important;padding:6px!important;border-radius:15px!important;
+  background-color:#FFFFFF!important;background-image:none!important;border:1px solid rgba(30,80,140,.08)!important;
+  box-shadow:0 16px 38px -12px rgba(20,55,100,.2),0 4px 12px -4px rgba(20,55,100,.08)!important}
+html:root body#yanbanApp .plug-add-menu.open{animation:pmxMenuIn .18s cubic-bezier(.2,.8,.2,1) both!important;transform-origin:top right!important}
+@keyframes pmxMenuIn{from{opacity:0;transform:translateY(-5px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+html:root body#yanbanApp .plug-add-menu button{
+  height:36px!important;min-height:36px!important;margin:0!important;padding:0 11px!important;gap:10px!important;
+  border-radius:10px!important;border:0!important;font-size:13px!important;font-weight:500!important;line-height:1!important;
+  color:#25384F!important;background-color:transparent!important;background-image:none!important;box-shadow:none!important;
+  transform:none!important;filter:none!important;cursor:pointer!important;
+  transition:background-color .14s ease,color .14s ease!important}
+html:root body#yanbanApp .plug-add-menu button svg{
+  width:16px!important;height:16px!important;flex:0 0 16px!important;color:#6C8098!important;transition:color .14s ease!important}
+html:root body#yanbanApp .plug-add-menu button:hover,
+html:root body#yanbanApp .plug-add-menu button:focus-visible{
+  background-color:#EBF4FF!important;background-image:linear-gradient(90deg,rgba(201,228,255,.72),rgba(235,244,255,.92))!important;
+  color:#125089!important;outline:none!important;box-shadow:none!important;transform:none!important;filter:none!important}
+html:root body#yanbanApp .plug-add-menu button:hover svg,
+html:root body#yanbanApp .plug-add-menu button:focus-visible svg{color:#2373B5!important}
+html:root[data-theme="dark"] body#yanbanApp .plug-add-menu{
+  background-color:#232D3B!important;border-color:rgba(255,255,255,.08)!important;
+  box-shadow:0 18px 42px -12px rgba(0,0,0,.55)!important}
+html:root[data-theme="dark"] body#yanbanApp .plug-add-menu button{color:#DCE6F2!important}
+html:root[data-theme="dark"] body#yanbanApp .plug-add-menu button svg{color:#8FA3BC!important}
+html:root[data-theme="dark"] body#yanbanApp .plug-add-menu button:hover,
+html:root[data-theme="dark"] body#yanbanApp .plug-add-menu button:focus-visible{
+  background-color:rgba(88,166,232,.17)!important;background-image:none!important;color:#8CC8FF!important}
+html:root[data-theme="dark"] body#yanbanApp .plug-add-menu button:hover svg{color:#8CC8FF!important}
+html:root body#yanbanApp .pmx-sec-actions{display:inline-flex!important;align-items:center;gap:6px}
+html:root body#yanbanApp .pmx-sec-entry{color:#2373B5!important;font-weight:500;cursor:pointer}
+html:root body#yanbanApp .pmx-sec-entry:hover{background-color:#EAF4FF!important;color:#155A9E!important;border-radius:999px!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-sec-entry{color:#8CC8FF!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-sec-entry:hover{background-color:rgba(88,166,232,.14)!important;color:#B5DEFF!important}
+
+/* 3) 宽弹窗骨架 */
+html:root body#yanbanApp #plugModal.pm-wide{
+  width:min(880px,calc(100vw - 36px))!important;max-width:880px!important;
+  max-height:min(88dvh,860px)!important;padding:0!important;overflow:hidden!important;
+  display:flex!important;flex-direction:column!important;border-radius:22px!important;
+  background-color:#FFFFFF!important;background-image:none!important;color:#1C2B3A!important;
+  box-shadow:0 28px 80px -24px rgba(15,45,85,.35),0 0 0 1px rgba(20,60,110,.06)!important}
+html:root[data-theme="dark"] body#yanbanApp #plugModal.pm-wide{
+  background-color:#1B2430!important;color:#E6EEF8!important;
+  box-shadow:0 28px 80px -24px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.07)!important}
+html:root body#yanbanApp #plugModal.pm-wide .plug-modal-close{
+  top:20px!important;right:22px!important;width:32px!important;height:32px!important;min-height:32px!important;
+  padding:0!important;border-radius:50%!important;border:0!important;box-shadow:none!important;
+  background-color:transparent!important;background-image:none!important;color:#7A8A9C!important;
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;z-index:3!important}
+html:root body#yanbanApp #plugModal.pm-wide .plug-modal-close:hover{
+  background-color:rgba(88,166,232,.13)!important;background-image:none!important;color:#2373B5!important;
+  box-shadow:none!important;transform:none!important;filter:none!important}
+html:root body#yanbanApp .pmx-head{
+  flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:24px 28px 16px;padding-right:64px;background:transparent!important}
+html:root body#yanbanApp .pmx-head-ico{
+  width:46px;height:46px;flex:0 0 46px;border-radius:14px!important;display:flex;align-items:center;justify-content:center;
+  background-color:#E3F1FF!important;background-image:linear-gradient(145deg,#E3F1FF,#CBE5FF)!important;color:#1F6CB8!important}
+html:root body#yanbanApp .pmx-head-ico.pmx-ico-store{
+  background-color:#E0F3FE!important;background-image:linear-gradient(145deg,#E2F4FF,#D0EAFE)!important;color:#0E7490!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-head-ico{
+  background-color:rgba(88,166,232,.18)!important;background-image:none!important;color:#8CC8FF!important}
+html:root body#yanbanApp .pmx-head-txt{min-width:0}
+html:root body#yanbanApp .pmx-head-txt h3{margin:0 0 4px!important;font-size:18px!important;font-weight:650;color:#16293E!important;line-height:1.3}
+html:root body#yanbanApp .pmx-head-txt p{margin:0!important;font-size:12.5px;line-height:1.6;color:#6B7D91!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-head-txt h3{color:#EEF5FF!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-head-txt p{color:#9DB0C6!important}
+html:root body#yanbanApp .pmx-body{
+  flex:1 1 auto;min-height:0;overflow-y:auto;padding:4px 28px 18px;background:transparent!important;scrollbar-width:thin}
+html:root body#yanbanApp .pmx-body::-webkit-scrollbar{width:6px}
+html:root body#yanbanApp .pmx-body::-webkit-scrollbar-thumb{background-color:rgba(100,130,170,.28)!important;border-radius:999px!important}
+html:root body#yanbanApp .pmx-foot{
+  flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:14px 28px 16px;border-top:1px solid rgba(20,60,110,.08)!important;
+  background-color:#FAFCFF!important;border-radius:0!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-foot{
+  background-color:#1D2734!important;border-top-color:rgba(255,255,255,.07)!important}
+html:root body#yanbanApp .pmx-foot-info{font-size:12px;color:#5F7288!important;display:flex;align-items:center;gap:10px;min-width:0;flex:1;line-height:1.45}
+html:root[data-theme="dark"] body#yanbanApp .pmx-foot-info{color:#9DB0C6!important}
+html:root body#yanbanApp .pmx-foot-acts{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+
+/* 4) 弹窗通用控件（不含 btn 子串，避开全局按钮规则；全写 !important 防直角与磨砂覆盖） */
+html:root body#yanbanApp .pmx-act{
+  display:inline-flex!important;align-items:center;justify-content:center;gap:6px;
+  height:34px!important;min-height:34px!important;padding:0 16px!important;border-radius:999px!important;
+  font-size:12.5px!important;font-weight:600;line-height:1!important;cursor:pointer!important;white-space:nowrap;
+  border:1px solid transparent!important;box-shadow:none!important;transform:none!important;filter:none!important;
+  transition:background-color .15s ease,color .15s ease,box-shadow .15s ease,border-color .15s ease,transform .15s ease!important}
+html:root body#yanbanApp .pmx-act svg{width:14px!important;height:14px!important;flex:0 0 14px}
+html:root body#yanbanApp .pmx-primary{
+  background-color:#8FCEFF!important;background-image:linear-gradient(165deg,#A9D8FF 0%,#7EC3FC 100%)!important;
+  color:#0E3154!important;border-color:rgba(88,166,232,.26)!important;
+  box-shadow:0 6px 14px -6px rgba(56,152,236,.42)!important}
+html:root body#yanbanApp .pmx-primary:hover:not(:disabled){
+  background-color:#7CC4FC!important;background-image:linear-gradient(165deg,#8CCBFF 0%,#5EB1FA 100%)!important;
+  color:#082845!important;transform:translateY(-1px)!important;
+  box-shadow:0 10px 20px -8px rgba(56,152,236,.52)!important}
+html:root body#yanbanApp .pmx-ghost{
+  background-color:#F1F5FA!important;background-image:none!important;color:#3A4E64!important;border-color:rgba(30,70,120,.09)!important}
+html:root body#yanbanApp .pmx-ghost:hover:not(:disabled){
+  background-color:#E4EFFC!important;background-image:none!important;color:#175A9E!important;
+  border-color:rgba(88,166,232,.3)!important;transform:none!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-ghost{
+  background-color:rgba(255,255,255,.06)!important;color:#D5E2F0!important;border-color:rgba(255,255,255,.1)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-ghost:hover:not(:disabled){
+  background-color:rgba(88,166,232,.16)!important;color:#8CC8FF!important;border-color:rgba(124,194,255,.3)!important}
+html:root body#yanbanApp .pmx-sm{height:30px!important;min-height:30px!important;padding:0 12px!important;font-size:12px!important}
+html:root body#yanbanApp .pmx-act:disabled{opacity:.5!important;cursor:not-allowed!important;transform:none!important;box-shadow:none!important}
+html:root body#yanbanApp .pmx-link{
+  display:inline-flex!important;align-items:center;gap:4px;background-color:transparent!important;background-image:none!important;
+  border:0!important;box-shadow:none!important;color:#2373B5!important;font-size:12px!important;font-weight:500;
+  cursor:pointer!important;padding:3px 7px!important;border-radius:7px!important;transform:none!important;white-space:nowrap}
+html:root body#yanbanApp .pmx-link:hover{background-color:rgba(88,166,232,.12)!important;background-image:none!important;color:#14538C!important;transform:none!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-link{color:#8CC8FF!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-link:hover{background-color:rgba(88,166,232,.18)!important;color:#B5DEFF!important}
+html:root body#yanbanApp .pmx-chk{
+  width:16px!important;height:16px!important;margin:0!important;accent-color:#2584D8;cursor:pointer;
+  border-radius:4px!important;flex:0 0 16px;vertical-align:middle}
+html:root body#yanbanApp .pmx-chk:disabled{cursor:default;opacity:.55}
+html:root body#yanbanApp .pmx-spin{
+  width:12px;height:12px;flex:0 0 12px;border-radius:50%!important;display:inline-block!important;
+  border:2px solid rgba(27,105,181,.2)!important;border-top-color:#1B69B5!important;
+  animation:pmxSpin .7s linear infinite!important;padding:0!important;margin:0!important;background:none!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-spin{border-color:rgba(140,200,255,.25)!important;border-top-color:#8CC8FF!important}
+@keyframes pmxSpin{to{transform:rotate(360deg)}}
+html:root body#yanbanApp .pmx-prog{
+  flex:0 0 104px;width:104px;height:6px;border-radius:999px!important;background-color:#E5EEF9!important;overflow:hidden;display:inline-block}
+html:root body#yanbanApp .pmx-prog-bar{
+  height:100%!important;border-radius:999px!important;background-color:#3B9BF0!important;
+  background-image:linear-gradient(90deg,#58A6E8,#2B8CF0)!important;transition:width .2s ease!important;margin:0!important;padding:0!important}
+
+/* 5) WorkBuddy 导入弹窗内部 */
+html:root body#yanbanApp .pmx-src-wrap{flex:0 0 auto;padding:0 28px 14px;background:transparent!important}
+html:root body#yanbanApp .pmx-src{
+  background-color:#F4F8FD!important;border:1px solid rgba(72,145,230,.13)!important;border-radius:14px!important;padding:12px 14px}
+html:root[data-theme="dark"] body#yanbanApp .pmx-src{background-color:#212C3B!important;border-color:rgba(124,194,255,.13)!important}
+html:root body#yanbanApp .pmx-src-row{display:flex;align-items:center;gap:10px}
+html:root body#yanbanApp .pmx-src-lab{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#2E4A6B!important;flex:0 0 auto}
+html:root[data-theme="dark"] body#yanbanApp .pmx-src-lab{color:#C8DCF2!important}
+html:root body#yanbanApp .pmx-dot{width:7px;height:7px;border-radius:50%!important;background-color:#22A06B!important;display:inline-block;flex:0 0 7px}
+html:root body#yanbanApp .pmx-dot.is-load{background-color:#E8A33D!important}
+html:root body#yanbanApp .pmx-path-input{
+  flex:1;min-width:0;height:32px!important;border-radius:9px!important;border:1px solid rgba(30,80,140,.13)!important;
+  background-color:#FFFFFF!important;background-image:none!important;padding:0 11px!important;font-size:12px!important;
+  font-family:Consolas,"SFMono-Regular",monospace;color:#2B4C73!important;outline:none!important;box-shadow:none!important}
+html:root body#yanbanApp .pmx-path-input:focus{border-color:rgba(56,152,236,.55)!important;box-shadow:0 0 0 3px rgba(56,152,236,.1)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-path-input{background-color:#19222D!important;color:#C9DDF5!important;border-color:rgba(255,255,255,.12)!important}
+html:root body#yanbanApp .pmx-src-note{margin-top:8px;font-size:11.5px;line-height:1.55;color:#72839A!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-src-note{color:#93A6BD!important}
+html:root body#yanbanApp .pmx-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+html:root body#yanbanApp .pmx-seg{display:inline-flex;align-items:center;background-color:#EFF3F8!important;border-radius:999px!important;padding:3px;gap:2px}
+html:root[data-theme="dark"] body#yanbanApp .pmx-seg{background-color:rgba(255,255,255,.06)!important}
+html:root body#yanbanApp .pmx-seg-b{
+  height:26px!important;min-height:26px!important;padding:0 12px!important;border-radius:999px!important;
+  font-size:12px!important;font-weight:600;border:0!important;box-shadow:none!important;color:#5D7086!important;
+  background-color:transparent!important;background-image:none!important;cursor:pointer!important;transform:none!important}
+html:root body#yanbanApp .pmx-seg-b.active{
+  background-color:#FFFFFF!important;color:#1A4E86!important;box-shadow:0 1px 4px rgba(0,0,0,.09)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-seg-b{color:#A4B5C9!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-seg-b.active{background-color:#334155!important;color:#E6F2FF!important}
+html:root body#yanbanApp .pmx-tools-r{display:flex;align-items:center;gap:10px}
+html:root body#yanbanApp .pmx-search{
+  display:flex;align-items:center;gap:6px;height:31px;padding:0 11px;border-radius:999px!important;
+  background-color:#F3F6FA!important;border:1px solid transparent!important;width:214px;color:#7C8DA3}
+html:root body#yanbanApp .pmx-search:focus-within{background-color:#FFFFFF!important;border-color:rgba(56,152,236,.45)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-search{background-color:rgba(255,255,255,.05)!important;border-color:rgba(255,255,255,.08)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-search:focus-within{background-color:rgba(20,30,44,.8)!important;border-color:rgba(124,194,255,.4)!important}
+html:root body#yanbanApp .pmx-search input{
+  flex:1;min-width:0;border:0!important;background-color:transparent!important;background-image:none!important;
+  outline:none!important;box-shadow:none!important;font-size:12px!important;color:#23384E!important;padding:0!important;height:100%!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-search input{color:#E3EEFB!important}
+html:root body#yanbanApp .pmx-opts{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:#62748A!important;margin-bottom:10px;padding:0 2px}
+html:root[data-theme="dark"] body#yanbanApp .pmx-opts{color:#9AAEC4!important}
+html:root body#yanbanApp .pmx-opts-l,.pmx-opts-r{display:inline-flex;align-items:center;gap:6px}
+html:root body#yanbanApp .pmx-chk-label{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#4E637B!important;cursor:pointer;user-select:none}
+html:root[data-theme="dark"] body#yanbanApp .pmx-chk-label{color:#B6C6D8!important}
+html:root body#yanbanApp .pmx-list{display:flex;flex-direction:column;gap:9px}
+html:root body#yanbanApp .pmx-item{
+  border:1px solid rgba(30,80,140,.09)!important;border-radius:14px!important;background-color:#FFFFFF!important;
+  background-image:none!important;padding:12px 14px;transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease}
+html:root body#yanbanApp .pmx-item.is-sel{
+  border-color:rgba(56,152,236,.42)!important;background-color:#FAFDFF!important;
+  box-shadow:0 4px 14px -8px rgba(56,152,236,.22)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-item{background-color:#202B39!important;border-color:rgba(255,255,255,.08)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-item.is-sel{
+  border-color:rgba(124,194,255,.36)!important;background-color:rgba(56,152,236,.09)!important;box-shadow:none!important}
+html:root body#yanbanApp .pmx-item-top{display:flex;align-items:flex-start;gap:12px}
+html:root body#yanbanApp .pmx-item-chk{padding-top:13px;flex:0 0 auto}
+html:root body#yanbanApp .pmx-av{
+  width:44px;height:44px;flex:0 0 44px;border-radius:12px!important;color:#FFFFFF!important;font-size:17px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;position:relative}
+html:root body#yanbanApp .pmx-av-badge{
+  position:absolute;right:-5px;bottom:-5px;background-color:#5B4BD6!important;color:#FFFFFF!important;
+  font-size:9px;font-weight:600;border-radius:6px!important;padding:1px 4px;border:1.5px solid #FFFFFF!important;line-height:1.25}
+html:root body#yanbanApp .pmx-item-info{flex:1 1 auto;min-width:0;cursor:pointer}
+html:root body#yanbanApp .pmx-item-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13.5px;font-weight:600;color:#1B2F45!important;line-height:1.4}
+html:root[data-theme="dark"] body#yanbanApp .pmx-item-name{color:#E8F1FC!important}
+html:root body#yanbanApp .pmx-tag-type{font-size:10.5px;padding:1px 7px;border-radius:999px!important;font-weight:600;line-height:1.5}
+html:root body#yanbanApp .pmx-tag-type.t-team{background-color:#F0ECFF!important;color:#6A48D8!important}
+html:root body#yanbanApp .pmx-tag-type.t-agent{background-color:#EAF3FF!important;color:#2A6EBB!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-tag-type.t-team{background-color:rgba(124,108,240,.2)!important;color:#C2B5FF!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-tag-type.t-agent{background-color:rgba(88,166,232,.18)!important;color:#8CC8FF!important}
+html:root body#yanbanApp .pmx-mini-tag{
+  font-size:11px;font-weight:400;padding:1px 8px;border-radius:999px!important;
+  background-color:#F1F4F8!important;color:#6B7E94!important;line-height:1.5}
+html:root[data-theme="dark"] body#yanbanApp .pmx-mini-tag{background-color:rgba(255,255,255,.06)!important;color:#A4B5C9!important}
+html:root body#yanbanApp .pmx-item-desc{
+  margin-top:4px;font-size:12px;color:#5F7187!important;line-height:1.55;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+html:root[data-theme="dark"] body#yanbanApp .pmx-item-desc{color:#A5B7CB!important}
+html:root body#yanbanApp .pmx-item-meta{margin-top:6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:#8A99AB!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-item-meta{color:#889CB4!important}
+html:root body#yanbanApp .pmx-item-side{flex:0 0 auto;display:flex;align-items:center;gap:4px;padding-top:4px}
+html:root body#yanbanApp .pmx-done-pill{
+  color:#15803D!important;background-color:#EDF8F2!important;border-radius:999px!important;font-size:11.5px;
+  padding:3px 9px;font-weight:600;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+html:root[data-theme="dark"] body#yanbanApp .pmx-done-pill{color:#6EE7A0!important;background-color:rgba(34,197,94,.13)!important}
+html:root body#yanbanApp .pmx-item-more{
+  margin-top:10px;padding:11px 13px;border-radius:10px!important;background-color:#F6F9FD!important;
+  font-size:11.5px;color:#4E627A!important;line-height:1.6;border-top:1px solid rgba(30,80,140,.06)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-item-more{background-color:rgba(255,255,255,.04)!important;color:#B7C7D9!important;border-top-color:rgba(255,255,255,.06)!important}
+html:root body#yanbanApp .pmx-member-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+html:root body#yanbanApp .pmx-persona-pre{
+  white-space:pre-wrap;word-break:break-word;max-height:132px;overflow:auto;font-family:inherit;
+  font-size:11.5px;line-height:1.62;margin:6px 0 0;padding:0;background:transparent!important;color:#42566E!important;border:0!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-persona-pre{color:#B8C8DA!important}
+html:root body#yanbanApp .pmx-empty{
+  text-align:center;padding:32px 22px;border:1px dashed rgba(56,152,236,.3)!important;border-radius:16px!important;background-color:#F8FBFF!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-empty{background-color:rgba(56,152,236,.05)!important;border-color:rgba(124,194,255,.22)!important}
+html:root body#yanbanApp .pmx-empty-title{font-size:14px;font-weight:600;color:#244261!important;margin:10px 0 6px}
+html:root[data-theme="dark"] body#yanbanApp .pmx-empty-title{color:#DCEBFF!important}
+html:root body#yanbanApp .pmx-empty-desc{font-size:12.5px;color:#6C7F96!important;line-height:1.7;max-width:600px;margin:0 auto 14px}
+
+/* 6) 从仓库安装商店弹窗内部 */
+html:root body#yanbanApp .pmx-store-bar{
+  flex:0 0 auto;padding:0 28px 13px;border-bottom:1px solid rgba(20,60,110,.07)!important;background:transparent!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-store-bar{border-bottom-color:rgba(255,255,255,.07)!important}
+html:root body#yanbanApp .pmx-store-search-row{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+html:root body#yanbanApp .pmx-store-search{
+  flex:1;display:flex;align-items:center;gap:8px;height:36px;padding:0 13px;border-radius:11px!important;
+  background-color:#F4F7FB!important;border:1px solid rgba(30,80,140,.1)!important;color:#6B7F96;
+  transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease}
+html:root body#yanbanApp .pmx-store-search:focus-within{
+  background-color:#FFFFFF!important;border-color:rgba(56,152,236,.5)!important;box-shadow:0 0 0 3px rgba(56,152,236,.1)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-store-search{background-color:rgba(255,255,255,.05)!important;border-color:rgba(255,255,255,.09)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-store-search:focus-within{background-color:rgba(20,30,44,.8)!important;border-color:rgba(124,194,255,.45)!important}
+html:root body#yanbanApp .pmx-store-search input{
+  flex:1;min-width:0;border:0!important;background-color:transparent!important;background-image:none!important;
+  outline:none!important;box-shadow:none!important;font-size:13px!important;color:#1E344D!important;padding:0!important;height:100%!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-store-search input{color:#E6F0FC!important}
+html:root body#yanbanApp .pmx-sort{display:flex;align-items:center;background-color:#F1F4F9!important;border-radius:10px!important;padding:3px;flex:0 0 auto}
+html:root[data-theme="dark"] body#yanbanApp .pmx-sort{background-color:rgba(255,255,255,.06)!important}
+html:root body#yanbanApp .pmx-sort-b{
+  height:28px!important;min-height:28px!important;padding:0 11px!important;border-radius:8px!important;font-size:12px!important;
+  font-weight:500;border:0!important;box-shadow:none!important;background-color:transparent!important;background-image:none!important;
+  color:#5D7086!important;cursor:pointer!important;transform:none!important}
+html:root body#yanbanApp .pmx-sort-b.active{background-color:#FFFFFF!important;color:#1A5CA6!important;box-shadow:0 1px 4px rgba(0,0,0,.08)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-sort-b{color:#A4B5C9!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-sort-b.active{background-color:#334155!important;color:#8CC8FF!important}
+html:root body#yanbanApp .pmx-chips{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+html:root body#yanbanApp .pmx-chip{
+  height:27px!important;min-height:27px!important;padding:0 12px!important;border-radius:999px!important;font-size:12px!important;
+  font-weight:500;border:1px solid transparent!important;cursor:pointer!important;
+  background-color:#F2F5F9!important;background-image:none!important;color:#54677D!important;box-shadow:none!important;
+  transform:none!important;transition:background-color .14s ease,color .14s ease,border-color .14s ease!important}
+html:root body#yanbanApp .pmx-chip:hover{background-color:#E6F1FE!important;color:#1D64AE!important;box-shadow:none!important}
+html:root body#yanbanApp .pmx-chip.active{
+  background-color:#E1F0FF!important;color:#165FA8!important;border-color:rgba(56,152,236,.35)!important;font-weight:600}
+html:root[data-theme="dark"] body#yanbanApp .pmx-chip{background-color:rgba(255,255,255,.05)!important;color:#A8B9CC!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-chip:hover{background-color:rgba(88,166,232,.14)!important;color:#B5DEFF!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-chip.active{
+  background-color:rgba(88,166,232,.22)!important;color:#8CC8FF!important;border-color:rgba(124,194,255,.35)!important}
+html:root body#yanbanApp .pmx-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+html:root body#yanbanApp .pmx-scard{
+  display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:16px!important;
+  border:1px solid rgba(30,80,140,.09)!important;background-color:#FFFFFF!important;background-image:none!important;
+  transition:border-color .16s ease,box-shadow .16s ease}
+html:root body#yanbanApp .pmx-scard:hover{
+  border-color:rgba(56,152,236,.3)!important;box-shadow:0 10px 24px -14px rgba(30,100,180,.2)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-scard{background-color:#202B39!important;border-color:rgba(255,255,255,.08)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-scard:hover{border-color:rgba(124,194,255,.3)!important;box-shadow:0 10px 24px -14px rgba(0,0,0,.45)!important}
+html:root body#yanbanApp .pmx-scard.is-custom{grid-column:1 / -1;border-color:rgba(56,152,236,.3)!important;background-color:#F8FBFF!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-scard.is-custom{background-color:rgba(56,152,236,.08)!important}
+html:root body#yanbanApp .pmx-sc-top{display:flex;align-items:center;gap:10px}
+html:root body#yanbanApp .pmx-s-ico{
+  width:38px;height:38px;flex:0 0 38px;border-radius:11px!important;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700}
+html:root body#yanbanApp .pmx-s-names{flex:1;min-width:0}
+html:root body#yanbanApp .pmx-s-title{font-size:13.5px;font-weight:600;color:#1A2E44!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+html:root[data-theme="dark"] body#yanbanApp .pmx-s-title{color:#EAF2FC!important}
+html:root body#yanbanApp .pmx-s-en{font-size:11px;color:#8695A7!important;font-family:Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+html:root[data-theme="dark"] body#yanbanApp .pmx-s-en{color:#8599B2!important}
+html:root body#yanbanApp .pmx-inst{
+  height:30px!important;min-height:30px!important;padding:0 13px!important;border-radius:999px!important;font-size:12px!important;
+  font-weight:600;display:inline-flex!important;align-items:center;justify-content:center;gap:5px;cursor:pointer!important;
+  border:1px solid rgba(56,152,236,.26)!important;flex:0 0 auto;white-space:nowrap;box-shadow:none!important;
+  background-color:#EEF6FF!important;background-image:none!important;color:#1B69B5!important;transform:none!important;filter:none!important;
+  transition:background-color .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease!important}
+html:root body#yanbanApp .pmx-inst:hover:not(:disabled):not(.is-done){
+  background-color:#DCEEFF!important;background-image:none!important;color:#0F4E91!important;
+  border-color:rgba(56,152,236,.48)!important;box-shadow:0 5px 12px -6px rgba(56,152,236,.42)!important;transform:none!important}
+html:root body#yanbanApp .pmx-inst.is-done,
+html:root body#yanbanApp .pmx-inst.is-done:disabled{
+  background-color:#EDF8F2!important;background-image:none!important;color:#15803D!important;
+  border-color:rgba(34,163,74,.2)!important;cursor:default!important;opacity:1!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-inst{
+  background-color:rgba(88,166,232,.16)!important;color:#8CC8FF!important;border-color:rgba(124,194,255,.3)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-inst:hover:not(:disabled):not(.is-done){
+  background-color:rgba(88,166,232,.28)!important;color:#C5E4FF!important;border-color:rgba(124,194,255,.5)!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-inst.is-done,
+html:root[data-theme="dark"] body#yanbanApp .pmx-inst.is-done:disabled{
+  background-color:rgba(34,197,94,.13)!important;color:#6EE7A0!important;border-color:rgba(34,197,94,.24)!important;opacity:1!important}
+html:root body#yanbanApp .pmx-s-desc{
+  font-size:12px;line-height:1.58;color:#5B6E84!important;margin:0;padding:0;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:38px}
+html:root[data-theme="dark"] body#yanbanApp .pmx-s-desc{color:#A3B5C9!important}
+html:root body#yanbanApp .pmx-s-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:#8695A7!important;margin-top:auto;min-width:0}
+html:root[data-theme="dark"] body#yanbanApp .pmx-s-meta{color:#8599B2!important}
+html:root body#yanbanApp .pmx-stars{display:inline-flex;align-items:center;gap:3px;color:#B87708!important;font-weight:600;flex:0 0 auto}
+html:root[data-theme="dark"] body#yanbanApp .pmx-stars{color:#F0B24A!important}
+html:root body#yanbanApp .pmx-stars svg{width:12px!important;height:12px!important;flex:0 0 12px}
+html:root body#yanbanApp .pmx-s-repo{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8A99AB!important}
+html:root body#yanbanApp a.pmx-s-link{
+  margin-left:auto;color:#7C92AA!important;display:inline-flex;padding:2px!important;border-radius:5px!important;
+  flex:0 0 20px;height:20px;align-items:center;justify-content:center;text-decoration:none!important}
+html:root body#yanbanApp a.pmx-s-link:hover{color:#2373B5!important;background-color:rgba(88,166,232,.1)!important}
+html:root[data-theme="dark"] body#yanbanApp a.pmx-s-link{color:#8DA3BE!important}
+html:root body#yanbanApp .pmx-online-btn{
+  margin:2px auto 12px;display:flex!important;align-items:center;justify-content:center;gap:8px;
+  height:36px!important;border-radius:12px!important;border:1px dashed rgba(56,152,236,.32)!important;
+  background-color:#F8FBFF!important;background-image:none!important;color:#2373B5!important;font-size:12px!important;font-weight:500;
+  cursor:pointer!important;width:100%;box-shadow:none!important;transform:none!important}
+html:root body#yanbanApp .pmx-online-btn:hover{background-color:#EDF6FF!important;border-color:rgba(56,152,236,.55)!important;box-shadow:none!important}
+html:root[data-theme="dark"] body#yanbanApp .pmx-online-btn{background-color:rgba(56,152,236,.06)!important;color:#8CC8FF!important}
+
+@media (max-width:760px){
+  html:root body#yanbanApp #plugModal.pm-wide{width:calc(100vw - 20px)!important;max-height:92dvh!important;border-radius:18px!important}
+  html:root body#yanbanApp .pmx-head{padding:20px 18px 14px;padding-right:56px}
+  html:root body#yanbanApp .pmx-body{padding:4px 16px 14px}
+  html:root body#yanbanApp .pmx-src-wrap,html:root body#yanbanApp .pmx-store-bar{padding-left:16px;padding-right:16px}
+  html:root body#yanbanApp .pmx-foot{padding:12px 16px 14px;flex-wrap:wrap}
+  html:root body#yanbanApp .pmx-grid{grid-template-columns:minmax(0,1fr)}
+  html:root body#yanbanApp .pmx-store-search-row{flex-wrap:wrap}
+}
+
+html:root body#yanbanApp .pmx-chk{accent-color:#2584D8!important}
+
+
+/* 更新详情弹窗底部按钮：关于弹窗中轴线居中等宽对称（覆盖原左对齐 flex-start） */
+html:root body#yanbanApp #updateCenterOverlay .uc-foot{
+  display:flex!important;justify-content:center!important;align-items:center!important;
+  gap:14px!important;margin:22px 0 0!important;width:100%!important;text-align:center!important}
+html:root body#yanbanApp #updateCenterOverlay .uc-foot .uc-btn,
+html:root body#yanbanApp #updateCenterOverlay .uc-foot #ucPrimary,
+html:root body#yanbanApp #updateCenterOverlay .uc-foot #ucSecondary{
+  width:128px!important;min-width:128px!important;max-width:128px!important;flex:0 0 128px!important;
+  padding:0 12px!important;margin:0!important;white-space:nowrap!important;box-sizing:border-box!important}
+
+
+/* 左下账户卡更新红点：移到右侧 › 箭头左侧并垂直居中（原 top:3px/left:28px 悬在头像上方显突兀，且头像角标易被误解为未读私信） */
+html:root body#yanbanApp #settingsBtnDot:not([hidden]){
+  position:absolute!important;top:50%!important;left:auto!important;right:25px!important;
+  width:8px!important;height:8px!important;min-width:8px!important;border-radius:50%!important;
+  transform:translateY(-50%)!important;margin:0!important;padding:0!important;
+  background-color:#E5484D!important;background-image:none!important;box-shadow:none!important;
+  border:0!important;display:block!important;pointer-events:none!important;z-index:2!important}
+html:root[data-theme="dark"] body#yanbanApp #settingsBtnDot:not([hidden]){
+  background-color:#F05555!important;box-shadow:none!important}
+
+
+/* 账户卡红点紧跟昵称文字（对齐菜单「检查更新」15px 间距与 7px 圆点），自适应不同昵称长度不压字不溢出 */
+html:root body#yanbanApp #settingsBtn .nickname{
+  flex:0 1 auto!important;min-width:0!important;padding:0!important;margin-left:0!important;margin-right:0!important;
+  overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+html:root body#yanbanApp #settingsBtn::after{
+  margin-left:auto!important;flex:0 0 auto!important}
+html:root body#yanbanApp #settingsBtnDot:not([hidden]){
+  position:static!important;left:auto!important;right:auto!important;top:auto!important;
+  transform:none!important;flex:0 0 7px!important;width:7px!important;height:7px!important;min-width:7px!important;
+  margin:0!important;margin-left:5px!important;padding:0!important;border-radius:50%!important;
+  background-color:#E5484D!important;background-image:none!important;box-shadow:none!important;border:0!important;
+  display:inline-block!important;vertical-align:middle!important;pointer-events:none!important}
+html:root[data-theme="dark"] body#yanbanApp #settingsBtnDot:not([hidden]){
+  background-color:#E5484D!important;box-shadow:none!important}
+
+
+/* 账户卡红点紧跟昵称：去掉 flex gap 叠加损耗，显式控制各段间距（文字→点 12px，点→箭头最小 8px） */
+html:root body#yanbanApp #settingsBtn{gap:0!important;padding:0 12px!important}
+html:root body#yanbanApp #settingsBtn .avatar{margin-right:10px!important;flex-shrink:0!important}
+html:root body#yanbanApp #settingsBtn .nickname{flex:0 1 auto!important;min-width:0!important;margin:0!important;padding:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+html:root body#yanbanApp #settingsBtn::after{margin-left:auto!important;margin-right:0!important;flex-shrink:0!important}
+html:root body#yanbanApp #settingsBtnDot:not([hidden]){
+  position:static!important;left:auto!important;right:auto!important;top:auto!important;transform:none!important;
+  flex:0 0 7px!important;width:7px!important;height:7px!important;min-width:7px!important;
+  margin-left:12px!important;margin-right:8px!important;padding:0!important;
+  border-radius:50%!important;background-color:#E5484D!important;background-image:none!important;
+  box-shadow:none!important;border:0!important;display:inline-block!important;pointer-events:none!important}
+html:root[data-theme="dark"] body#yanbanApp #settingsBtnDot:not([hidden]){background-color:#E5484D!important;box-shadow:none!important}
+
+
+/* 账户卡红点间距微调：给正常长度昵称让出更多空间，避免普通英文名/4字中文名过早省略 */
+html:root body#yanbanApp #settingsBtn{padding:0 10px!important;gap:0!important}
+html:root body#yanbanApp #settingsBtn .avatar{margin-right:9px!important;flex-shrink:0!important}
+html:root body#yanbanApp #settingsBtnDot:not([hidden]){
+  margin-left:10px!important;margin-right:6px!important}
+
+
+/* 账户卡红点最终微调：内边距8px+头像右距8px，使昵称完整显示上限约71px（点距文字10px不变） */
+html:root body#yanbanApp #settingsBtn{padding:0 8px!important;gap:0!important}
+html:root body#yanbanApp #settingsBtn .avatar{margin-right:8px!important;flex-shrink:0!important}
+html:root body#yanbanApp #settingsBtnDot:not([hidden]){
+  margin-left:10px!important;margin-right:5px!important}

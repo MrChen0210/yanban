@@ -49,15 +49,24 @@
     }
     if (typeof refreshConnRows === 'function') refreshConnRows();
   }
-  // + 菜单连接器行状态按后端真状态：即将推出/已连接/已配置/未配置。
+  const CONN_ICON_TO_ID = { github: 'github', txdoc: 'tencent-docs', qqmail: 'qq-mail', cloudbase: 'tencent-cloudbase', rea: 'rea-reverse' };
+  const CONN_LINK_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 10a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+  // + 菜单连接器行右侧与开关列表一致：启用中为绿色开关，已配置未启用为灰白开关，未接入为「连接」入口。
   window.connStatusHtml = (entry) => {
     const norm = (s) => String(s || '').replace(/\s+/g, '');
-    const c = (cache || []).find((x) => norm(x.name) === norm(entry && entry.name));
+    const iconKey = String((entry && entry.icon) || '');
+    const mappedId = CONN_ICON_TO_ID[iconKey] || '';
+    const c = (cache || []).find((x) => iconKey && (x.id === iconKey || (mappedId && x.id === mappedId)))
+      || (cache || []).find((x) => norm(x.name) === norm(entry && entry.name));
     if (!c) return '<span class="conn-soon">' + (loadError ? '读取失败' : '读取中…') + '</span>';
     if (c.availability !== 'available') return '<span class="conn-soon">即将推出</span>';
-    if (c.enabled && c.authorized) return '<span class="conn-soon">已连接</span>';
-    if (c.configured) return '<span class="conn-soon">已配置</span>';
-    return '<span class="conn-soon">未配置</span>';
+    if (isConnected(c)) {
+      return '<button type="button" class="conn-switch on" role="switch" aria-checked="true" data-conn-toggle="' + esc(c.id) + '" aria-label="停用「' + esc(c.name) + '」" title="已启用，点击停用"></button>';
+    }
+    if (c.configured || c.authorized) {
+      return '<button type="button" class="conn-switch" role="switch" aria-checked="false" data-conn-toggle="' + esc(c.id) + '" aria-label="启用「' + esc(c.name) + '」" title="已配置未启用，点击启用"></button>';
+    }
+    return '<button type="button" class="conn-connect" data-conn-connect="' + esc(c.id) + '" title="连接「' + esc(c.name) + '」" aria-label="连接「' + esc(c.name) + '」">' + CONN_LINK_SVG + '<span>连接</span></button>';
   };
 
   async function load(force) {
@@ -403,6 +412,31 @@
     openQuickForm(c, {});
   }
 
+  const toggleBusy = {};
+  async function toggleConnSwitch(id) {
+    const c = find(id);
+    if (!c || toggleBusy[id]) return;
+    toggleBusy[id] = true;
+    const targetOn = !isConnected(c);
+    try {
+      await api({ action: 'toggle', id: c.id, enabled: targetOn });
+      await load(true);
+      if (typeof renderPlugins === 'function') renderPlugins();
+      toastMsg((targetOn ? '已启用「' : '已停用「') + c.name + '」');
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      if (targetOn && (msg.includes('配置') || msg.includes('not_configured'))) {
+        toastMsg('请先完成配置后启用');
+        await quickConnect(c.id);
+      } else {
+        toastMsg('切换失败：' + msg);
+        await load(true).catch(() => {});
+      }
+    } finally {
+      toggleBusy[id] = false;
+    }
+  }
+
   // 覆盖 index.html 的假渲染：只画后端目录，读不到就如实说读不到。
   window.renderConnectors = function (q) {
     if (!cache) {
@@ -692,15 +726,28 @@
   // 不让 index.html 的假切换/假连接/选芯片逻辑先跑。
   document.addEventListener('click', (e) => {
     const connectBtn = e.target.closest && e.target.closest('[data-conn-connect]');
+    const toggleBtn = e.target.closest && e.target.closest('[data-conn-toggle]');
     const refreshBtn = e.target.closest && e.target.closest('[data-conn-refresh]');
     const btn = e.target.closest && e.target.closest('[data-conn-config]');
     const card = e.target.closest && e.target.closest('[data-connector-id]');
     const row = e.target.closest && e.target.closest('.conn-item');
-    if (!connectBtn && !refreshBtn && !btn && !card && !row) return;
+    if (!connectBtn && !toggleBtn && !refreshBtn && !btn && !card && !row) return;
     e.preventDefault();
     e.stopPropagation();
-    if (connectBtn) { quickConnect(connectBtn.dataset.connConnect); return; }
+    if (toggleBtn) { toggleConnSwitch(toggleBtn.dataset.connToggle); return; }
+    if (connectBtn) {
+      if (connectBtn.closest('.plus-sub') && typeof closePlusMenus === 'function') closePlusMenus();
+      quickConnect(connectBtn.dataset.connConnect);
+      return;
+    }
     if (refreshBtn) { refreshConnector(refreshBtn.dataset.connRefresh); return; }
+    if (row && row.closest('.plus-sub')) {
+      const sw = row.querySelector('.conn-switch');
+      if (sw) { sw.click(); return; }
+      const cb = row.querySelector('[data-conn-connect]');
+      if (cb) { cb.click(); return; }
+      if (typeof closePlusMenus === 'function') closePlusMenus();
+    }
     const id = btn ? btn.dataset.connConfig
       : card ? card.dataset.connectorId
       : (row.querySelector('.conn-name') || {}).textContent;

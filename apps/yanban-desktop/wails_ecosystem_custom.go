@@ -597,12 +597,23 @@ func (s *ecosystemService) actionScanLocalExperts(raw json.RawMessage) (any, boo
 		return nil, true, e
 	}
 	root := strings.TrimSpace(in.Root)
-	if root == "" || len(root) > 1024 {
-		return nil, true, errors.New("root 路径必填")
+	if len(root) > 1024 {
+		return nil, true, errors.New("root 路径过长")
 	}
-	st, e := os.Lstat(root)
-	if e != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
-		return nil, true, errors.New("root 不存在或不是普通目录")
+	roots := []string{}
+	effectiveRoot := root
+	if root == "" {
+		// 未指定目录时自动定位本机 WorkBuddy 专家插件目录（可读则返回 workbuddy 列表）。
+		roots = defaultWorkBuddyExpertRoots()
+		if len(roots) > 0 {
+			effectiveRoot = roots[0]
+		}
+	} else {
+		st, e := os.Lstat(root)
+		if e != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+			return nil, true, errors.New("root 不存在或不是普通目录")
+		}
+		roots = []string{root}
 	}
 	entries := []map[string]any{}
 	add := func(p, name string) {
@@ -633,39 +644,47 @@ func (s *ecosystemService) actionScanLocalExperts(raw json.RawMessage) (any, boo
 		}
 		entries = append(entries, item)
 	}
-	top, e := os.ReadDir(root)
-	if e != nil {
-		return nil, true, e
-	}
-	for _, ent := range top {
-		if len(entries) >= 200 {
-			break
-		}
-		p := filepath.Join(root, ent.Name())
-		if ent.Type()&os.ModeSymlink != 0 {
+	for _, scanRoot := range roots {
+		top, e := os.ReadDir(scanRoot)
+		if e != nil {
 			continue
 		}
-		if ent.IsDir() {
-			sub, e := os.ReadDir(p)
-			if e != nil {
+		for _, ent := range top {
+			if len(entries) >= 200 {
+				break
+			}
+			p := filepath.Join(scanRoot, ent.Name())
+			if ent.Type()&os.ModeSymlink != 0 {
 				continue
 			}
-			for _, se := range sub {
-				if len(entries) >= 200 {
-					break
-				}
-				if se.Type()&os.ModeSymlink != 0 || se.IsDir() {
+			if ent.IsDir() {
+				sub, e := os.ReadDir(p)
+				if e != nil {
 					continue
 				}
-				if strings.HasSuffix(strings.ToLower(se.Name()), ".md") {
-					add(filepath.Join(p, se.Name()), se.Name())
+				for _, se := range sub {
+					if len(entries) >= 200 {
+						break
+					}
+					if se.Type()&os.ModeSymlink != 0 || se.IsDir() {
+						continue
+					}
+					if strings.HasSuffix(strings.ToLower(se.Name()), ".md") {
+						add(filepath.Join(p, se.Name()), se.Name())
+					}
 				}
+			} else if strings.HasSuffix(strings.ToLower(ent.Name()), ".md") {
+				add(p, ent.Name())
 			}
-		} else if strings.HasSuffix(strings.ToLower(ent.Name()), ".md") {
-			add(p, ent.Name())
 		}
 	}
-	return map[string]any{"root": root, "entries": entries, "count": len(entries), "truncated": len(entries) >= 200}, true, nil
+	out := map[string]any{"root": effectiveRoot, "entries": entries, "count": len(entries), "truncated": len(entries) >= 200}
+	// WorkBuddy 插件包（plugin.json + agents/*.md + skills/*/SKILL.md）：供「从 WorkBuddy 导入」直接列出。
+	if wbItems := scanWorkBuddyExpertPlugins(roots, wbMaxPlugins); len(wbItems) > 0 {
+		out["workbuddy"] = wbItems
+		out["workbuddy_count"] = len(wbItems)
+	}
+	return out, true, nil
 }
 
 func (s *ecosystemService) actionPreviewLocalExpert(raw json.RawMessage) (any, bool, error) {
