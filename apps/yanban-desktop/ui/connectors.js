@@ -191,11 +191,14 @@
       '<p class="cn-note">在授权页输入上面的代码即可。</p></details>' +
       '<div class="plug-modal-actions">' +
       '<button type="button" class="plug-btn-ghost btn btn-secondary" id="cnDeviceReopen">重新打开授权页</button>' +
-      '<button type="button" class="plug-btn-ghost btn btn-secondary" data-plug-close>关闭</button></div>',
+      '<button type="button" class="plug-btn-ghost btn btn-secondary" data-plug-close>关闭</button></div>' +
+      '<p class="cn-note" style="margin:10px 0 0"><button type="button" class="cn-link-btn" id="cnDeviceAdvanced">改用高级配置（Personal Access Token / 回调 / 测试工具）</button></p>',
       '连接 GitHub');
     const myCodeEl = document.getElementById('cnDeviceCode');
     const reopen = document.getElementById('cnDeviceReopen');
     if (reopen) reopen.addEventListener('click', () => openUrlExternally(full));
+    const advanced = document.getElementById('cnDeviceAdvanced');
+    if (advanced) advanced.addEventListener('click', () => { closePlugModal(); window.openConnectorModal('github'); });
     const stateEl = () => document.getElementById('cnDeviceState');
     let delay = Math.max(5, Number(start.interval) || 5) * 1000;
     const deadline = Date.now() + Math.min(900, Math.max(60, Number(start.expires_in) || 900)) * 1000;
@@ -701,6 +704,15 @@
     const id = btn ? btn.dataset.connConfig
       : card ? card.dataset.connectorId
       : (row.querySelector('.conn-name') || {}).textContent;
+    // GitHub 未连接时：点卡片/整行/配置入口与点 + 一样直接走设备流一键授权（浏览器点一次 Authorize），
+    // 不再先弹完整配置表单；Personal Access Token / 回调 / 测试工具留在授权弹窗里的「高级配置」入口。
+    const hit = find(id);
+    const resolved = hit ? hit.id : String(id || '').trim().toLowerCase();
+    if (resolved === 'github') {
+      if (hit && !isConnected(hit)) { quickConnect('github'); return; }
+      window.openConnectorModal('github');
+      return;
+    }
     if ((id === 'tencent-ses' || id === 'qq-mail') && window.YanbanSesMail) {
       const sc = find(id);
       if (sc && isConnected(sc)) window.YanbanSesMail.openWorkbench(sc);
