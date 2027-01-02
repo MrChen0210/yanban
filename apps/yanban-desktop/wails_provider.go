@@ -372,19 +372,24 @@ func (s *providerSettings) middleware(next http.Handler) http.Handler {
 				}
 				if q.Action == "fetch_models" {
 					writeModelFetchSuccess(w, "custom", "自定义模型", ids, map[string]any{
-						"base_url": cfg.Endpoint, "protocol": protocol.key(), "protocol_label": protocol.label()})
+						"base_url": cfg.Endpoint, "protocol": protocol.key(), "protocol_label": protocol.label(),
+						"model_metas": cpModelsMetaJSON(models)})
 					return
 				}
 				emitChat(w, ids)
 				return
 			}
-			ids, fe := fetchModelListDetailed(r.Context(), model.client, model.endpoint, cfg.Key, "custom")
+			metas, fe := fetchModelCatalogDetailed(r.Context(), model.client, model.endpoint, cfg.Key, "custom")
 			if fe != nil {
 				writeModelFetchError(w, "custom", fe, nil)
 				return
 			}
+			ids := make([]string, 0, len(metas))
+			for _, m := range metas {
+				ids = append(ids, m.ID)
+			}
 			if q.Action == "fetch_models" {
-				writeModelFetchSuccess(w, "custom", "自定义模型", ids, map[string]any{"base_url": cfg.Endpoint})
+				writeModelFetchSuccess(w, "custom", "自定义模型", ids, map[string]any{"base_url": cfg.Endpoint, "model_metas": providerModelMetaJSON(metas)})
 				return
 			}
 			emitChat(w, ids)

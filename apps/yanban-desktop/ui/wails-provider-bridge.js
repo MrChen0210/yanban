@@ -88,15 +88,22 @@
         base_url: String(args.baseUrl || '').trim(), api_key: args.apiKey || '',
         preset_id: presetId, provider_id: providerId,
       });
+    // 后端 models 为模型 ID 列表（兼容旧形状），model_metas 附带厂商返回的展示全称
+    // （如 deepseek-flash → DeepSeek V4.1 Flash）；界面用全称展示，保存/调用仍用真实 ID。
     const raw = Array.isArray(data) ? data : (data && (data.models || data.data || data.items)) || [];
+    const metas = data && Array.isArray(data.model_metas) ? data.model_metas : [];
+    const metaById = {};
+    metas.forEach((m) => { if (m && m.id) metaById[String(m.id)] = m; });
     const models = [];
     for (const item of raw) {
       const id = String(typeof item === 'string' ? item : (item && (item.id || item.model_id || item.model || item.name)) || '').trim();
       if (id && !models.some((m) => m.id === id)) {
-        const model = { id, name: (item && typeof item === 'object' && item.name) || id };
-        if (item && typeof item === 'object') {
+        const meta = metaById[id] || (item && typeof item === 'object' ? item : null);
+        const shown = (meta && (meta.name || meta.display_name)) || (item && typeof item === 'object' && item.name) || id;
+        const model = { id, name: String(shown).trim() || id };
+        if (meta && typeof meta === 'object') {
           for (const k of ['brand_icon', 'context_window', 'max_output', 'thinking_levels', 'default_thinking_level']) {
-            if (item[k] !== undefined) model[k] = item[k];
+            if (meta[k] !== undefined) model[k] = meta[k];
           }
         }
         models.push(model);
@@ -1068,11 +1075,93 @@
     }
   }
 
+  // 厂商返回展示全称后（如 DeepSeek 的 deepseek-flash → DeepSeek V4.1 Flash），
+  // 把旧收藏/每模型档位记忆中的旧名称（等于模型 id）迁到新展示名；默认模型与对话历史存的是
+  // modelId/chatId，仍指向真实模型 ID 不受影响。
+  function migrateRenamedModelPrefs(channels) {
+    const list = Array.isArray(channels) ? channels : [];
+    if (!list.length) return;
+    const resolveModel = (channelId, oldModel) => {
+      const raw = String(oldModel || '').trim();
+      if (!raw) return null;
+      const chId = String(channelId || '').trim();
+      for (const c of list) {
+        const models = Array.isArray(c.models) ? c.models : [];
+        for (const m of models) {
+          const mn = String(m.name || '').trim();
+          if (mn && mn === raw) return null; // 已是新展示名，无需迁移
+        }
+      }
+      for (const c of list) {
+        const key = String(c.key || '');
+        const matchesChannel = !chId || chId === key || chId.startsWith(key + ':') ||
+          (String(c.chatId || '') && String(c.chatId) === chId);
+        if (!matchesChannel) continue;
+        const models = Array.isArray(c.models) ? c.models : [];
+        const hit = models.find((m) => {
+          const mid = String(m.id || '').trim();
+          const cid = String(m.chatId || '').trim();
+          if (!mid && !cid) return false;
+          if (mid && mid === raw) return true;
+          if (cid && cid === raw) return true;
+          if (cid && cid.endsWith(':' + raw)) return true;
+          return false;
+        });
+        if (hit && String(hit.name || '').trim()) return { channel: key, model: String(hit.name).trim() };
+      }
+      return null;
+    };
+    for (const storeKey of ['yanban-preferences', 'preferences']) {
+      let prefs = null;
+      try { prefs = JSON.parse(localStorage.getItem(storeKey) || 'null'); } catch { prefs = null; }
+      if (!prefs || typeof prefs !== 'object') continue;
+      let changed = false;
+      if (Array.isArray(prefs.favorite_models)) {
+        const seen = new Set();
+        const next = [];
+        for (const f of prefs.favorite_models) {
+          if (!f) continue;
+          let item = f;
+          const target = resolveModel(f.channel_id, f.model);
+          if (target) { item = Object.assign({}, f, { model: target.model }); changed = true; }
+          const k = String(item.channel_id || '') + '|' + String(item.model || '');
+          if (seen.has(k)) { changed = true; continue; }
+          seen.add(k);
+          next.push(item);
+        }
+        if (changed) prefs.favorite_models = next;
+      }
+      if (changed) {
+        try { localStorage.setItem(storeKey, JSON.stringify(prefs)); } catch {}
+        if (storeKey === 'yanban-preferences') syncSelectorFavs(prefs);
+      }
+    }
+    try {
+      const raw = JSON.parse(localStorage.getItem('yb-model-efforts-v1') || 'null');
+      if (raw && typeof raw === 'object') {
+        let changed = false;
+        for (const k of Object.keys(raw)) {
+          const idx = k.indexOf('|');
+          if (idx <= 0) continue;
+          const chId = k.slice(0, idx), oldModel = k.slice(idx + 1);
+          const target = resolveModel(chId, oldModel);
+          if (!target) continue;
+          const newKey = chId + '|' + target.model;
+          if (!(newKey in raw)) raw[newKey] = raw[k];
+          delete raw[k];
+          changed = true;
+        }
+        if (changed) localStorage.setItem('yb-model-efforts-v1', JSON.stringify(raw));
+      }
+    } catch {}
+  }
+
   window.__refreshModelCatalog = async function () {
     const channels = await modelCatalog();
     window.T3_PROVIDERS = channels;
     const agyMig = migrateAgyModelPrefs(channels);
     migrateDedupedMagpiePrefs(channels);
+    migrateRenamedModelPrefs(channels);
     if (channels.length && window.state) {
       const curKey = window.state.provider;
       const matchIn = (c) => c && c.models.find((m) =>

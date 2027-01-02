@@ -219,8 +219,7 @@
       return '<div class="cp-model-row' + (model.checked ? ' sel' : '') + '" data-cp-model-row="' + esc(model.id) + '" role="listitem">' +
         '<label class="cp-model-check"><input type="checkbox" data-cp-model-check="' + esc(model.id) + '"' + (model.checked ? ' checked' : '') + ' aria-label="选择 ' + esc(name) + '"></label>' +
         modelIconHtml(model) +
-        '<div class="cp-model-main"><div class="cp-model-name">' + esc(name) + (model.isNew ? '<span class="cp-new-tag" title="与已保存列表对比的新模型">新模型</span>' : '') + '</div>' +
-        '<div class="cp-model-id">' + esc(model.id) + '</div></div>' +
+        '<div class="cp-model-main"><div class="cp-model-name">' + esc(name) + (model.isNew ? '<span class="cp-new-tag" title="与已保存列表对比的新模型">新模型</span>' : '') + '</div></div>' +
         modelStatusHtml(model) +
         '</div>';
     }).join('');

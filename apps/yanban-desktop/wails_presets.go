@@ -531,7 +531,8 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 						ids = append(ids, item.ID)
 					}
 					writeModelFetchSuccess(w, p.ID, p.Name, ids, map[string]any{
-						"protocol": protocol.key(), "protocol_label": protocol.label()})
+						"protocol": protocol.key(), "protocol_label": protocol.label(),
+						"model_metas": cpModelsMetaJSON(models)})
 					return
 				}
 				fetchKey := strings.TrimSpace(key)
@@ -539,12 +540,16 @@ func (s *presetStore) middleware(next http.Handler) http.Handler {
 				if fc == nil && model != nil {
 					fc = model.client
 				}
-				ids, fe := fetchModelListDetailed(r.Context(), fc, model.endpoint, fetchKey, p.ID)
+				metas, fe := fetchModelCatalogDetailed(r.Context(), fc, model.endpoint, fetchKey, p.ID)
 				if fe != nil {
 					writeModelFetchError(w, p.ID, fe, map[string]any{"preset": p.ID, "provider_name": p.Name})
 					return
 				}
-				writeModelFetchSuccess(w, p.ID, p.Name, ids, nil)
+				ids := make([]string, 0, len(metas))
+				for _, m := range metas {
+					ids = append(ids, m.ID)
+				}
+				writeModelFetchSuccess(w, p.ID, p.Name, ids, map[string]any{"model_metas": providerModelMetaJSON(metas)})
 				return
 			}
 			if _, e := model.reply(r.Context(), []chatMessage{{"user", "Reply only OK."}}); e != nil {
@@ -574,4 +579,13 @@ func (s *presetStore) listModels(ctx context.Context, id string) ([]string, erro
 		return nil, e
 	}
 	return model.listModels(ctx)
+}
+
+// listModelMetas 拉取预设模型目录并保留展示全称（如 DeepSeek 的 deepseek-flash → DeepSeek V4.1 Flash）。
+func (s *presetStore) listModelMetas(ctx context.Context, id string) ([]providerModelMeta, error) {
+	model, e := s.modelFor(id, "list-only")
+	if e != nil {
+		return nil, e
+	}
+	return model.listModelMetas(ctx)
 }

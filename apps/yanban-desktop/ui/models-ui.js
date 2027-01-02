@@ -128,7 +128,7 @@
         '<button class="prov-star' + (star ? ' on' : '') + '" data-provider-star="' + esc(model.id) + '" title="' + (model.channel_id ? (star ? '取消星标' : '星标') : '该 CLI 尚未接入模型选择器') + '" aria-label="' + (star ? '取消星标 ' : '星标 ') + esc(model.name) + '"' + (model.channel_id ? '' : ' disabled') + '>' +
         '<svg width="15" height="15" viewBox="0 0 24 24" fill="' + (star ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9Z"/></svg></button>' +
         '<span class="prov-ico">' + brand + '</span>' +
-        '<div class="prov-model-main"><div class="prov-model-name">' + esc(model.name) + '</div><div class="prov-model-slug">' + esc(model.id) + '</div></div>' +
+        '<div class="prov-model-main"><div class="prov-model-name">' + esc(model.name) + '</div></div>' +
         defaultCtl + '</div>';
     }).join('');
   }

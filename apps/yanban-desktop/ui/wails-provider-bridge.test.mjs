@@ -51,6 +51,21 @@ assert.deepEqual(JSON.parse(JSON.stringify(fetched.models)), [
   { id: 'deepseek-chat', name: 'deepseek-chat' },
   { id: 'deepseek-reasoner', name: 'deepseek-reasoner' },
 ]);
+// 1b) 后端附带 model_metas 时界面模型展示名用厂商全称，保存/调用仍用真实 id。
+responder = (path) => {
+  if (path === '/migration/custom_provider_fetch_models') {
+    return { status: 200, body: { ok: true, provider: 'deepseek', models: ['deepseek-flash', 'deepseek-v4-pro'],
+      model_metas: [{ id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash' }, { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro' }], count: 2 } };
+  }
+  return { status: 200, body: {} };
+};
+const fetchedNamed = await invoke('custom_provider_fetch_models', {
+  baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-test', presetId: 'deepseek',
+});
+assert.deepEqual(JSON.parse(JSON.stringify(fetchedNamed.models.map((m) => [m.id, m.name]))), [
+  ['deepseek-flash', 'DeepSeek V4.1 Flash'],
+  ['deepseek-v4-pro', 'DeepSeek V4 Pro'],
+]);
 assert.match(fetched.message, /2 个真实模型/);
 assert.equal(calls[0].path, '/migration/custom_provider_fetch_models');
 assert.equal(calls[0].body.provider, 'deepseek');
@@ -171,5 +186,36 @@ assert.ok(calls.some((c) => c.path === '/migration/cli/config' && c.body.id === 
 await assert.rejects(
   () => invoke('provider_add', { kind: 'codex', instanceId: 'codex-2', label: '二号' }),
   /只支持一个实例/);
+
+// 9) 模型目录展示全称：模型选择器使用 display_name，旧收藏里的模型 id 自动迁到新展示名。
+responder = (path) => {
+  if (path === '/migration/models') {
+    return { status: 200, body: {
+      models: [
+        { id: 'preset:deepseek:deepseek-flash', model: 'deepseek-flash', name: 'DeepSeek V4.1 Flash', display_name: 'DeepSeek V4.1 Flash', provider: 'preset:deepseek', provider_name: 'DeepSeek', source: 'preset', efforts: [] },
+        { id: 'preset:deepseek:deepseek-v4-pro', model: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', display_name: 'DeepSeek V4 Pro', provider: 'preset:deepseek', provider_name: 'DeepSeek', source: 'preset', efforts: [] },
+      ],
+      providers: [{ id: 'preset:deepseek', name: 'DeepSeek', source: 'preset', configured: true, available: true, models: ['deepseek-flash', 'deepseek-v4-pro'] }],
+    } };
+  }
+  if (path === '/migration/provider-presets') return { status: 200, body: { presets: [{ id: 'deepseek', name: 'DeepSeek' }] } };
+  return { status: 200, body: [] };
+};
+sandbox.localStorage.setItem('yanban-preferences', JSON.stringify({
+  favorite_models: [{ channel_id: 'preset:deepseek', model: 'deepseek-flash' }],
+  default_channel: 'preset:deepseek', default_model: 'deepseek-flash',
+}));
+sandbox.state = { provider: 'preset:deepseek', model: 'deepseek-flash', modelId: 'deepseek-flash', model: 'deepseek-flash', effort: '', favs: {} };
+sandbox.toast = () => {};
+const channels = await sandbox.__refreshModelCatalog();
+const ds = channels.find((c) => c.key === 'preset:deepseek');
+assert.equal(ds.models[0].name, 'DeepSeek V4.1 Flash');
+assert.equal(ds.models[0].id, 'deepseek-flash');
+assert.equal(sandbox.state.model, 'DeepSeek V4.1 Flash');
+assert.equal(sandbox.state.modelId, 'deepseek-flash');
+const prefs = JSON.parse(sandbox.localStorage.getItem('yanban-preferences'));
+assert.equal(prefs.favorite_models[0].model, 'DeepSeek V4.1 Flash');
+assert.equal(prefs.default_model, 'deepseek-flash');
+assert.equal(sandbox.state.favs['preset:deepseek|DeepSeek V4.1 Flash'], true);
 
 console.log('provider-bridge contract ok');

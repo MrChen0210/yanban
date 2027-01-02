@@ -6031,7 +6031,7 @@ function renderProvEditor(root){
    return '<div class="prov-model-row"><button class="prov-star'+(m.star?' on':'')+'" data-model-star="'+idx+'" title="'+(m.star?'取消星标':'星标')+'" aria-label="'+(m.star?'取消星标 ':'星标 ')+escHtml(m.name)+'">'+
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="'+(m.star?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9Z"/></svg></button>'+
     '<span class="prov-ico">'+(window.YanbanModelBadge?window.YanbanModelBadge.iconHtml({id:m.slug||m.name,name:m.name,provider:p.key}):'')+'</span>'+
-    '<div class="prov-model-main"><div class="prov-model-name">'+escHtml(m.name)+'</div><div class="prov-model-slug">'+escHtml(m.slug)+'</div></div>'+
+    '<div class="prov-model-main"><div class="prov-model-name">'+escHtml(m.name)+'</div></div>'+
     (isDef?'<span class="prov-tag prov-tag-default">默认</span>':'<button class="prov-default-btn" data-model-default="'+idx+'">设为默认</button>')+'</div>';
   }).join('');
  }else{

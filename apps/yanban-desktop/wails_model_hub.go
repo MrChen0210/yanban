@@ -40,6 +40,7 @@ type modelHub struct {
 
 type liveModelList struct {
 	models []string
+	metas  []providerModelMeta
 	at     time.Time
 	err    string
 }
@@ -160,23 +161,35 @@ func (h *modelHub) invalidate() {
 	h.mu.Unlock()
 }
 
-func (h *modelHub) liveModels(ctx context.Context, key string, force bool, fetch func() ([]string, error)) ([]string, string) {
+func (h *modelHub) liveModels(ctx context.Context, key string, force bool, fetch func() ([]providerModelMeta, error)) ([]providerModelMeta, string) {
 	h.mu.Lock()
 	cached, ok := h.liveCache[key]
 	h.mu.Unlock()
 	if !force && ok && time.Since(cached.at) < hubLiveTTL {
-		return cached.models, cached.err
+		if len(cached.metas) > 0 {
+			return cached.metas, cached.err
+		}
+		// 兼容旧缓存/测试直接注入的 models 字符串列表（无展示名，回退用 ID）。
+		out := make([]providerModelMeta, 0, len(cached.models))
+		for _, id := range cached.models {
+			out = append(out, providerModelMeta{ID: id})
+		}
+		return out, cached.err
 	}
-	models, err := fetch()
+	metas, err := fetch()
 	errText := ""
 	if err != nil {
-		models = []string{}
+		metas = []providerModelMeta{}
 		errText = err.Error()
 	}
+	models := make([]string, 0, len(metas))
+	for _, m := range metas {
+		models = append(models, m.ID)
+	}
 	h.mu.Lock()
-	h.liveCache[key] = liveModelList{models: models, at: time.Now(), err: errText}
+	h.liveCache[key] = liveModelList{models: models, metas: metas, at: time.Now(), err: errText}
 	h.mu.Unlock()
-	return models, errText
+	return metas, errText
 }
 
 func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
@@ -224,22 +237,28 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 				}
 				cp.Configured = true
 				selected := strings.TrimSpace(cfg.Model)
-				live, liveErr := h.liveModels(ctx, "preset:"+p.ID, refresh, func() ([]string, error) {
-					return h.presets.listModels(ctx, p.ID)
+				live, liveErr := h.liveModels(ctx, "preset:"+p.ID, refresh, func() ([]providerModelMeta, error) {
+					return h.presets.listModelMetas(ctx, p.ID)
 				})
 				if liveErr != "" {
 					cp.Error = liveErr
 				}
 				seen := map[string]bool{}
 				protocol := presetProtocol(cfg)
-				add := func(model string) {
+				add := func(model, displayName string) {
 					if model == "" || seen[model] {
 						return
 					}
 					seen[model] = true
 					cp.Models = append(cp.Models, model)
 					id := "preset:" + p.ID + ":" + model
-					cm := catalogModel{ID: id, Model: model, Name: model,
+					// Name 用于界面展示：优先厂商 /models 返回的全称（如 DeepSeek V4.1 Flash），
+					// 没有展示名时回退模型 ID；Model/ModelID 始终是厂商真实模型 ID 供调用与收藏。
+					shown := strings.TrimSpace(displayName)
+					if shown == "" {
+						shown = model
+					}
+					cm := catalogModel{ID: id, Model: model, Name: shown,
 						Provider: "preset:" + p.ID, ProviderName: p.Name, Source: "preset",
 						Protocol: protocol.key(), ProtocolLabel: protocol.label()}
 					if protocol != cpOpenAIChat {
@@ -252,10 +271,10 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 				// If the real directory endpoint works, list only real returned IDs;
 				// otherwise fall back to the explicitly configured/selected model ID.
 				for _, m := range live {
-					add(m)
+					add(m.ID, m.Name)
 				}
 				if len(live) == 0 && selected != "" {
-					add(selected)
+					add(selected, "")
 				}
 				if selected != "" {
 					found := false
@@ -267,7 +286,7 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 					}
 					if !found {
 						// Selected model should be selectable even if the directory is long.
-						add(selected)
+						add(selected, "")
 					}
 				}
 				cp.Available = len(cp.Models) > 0

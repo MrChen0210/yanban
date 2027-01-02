@@ -1894,7 +1894,7 @@ func (s *cpService) middleware(next http.Handler) http.Handler {
 			}
 			emitChat(w, map[string]any{
 				"ok": true, "protocol": protocol.key(), "protocol_label": protocol.label(),
-				"models": models, "count": len(models), "source": "upstream",
+				"models": models, "model_metas": cpModelsMetaJSON(models), "count": len(models), "source": "upstream",
 				"message": fmt.Sprintf("已拉取 %d 个真实模型", len(models)),
 			})
 		case "custom_provider_test_models":

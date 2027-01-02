@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -182,6 +183,116 @@ func extractJSONErrorMessage(body []byte) string {
 	return ""
 }
 
+// providerModelMeta 是厂商 /models 返回的单个模型条目（ID + 可选展示全称）。
+// 界面展示优先用 Name（如 DeepSeek 返回 name=DeepSeek-V4.1-Flash → 展示为 DeepSeek V4.1 Flash），
+// 实际调用、收藏与缓存仍以 ID 为准。
+type providerModelMeta struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// prettyProviderModelName 规范上游返回的展示名：
+//   - 去掉首尾/多余空白与换行；
+//   - 与 id 相同、空值、含控制字符或过长（>120 字符）时视为没有展示名（返回空串，由调用方回退 ID）；
+//   - 全连字符命名（DeepSeek-V4.1-Flash）转成自然空格显示（DeepSeek V4.1 Flash）；
+//     已带空格的名字（如 “GPT-4o mini”）保持原样。
+func prettyProviderModelName(id, raw string) string {
+	id = strings.TrimSpace(id)
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.IndexFunc(raw, unicode.IsControl) >= 0 || !utf8.ValidString(raw) {
+		return ""
+	}
+	name := strings.Join(strings.Fields(raw), " ")
+	rawTrim := name
+	if name == "" {
+		return ""
+	}
+	// 上游 name 只是把 id 原样回显（全小写或全大写）时不算展示名；
+	// 带词首大写的规则命名（DeepSeek-V4.1-Flash）仍视为展示名并美化。
+	if rawTrim == id || rawTrim == strings.ToLower(id) || rawTrim == strings.ToUpper(id) {
+		return ""
+	}
+	if strings.Contains(name, "-") && !strings.ContainsAny(name, " \t") {
+		parts := strings.Split(name, "-")
+		cleaned := make([]string, 0, len(parts))
+		for _, part := range parts {
+			if part = strings.TrimSpace(part); part != "" {
+				cleaned = append(cleaned, part)
+			}
+		}
+		if len(cleaned) > 1 {
+			name = strings.Join(cleaned, " ")
+		}
+	}
+	if name == id || name == strings.ToLower(id) || name == strings.ToUpper(id) {
+		return ""
+	}
+	if utf8.RuneCountInString(name) > 120 {
+		name = string([]rune(name)[:120])
+	}
+	return name
+}
+
+// parseModelMetaArray 解析 /models 响应里的模型数组，保留 id 与展示名（name/display_name）。
+// 兼容 OpenAI 的 data[] / models[] / 顶层数组、以及 data:{models:[…]} 递归包裹形状。
+func parseModelMetaArray(raw json.RawMessage) ([]providerModelMeta, bool) {
+	raw = json.RawMessage(strings.TrimSpace(string(raw)))
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, false
+	}
+	if raw[0] == '{' {
+		var nested struct {
+			Models json.RawMessage `json:"models"`
+			Data   json.RawMessage `json:"data"`
+			Items  json.RawMessage `json:"items"`
+		}
+		if json.Unmarshal(raw, &nested) == nil {
+			for _, inner := range []json.RawMessage{nested.Models, nested.Data, nested.Items} {
+				if out, ok := parseModelMetaArray(inner); ok {
+					return out, true
+				}
+			}
+		}
+		return nil, false
+	}
+	var objs []struct {
+		ID           string `json:"id"`
+		ModelID      string `json:"model_id"`
+		Model        string `json:"model"`
+		Slug         string `json:"slug"`
+		Name         string `json:"name"`
+		DisplayName  string `json:"display_name"`
+		DisplayCamel string `json:"displayName"`
+	}
+	if json.Unmarshal(raw, &objs) == nil {
+		out := make([]providerModelMeta, 0, len(objs))
+		for _, o := range objs {
+			id := firstNonEmpty(o.ID, o.ModelID, o.Model, o.Slug)
+			displayRaw := firstNonEmpty(o.DisplayName, o.DisplayCamel)
+			if id == "" {
+				id = firstNonEmpty(o.Name)
+				displayRaw = ""
+			} else if displayRaw == "" {
+				displayRaw = o.Name
+			}
+			if id == "" {
+				continue
+			}
+			out = append(out, providerModelMeta{ID: id, Name: prettyProviderModelName(id, displayRaw)})
+		}
+		return out, true
+	}
+	var strs []string
+	if json.Unmarshal(raw, &strs) == nil {
+		out := make([]providerModelMeta, 0, len(strs))
+		for _, id := range strs {
+			out = append(out, providerModelMeta{ID: id})
+		}
+		return out, true
+	}
+	return nil, false
+}
+
 func parseModelIDArray(raw json.RawMessage) ([]string, bool) {
 	raw = json.RawMessage(strings.TrimSpace(string(raw)))
 	if len(raw) == 0 || string(raw) == "null" {
@@ -268,10 +379,23 @@ func modelFetchSuccessEnvelopeError(body []byte, key string) *modelFetchError {
 	return nil
 }
 
-// fetchModelListDetailed 执行真实 GET {base}/models（Authorization: Bearer <key>），
-// 返回结构化成功列表或结构化错误。DeepSeek/Kimi/智谱/百炼/火山/MiniMax 的 OpenAI 兼容目录
-// 都是 data[].id 形状；同时兼容 models[] 形状与字符串数组。
+// fetchModelListDetailed 兼容旧调用：返回按 id 排序的模型 ID 列表。
 func fetchModelListDetailed(ctx context.Context, client *http.Client, endpoint, key, provider string) ([]string, *modelFetchError) {
+	metas, fe := fetchModelCatalogDetailed(ctx, client, endpoint, key, provider)
+	if fe != nil {
+		return nil, fe
+	}
+	ids := make([]string, 0, len(metas))
+	for _, m := range metas {
+		ids = append(ids, m.ID)
+	}
+	return ids, nil
+}
+
+// fetchModelCatalogDetailed 执行真实 GET {base}/models（Authorization: Bearer <key>），
+// 返回结构化成功列表（含 id 与可选展示全称）或结构化错误。DeepSeek/Kimi/智谱/百炼/火山/MiniMax 的
+// OpenAI 兼容目录都是 data[].id 形状；同时兼容 models[] 形状与字符串数组。
+func fetchModelCatalogDetailed(ctx context.Context, client *http.Client, endpoint, key, provider string) ([]providerModelMeta, *modelFetchError) {
 	key = normalizeAPIKeyInput(key)
 	if key == "" {
 		return nil, &modelFetchError{Code: "missing_api_key", Message: "尚未配置 API Key，无法拉取模型目录",
@@ -413,11 +537,11 @@ func fetchModelListDetailed(ctx context.Context, client *http.Client, endpoint, 
 			HTTPStatus: 200, UpstreamMessage: sanitizeModelFetchUpstream(trimmed, key),
 			NextAction: "确认 Base URL 是否正确，或改为手动填写官方模型 ID"}
 	}
-	rawIDs, okData := parseModelIDArray(env.Data)
+	rawMetas, okData := parseModelMetaArray(env.Data)
 	if !okData {
 		for _, raw := range []json.RawMessage{env.Models, env.Items} {
-			if m, okModels := parseModelIDArray(raw); okModels {
-				rawIDs, okData = m, true
+			if m, okModels := parseModelMetaArray(raw); okModels {
+				rawMetas, okData = m, true
 				break
 			}
 		}
@@ -428,24 +552,25 @@ func fetchModelListDetailed(ctx context.Context, client *http.Client, endpoint, 
 			NextAction: "确认该地址支持 GET /models；若厂商不提供目录接口，请手动填写官方模型 ID"}
 	}
 	seen := map[string]bool{}
-	ids := []string{}
-	for _, raw := range rawIDs {
-		id := strings.TrimSpace(raw)
+	metas := make([]providerModelMeta, 0, len(rawMetas))
+	for _, raw := range rawMetas {
+		id := strings.TrimSpace(raw.ID)
 		if id == "" || len(id) > 200 || strings.IndexFunc(id, unicode.IsControl) >= 0 || !utf8.ValidString(id) || seen[id] {
 			continue
 		}
 		seen[id] = true
-		ids = append(ids, id)
-		if len(ids) >= 500 {
+		name := prettyProviderModelName(id, raw.Name)
+		metas = append(metas, providerModelMeta{ID: id, Name: name})
+		if len(metas) >= 500 {
 			break
 		}
 	}
-	sortStringsStable(ids)
-	if len(ids) == 0 {
+	sort.SliceStable(metas, func(i, j int) bool { return metas[i].ID < metas[j].ID })
+	if len(metas) == 0 {
 		return nil, &modelFetchError{Code: "empty_models", Message: "厂商返回了空模型列表（没有可用模型）",
 			HTTPStatus: 200, NextAction: "确认该 API Key 已开通模型权限，或手动填写官方模型 ID"}
 	}
-	return ids, nil
+	return metas, nil
 }
 
 func sortStringsStable(ids []string) {
@@ -666,10 +791,11 @@ func (s *presetStore) handleCustomProviderFetchModels(w http.ResponseWriter, r *
 			ids = append(ids, item.ID)
 		}
 		writeModelFetchSuccess(w, pid, providerName, ids, map[string]any{
-			"protocol": protocol.key(), "protocol_label": protocol.label()})
+			"protocol": protocol.key(), "protocol_label": protocol.label(),
+			"model_metas": cpModelsMetaJSON(models)})
 		return
 	}
-	ids, fe := fetchModelListDetailed(r.Context(), s.fetchClient, endpoint, key, pid)
+	metas, fe := fetchModelCatalogDetailed(r.Context(), s.fetchClient, endpoint, key, pid)
 	if fe != nil {
 		extra := map[string]any{}
 		if known {
@@ -678,7 +804,11 @@ func (s *presetStore) handleCustomProviderFetchModels(w http.ResponseWriter, r *
 		writeModelFetchError(w, pid, fe, extra)
 		return
 	}
-	writeModelFetchSuccess(w, pid, providerName, ids, nil)
+	ids := make([]string, 0, len(metas))
+	for _, m := range metas {
+		ids = append(ids, m.ID)
+	}
+	writeModelFetchSuccess(w, pid, providerName, ids, map[string]any{"model_metas": providerModelMetaJSON(metas)})
 }
 
 func writeModelFetchError(w http.ResponseWriter, preset string, fe *modelFetchError, extra map[string]any) {
@@ -698,6 +828,32 @@ func writeModelFetchError(w http.ResponseWriter, preset string, fe *modelFetchEr
 		body[k] = v
 	}
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// providerModelMetaJSON 把模型目录元数据转成前端可读的 model_metas（展示全称随 id 下发）。
+func providerModelMetaJSON(metas []providerModelMeta) []map[string]any {
+	out := make([]map[string]any, 0, len(metas))
+	for _, m := range metas {
+		item := map[string]any{"id": m.ID}
+		if strings.TrimSpace(m.Name) != "" {
+			item["name"] = m.Name
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// cpModelsMetaJSON 把五协议模型结构转成同样的 model_metas（仅保留展示名，不改变既有 models 字段）。
+func cpModelsMetaJSON(models []cpModel) []map[string]any {
+	out := make([]map[string]any, 0, len(models))
+	for _, m := range models {
+		item := map[string]any{"id": m.ID}
+		if name := prettyProviderModelName(m.ID, m.Name); name != "" {
+			item["name"] = name
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func writeModelFetchSuccess(w http.ResponseWriter, preset, providerName string, ids []string, extra map[string]any) {
