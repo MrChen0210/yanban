@@ -6970,8 +6970,8 @@ function smAssistantHtml(){
   '<div class="wb-card">'+
   wbRowHtml('连接助理','选一个助理，点「连接」生成提示词，复制发给助理；助理回连后在这里点「允许连接」。',
    '<div class="asst-tools"><label id="asstAssistantRow">助理名称<select id="asstAssistantSelect">'+asstOptionsHtml()+'</select></label><div class="asst-tool-btns"><button class="asst-btn-primary btn btn-primary" id="asstGenBtn">连接</button></div></div>')+
-   '<div class="asst-approval" id="asstApprovalBox">'+
-    '<span id="asstApprovalText">等待助理回连…助理发起连接后，「允许连接」会亮起。</span>'+
+   '<div class="asst-approval" id="asstApprovalBox" hidden>'+
+    '<span id="asstApprovalText">助理发起连接后，这里会出现确认提示。</span>'+
     '<button class="asst-btn-primary btn btn-primary" id="asstAllowBtn" disabled>允许连接</button>'+
     '<button class="wb-btn-outline btn btn-secondary" id="asstRejectBtn" disabled>拒绝</button></div>'+
    '<div class="asst-code" id="asstCodeBox">'+
@@ -7709,10 +7709,16 @@ function initAssistantUI(root){
    var approvalBox=root.querySelector('#asstApprovalBox');
    var approval=asstState.status&&asstState.status.approval;
 if(approvalBox){
-    approvalBox.hidden=false;
-    root.querySelector('#asstApprovalText').textContent=approval?('助理「'+(approval.assistant||asstState.selectedName||'助理')+'」请求连接研伴，点「允许连接」后生效。'):'等待助理回连…助理发起连接后，「允许连接」会亮起。';
+    /* 只有真正检测到助理回连请求（approval）时才显示确认条；没有就完全不显示，不保留等待占位。 */
+    approvalBox.hidden=!approval;
     var _ab=root.querySelector('#asstAllowBtn'),_rb=root.querySelector('#asstRejectBtn');
-    if(_ab)_ab.disabled=!approval; if(_rb)_rb.disabled=!approval;
+    if(approval){
+     var _at=root.querySelector('#asstApprovalText');
+     if(_at)_at.textContent='助理「'+(approval.assistant||asstState.selectedName||'助理')+'」请求连接研伴，点「允许连接」后生效。';
+     if(_ab)_ab.disabled=false; if(_rb)_rb.disabled=false;
+    } else {
+     if(_ab)_ab.disabled=true; if(_rb)_rb.disabled=true;
+    }
    }
    var _pt=root.querySelector('#asstPromptText');
    if(_pt)_pt.value=asstState.instruction||asstState.link||'';
