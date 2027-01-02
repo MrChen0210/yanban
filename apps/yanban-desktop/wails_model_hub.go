@@ -142,6 +142,8 @@ type modelCatalog struct {
 	Models        []catalogModel    `json:"models"`
 	Providers     []catalogProvider `json:"providers"`
 	GeneratedAtMS int64             `json:"generated_at_ms"`
+	// PendingCLI 是仍在后台探测/刷新、尚未进入目录的 CLI；前端据此稍后自动重取一次。
+	PendingCLI []string `json:"pending_cli,omitempty"`
 }
 
 func newModelHub(legacy *providerSettings, presets *presetStore, magpie *magpieGateway, cli *cliManager) *modelHub {
@@ -333,6 +335,12 @@ func (h *modelHub) catalog(ctx context.Context, refresh bool) modelCatalog {
 				}
 			}
 			out.Providers = append(out.Providers, cp)
+		}
+	}
+	// 5. CLI 状态/模型仍在后台刷新（过期项或冷启动慢 CLI）：告知前端稍后自动重取。
+	if h.cli != nil {
+		if pending := h.cli.pendingIDs(); len(pending) > 0 {
+			out.PendingCLI = pending
 		}
 	}
 	return out

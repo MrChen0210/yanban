@@ -207,9 +207,26 @@
     if (ch && ch !== 'compatible') return mk(ch, entry.provider_name || ch, ch, rawId, rawId);
     return mk('compatible', entry.provider_name || '已配置模型', 'cloud', rawId, 'compatible');
   }
+  // CLI 模型目录后台刷新提示：/migration/models 带 pending_cli 时，说明仍有慢 CLI
+  //（如 Antigravity 联网取目录）在后台探测；先渲染已就绪的模型（Codex 等），随后自动重取。
+  let catalogPendingCli = [];
+  let catalogPendingTimer = 0;
+  let catalogPendingAttempts = 0;
+  function noteCatalogPending(cliIds) {
+    catalogPendingCli = Array.isArray(cliIds) ? cliIds.map(String) : [];
+    if (!catalogPendingCli.length) { catalogPendingAttempts = 0; return; }
+    if (catalogPendingTimer || catalogPendingAttempts >= 12) return;
+    catalogPendingTimer = setTimeout(function () {
+      catalogPendingTimer = 0;
+      catalogPendingAttempts++;
+      if (!catalogPendingCli.length || typeof window.__refreshModelCatalog !== 'function') return;
+      Promise.resolve().then(function () { return window.__refreshModelCatalog(); }).catch(function () {});
+    }, 900);
+  }
   async function backendModelChannels() {
     let raw;
-    try { raw = await req('/migration/models'); } catch { return null; }
+    try { raw = await req('/migration/models'); } catch { noteCatalogPending([]); return null; }
+    noteCatalogPending(raw && raw.pending_cli);
     const entries = modelEntries(raw);
     if (!entries.length) return null;
     let presetNames = {};
@@ -282,6 +299,7 @@
     const byId = Object.fromEntries((rows || []).map((r) => [r.id, r]));
     const enabled = store.get('provider-enabled', {});
     return {
+      pending_cli: catalogPendingCli.slice(),
       providers: DEFS.map((d) => {
         if (d.kind === 'magpie') {
           const ok = !!(magpie && magpie.available) || !!((backendByKey.magpie || {}).models || []).length;

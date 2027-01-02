@@ -18,6 +18,9 @@
   let providerPreferences = null;
   let providerLoading = null;
   let cliLoginFlow = null;
+  let lastProvRoot = null;
+  let providerPendingTimer = 0;
+  let providerPendingAttempts = 0;
 
   function definitionFor(kind) {
     return providerDefs.find((definition) => definition.kind === kind) || null;
@@ -251,6 +254,7 @@
       '</details>';
   }
   function renderProviders(root) {
+    if (root) lastProvRoot = root;
     renderProviderList(root);
     renderProviderEditor(root);
   }
@@ -264,6 +268,18 @@
     providerLoading = (async () => {
       const snapshot = await invoke(force ? 'provider_probe' : 'provider_list', force ? { force: true } : {});
       providers = snapshot.providers || [];
+      // 慢 CLI 仍在后台探测时先渲染已就绪的提供方，稍后自动重取补齐（不阻塞页面）。
+      const pendingCli = snapshot && Array.isArray(snapshot.pending_cli) ? snapshot.pending_cli : [];
+      if (!pendingCli.length) providerPendingAttempts = 0;
+      else if (!providerPendingTimer && providerPendingAttempts < 12) {
+        providerPendingTimer = setTimeout(function () {
+          providerPendingTimer = 0;
+          providerPendingAttempts++;
+          loadProviders(true).then(function () {
+            if (lastProvRoot && lastProvRoot.isConnected) renderProviders(lastProvRoot);
+          }).catch(function () {});
+        }, 1000);
+      }
       try { await loadProviderDefs(); } catch (error) {}
       const presentKinds = new Set(providers.map((p) => p.kind));
       (providerDefs || []).forEach((d) => {

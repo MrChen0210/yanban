@@ -225,10 +225,27 @@ type cliManager struct {
 	inflight chan struct{}
 	gen      uint64
 
+	// 单个 CLI 的行级时间戳与后台刷新去重：持久化快照/内存缓存命中后立即返回，
+	// 过期或缺失的 CLI 由后台并行探测补齐，慢 CLI（Antigravity 联网取目录约数秒）
+	// 不再阻塞 Codex 等已就绪结果。
+	cacheRowAt  map[string]time.Time
+	cacheLoaded bool
+	refreshing  map[string]bool
+
 	// 最近一次 Antigravity 探测到的合并模型（基础模型 ID → 带 Efforts 的条目）。
 	// 对话时用它把「基础模型 + 思考档位」还原成 agy 认识的具体变体模型 ID。
 	agyModels map[string]cliModel
 }
+
+const (
+	// cliProbeTTL 是 CLI 状态/模型行的缓存有效期；过期后仍先返回旧快照并后台刷新。
+	cliProbeTTL = 10 * time.Minute
+	// cliColdProbeBudget 是完全没有缓存时单次列表请求愿意等待的最长时间，
+	// 超过后先返回已完成的 CLI（如 Codex 约 0.1–0.2 秒），其余在后台补完并持久化。
+	cliColdProbeBudget = 400 * time.Millisecond
+	// cliStatusCacheVersion 是磁盘快照格式版本。
+	cliStatusCacheVersion = 1
+)
 
 func defaultCLIAuthRoot() string {
 	if v := strings.TrimSpace(os.Getenv("YANBAN_CLI_AUTH_DIR")); v != "" {
@@ -249,6 +266,7 @@ func newCLIManager(authRoot string, look func(string) (string, error)) *cliManag
 		authRoot = defaultCLIAuthRoot()
 	}
 	return &cliManager{authRoot: authRoot, look: look, cache: map[string]supportedCLI{}, sessions: map[string]*cliLoginSession{},
+		cacheRowAt: map[string]time.Time{}, refreshing: map[string]bool{},
 		loginTimeout: 3 * time.Minute, loginPoll: 750 * time.Millisecond,
 		loginFastPoll: 120 * time.Millisecond, loginProcessPoll: 1200 * time.Millisecond}
 }
@@ -727,61 +745,399 @@ func (m *cliManager) probe(ctx context.Context, spec cliSpec) supportedCLI {
 func (m *cliManager) cachedListLocked() []supportedCLI {
 	out := make([]supportedCLI, 0, len(cliSpecs))
 	for _, s := range cliSpecs {
-		out = append(out, m.cache[s.id])
+		row, ok := m.cache[s.id]
+		if !ok {
+			continue
+		}
+		if row.Models == nil {
+			row.Models = []cliModel{}
+		}
+		out = append(out, row)
 	}
 	return out
 }
 
+func (m *cliManager) rowTimeLocked(id string) time.Time {
+	if t, ok := m.cacheRowAt[id]; ok && !t.IsZero() {
+		return t
+	}
+	return m.cacheAt
+}
+
+// storeProbeRow 把单次探测结果写入缓存/磁盘快照；只覆盖该 CLI，不影响其它通道。
+func (m *cliManager) storeProbeRow(row supportedCLI) {
+	if row.ID == "" {
+		return
+	}
+	if row.Models == nil {
+		row.Models = []cliModel{}
+	}
+	m.mu.Lock()
+	if m.cache == nil {
+		m.cache = map[string]supportedCLI{}
+	}
+	if m.cacheRowAt == nil {
+		m.cacheRowAt = map[string]time.Time{}
+	}
+	now := time.Now()
+	m.cache[row.ID] = row
+	m.cacheRowAt[row.ID] = now
+	m.cacheAt = now
+	m.persistCacheLocked()
+	m.mu.Unlock()
+}
+
+// startProbeAsync 在后台探测单个 CLI 并写入缓存；同一 CLI 同时只跑一次。
+func (m *cliManager) startProbeAsync(spec cliSpec) {
+	m.mu.Lock()
+	if m.refreshing == nil {
+		m.refreshing = map[string]bool{}
+	}
+	if m.refreshing[spec.id] {
+		m.mu.Unlock()
+		return
+	}
+	m.refreshing[spec.id] = true
+	gen := m.gen
+	m.mu.Unlock()
+	go func() {
+		row := m.probe(context.Background(), spec)
+		if row.Models == nil {
+			row.Models = []cliModel{}
+		}
+		m.mu.Lock()
+		if m.gen == gen {
+			if m.cache == nil {
+				m.cache = map[string]supportedCLI{}
+			}
+			if m.cacheRowAt == nil {
+				m.cacheRowAt = map[string]time.Time{}
+			}
+			now := time.Now()
+			m.cache[spec.id] = row
+			m.cacheRowAt[spec.id] = now
+			m.cacheAt = now
+			m.persistCacheLocked()
+		}
+		delete(m.refreshing, spec.id)
+		m.mu.Unlock()
+	}()
+}
+
+// pendingIDs 返回仍在后台探测或尚无缓存的 CLI（目录接口据此提示前端稍后自动刷新）。
+func (m *cliManager) pendingIDs() []string {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []string{}
+	for _, s := range cliSpecs {
+		if m.refreshing[s.id] {
+			out = append(out, s.id)
+			continue
+		}
+		if _, ok := m.cache[s.id]; !ok {
+			out = append(out, s.id)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (m *cliManager) cachePath() string {
+	if m == nil || strings.TrimSpace(m.authRoot) == "" {
+		return ""
+	}
+	return filepath.Join(m.authRoot, "cli-status-cache.json")
+}
+
+// loadCacheLocked 从磁盘快照恢复 CLI 状态/模型目录（只含状态与公开模型元数据，无凭据）。
+// 应用重启后首次打开模型弹层/设置页直接命中快照，不再等待慢 CLI 子进程。
+func (m *cliManager) loadCacheLocked() {
+	m.cacheLoaded = true
+	p := m.cachePath()
+	if p == "" {
+		return
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil || len(raw) == 0 || len(raw) > 8<<20 {
+		return
+	}
+	var snap struct {
+		Version   int              `json:"version"`
+		SavedAtMS int64            `json:"saved_at_ms"`
+		Rows      []supportedCLI   `json:"rows"`
+		RowAtMS   map[string]int64 `json:"row_at_ms,omitempty"`
+	}
+	if json.Unmarshal(raw, &snap) != nil || snap.Version != cliStatusCacheVersion || len(snap.Rows) == 0 || snap.SavedAtMS <= 0 {
+		return
+	}
+	savedAt := time.UnixMilli(snap.SavedAtMS)
+	if time.Since(savedAt) > 30*24*time.Hour {
+		return
+	}
+	if m.cache == nil {
+		m.cache = map[string]supportedCLI{}
+	}
+	if m.cacheRowAt == nil {
+		m.cacheRowAt = map[string]time.Time{}
+	}
+	loaded := 0
+	for _, row := range snap.Rows {
+		if _, ok := cliSpecByID(row.ID); !ok {
+			continue
+		}
+		if _, exists := m.cache[row.ID]; exists {
+			continue
+		}
+		if row.Models == nil {
+			row.Models = []cliModel{}
+		}
+		m.cache[row.ID] = row
+		t := savedAt
+		if ms, ok := snap.RowAtMS[row.ID]; ok && ms > 0 {
+			t = time.UnixMilli(ms)
+		}
+		m.cacheRowAt[row.ID] = t
+		loaded++
+		if row.ID == "antigravity" && len(row.Models) > 0 {
+			snapModels := make(map[string]cliModel, len(row.Models))
+			for _, cm := range row.Models {
+				snapModels[cm.ID] = cm
+			}
+			m.agyModels = snapModels
+		}
+	}
+	if loaded > 0 && m.cacheAt.IsZero() {
+		m.cacheAt = savedAt
+	}
+}
+
+// persistCacheLocked 原子写入磁盘快照；失败不影响内存缓存。
+func (m *cliManager) persistCacheLocked() {
+	p := m.cachePath()
+	if p == "" || len(m.cache) == 0 {
+		return
+	}
+	snap := struct {
+		Version   int              `json:"version"`
+		SavedAtMS int64            `json:"saved_at_ms"`
+		Rows      []supportedCLI   `json:"rows"`
+		RowAtMS   map[string]int64 `json:"row_at_ms,omitempty"`
+	}{Version: cliStatusCacheVersion, Rows: []supportedCLI{}, RowAtMS: map[string]int64{}}
+	for _, spec := range cliSpecs {
+		row, ok := m.cache[spec.id]
+		if !ok {
+			continue
+		}
+		if row.Models == nil {
+			row.Models = []cliModel{}
+		}
+		snap.Rows = append(snap.Rows, row)
+		if t, ok := m.cacheRowAt[spec.id]; ok && !t.IsZero() {
+			snap.RowAtMS[spec.id] = t.UnixMilli()
+		}
+	}
+	if len(snap.Rows) == 0 {
+		return
+	}
+	if m.cacheAt.IsZero() {
+		snap.SavedAtMS = time.Now().UnixMilli()
+	} else {
+		snap.SavedAtMS = m.cacheAt.UnixMilli()
+	}
+	b, err := json.Marshal(snap)
+	if err != nil {
+		return
+	}
+	if os.MkdirAll(filepath.Dir(p), 0700) != nil {
+		return
+	}
+	tmp := p + ".tmp"
+	if os.WriteFile(tmp, b, 0600) != nil {
+		return
+	}
+	_ = os.Rename(tmp, p)
+}
+
+// list 返回各 CLI 状态。
+//   - refresh=true：显式同步重探全部（“重新检测”/测试注入），各 CLI 并行；
+//   - refresh=false：有内存或磁盘快照就立即返回（过期/缺失项后台刷新，不阻塞），
+//     完全没有缓存时最多等 cliColdProbeBudget，先返回已完成的 CLI，其余后台补齐。
 func (m *cliManager) list(ctx context.Context, refresh bool) []supportedCLI {
+	m.mu.Lock()
+	if !m.cacheLoaded {
+		m.loadCacheLocked()
+	}
+	if refresh {
+		m.mu.Unlock()
+		return m.refreshAllSync(ctx)
+	}
+	now := time.Now()
+	if len(m.cache) > 0 {
+		out := m.cachedListLocked()
+		var stale []cliSpec
+		for _, spec := range cliSpecs {
+			if _, ok := m.cache[spec.id]; !ok {
+				stale = append(stale, spec)
+				continue
+			}
+			if now.Sub(m.rowTimeLocked(spec.id)) >= cliProbeTTL {
+				stale = append(stale, spec)
+			}
+		}
+		m.mu.Unlock()
+		for _, spec := range stale {
+			m.startProbeAsync(spec)
+		}
+		return out
+	}
+	m.mu.Unlock()
+	return m.coldProbe(ctx)
+}
+
+// coldProbe 处理完全无缓存的首次冷启动：并行探测，最多等 cliColdProbeBudget，
+// 已完成的行立即返回并落盘，未完成的继续在后台写回缓存。
+func (m *cliManager) coldProbe(ctx context.Context) []supportedCLI {
+	m.mu.Lock()
+	if m.cache == nil {
+		m.cache = map[string]supportedCLI{}
+	}
+	if m.cacheRowAt == nil {
+		m.cacheRowAt = map[string]time.Time{}
+	}
+	if m.refreshing == nil {
+		m.refreshing = map[string]bool{}
+	}
+	type coldJob struct {
+		spec cliSpec
+		gen  uint64
+	}
+	jobs := make([]coldJob, 0, len(cliSpecs))
+	for _, spec := range cliSpecs {
+		if m.refreshing[spec.id] {
+			continue
+		}
+		m.refreshing[spec.id] = true
+		jobs = append(jobs, coldJob{spec: spec, gen: m.gen})
+	}
+	m.mu.Unlock()
+
+	done := make(chan struct{}, len(jobs))
+	var wg sync.WaitGroup
+	pctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	for _, j := range jobs {
+		wg.Add(1)
+		go func(j coldJob) {
+			defer wg.Done()
+			row := m.probe(pctx, j.spec)
+			if row.Models == nil {
+				row.Models = []cliModel{}
+			}
+			m.mu.Lock()
+			if m.gen == j.gen {
+				now := time.Now()
+				m.cache[j.spec.id] = row
+				m.cacheRowAt[j.spec.id] = now
+				m.cacheAt = now
+				m.persistCacheLocked()
+			}
+			delete(m.refreshing, j.spec.id)
+			m.mu.Unlock()
+			done <- struct{}{}
+		}(j)
+	}
+	if len(jobs) > 0 {
+		go func() {
+			wg.Wait()
+			cancel()
+		}()
+	} else {
+		cancel()
+	}
+	remaining := len(jobs)
+	if remaining > 0 {
+		timer := time.NewTimer(cliColdProbeBudget)
+	waitLoop:
+		for remaining > 0 {
+			select {
+			case <-done:
+				remaining--
+			case <-timer.C:
+				break waitLoop
+			case <-ctx.Done():
+				break waitLoop
+			}
+		}
+		timer.Stop()
+	}
+	m.mu.Lock()
+	out := m.cachedListLocked()
+	m.mu.Unlock()
+	return out
+}
+
+// refreshAllSync 同步并行重探所有 CLI（显式刷新/测试用），逐行写回缓存与磁盘快照。
+func (m *cliManager) refreshAllSync(ctx context.Context) []supportedCLI {
 	for {
 		m.mu.Lock()
-		fresh := !m.cacheAt.IsZero() && time.Since(m.cacheAt) < 8*time.Second && len(m.cache) == len(cliSpecs)
-		if fresh && !refresh {
-			out := m.cachedListLocked()
-			m.mu.Unlock()
-			return out
-		}
 		if m.inflight != nil {
 			wait := m.inflight
 			m.mu.Unlock()
 			select {
 			case <-wait:
 			case <-ctx.Done():
+			}
+			if ctx.Err() != nil {
 				m.mu.Lock()
-				out := []supportedCLI{}
-				if len(m.cache) == len(cliSpecs) {
-					out = m.cachedListLocked()
-				}
+				out := m.cachedListLocked()
 				m.mu.Unlock()
 				return out
 			}
-			refresh = false
 			continue
 		}
 		wait := make(chan struct{})
 		m.inflight = wait
 		startGen := m.gen
+		if m.cache == nil {
+			m.cache = map[string]supportedCLI{}
+		}
+		if m.cacheRowAt == nil {
+			m.cacheRowAt = map[string]time.Time{}
+		}
 		m.mu.Unlock()
 
-		// 三个 CLI 互不依赖，并行探测；总耗时从三者之和降为最慢的一个。
 		out := make([]supportedCLI, len(cliSpecs))
 		var wg sync.WaitGroup
 		for i, spec := range cliSpecs {
 			wg.Add(1)
 			go func(i int, spec cliSpec) {
 				defer wg.Done()
-				out[i] = m.probe(ctx, spec)
+				row := m.probe(ctx, spec)
+				if row.Models == nil {
+					row.Models = []cliModel{}
+				}
+				out[i] = row
+				m.mu.Lock()
+				if m.gen == startGen {
+					now := time.Now()
+					m.cache[row.ID] = row
+					m.cacheRowAt[row.ID] = now
+					m.cacheAt = now
+					m.persistCacheLocked()
+				}
+				m.mu.Unlock()
 			}(i, spec)
 		}
 		wg.Wait()
 
 		m.mu.Lock()
 		if m.gen == startGen {
-			m.cache = map[string]supportedCLI{}
-			for _, row := range out {
-				m.cache[row.ID] = row
-			}
 			m.cacheAt = time.Now()
+			m.persistCacheLocked()
 		}
 		m.inflight = nil
 		close(wait)
@@ -793,9 +1149,15 @@ func (m *cliManager) list(ctx context.Context, refresh bool) []supportedCLI {
 func (m *cliManager) invalidate() {
 	m.mu.Lock()
 	m.cache = map[string]supportedCLI{}
+	m.cacheRowAt = map[string]time.Time{}
 	m.cacheAt = time.Time{}
+	m.cacheLoaded = true
 	m.gen++
+	p := m.cachePath()
 	m.mu.Unlock()
+	if p != "" {
+		_ = os.Remove(p)
+	}
 }
 
 func (m *cliManager) get(id string) (supportedCLI, bool) {
@@ -1242,7 +1604,7 @@ func (m *cliManager) startLogin(ctx context.Context, id string) (map[string]any,
 func (m *cliManager) finishLoginAfterExit(sess *cliLoginSession, spec cliSpec, cause error, exitCode int) {
 	status := m.probe(context.Background(), spec)
 	if status.Login == "logged_in" {
-		m.invalidate()
+		m.storeProbeRow(status)
 		sess.finish("logged_in", sess.successMessage(status), "", "")
 		return
 	}
@@ -1356,7 +1718,7 @@ func (m *cliManager) watchLoginSession(lctx context.Context, sess *cliLoginSessi
 			time.Sleep(200 * time.Millisecond)
 		}
 		if status.Login == "logged_in" {
-			m.invalidate()
+			m.storeProbeRow(status)
 			sess.finish("logged_in", sess.successMessage(status), "", "")
 			return
 		}
@@ -1471,7 +1833,6 @@ func (m *cliManager) loginOnlyLoggedIn(ctx context.Context, spec cliSpec) bool {
 // recheck 是“重新检测”后端 action：强制刷新状态缓存，真跑探测；若当前有对应登录会话会
 // 读独立目录并更新会话结果。未登录时返回明确 login/next_action/next_step，不假报成功。
 func (m *cliManager) recheck(ctx context.Context, id string) (map[string]any, error) {
-	m.invalidate()
 	if id == "" {
 		rows := m.list(ctx, true)
 		return map[string]any{"ok": true, "clis": rows}, nil
@@ -1481,6 +1842,7 @@ func (m *cliManager) recheck(ctx context.Context, id string) (map[string]any, er
 		return nil, errors.New("unsupported cli")
 	}
 	status := m.probe(ctx, spec)
+	m.storeProbeRow(status)
 	out := map[string]any{
 		"ok": true, "id": id, "cli": status, "login": status.Login, "detected": status.Detected,
 		"usable": status.Usable, "next_action": status.NextAction, "next_step": status.NextStep,
@@ -1502,7 +1864,6 @@ func (m *cliManager) recheck(ctx context.Context, id string) (map[string]any, er
 		}
 		out["session"] = s.view()
 	}
-	m.invalidate()
 	return out, nil
 }
 

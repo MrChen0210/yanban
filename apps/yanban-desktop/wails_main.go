@@ -81,6 +81,13 @@ func main() {
 	magpie := newMagpieGateway()
 	cliMgr := newCLIManager(filepath.Join(dir, "cli-auth"), nil)
 	hub := newModelHub(provider, presets, magpie, cliMgr)
+	// 启动即后台预热 CLI 状态与模型目录：Codex 约 0.1–0.2 秒即可完成并写入内存/磁盘快照，
+	// Antigravity 联网取目录较慢但不阻塞界面；打开模型选择器或设置页直接命中快照。
+	go func() {
+		warmCtx, warmCancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer warmCancel()
+		_ = hub.catalog(warmCtx, false)
+	}()
 	presets.onChange = hub.invalidate
 	chat.hub = hub
 	chat.contextWindowFor = modelContextWindowCap(hub)
