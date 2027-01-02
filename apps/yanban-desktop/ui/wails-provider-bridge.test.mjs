@@ -205,6 +205,7 @@ sandbox.localStorage.setItem('yanban-preferences', JSON.stringify({
   favorite_models: [{ channel_id: 'preset:deepseek', model: 'deepseek-flash' }],
   default_channel: 'preset:deepseek', default_model: 'deepseek-flash',
 }));
+sandbox.localStorage.setItem('yb-model-efforts-v1', JSON.stringify({ 'preset:deepseek|deepseek-flash': 'high' }));
 sandbox.state = { provider: 'preset:deepseek', model: 'deepseek-flash', modelId: 'deepseek-flash', model: 'deepseek-flash', effort: '', favs: {} };
 sandbox.toast = () => {};
 const channels = await sandbox.__refreshModelCatalog();
@@ -217,5 +218,9 @@ const prefs = JSON.parse(sandbox.localStorage.getItem('yanban-preferences'));
 assert.equal(prefs.favorite_models[0].model, 'DeepSeek V4.1 Flash');
 assert.equal(prefs.default_model, 'deepseek-flash');
 assert.equal(sandbox.state.favs['preset:deepseek|DeepSeek V4.1 Flash'], true);
+// 每模型思考档位按 modelId 存取，展示全称迁移不得改动其键名
+const effMap = JSON.parse(sandbox.localStorage.getItem('yb-model-efforts-v1'));
+assert.equal(effMap['preset:deepseek|deepseek-flash'], 'high');
+assert.equal(effMap['preset:deepseek|DeepSeek V4.1 Flash'], undefined);
 
 console.log('provider-bridge contract ok');

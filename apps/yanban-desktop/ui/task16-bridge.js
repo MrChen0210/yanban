@@ -457,7 +457,8 @@ if (locked && p.lock_run === 'off') {
       button.setAttribute('role', 'listitem');
       button.innerHTML = '<span class="task16-rec-emoji"></span><span class="task16-rec-main"><span class="task16-rec-name"></span><span class="task16-rec-sub"></span></span>';
       button.querySelector('.task16-rec-emoji').textContent = item.emoji || (item.kind === 'expert' ? '专' : '技');
-      button.querySelector('.task16-rec-name').textContent = item.name;
+      const showName = item.label || item.name;
+      button.querySelector('.task16-rec-name').textContent = showName;
       button.querySelector('.task16-rec-sub').textContent = item.subtitle || (item.kind === 'expert' ? '专家' : '技能');
       button.title = item.description || '';
       button.onclick = async () => {
@@ -471,11 +472,16 @@ if (locked && p.lock_run === 'off') {
           // 真加到当前输入框，不只弹 toast。
           const wrap = bar.closest('.composer-wrap');
           const ta = wrap && wrap.querySelector('textarea');
-          if (ta && ta._toggleSelect && !(ta._selectedChips && ta._selectedChips()[item.name])) {
-            ta._toggleSelect(item.name, item.kind === 'expert' ? 'robot' : 'wand', item.kind, item.description || '');
+          if (item.kind === 'skill') {
+            const extra = { id: item.id, key: item.name, label: showName };
+            if (ta && ta._toggleSelect && !(ta._selectedChips && ta._selectedChips()[item.name])) {
+              ta._toggleSelect(item.name, 'wand', 'skill', item.description || '', extra);
+            }
+          } else if (ta && ta._toggleSelect && !(ta._selectedChips && ta._selectedChips()[item.name])) {
+            ta._toggleSelect(item.name, 'robot', 'expert', item.description || '');
           }
           hideRecommendations();
-          toast(item.kind === 'expert' ? '已召唤专家：' + item.name : '已选择技能：' + item.name);
+          toast(item.kind === 'expert' ? '已召唤专家：' + showName : '已选择技能：' + showName);
         } catch (error) { toast(String(error)); }
       };
       bar.appendChild(button);

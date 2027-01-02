@@ -120,11 +120,11 @@
   function cardHtml(c) {
     const icon = iconOf(c);
     return '<article class="plug-item cn-item cn-card-v2' + (isConnected(c) ? ' cn-connected' : '') + '" data-connector-id="' + esc(c.id) +
-      '" tabindex="0" role="button" aria-label="' + esc(c.name) + '">' +
+      '" tabindex="0" role="button" aria-label="' + esc('查看连接器「' + c.name + '」详情') + '">' +
       '<span class="conn-tile" aria-hidden="true">' + icon + '</span>' +
       '<div class="plug-info"><div class="plug-name"><span>' + esc(c.name) + '</span>' +
       (c.custom ? '<span class="cn-soon">自定义</span>' : '') + '</div>' +
-      '<div class="plug-desc">' + esc(c.description) + '</div></div>' +
+      '<div class="plug-desc" title="' + esc(c.description || '') + '">' + esc(c.description || '') + '</div></div>' +
       '<div class="cn-side">' + cardSideHtml(c) + '</div></article>';
   }
 
@@ -406,6 +406,16 @@
     if (!c) { toastMsg('连接器目录还没读到，请稍后再试'); return; }
     if (c.availability !== 'available') { toastMsg('「' + c.name + '」即将推出'); return; }
     if (isConnected(c)) { toastMsg('「' + c.name + '」已连接'); return; }
+    // 已授权但被手动停用：不重新索要密钥，直接恢复启用；失败再回落到配置表单
+    if (c.authorized && !c.enabled) {
+      try { await enableConnector(c); }
+      catch (err) {
+        const msg = String((err && err.message) || err);
+        if (/配置|not_configured/.test(msg)) openQuickForm(c, {});
+        else toastMsg('启用失败：' + msg);
+      }
+      return;
+    }
     if (c.id === 'tencent-ses' && window.YanbanSesMail) { window.YanbanSesMail.openConnect(c); return; }
     if (c.id === 'github') { await githubDeviceConnect(c); return; }
     if (c.auth_type === 'oauth') { await startOAuthAuthorize(c); return; }
@@ -722,8 +732,142 @@
     });
   };
 
-  // 捕获阶段拦截：卡片/配置按钮/+菜单连接器行都直达配置，
-  // 不让 index.html 的假切换/假连接/选芯片逻辑先跑。
+
+  /* ---------- 连接器详情弹窗：图标联动 + 完整描述 + 单一主操作 ---------- */
+  let lastDetailTrigger = null;
+  window.__cnRestoreDetailFocus = function () {
+    const t = lastDetailTrigger;
+    lastDetailTrigger = null;
+    if (t && document.contains(t)) requestAnimationFrame(() => { if (document.contains(t)) { try { t.focus(); } catch (e) {} } });
+  };
+  const CN_CLOSE_X = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+  async function openConnectorDetailModal(idOrName) {
+    if (!cache) await load();
+    const c = find(idOrName);
+    if (!c) { toastMsg('连接器目录还没读到，请稍后再试'); return; }
+    const active = document.activeElement;
+    lastDetailTrigger = (active && active !== document.body && active.closest && active.closest('[data-connector-id]'))
+      ? active : (document.querySelector('[data-connector-id="' + CSS.escape(c.id) + '"]') || null);
+
+    const logoEl = document.querySelector('.brand-icon');
+    const logoSrc = logoEl && logoEl.src ? logoEl.src : '';
+    const logoHtml = logoSrc
+      ? '<img src="' + esc(logoSrc) + '" alt="研伴">'
+      : '<span class="cn-stage-logo-fallback" aria-hidden="true">研</span>';
+
+    let stHtml;
+    if (isConnected(c)) stHtml = '<span class="cn-st-pill is-on"><i></i>已连接</span>';
+    else if (c.availability !== 'available') stHtml = '<span class="cn-st-pill is-soon">即将推出</span>';
+    else if (c.authorized && !c.enabled) stHtml = '<span class="cn-st-pill is-off">已授权 · 已停用</span>';
+    else stHtml = '<span class="cn-st-pill is-off">未连接</span>';
+
+    let actHtml = '';
+    if (c.availability !== 'available') {
+      actHtml = '<button type="button" class="cn-primary-action is-disabled" disabled>即将推出</button>';
+    } else if (c.authorized && !c.enabled) {
+      actHtml = '<button type="button" class="cn-primary-action" data-plug-primary data-cn-action="enable">启用</button>';
+      actHtml += '<button type="button" class="cn-text-link" data-cn-action="manage">管理配置</button>';
+    } else if (isConnected(c)) {
+      actHtml = '<button type="button" class="cn-primary-action" data-plug-primary data-cn-action="manage">管理配置</button>';
+      if ((c.id === 'tencent-ses' || c.id === 'qq-mail') && window.YanbanSesMail) {
+        actHtml += '<button type="button" class="cn-text-link" data-cn-action="mailbox">打开邮箱工作台 →</button>';
+      }
+    } else {
+      actHtml = '<button type="button" class="cn-primary-action" data-plug-primary data-cn-action="connect">连接</button>';
+      if (c.configured || c.custom || hasSavedConfig(c)) {
+        actHtml += '<button type="button" class="cn-text-link" data-cn-action="manage">管理配置' + (c.custom ? '与删除' : '') + '</button>';
+      }
+    }
+
+    const fullDesc = String(c.description || '').trim() || '连接后可在此与研伴协同调用相关能力。';
+    const availNote = (c.availability_note && fullDesc.indexOf(c.availability_note) === -1)
+      ? '<p class="cn-avail-note">' + esc(c.availability_note) + '</p>' : '';
+
+    const html =
+      '<button type="button" class="cn-modal-close" data-plug-close aria-label="关闭" title="关闭">' + CN_CLOSE_X + '</button>' +
+      '<div class="cn-link-stage">' +
+      '<span class="cn-stage-logo">' + logoHtml + '</span>' +
+      '<span class="cn-link-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      '<span class="cn-stage-icon">' + iconOf(c) + '</span>' +
+      '</div>' +
+      '<h2 class="cn-detail-title">连接 ' + esc(c.name) + '</h2>' +
+      '<div class="cn-detail-status">' + stHtml + '</div>' +
+      '<p class="cn-detail-desc">' + esc(fullDesc) + '</p>' +
+      availNote +
+      '<p class="cn-detail-err" id="cnDetailErr" role="alert"></p>' +
+      '<div class="cn-detail-actions">' + actHtml + '</div>';
+
+    openPlugModal(html, '连接 ' + c.name);
+
+    const m = document.getElementById('plugModal');
+    if (!m) return;
+    m.classList.add('plug-modal-cn');
+    m.dataset.cnDetailId = c.id;
+    const defClose = m.querySelector(':scope > .plug-modal-close');
+    if (defClose) defClose.remove();
+    const closeBtn = m.querySelector('.cn-modal-close');
+    if (closeBtn) closeBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); closePlugModal(); });
+    const pri = m.querySelector('[data-plug-primary]');
+    if (!pri || pri.disabled) {
+      requestAnimationFrame(() => { const cb = m.querySelector('.cn-modal-close'); if (cb) cb.focus(); });
+    }
+
+    const errBox = document.getElementById('cnDetailErr');
+    const actBox = m.querySelector('.cn-detail-actions');
+    if (actBox) actBox.addEventListener('click', async (e) => {
+      const btn = e.target.closest && e.target.closest('[data-cn-action]');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const act = btn.dataset.cnAction;
+      if (act === 'connect') {
+        if (btn.disabled) return;
+        btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = '连接中…';
+        if (errBox) errBox.textContent = '';
+        const savedTrigger = lastDetailTrigger;
+        lastDetailTrigger = null;
+        try { await quickConnect(c.id); }
+        catch (err) {
+          const msg = '连接失败：' + (err && err.message || err);
+          toastMsg(msg);
+          if (errBox && m.contains(errBox)) errBox.textContent = msg;
+        } finally {
+          if (m.dataset.cnDetailId === c.id && m.classList.contains('plug-modal-cn') && document.getElementById('cnQuickForm') === null && m.contains(btn)) {
+            btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = '连接';
+            lastDetailTrigger = savedTrigger;
+            try { btn.focus(); } catch (e) {}
+          }
+        }
+      } else if (act === 'enable') {
+        if (btn.disabled) return;
+        btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = '启用中…';
+        if (errBox) errBox.textContent = '';
+        try { await enableConnector(c); }
+        catch (err) {
+          const msg = '启用失败：' + (err && err.message || err);
+          toastMsg(msg);
+          if (errBox && m.contains(errBox)) errBox.textContent = msg;
+          if (m.contains(btn)) {
+            btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = '启用';
+            try { btn.focus(); } catch (e) {}
+          }
+        }
+      } else if (act === 'manage') {
+        lastDetailTrigger = null;
+        try { await window.openConnectorModal(c.id); }
+        catch (err) { toastMsg('打开配置失败：' + (err && err.message || err)); }
+      } else if (act === 'mailbox') {
+        const fresh = find(c.id) || c;
+        lastDetailTrigger = null;
+        closePlugModal();
+        if (window.YanbanSesMail) window.YanbanSesMail.openWorkbench(fresh);
+      }
+    });
+  }
+  window.openConnectorDetailModal = openConnectorDetailModal;
+
+  // 捕获阶段拦截：开关/+一键直连/刷新优先；点卡片主体进详情弹窗，避免被假切换先跑。
   document.addEventListener('click', (e) => {
     const connectBtn = e.target.closest && e.target.closest('[data-conn-connect]');
     const toggleBtn = e.target.closest && e.target.closest('[data-conn-toggle]');
@@ -747,34 +891,21 @@
       const cb = row.querySelector('[data-conn-connect]');
       if (cb) { cb.click(); return; }
       if (typeof closePlusMenus === 'function') closePlusMenus();
-    }
-    const id = btn ? btn.dataset.connConfig
-      : card ? card.dataset.connectorId
-      : (row.querySelector('.conn-name') || {}).textContent;
-    // GitHub 未连接时：点卡片/整行/配置入口与点 + 一样直接走设备流一键授权（浏览器点一次 Authorize），
-    // 不再先弹完整配置表单；Personal Access Token / 回调 / 测试工具留在授权弹窗里的「高级配置」入口。
-    const hit = find(id);
-    const resolved = hit ? hit.id : String(id || '').trim().toLowerCase();
-    if (resolved === 'github') {
-      if (hit && !isConnected(hit)) { quickConnect('github'); return; }
-      window.openConnectorModal('github');
       return;
     }
-    if ((id === 'tencent-ses' || id === 'qq-mail') && window.YanbanSesMail) {
-      const sc = find(id);
-      if (sc && isConnected(sc)) window.YanbanSesMail.openWorkbench(sc);
-      else if (id === 'tencent-ses') window.YanbanSesMail.openConnect(sc);
-      else window.openConnectorModal(id);
+    if (btn) { window.openConnectorModal(btn.dataset.connConfig); return; }
+    if (card || row) {
+      const id = card ? card.dataset.connectorId : ((row.querySelector('.conn-name') || {}).textContent);
+      openConnectorDetailModal(id);
       return;
     }
-    if (id) window.openConnectorModal(id);
   }, true);
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const card = e.target.closest && e.target.closest('[data-connector-id]');
     if (card && e.target === card) {
       e.preventDefault();
-      window.openConnectorModal(card.dataset.connectorId);
+      openConnectorDetailModal(card.dataset.connectorId);
     }
   });
 

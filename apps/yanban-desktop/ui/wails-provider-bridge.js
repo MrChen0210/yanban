@@ -1076,8 +1076,8 @@
   }
 
   // 厂商返回展示全称后（如 DeepSeek 的 deepseek-flash → DeepSeek V4.1 Flash），
-  // 把旧收藏/每模型档位记忆中的旧名称（等于模型 id）迁到新展示名；默认模型与对话历史存的是
-  // modelId/chatId，仍指向真实模型 ID 不受影响。
+  // 只把旧收藏（按展示名存储）从旧名迁到新展示名；默认模型、对话历史与
+  // yb-model-efforts-v1（按 provider|modelId 存储）都指向真实模型 ID，不做改名。
   function migrateRenamedModelPrefs(channels) {
     const list = Array.isArray(channels) ? channels : [];
     if (!list.length) return;
@@ -1136,24 +1136,6 @@
         if (storeKey === 'yanban-preferences') syncSelectorFavs(prefs);
       }
     }
-    try {
-      const raw = JSON.parse(localStorage.getItem('yb-model-efforts-v1') || 'null');
-      if (raw && typeof raw === 'object') {
-        let changed = false;
-        for (const k of Object.keys(raw)) {
-          const idx = k.indexOf('|');
-          if (idx <= 0) continue;
-          const chId = k.slice(0, idx), oldModel = k.slice(idx + 1);
-          const target = resolveModel(chId, oldModel);
-          if (!target) continue;
-          const newKey = chId + '|' + target.model;
-          if (!(newKey in raw)) raw[newKey] = raw[k];
-          delete raw[k];
-          changed = true;
-        }
-        if (changed) localStorage.setItem('yb-model-efforts-v1', JSON.stringify(raw));
-      }
-    } catch {}
   }
 
   window.__refreshModelCatalog = async function () {

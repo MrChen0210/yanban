@@ -209,3 +209,72 @@ func TestFrontendMentionMirrorAndWbImportContract(t *testing.T) {
 		}
 	}
 }
+
+// 2027-01-02 前端增强契约（第二批）：连接器详情弹窗单一主操作（含已授权停用直接启用）、
+// 技能中文标题/说明（内置词表 + SKILL.md frontmatter 渐进增强）与技能浮层展示。
+func TestFrontendConnectorDetailAndSkillDisplayContract(t *testing.T) {
+	read := func(file string) string {
+		body, e := os.ReadFile(file)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return string(body)
+	}
+	conn := read("ui/connectors.js")
+	for _, want := range []string{
+		"openConnectorDetailModal", "cn-link-stage", "cn-modal-close", "cn-detail-actions",
+		"plug-modal-cn", "已授权 · 已停用", `data-cn-action="enable"`, `data-cn-action="manage"`,
+		"c.authorized && !c.enabled", // 已授权被手动停用：直接启用，不再索要密钥
+		"__cnRestoreDetailFocus",
+	} {
+		if !strings.Contains(conn, want) {
+			t.Errorf("connectors.js missing %q", want)
+		}
+	}
+	index := read("ui/index.html")
+	for _, want := range []string{
+		"classList.remove('plug-modal-cn')",
+		"__cnRestoreDetailFocus",
+		"window.resolveSkillDisplay",
+		"dataset.displayLabel",
+		"data-rm-skill",
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("index.html missing %q", want)
+		}
+	}
+	skill := read("ui/skills-repo.js")
+	for _, want := range []string{
+		"BUILTIN_SKILL_ZH", "window.resolveSkillDisplay", "window.getSkillSourceLabel",
+		"parseFrontmatter", "scheduleEnrich", "patchSkillCardDom", "sk-avatar-icon",
+		"read_document", "SKILL.md",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("skills-repo.js missing %q", want)
+		}
+	}
+	orch := read("ui/orchestration.js")
+	if !strings.Contains(orch, "resolveSkillDisplay") || !strings.Contains(orch, "o.label || o.name") {
+		t.Errorf("orchestration.js must render resolved skill labels")
+	}
+	task := read("ui/wails-task-bridge.js")
+	if !strings.Contains(task, "window.resolveSkillDisplay") {
+		t.Errorf("wails-task-bridge.js skill recommendations must resolve display names")
+	}
+	t16 := read("ui/task16-bridge.js")
+	if !strings.Contains(t16, "item.label || item.name") {
+		t.Errorf("task16-bridge.js recommendation popup must show display names")
+	}
+	css := read("ui/workbuddy-align.css")
+	for _, want := range []string{
+		".plus-sub.plus-sub-skill", ".plug-grid.sk-grid", ".sk-card .sk-title-txt",
+		"#plugModal.plug-modal-cn", ".cn-primary-action",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("workbuddy-align.css missing %q", want)
+		}
+	}
+	if strings.Contains(css, "body#yanbanApp body#yanbanApp") {
+		t.Errorf("workbuddy-align.css contains impossible double-body selector")
+	}
+}

@@ -90,8 +90,13 @@
     }
     for (const s of skills || []) {
       if (s.enabled === false) continue;
-      const n = score([s.name, s.id, s.description]);
-      if (n > 0) items.push({ kind: 'skill', id: s.id, name: s.name || s.id, subtitle: '技能', description: s.description || '', emoji: (s.name || s.id || '技').slice(0, 1), score: n });
+      const d = (typeof window.resolveSkillDisplay === 'function')
+        ? window.resolveSkillDisplay(s)
+        : { title: s.display_title || s.name || s.id, desc: s.display_desc !== undefined ? s.display_desc : (s.description || '') };
+      const label = d.title || s.name || s.id;
+      const desc = d.desc || s.description || '';
+      const n = score([s.name, s.id, s.description, label, desc]);
+      if (n > 0) items.push({ kind: 'skill', id: s.id, name: s.name || s.id, label: label, subtitle: '技能', description: desc, emoji: (label || '技').slice(0, 1), score: n });
     }
     return items.sort((a, b) => b.score - a.score).slice(0, limit || 4)
       .map(({ score: _score, ...rest }) => rest);

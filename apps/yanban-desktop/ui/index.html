@@ -3328,6 +3328,7 @@ function renderConnectors(q){
 var plugModalState={kind:null,name:null,connecting:false};
 function openPlugModal(html,label){
  var modal=$('#plugModal');
+ modal.classList.remove('plug-modal-cn');delete modal.dataset.cnDetailId;
  modal.innerHTML='<button class="plug-modal-close" data-plug-close title="关闭" aria-label="关闭">'+ICONS.x.replace('12','16')+'</button>'+html;
  modal.setAttribute('aria-label',label||'详情');
  $('#plugOverlay').classList.add('open');
@@ -3337,6 +3338,7 @@ function openPlugModal(html,label){
 function closePlugModal(){
  $('#plugOverlay').classList.remove('open');
  plugModalState={kind:null,name:null,connecting:false};
+ var _cm=$('#plugModal');if(_cm){_cm.classList.remove('plug-modal-cn');delete _cm.dataset.cnDetailId;}if(window.__cnRestoreDetailFocus)window.__cnRestoreDetailFocus();
 }
 function openExpertModal(name){
  var ex=EXPERTS.filter(function(e){return e.name===name})[0];if(!ex)return;
@@ -4398,15 +4400,16 @@ function buildComposer(wrap,onSend){
    rec.el.setAttribute('aria-checked',on?'true':'false');
   });
  }
- function addChip(label,iconKey){
+ function addChip(label,iconKey,displayLabel){
   var exists=false;
   chipRow.querySelectorAll('.chip').forEach(function(c){if(c.dataset.label===label)exists=true});
   if(exists)return false;
   var chip=document.createElement('span');
-  chip.className='chip';chip.dataset.label=label;chip.dataset.kind=(selected[label]&&selected[label].kind)||(iconKey==='clip'?'file':iconKey==='wand'?'skill':iconKey==='link'?'connector':'expert');
+  chip.className='chip';chip.dataset.label=label;chip.dataset.displayLabel=displayLabel||label;chip.dataset.kind=(selected[label]&&selected[label].kind)||(iconKey==='clip'?'file':iconKey==='wand'?'skill':iconKey==='link'?'connector':'expert');
   chip.innerHTML=ICONS[iconKey].replace('18','14')+'<span class="chip-label"></span>'+
-   '<button class="chip-x" title="移除" aria-label="移除「'+label+'」">'+ICONS.x+'</button>';
-  chip.querySelector('.chip-label').textContent=label;
+   '<button class="chip-x" title="移除">'+ICONS.x+'</button>';
+  chip.querySelector('.chip-label').textContent=chip.dataset.displayLabel;
+  chip.querySelector('.chip-x').setAttribute('aria-label','移除「'+chip.dataset.displayLabel+'」');
   chip.querySelector('.chip-x').onclick=function(){removeChip(label)};
   chipRow.appendChild(chip);
   chipRow.classList.add('on');
@@ -4418,14 +4421,20 @@ function buildComposer(wrap,onSend){
   chipRow.classList.toggle('on',chipRow.children.length>0);
   refreshChecks();
  }
- function toggleSelect(name,iconKey,kind,desc){
-  if(selected[name]){removeChip(name);toast('已取消选择「'+name+'」')}
+ function toggleSelect(name,iconKey,kind,desc,extra){
+  var key=(extra&&extra.key)?String(extra.key):String(name);
+  var disp=(extra&&extra.label)?String(extra.label):String(name);
+  if(selected[key]){removeChip(key);toast('已取消选择「'+disp+'」')}
   else{
    var meta={};
-   if(kind==='skill'){var sk=(window.__YANBAN_SKILLS__||[]).filter(function(s){return s.name===name||s.id===name})[0];if(sk)meta.skill_id=sk.id;}
+   if(kind==='skill'){
+    var skList=window.__YANBAN_SKILLS__||[],wantId=(extra&&extra.id)||'',sk=null;
+    for(var si=0;si<skList.length;si++){var sit=skList[si];if(sit&&(sit.id===wantId||sit.name===name||sit.id===name)){sk=sit;break}}
+    meta.skill_id=sk?sk.id:((extra&&extra.id)||key);
+   }
    if(kind==='expert'){var ex=(window.__YANBAN_EXPERTS__||[]).filter(function(e){return e.name===name||e.id===name})[0];if(ex){meta.expert_id=ex.id;meta.persona=ex.persona||'';}}
-   selected[name]={kind:kind||'',desc:desc||'',expert_id:meta.expert_id||'',skill_id:meta.skill_id||'',persona:meta.persona||''};
-   addChip(name,iconKey);refreshChecks()
+   selected[key]={kind:kind||'',desc:desc||'',expert_id:meta.expert_id||'',skill_id:meta.skill_id||'',persona:meta.persona||'',label:disp};
+   addChip(key,iconKey,disp);refreshChecks()
   }
  }
  ta._toggleSelect=toggleSelect;
@@ -4448,13 +4457,11 @@ function buildComposer(wrap,onSend){
    var label=c.dataset.label;
    var kind=c.dataset.kind||(selected[label]&&selected[label].kind)||'file';
    if(kind!=='file')c.classList.add('chip-custom-hidden');else{c.classList.remove('chip-custom-hidden');visFile++;}
-   if(kind==='skill')sk.push(label);else if(kind==='expert')ex.push(label);else if(kind==='connector')cn.push(label);
+   if(kind==='skill')sk.push({key:label,disp:c.dataset.displayLabel||label});else if(kind==='expert')ex.push(label);else if(kind==='connector')cn.push(label);
   });
   chipRow.classList.toggle('on',visFile>0);
   taWrap.classList.toggle('has-skill-inline',sk.length>0);
-  skillPills.innerHTML=sk.map(function(label){
-   return '<span class="skill-inline-pill" title="'+escHtml(label)+'">'+ICONS.wand.replace('18','14')+'<span class="sip-name">'+escHtml(label)+'</span><button type="button" class="sip-x" data-rm-skill="'+escHtml(label)+'" aria-label="移除技能 '+escHtml(label)+'">'+ICONS.x+'</button></span>';
-  }).join('');
+  skillPills.innerHTML=sk.map(function(item){return '<span class="skill-inline-pill" title="'+escHtml(item.disp+'（'+item.key+'）')+'">'+ICONS.wand.replace('18','14')+'<span class="sip-name">'+escHtml(item.disp)+'</span><button type="button" class="sip-x" data-rm-skill="'+escHtml(item.key)+'" aria-label="移除技能 '+escHtml(item.disp)+'">'+ICONS.x+'</button></span>'}).join('');
   ctxBar.hidden=!(ex.length||cn.length);
   var exHtml=ex.map(function(label){
    return '<span class="ctx-ex-pill" title="已选专家：'+escHtml(label)+'"><span class="ctx-ex-av"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.4 6.2L21 11.5l-6.6.4L12 18l-2.4-6.1L3 11.5l6.6-2.3z"/></svg></span><span class="ctx-ex-name">'+escHtml(label)+'</span><button type="button" class="ctx-pill-x" data-rm-ex="'+escHtml(label)+'" title="取消选用" aria-label="取消选用 '+escHtml(label)+'">'+ICONS.x+'</button></span>';
@@ -4475,7 +4482,7 @@ function buildComposer(wrap,onSend){
   item.setAttribute('aria-haspopup','menu');
   item.innerHTML=ICONS[g.icon]+'<span>'+g.label+'</span><span class="plus-arrow">'+ICONS.chevR+'</span>';
   var sub=document.createElement('div');
-  sub.className='plus-sub'+(g.alignBottom?' align-bottom':'')+(g.id==='connector'?' plus-sub-conn':'');
+  sub.className='plus-sub'+(g.alignBottom?' align-bottom':'')+(g.id==='connector'?' plus-sub-conn':'')+(g.id==='skill'?' plus-sub-skill':'');
   sub.setAttribute('role','menu');
   var search=document.createElement('label');
   search.className='plus-sub-search';
@@ -4493,7 +4500,7 @@ function buildComposer(wrap,onSend){
    if(g.id==='skill'){
     var sk=window.__YANBAN_SKILLS__;
     if(!sk)return null;
-    return sk.filter(function(x){return x.enabled!==false}).map(function(x){return {name:x.name||x.id,desc:x.description||''}});
+    return sk.filter(function(x){return x.enabled!==false}).map(function(x){var d=typeof window.resolveSkillDisplay==='function'?window.resolveSkillDisplay(x):{title:x.display_title||(x.name||x.id),desc:x.display_desc!==undefined?x.display_desc:(x.description||'')};return {id:String(x.id||x.name),key:String(x.name||x.id),name:String(x.name||x.id),label:d.title,desc:d.desc}});
    }
    return g.subs;
   }
@@ -4516,7 +4523,7 @@ function buildComposer(wrap,onSend){
    var s=document.createElement(isConnRow?'div':'button');
    s.className='plus-sub-item'+(isConnRow?' conn-item':'');
    if(isConnRow){s.setAttribute('role','menuitem');s.tabIndex=-1}else{s.setAttribute('role','menuitemcheckbox');s.setAttribute('aria-checked','false')}
-   s.dataset.search=(name+' '+(entry.desc||'')).toLowerCase();
+   s.dataset.search=(g.id==='skill'?[entry.id,entry.key,entry.label,entry.desc].join(' '):(name+' '+(entry.desc||''))).toLowerCase();
    if(g.id==='connector'){
     s.innerHTML='<span class="conn-ico">'+(CONN_ICONS[entry.icon]||'')+'</span><span class="conn-name"></span><span class="conn-status"></span>';
     s.querySelector('.conn-name').textContent=name;
@@ -4530,9 +4537,10 @@ function buildComposer(wrap,onSend){
     }else{
      icoHtml='<span class="ps-ico">'+ICONS[g.icon].replace('18','15')+'</span>';
     }
-    s.innerHTML=icoHtml+'<span class="ps-text"><span class="ps-name"></span></span><span class="ps-check">'+ICONS.check+'</span>';
-    s.querySelector('.ps-name').textContent=name;
-    s.title=name+(entry.desc?' · '+entry.desc:'');
+    s.innerHTML=icoHtml+'<span class="ps-text"><span class="ps-name"></span><span class="ps-desc"></span></span><span class="ps-check">'+ICONS.check+'</span>';
+    s.querySelector('.ps-name').textContent=(g.id==='skill'?entry.label:name);
+    var descEl=s.querySelector('.ps-desc');if(g.id==='skill'&&entry.desc){descEl.textContent=entry.desc}else{descEl.classList.add('no-desc')}
+    s.title=g.id==='skill'?(entry.label+(entry.label!==entry.id?'（'+entry.id+'）':'')+(entry.desc?'\n'+entry.desc:'')):(name+(entry.desc?' · '+entry.desc:''));
    }
    s.onclick=function(e){
     e.stopPropagation();
@@ -4550,11 +4558,10 @@ function buildComposer(wrap,onSend){
      }
      closePlusMenus();return;
     }
-    toggleSelect(name,g.icon,g.id,entry.desc||'');
-    ta.focus();
+    if(g.id==='skill'){toggleSelect(entry.key,g.icon,'skill',entry.desc||'',{id:entry.id,key:entry.key,label:entry.label});s.focus()}else{toggleSelect(name,g.icon,g.id,entry.desc||'');ta.focus()}
    };
    list.appendChild(s);
-   subItemEls.push({el:s,name:name,group:g.id});
+   subItemEls.push({el:s,name:(g.id==='skill'?entry.key:name),group:g.id});
    });
    list.appendChild(empty);
    refreshChecks();
@@ -4586,8 +4593,8 @@ function buildComposer(wrap,onSend){
   searchInput.addEventListener('keydown',function(e){
    if(e.key==='Enter'){
     e.preventDefault();
-    var first=list.querySelector('.plus-sub-item:not([style*="none"])');
-    if(first)first.click();
+    var first=list.querySelector('.plus-sub-item:not([style*="none"]):not(.sel)')||list.querySelector('.plus-sub-item:not([style*="none"])');
+    if(first){first.click();if(g.id==='skill')searchInput.focus()}
    }
   });
   item.appendChild(sub);

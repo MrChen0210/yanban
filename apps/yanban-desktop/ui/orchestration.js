@@ -1465,9 +1465,9 @@ function renderNbSkillList(query){
  var list=document.getElementById('nbSkillList');if(!list)return;
  var sk=nbDraft().skills,q=String(query||'').trim().toLowerCase(),sameQ=list._lastQ===q,keepTop=sameQ?list.scrollTop:0;
  list._lastQ=q;
- var opts=(skillCache||[]).filter(function(o){return !q||(o.name+' '+o.desc).toLowerCase().indexOf(q)!==-1}).slice(0,30);
+ var opts=(skillCache||[]).filter(function(o){return !q||(o.name+' '+(o.label||'')+' '+o.desc).toLowerCase().indexOf(q)!==-1}).slice(0,30);
  list.innerHTML=opts.length?opts.map(function(o){
-  return '<label class="obs-skill-opt"><input type="checkbox" data-nb-skill-name="'+esc(o.name)+'"'+(sk.indexOf(o.name)>=0?' checked':'')+'><span class="obs-skill-opt-txt"><b>'+esc(o.name)+'</b><small>'+esc(o.desc)+'</small></span></label>';
+  return '<label class="obs-skill-opt"><input type="checkbox" data-nb-skill-name="'+esc(o.name)+'"'+(sk.indexOf(o.name)>=0?' checked':'')+'><span class="obs-skill-opt-txt"><b>'+esc(o.label || o.name)+'</b><small>'+esc(o.desc)+'</small></span></label>';
  }).join(''):'<div class="obs-skill-none">'+(skillCache&&skillCache.length?'无匹配技能':'正在读取技能库…')+'</div>';
  list.scrollTop=keepTop;
 }
@@ -1989,11 +1989,11 @@ var expertsPromise=null,expReqSeq=0,lastExpOpts=[];
 function curCfgBot(){var p=proj();return p?bots(p).filter(function(x){return String(x.id)===String(orch._cfgBotId)})[0]||null:null}
 function normSkillOptions(arr){
  var out=[],seen={};
- (Array.isArray(arr)?arr:[]).forEach(function(s){if(!s||typeof s!=='object')return;var n=String(s.name||s.id||'').trim();if(!n||seen[n])return;seen[n]=true;out.push({name:n,desc:String(s.description||s.desc||''),disabled:s.enabled===false})});
+ (Array.isArray(arr)?arr:[]).forEach(function(s){if(!s||typeof s!=='object')return;var n=String(s.name||s.id||'').trim();if(!n||seen[n])return;seen[n]=true;if(typeof window.resolveSkillDisplay==='function'){var d=window.resolveSkillDisplay(s);out.push({name:n,label:d.title,desc:d.desc,disabled:s.enabled===false})}else{out.push({name:n,label:n,desc:String(s.description||s.desc||''),disabled:s.enabled===false})}});
  return out;
 }
 function fallbackSkillOptions(){
- return Array.isArray(window.SKILLS)?window.SKILLS.slice(0,12).map(function(s){return {name:String(s.name||s.id||''),desc:String(s.desc||s.description||''),disabled:false}}):[];
+ return Array.isArray(window.SKILLS)?window.SKILLS.slice(0,12).map(function(s){return {name:String(s.name||s.id||''),label:String(s.name||s.id||''),desc:String(s.desc||s.description||''),disabled:false}}):[];
 }
 function loadSkills(){
  if(Array.isArray(window.__YANBAN_SKILLS__)&&window.__YANBAN_SKILLS__.length){skillCache=normSkillOptions(window.__YANBAN_SKILLS__);if(!skillCache.length)skillCache=fallbackSkillOptions();return Promise.resolve(skillCache)}
@@ -2023,10 +2023,10 @@ function renderSkillList(query){
  var b=curCfgBot(),sk=b&&Array.isArray(b.skills)?b.skills:[];
  var q=String(query||'').trim().toLowerCase(),sameQ=list._lastQ===q,keepTop=sameQ?list.scrollTop:0;
  list._lastQ=q;
- var opts=(skillCache||[]).filter(function(o){return !q||(o.name+' '+o.desc).toLowerCase().indexOf(q)!==-1}).slice(0,30);
+ var opts=(skillCache||[]).filter(function(o){return !q||(o.name+' '+(o.label||'')+' '+o.desc).toLowerCase().indexOf(q)!==-1}).slice(0,30);
  list.innerHTML=opts.length?opts.map(function(o){
   var on=sk.indexOf(o.name)!==-1;
-  return '<label class="obs-skill-opt"><input type="checkbox" data-skill-name="'+esc(o.name)+'"'+(on?' checked':'')+'><span class="obs-skill-opt-txt"><b>'+esc(o.name)+'</b><small>'+esc(o.desc)+'</small></span></label>';
+  return '<label class="obs-skill-opt"><input type="checkbox" data-skill-name="'+esc(o.name)+'"'+(on?' checked':'')+'><span class="obs-skill-opt-txt"><b>'+esc(o.label || o.name)+'</b><small>'+esc(o.desc)+'</small></span></label>';
  }).join(''):'<div class="obs-skill-none">'+(skillCache.length?'无匹配技能':'正在读取技能库…')+'</div>';
  list.scrollTop=keepTop;
 }
